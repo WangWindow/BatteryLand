@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
-import type { DomainShiftAnalysis } from "../src/api/types"
+import type { DomainShiftAnalysis, DomainShiftModelOption } from "../src/api/types"
 import DomainShiftPage from "../src/pages/domain-shift"
 
 vi.mock("@primer/react/next", () => ({ useTheme: () => ({ colorMode: "day" }) }))
@@ -26,12 +26,19 @@ vi.mock("@primer/react", () => ({
   ),
 }))
 vi.mock("../src/components/common", () => ({
-  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
+  PageHeader: ({ title, actions }: { title: string; actions?: ReactNode }) => (
+    <header>
+      <h1>{title}</h1>
+      {actions}
+    </header>
+  ),
   Empty: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Loading: () => <span>加载中</span>,
   ErrorNotice: ({ error }: { error?: Error }) => (error ? <p>{error.message}</p> : null),
 }))
-vi.mock("../src/components/chart-view", () => ({ ChartView: () => <div /> }))
+vi.mock("../src/components/chart-view", () => ({
+  ChartView: ({ chart }: { chart: { title: string } }) => <h3>{chart.title}</h3>,
+}))
 vi.mock("../src/api/client", () => ({
   api: {
     sources: vi.fn(),
@@ -45,7 +52,6 @@ vi.mock("../src/api/client", () => ({
   },
 }))
 
-const parameters = { seq_len: 2, early_cycle_threshold: 6, charge_discharge_length: 4 }
 const checkpointLocation = {
   run_id: "experiment_20261106_170954_818407_4155310",
   relative_key:
@@ -127,6 +133,33 @@ const modelResult: DomainShiftAnalysis = {
   },
 }
 
+const experiment: DomainShiftModelOption = {
+  experiment_id: "experiment",
+  name: "源域预训练",
+  model_type: "TestEncoder",
+  checkpoints: [
+    { id: "weight", name: "pretrained.pth", supported: true, reason: null, ...checkpointLocation },
+  ],
+}
+const modelContext = {
+  feature_space: "model" as const,
+  model: { experiment_id: "experiment", checkpoint_id: "weight", layer: "embedding" as const },
+}
+
+const physicalContext = { feature_space: "physical" as const, model: null }
+const commonConfig = {
+  source_ids: ["source"],
+  target_ids: ["target"],
+  stride: 1,
+  max_cycles: 200,
+  minimum_coverage: 0.5,
+  feature_groups: [],
+  excluded_features: [],
+  seed: 42,
+  points_per_dataset: 3000,
+  pca_fit: "all",
+}
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -136,18 +169,49 @@ function renderPage() {
   )
 }
 
-async function selectModelAndData() {
-  await screen.findByRole("combobox", { name: "特征来源" })
-  fireEvent.change(screen.getByRole("combobox", { name: "特征来源" }), { target: { value: "model" } })
-  fireEvent.change(screen.getByRole("combobox", { name: "模型来源" }), { target: { value: "direct" } })
-  await screen.findByRole("option", { name: "TestEncoder" })
-  fireEvent.change(screen.getByRole("combobox", { name: "模型" }), { target: { value: "TestEncoder" } })
-  fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
-  fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
-  return screen.findByRole("button", { name: "提取剩余 2 个文件的特征" })
+async function enterAnalysis(mode: "物理特征" | "模型特征") {
+  fireEvent.click(screen.getByRole("button", { name: mode }))
+  await screen.findByRole("button", { name: "返回特征选择" })
+  await screen.findAllByRole("checkbox", { name: /源数据/ })
 }
 
-describe("domain shift direct model selection", () => {
+async function selectExperiment(id = "experiment") {
+  const select = await screen.findByRole("combobox", { name: "已完成实验" })
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull())
+  fireEvent.change(select, { target: { value: id } })
+}
+
+async function selectData() {
+  await screen.findAllByRole("checkbox", { name: /源数据/ })
+  fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
+  fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
+}
+
+async function clickAnalyze() {
+  await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
+  fireEvent.click(screen.getByRole("button", { name: "开始分析" }))
+}
+
+async function startModelAnalysis() {
+  await clickAnalyze()
+  return screen.findByRole("heading", { name: "t-SNE 联合降维图" })
+}
+
+function returnToSelection() {
+  fireEvent.click(screen.getByRole("button", { name: "返回特征选择" }))
+  expect(screen.getByRole("button", { name: "物理特征" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "模型特征" })).toBeInTheDocument()
+}
+
+function changeNumber(name: string, value: string) {
+  fireEvent.change(screen.getByRole("spinbutton", { name }), { target: { value } })
+}
+
+function changeChoice(name: string, value: string) {
+  fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } })
+}
+
+describe("domain shift feature selection and completed model analysis", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(api.sources).mockResolvedValue({
@@ -159,224 +223,518 @@ describe("domain shift direct model selection", () => {
       page: 1,
       page_size: 20,
     } as Awaited<ReturnType<typeof api.sources>>)
-    vi.mocked(api.domainShiftModels).mockResolvedValue([])
-    vi.mocked(api.domainShiftArchitectures).mockResolvedValue([
-      {
-        model_type: "TestEncoder",
-        parameters,
-        required_parameters: Object.keys(parameters),
-        supported: true,
-        reason: null,
-      },
-      {
-        model_type: "Unsupported",
-        parameters: {},
-        required_parameters: [],
-        supported: false,
-        reason: "不支持 embedding",
-      },
-    ])
-    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 2 })
-    const job = { id: "job", state: "completed" as const, done: 2, total: 2, built: 2, failed: [] }
-    vi.mocked(api.startDomainShiftBuild).mockResolvedValue(job)
-    vi.mocked(api.domainShiftJob).mockResolvedValue(job)
-  })
-
-  it("extracts with a selected architecture and seed when there are no experiments", async () => {
-    renderPage()
-    await selectModelAndData()
-    expect(screen.getByRole("combobox", { name: "模型来源" })).toHaveValue("direct")
-    expect(screen.getByRole("option", { name: /Unsupported/ })).toBeDisabled()
-    expect(api.domainShiftModels).toHaveBeenCalled()
-    expect(screen.getByRole("textbox", { name: "模型参数" })).toHaveValue(JSON.stringify(parameters, null, 2))
-    fireEvent.change(screen.getByRole("spinbutton", { name: "初始化种子" }), { target: { value: "43" } })
-    fireEvent.click(await screen.findByRole("button", { name: "提取剩余 2 个文件的特征" }))
-    await waitFor(() =>
-      expect(api.startDomainShiftBuild).toHaveBeenCalledWith(["source", "target"], 1, 4, {
-        feature_space: "model",
-        model: { model_type: "TestEncoder", parameters, initialization_seed: 43, layer: "embedding" },
-        batch_size: 32,
-        device: "cpu",
-      }),
-    )
-  })
-
-  it("blocks extraction while model parameters or the initialization seed are invalid", async () => {
-    renderPage()
-    await selectModelAndData()
-    fireEvent.change(screen.getByRole("textbox", { name: "模型参数" }), { target: { value: "{" } })
-    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
-    expect(screen.getByText("请输入有效的 JSON 对象。")).toBeInTheDocument()
-    fireEvent.change(screen.getByRole("textbox", { name: "模型参数" }), {
-      target: { value: JSON.stringify(parameters) },
-    })
-    fireEvent.change(screen.getByRole("spinbutton", { name: "初始化种子" }), { target: { value: "-1" } })
-    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
-    expect(api.startDomainShiftBuild).not.toHaveBeenCalled()
-  })
-
-  it("names missing required parameters and blocks extraction when a required value is null", async () => {
-    renderPage()
-    await selectModelAndData()
-    const calls = vi.mocked(api.domainShiftCacheStatus).mock.calls.length
-    fireEvent.change(screen.getByRole("textbox", { name: "模型参数" }), {
-      target: { value: JSON.stringify({ ...parameters, early_cycle_threshold: null }) },
-    })
-    expect(screen.getByText("请填写必需模型参数：early_cycle_threshold")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
-    expect(api.domainShiftCacheStatus).toHaveBeenCalledTimes(calls)
-    expect(api.startDomainShiftBuild).not.toHaveBeenCalled()
-  })
-
-  it("defaults to completed experiment weights and renders a dedicated model analysis", async () => {
-    vi.mocked(api.domainShiftModels).mockResolvedValue([
-      {
-        experiment_id: "experiment",
-        name: "源域预训练",
-        model_type: "TestEncoder",
-        checkpoints: [
-          {
-            id: "broken",
-            name: "adapter.pth",
-            supported: false,
-            reason: "非完整权重",
-            ...checkpointLocation,
-          },
-          { id: "weight", name: "pretrained.pth", supported: true, reason: null, ...checkpointLocation },
-        ],
-      },
-    ])
+    vi.mocked(api.domainShiftModels).mockResolvedValue([experiment])
     vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 0 })
-    vi.mocked(api.domainShiftAnalysis).mockResolvedValue(modelResult)
-    renderPage()
-    fireEvent.change(await screen.findByRole("combobox", { name: "特征来源" }), {
-      target: { value: "model" },
-    })
-    expect(screen.getByRole("combobox", { name: "模型来源" })).toHaveValue("experiment")
-    expect(screen.getByRole("option", { name: "电池级（窗口 embedding 取均值）" })).toBeInTheDocument()
-    await screen.findByRole("option", { name: /源域预训练/ })
-    fireEvent.change(screen.getByRole("combobox", { name: "已完成实验" }), {
-      target: { value: "experiment" },
-    })
-    expect(screen.getByRole("combobox", { name: "权重文件" })).toHaveValue("weight")
-    expect(screen.getByRole("option", { name: /adapter.pth/ })).toBeEnabled()
-    expect(screen.getByText(checkpointLocation.relative_path)).toBeInTheDocument()
-    expect(screen.getByText(`运行编号：${checkpointLocation.run_id}`)).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
-    await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
-    fireEvent.click(screen.getByRole("button", { name: "开始分析" }))
-    await screen.findByRole("heading", { name: "t-SNE 联合降维图" })
-    expect(screen.getByRole("img", { name: "源域与目标域模型 embedding 联合降维图" })).toBeInTheDocument()
-    expect(screen.getByText("target/c")).toBeInTheDocument()
-    expect(screen.queryByRole("tab", { name: "单特征分布" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("tab", { name: "特征差异" })).not.toBeInTheDocument()
-    expect(api.domainShiftDistribution).not.toHaveBeenCalled()
-    expect(api.domainShiftAnalysis).toHaveBeenCalledWith(
-      expect.objectContaining({
-        level: "cell",
-        projection_method: "tsne",
-        pool_dim: 64,
-        model: { experiment_id: "experiment", checkpoint_id: "weight", layer: "embedding" },
-      }),
+    vi.mocked(api.domainShiftAnalysis).mockImplementation(async (config) =>
+      config.feature_space === "physical" ? physicalResult : modelResult,
     )
-    fireEvent.change(screen.getByRole("textbox", { name: "查找目标电池" }), { target: { value: "missing" } })
-    expect(screen.getByText("没有符合筛选条件的目标电池。")).toBeInTheDocument()
-  })
-
-  it("shows the found checkpoint and its reason when every weight is unavailable", async () => {
-    vi.mocked(api.domainShiftModels).mockResolvedValue([
-      {
-        experiment_id: "experiment",
-        name: "XJTU 实验",
-        model_type: "cpmlp",
-        checkpoints: [
-          {
-            id: "weight",
-            name: "model.safetensors",
-            supported: false,
-            reason: "未找到模型源码或曲线加载器",
-            ...checkpointLocation,
-          },
-        ],
-      },
-    ])
-    renderPage()
-    fireEvent.change(await screen.findByRole("combobox", { name: "特征来源" }), {
-      target: { value: "model" },
-    })
-    await screen.findByRole("option", { name: /XJTU 实验 · cpmlp · experiment/ })
-    fireEvent.change(screen.getByRole("combobox", { name: "已完成实验" }), {
-      target: { value: "experiment" },
-    })
-    expect(screen.getByRole("combobox", { name: "权重文件" })).toHaveValue("weight")
-    expect(screen.getByText(checkpointLocation.relative_path)).toBeInTheDocument()
-    expect(screen.getByText("未找到模型源码或曲线加载器")).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
-    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
-    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
-  })
-
-  it("keeps physical feature field names and removes the persistent feature description", async () => {
-    const names = [
-      "charge_voltage_median",
-      "discharge_voltage_iqr",
-      "charge_dqdv_peak_fraction_per_V",
-      "discharge_dvdq_peak_capacity_fraction",
-    ]
-    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 0 })
-    vi.mocked(api.domainShiftAnalysis).mockResolvedValue({
-      ...physicalResult,
-      features: names.map((name) => ({ name, group: "物理特征" })),
-      shift: names.map((feature) => ({ ...physicalResult.shift[0], feature })),
-    })
-    vi.mocked(api.domainShiftDistribution).mockResolvedValue({
-      feature: names[0],
-      series: [],
-      statistics: [],
-      box_statistics: [],
-      trend_series: [],
-    })
-    renderPage()
-    await screen.findByRole("combobox", { name: "特征来源" })
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
-    await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
-    fireEvent.click(screen.getByRole("button", { name: "开始分析" }))
-    fireEvent.click(await screen.findByRole("tab", { name: "单特征分布" }))
-    for (const name of names) {
-      expect(screen.getByRole("option", { name: `${name} · 物理特征` })).toHaveValue(name)
-    }
-    expect(screen.queryByText(/统计特征含中位数、IQR/)).not.toBeInTheDocument()
-    const select = screen.getByRole("combobox", { name: "单特征" })
-    fireEvent.change(select, { target: { value: names[3] } })
-    await waitFor(() =>
-      expect(api.domainShiftDistribution).toHaveBeenCalledWith(
-        expect.objectContaining({ feature: names[3], group_by: "dataset", bins: 40, clip: true }),
-      ),
-    )
-  })
-
-  it("removes the cycle trend module from physical single feature distributions", async () => {
-    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 0 })
-    vi.mocked(api.domainShiftAnalysis).mockResolvedValue(physicalResult)
     vi.mocked(api.domainShiftDistribution).mockResolvedValue({
       feature: "charge_V_mean",
       series: [],
       statistics: [],
       box_statistics: [],
-      trend_series: [{ key: "source", label: "源数据", points: [{ x: 1, y: 3.5 }] }],
+      trend_series: [],
     })
+    const job = { id: "job", state: "completed" as const, done: 2, total: 2, built: 2, failed: [] }
+    vi.mocked(api.startDomainShiftBuild).mockResolvedValue(job)
+    vi.mocked(api.domainShiftJob).mockResolvedValue(job)
+  })
+
+  it("starts with physical and model choices before loading analysis dependencies", () => {
     renderPage()
-    await screen.findByRole("combobox", { name: "特征来源" })
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /源数据/ })[0])
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /目标数据/ })[1])
+    expect(screen.getByRole("button", { name: "物理特征" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "模型特征" })).toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "开始分析" })).not.toBeInTheDocument()
+    expect(api.sources).not.toHaveBeenCalled()
+    expect(api.domainShiftModels).not.toHaveBeenCalled()
+    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
+  })
+
+  it("keeps the only completed experiment selectable and waits for the user's choice", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await screen.findByRole("option", { name: /源域预训练/ })
+    expect(screen.getByRole("combobox", { name: "已完成实验" })).toHaveValue("")
+    await selectData()
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
+    await selectExperiment()
+    expect(screen.getByText(checkpointLocation.relative_path)).toBeInTheDocument()
+    expect(screen.getByText(`运行编号：${checkpointLocation.run_id}`)).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "分析粒度" })).toHaveValue("cell")
+    expect(screen.getByRole("combobox", { name: "降维方法" })).toHaveValue("tsne")
+    expect(screen.getByRole("spinbutton", { name: "采样步长" })).toHaveValue(1)
+    expect(screen.getByRole("spinbutton", { name: "每电池最多窗口数" })).toHaveValue(200)
+    expect(screen.getByRole("spinbutton", { name: "池化维度" })).toHaveValue(64)
+    expect(screen.getByRole("spinbutton", { name: "PCA 预降维维度" })).toHaveValue(50)
+    expect(screen.getByRole("spinbutton", { name: "Perplexity" })).toHaveValue(30)
+    expect(screen.queryByRole("textbox", { name: "模型参数" })).not.toBeInTheDocument()
+    for (const label of ["模型来源", "推理批大小", "推理设备", "随机种子", "t-SNE 迭代次数"]) {
+      expect(screen.queryByText(label, { exact: true })).not.toBeInTheDocument()
+    }
+    expect(api.domainShiftArchitectures).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 1, modelContext),
+    )
+  })
+
+  it("extracts the selected completed weights using automatic inference settings", async () => {
+    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 2 })
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    fireEvent.click(await screen.findByRole("button", { name: "提取剩余 2 个文件的特征" }))
+    await waitFor(() =>
+      expect(api.startDomainShiftBuild).toHaveBeenCalledWith(["source", "target"], 1, 4, modelContext),
+    )
+  })
+
+  it("analyzes battery embeddings with editable defaults and keeps result filtering", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    await startModelAnalysis()
+    expect(api.domainShiftAnalysis).toHaveBeenCalledWith({
+      ...commonConfig,
+      ...modelContext,
+      level: "cell",
+      projection_method: "tsne",
+      pool_dim: 64,
+      pca_dim: 50,
+      tsne_perplexity: 30,
+      tsne_iterations: 1000,
+    })
+    expect(screen.getByRole("img", { name: "源域与目标域模型 embedding 联合降维图" })).toBeInTheDocument()
+    expect(screen.getByText("target/c")).toBeInTheDocument()
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(api.domainShiftDistribution).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole("textbox", { name: "查找目标电池" }), { target: { value: "missing" } })
+    expect(screen.getByText("没有符合筛选条件的目标电池。")).toBeInTheDocument()
+  })
+
+  it("switches completed experiments and removes analysis results for the previous weights", async () => {
+    const other = { ...experiment, experiment_id: "other", name: "另一预训练实验" }
+    vi.mocked(api.domainShiftModels).mockResolvedValue([experiment, other])
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectData()
+    await screen.findByRole("option", { name: /另一预训练实验/ })
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
+    await selectExperiment()
+    await startModelAnalysis()
+    await selectExperiment("other")
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 1, {
+        ...modelContext,
+        model: { experiment_id: "other", checkpoint_id: "weight", layer: "embedding" },
+      }),
+    )
+    expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+  })
+
+  it("offers only usable weights and resets the analysis when another weight is selected", async () => {
+    vi.mocked(api.domainShiftModels).mockResolvedValue([
+      {
+        ...experiment,
+        checkpoints: [
+          {
+            ...experiment.checkpoints[0],
+            id: "broken",
+            name: "adapter.pth",
+            supported: false,
+            reason: "非完整权重",
+          },
+          experiment.checkpoints[0],
+          { ...experiment.checkpoints[0], id: "other-weight", name: "later.pth" },
+        ],
+      },
+    ])
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await screen.findByRole("combobox", { name: "权重文件" })
+    expect(screen.getByRole("combobox", { name: "权重文件" })).toHaveValue("weight")
+    expect(screen.queryByRole("option", { name: /adapter.pth/ })).not.toBeInTheDocument()
+    await selectData()
+    await startModelAnalysis()
+    fireEvent.change(screen.getByRole("combobox", { name: "权重文件" }), {
+      target: { value: "other-weight" },
+    })
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 1, {
+        ...modelContext,
+        model: { experiment_id: "experiment", checkpoint_id: "other-weight", layer: "embedding" },
+      }),
+    )
+    expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+  })
+
+  it("automatically picks the single usable weight after the experiment is selected", async () => {
+    vi.mocked(api.domainShiftModels).mockResolvedValue([
+      {
+        ...experiment,
+        checkpoints: [
+          {
+            ...experiment.checkpoints[0],
+            id: "broken",
+            name: "adapter.pth",
+            supported: false,
+            reason: "非完整权重",
+          },
+          experiment.checkpoints[0],
+        ],
+      },
+    ])
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await screen.findByText(checkpointLocation.relative_path)
+    expect(screen.queryByRole("combobox", { name: "权重文件" })).not.toBeInTheDocument()
+    await selectData()
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 1, modelContext),
+    )
+  })
+
+  it("shows the unavailable checkpoint reason and blocks extraction and analysis", async () => {
+    vi.mocked(api.domainShiftModels).mockResolvedValue([
+      {
+        ...experiment,
+        checkpoints: [
+          { ...experiment.checkpoints[0], supported: false, reason: "未找到模型源码或曲线加载器" },
+        ],
+      },
+    ])
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await screen.findByText("未找到模型源码或曲线加载器")
+    expect(screen.getByText(checkpointLocation.relative_path)).toBeInTheDocument()
+    await selectData()
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
+    expect(api.startDomainShiftBuild).not.toHaveBeenCalled()
+  })
+
+  it("keeps an empty experiment selector and allows returning to physical analysis", async () => {
+    vi.mocked(api.domainShiftModels).mockResolvedValue([])
+    renderPage()
+    await enterAnalysis("模型特征")
+    await screen.findByText(/暂无已完成实验/)
+    expect(screen.getByRole("combobox", { name: "已完成实验" })).toBeDisabled()
+    await selectData()
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftArchitectures).not.toHaveBeenCalled()
+    expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
+    returnToSelection()
+    await enterAnalysis("物理特征")
+    expect(screen.queryByRole("combobox", { name: "已完成实验" })).not.toBeInTheDocument()
+    await selectData()
+    await clickAnalyze()
+    await screen.findByRole("tab", { name: "数据概览" })
+  })
+
+  it("extracts physical features without loading model options or requiring experiments", async () => {
+    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 2 })
+    renderPage()
+    await enterAnalysis("物理特征")
+    expect(screen.queryByRole("combobox", { name: "已完成实验" })).not.toBeInTheDocument()
+    expect(api.domainShiftModels).not.toHaveBeenCalled()
+    await selectData()
+    fireEvent.click(await screen.findByRole("button", { name: "提取剩余 2 个文件的特征" }))
+    await waitFor(() =>
+      expect(api.startDomainShiftBuild).toHaveBeenCalledWith(["source", "target"], 1, 4, physicalContext),
+    )
+  })
+
+  it("analyzes physical features with editable analysis and distribution settings", async () => {
+    renderPage()
+    await enterAnalysis("物理特征")
+    await selectData()
+    await clickAnalyze()
+    await screen.findByRole("tab", { name: "数据概览" })
+    expect(api.domainShiftAnalysis).toHaveBeenCalledWith({
+      ...commonConfig,
+      ...physicalContext,
+      level: "cycle",
+    })
+    expect(api.domainShiftModels).not.toHaveBeenCalled()
+    expect(screen.getByRole("spinbutton", { name: "采样步长" })).toHaveValue(1)
+    expect(screen.getByRole("spinbutton", { name: "每电池最多循环数" })).toHaveValue(200)
+    expect(screen.getByRole("spinbutton", { name: "最低覆盖率" })).toHaveValue(0.5)
+    expect(screen.getByRole("combobox", { name: "分析粒度" })).toHaveValue("cycle")
+    expect(screen.queryByRole("combobox", { name: "PCA 拟合范围" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("spinbutton", { name: "池化维度" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("tab", { name: "特征空间" }))
+    expect(screen.getByRole("combobox", { name: "PCA 着色" })).toHaveValue("dataset")
+    changeChoice("PCA 着色", "domain")
+    expect(screen.getByRole("combobox", { name: "PCA 着色" })).toHaveValue("domain")
+    fireEvent.click(screen.getByRole("tab", { name: "特征差异" }))
+    expect(screen.getByText("charge_V_mean")).toBeInTheDocument()
+    expect(api.domainShiftDistribution).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("tab", { name: "单特征分布" }))
+    await screen.findByRole("option", { name: "charge_V_mean · 电压统计" })
+    await waitFor(() =>
+      expect(api.domainShiftDistribution).toHaveBeenCalledWith({
+        ...commonConfig,
+        ...physicalContext,
+        level: "cycle",
+        feature: "charge_V_mean",
+        group_by: "dataset",
+        bins: 40,
+        clip: true,
+      }),
+    )
+    expect(screen.queryByText("该特征随循环次数的变化")).not.toBeInTheDocument()
+  })
+
+  it("uses model sampling, granularity, projection and pooling choices without showing old results", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    await startModelAnalysis()
+    changeNumber("采样步长", "3")
+    changeNumber("每电池最多窗口数", "40")
+    changeChoice("分析粒度", "cycle")
+    changeChoice("降维方法", "pca")
+    changeNumber("池化维度", "0")
+    expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 3, modelContext),
+    )
+    await clickAnalyze()
+    await waitFor(() =>
+      expect(api.domainShiftAnalysis).toHaveBeenLastCalledWith({
+        ...commonConfig,
+        ...modelContext,
+        stride: 3,
+        max_cycles: 40,
+        level: "cycle",
+        projection_method: "pca",
+        pool_dim: 0,
+        pca_dim: 50,
+        tsne_perplexity: 30,
+        tsne_iterations: 1000,
+      }),
+    )
+  })
+
+  it("uses the selected stride when extracting model features", async () => {
+    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 2 })
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    changeNumber("采样步长", "4")
+    await selectData()
+    fireEvent.click(await screen.findByRole("button", { name: "提取剩余 2 个文件的特征" }))
+    await waitFor(() =>
+      expect(api.startDomainShiftBuild).toHaveBeenCalledWith(["source", "target"], 4, 4, modelContext),
+    )
+  })
+
+  it("submits the selected t-SNE preprocessing and neighborhood settings", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    changeNumber("PCA 预降维维度", "12")
+    changeNumber("Perplexity", "8")
+    await startModelAnalysis()
+    expect(api.domainShiftAnalysis).toHaveBeenLastCalledWith({
+      ...commonConfig,
+      ...modelContext,
+      level: "cell",
+      projection_method: "tsne",
+      pool_dim: 64,
+      pca_dim: 12,
+      tsne_perplexity: 8,
+      tsne_iterations: 1000,
+    })
+  })
+
+  it("validates t-SNE settings only while the t-SNE method is selected", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
     await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
-    fireEvent.click(screen.getByRole("button", { name: "开始分析" }))
+    changeNumber("PCA 预降维维度", "1")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    changeNumber("PCA 预降维维度", "50")
+    changeNumber("Perplexity", "0")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    changeChoice("降维方法", "pca")
+    expect(screen.queryByRole("spinbutton", { name: "PCA 预降维维度" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("spinbutton", { name: "Perplexity" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled()
+    await clickAnalyze()
+    await waitFor(() =>
+      expect(api.domainShiftAnalysis).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projection_method: "pca", pca_dim: 50, tsne_perplexity: 30 }),
+      ),
+    )
+  })
+
+  it("uses physical sampling, coverage and granularity choices with a fixed joint PCA fit", async () => {
+    renderPage()
+    await enterAnalysis("物理特征")
+    changeNumber("采样步长", "2")
+    changeNumber("每电池最多循环数", "0")
+    changeNumber("最低覆盖率", "0.8")
+    changeChoice("分析粒度", "cell")
+    expect(screen.queryByRole("combobox", { name: "PCA 拟合范围" })).not.toBeInTheDocument()
+    await selectData()
+    await clickAnalyze()
+    await waitFor(() =>
+      expect(api.domainShiftAnalysis).toHaveBeenLastCalledWith({
+        ...commonConfig,
+        ...physicalContext,
+        stride: 2,
+        max_cycles: 0,
+        minimum_coverage: 0.8,
+        level: "cell",
+        pca_fit: "all",
+      }),
+    )
+    expect(api.domainShiftModels).not.toHaveBeenCalled()
+  })
+
+  it("blocks invalid sampling values without requesting an invalid cache", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 1, modelContext),
+    )
+    const cacheCalls = vi.mocked(api.domainShiftCacheStatus).mock.calls.length
+    changeNumber("采样步长", "0")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftCacheStatus).toHaveBeenCalledTimes(cacheCalls)
+    changeNumber("采样步长", "1.5")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftCacheStatus).toHaveBeenCalledTimes(cacheCalls)
+    changeNumber("采样步长", "2")
+    await waitFor(() =>
+      expect(api.domainShiftCacheStatus).toHaveBeenLastCalledWith(["source", "target"], 2, modelContext),
+    )
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
+    changeNumber("每电池最多窗口数", "-1")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftAnalysis).not.toHaveBeenCalled()
+  })
+
+  it("blocks extraction for an invalid window limit or pooling dimension", async () => {
+    vi.mocked(api.domainShiftCacheStatus).mockResolvedValue({ items: [], missing_files: 2 })
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    await screen.findByRole("button", { name: "提取剩余 2 个文件的特征" })
+    changeNumber("每电池最多窗口数", "1.5")
+    expect(screen.getByRole("button", { name: "提取剩余 2 个文件的特征" })).toBeDisabled()
+    changeNumber("每电池最多窗口数", "0")
+    changeNumber("池化维度", "1")
+    expect(screen.getByRole("button", { name: "提取剩余 2 个文件的特征" })).toBeDisabled()
+    changeNumber("池化维度", "2.5")
+    expect(screen.getByRole("button", { name: "提取剩余 2 个文件的特征" })).toBeDisabled()
+    changeNumber("池化维度", "0")
+    expect(screen.getByRole("button", { name: "提取剩余 2 个文件的特征" })).toBeEnabled()
+    expect(api.startDomainShiftBuild).not.toHaveBeenCalled()
+  })
+
+  it("blocks physical analysis when coverage or the cycle limit is invalid", async () => {
+    renderPage()
+    await enterAnalysis("物理特征")
+    await selectData()
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled())
+    changeNumber("最低覆盖率", "1.1")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    changeNumber("最低覆盖率", "0.5")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeEnabled()
+    changeNumber("每电池最多循环数", "-1")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(api.domainShiftAnalysis).not.toHaveBeenCalled()
+  })
+
+  it("uses distribution grouping, bin count and clipping choices", async () => {
+    renderPage()
+    await enterAnalysis("物理特征")
+    await selectData()
+    await clickAnalyze()
     fireEvent.click(await screen.findByRole("tab", { name: "单特征分布" }))
     await waitFor(() => expect(api.domainShiftDistribution).toHaveBeenCalled())
-    expect(screen.queryByText("该特征随循环次数的变化")).not.toBeInTheDocument()
+    changeChoice("分布分组", "domain")
+    changeNumber("直方图分箱数", "20")
+    fireEvent.click(screen.getByRole("checkbox", { name: "裁剪极值" }))
+    await waitFor(() =>
+      expect(api.domainShiftDistribution).toHaveBeenLastCalledWith({
+        ...commonConfig,
+        ...physicalContext,
+        level: "cycle",
+        feature: "charge_V_mean",
+        group_by: "domain",
+        bins: 20,
+        clip: false,
+      }),
+    )
+    changeChoice("分布图形", "boxplot")
+    expect(screen.queryByRole("spinbutton", { name: "直方图分箱数" })).not.toBeInTheDocument()
+  })
+
+  it("waits for a valid bin count before requesting another physical distribution", async () => {
+    renderPage()
+    await enterAnalysis("物理特征")
+    await selectData()
+    await clickAnalyze()
+    fireEvent.click(await screen.findByRole("tab", { name: "单特征分布" }))
+    await waitFor(() => expect(api.domainShiftDistribution).toHaveBeenCalled())
+    const calls = vi.mocked(api.domainShiftDistribution).mock.calls.length
+    changeNumber("直方图分箱数", "9")
+    changeChoice("分布分组", "domain")
+    expect(api.domainShiftDistribution).toHaveBeenCalledTimes(calls)
+    changeNumber("直方图分箱数", "25")
+    await waitFor(() =>
+      expect(api.domainShiftDistribution).toHaveBeenLastCalledWith(
+        expect.objectContaining({ group_by: "domain", bins: 25 }),
+      ),
+    )
+  })
+
+  it("returns after each analysis and starts the next selected mode without old selections or results", async () => {
+    renderPage()
+    await enterAnalysis("模型特征")
+    await selectExperiment()
+    await selectData()
+    await startModelAnalysis()
+    returnToSelection()
     expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+    await enterAnalysis("物理特征")
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(
+      screen
+        .getAllByRole("checkbox", { name: /源数据/ })
+        .every((item) => !(item as HTMLInputElement).checked),
+    ).toBe(true)
+    await selectData()
+    await clickAnalyze()
+    await screen.findByRole("tab", { name: "数据概览" })
+    returnToSelection()
+    await enterAnalysis("模型特征")
+    await screen.findByRole("option", { name: /源域预训练/ })
+    expect(screen.getByRole("combobox", { name: "已完成实验" })).toHaveValue("")
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled()
+    expect(screen.queryByRole("heading", { name: "t-SNE 联合降维图" })).not.toBeInTheDocument()
+    await selectExperiment()
+    await selectData()
+    await startModelAnalysis()
+    expect(api.domainShiftAnalysis).toHaveBeenCalledTimes(3)
   })
 })

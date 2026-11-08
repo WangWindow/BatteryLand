@@ -102,7 +102,7 @@ export function ChartView({ chart }: { chart: ViewChart }) {
             }
           : { type: "scroll", bottom: 0, textStyle: { color: textColor } },
       grid: {
-        left: chart.horizontal ? 8 : 58,
+        left: chart.horizontal ? 8 : 70,
         right: chart.legendRight ? 150 : 24,
         top: 28,
         bottom: 66,
@@ -126,6 +126,9 @@ export function ChartView({ chart }: { chart: ViewChart }) {
           : chart.y_axis.unit
             ? `${chart.y_axis.label} (${chart.y_axis.unit})`
             : chart.y_axis.label,
+        nameLocation: chart.horizontal ? "end" : "middle",
+        nameRotate: chart.horizontal ? 0 : 90,
+        nameGap: chart.horizontal ? 15 : 42,
         data: chart.horizontal ? categories : undefined,
         inverse: chart.horizontal,
         axisLabel: { color: textColor },

@@ -53,8 +53,6 @@ const targetColors: Record<string, string> = {
 const cross = "path://M-6,-1 L-1,-1 L-1,-6 L1,-6 L1,-1 L6,-1 L6,1 L1,1 L1,6 L-1,6 L-1,1 L-6,1 Z"
 const display = (value: number | null | undefined) =>
   value == null || !Number.isFinite(value) ? "—" : value.toFixed(4)
-const percent = (value: number | null) =>
-  value == null || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(1)}%`
 
 export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: boolean): EChartsOption {
   const source = analysis.points.filter((point) => point.domain === "源域")
@@ -251,11 +249,7 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
       )}
       <section className="embedding-distance-panel">
         <h3>目标域与源域的接近程度</h3>
-        <p className="subtle">
-          距离使用池化 embedding 的余弦距离，越小表示方向越接近。参考范围取源域电池最近邻距离的 95% 分位：
-          {display(analysis.reference_threshold)}
-          。超出比例表示相对源域内部差异较大，不对应固定的迁移性能结论。
-        </p>
+        <p className="subtle">距离使用池化 embedding 的余弦距离，越小表示方向越接近。</p>
         <div className="table-wrap">
           <table>
             <thead>
@@ -264,7 +258,6 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
                 <th>电池数</th>
                 <th>中心余弦距离</th>
                 <th>最近源域电池平均距离</th>
-                <th>超出源域参考范围</th>
               </tr>
             </thead>
             <tbody>
@@ -274,7 +267,6 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
                   <td>{row.samples}</td>
                   <td>{display(row.centroid_cosine_distance)}</td>
                   <td>{display(row.mean_nearest_source_distance)}</td>
-                  <td>{percent(row.outside_source_fraction)}</td>
                 </tr>
               ))}
             </tbody>
@@ -326,7 +318,6 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
                 <th>最近源域</th>
                 <th>源域电池</th>
                 <th>余弦距离</th>
-                <th>源域参考范围</th>
               </tr>
             </thead>
             <tbody>
@@ -337,13 +328,6 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
                   <td>{row.nearest_source_name || "—"}</td>
                   <td>{row.nearest_source_cell_uid || "—"}</td>
                   <td>{display(row.cosine_distance)}</td>
-                  <td>
-                    {row.outside_source == null
-                      ? "无法判断"
-                      : row.outside_source
-                        ? "超出参考范围"
-                        : "参考范围内"}
-                  </td>
                 </tr>
               ))}
             </tbody>
