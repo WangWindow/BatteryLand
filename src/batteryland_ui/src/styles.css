@@ -197,6 +197,15 @@ main {
   padding: 40px;
   color: var(--fgColor-muted);
 }
+@keyframes batteryland-spinner-rotate {
+  to {
+    transform: rotate(1turn);
+  }
+}
+[data-component="Spinner"] > svg {
+  animation: batteryland-spinner-rotate 0.8s linear infinite;
+  transform-origin: center;
+}
 .empty {
   text-align: center;
   border: 1px dashed var(--borderColor-default);
@@ -1367,8 +1376,32 @@ input[type="range"] {
   margin-top: 20px;
   padding: 18px;
 }
-.chart-panel h3 {
+.chart-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 24px;
   margin-bottom: 8px;
+}
+.chart-panel-header h3 {
+  margin: 0;
+}
+.chart-static-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--fgColor-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chart-static-legend-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #0969da;
 }
 .compare-layout {
   display: grid;
@@ -1828,6 +1861,322 @@ body {
 }
 .analysis-results > .section-title {
   min-height: 34px;
+}
+
+.domain-feature-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  max-width: 960px;
+}
+.domain-feature-card {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 8px;
+  background: var(--bgColor-muted);
+}
+.domain-feature-card h2,
+.domain-feature-card p {
+  margin: 0;
+}
+.domain-feature-card p {
+  color: var(--fgColor-muted);
+  line-height: 1.7;
+}
+.domain-feature-card button {
+  justify-self: start;
+}
+.domain-shift-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.domain-shift-config {
+  position: sticky;
+  top: 18px;
+  display: grid;
+  gap: 15px;
+  padding: 18px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 8px;
+  background: var(--bgColor-muted);
+}
+
+.domain-model-settings {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+}
+
+.domain-model-summary {
+  margin: 12px 0;
+  color: var(--fgColor-muted, #59636e);
+}
+.domain-shift-config input[type="number"] {
+  width: 100%;
+  color: var(--fgColor-default);
+  background: var(--bgColor-default);
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.domain-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.domain-help {
+  position: relative;
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  color: var(--fgColor-muted);
+  border: 1px solid var(--borderColor-default);
+  border-radius: 50%;
+  background: var(--bgColor-default);
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+.domain-help::before,
+.domain-help::after {
+  position: absolute;
+  z-index: 20;
+  left: calc(100% + 8px);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.domain-help::before {
+  content: "";
+  top: 50%;
+  border: 6px solid transparent;
+  border-right-color: var(--fgColor-default);
+  transform: translate(-12px, -50%);
+}
+.domain-help::after {
+  content: attr(data-tooltip);
+  top: 50%;
+  width: max-content;
+  max-width: 300px;
+  padding: 8px 10px;
+  color: var(--bgColor-default);
+  border-radius: 6px;
+  background: var(--fgColor-default);
+  box-shadow: var(--shadow-floating-small);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  transform: translateY(-50%);
+}
+.domain-help:hover::before,
+.domain-help:hover::after,
+.domain-help:focus-visible::before,
+.domain-help:focus-visible::after {
+  visibility: visible;
+  opacity: 1;
+}
+.dataset-checklist {
+  overflow: hidden;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  background: var(--bgColor-default);
+}
+.dataset-checklist-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--borderColor-muted);
+  background: var(--bgColor-muted);
+}
+.dataset-checklist-actions label,
+.dataset-checklist-items label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.dataset-checklist-actions button {
+  padding: 2px 6px;
+  color: var(--fgColor-accent);
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.dataset-checklist-actions button:disabled {
+  color: var(--fgColor-disabled);
+  cursor: default;
+}
+.dataset-checklist-items {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.dataset-checklist-items label {
+  padding: 6px;
+  border-radius: 4px;
+}
+.dataset-checklist-items label:hover {
+  background: var(--bgColor-muted);
+}
+.dataset-checklist-items label.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dataset-checklist-items span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dataset-checklist-items small {
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+}
+.domain-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.cache-status {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 6px;
+  background: var(--bgColor-default);
+  font-size: 12px;
+}
+.cache-status progress {
+  width: 100%;
+}
+.domain-shift-results {
+  min-width: 0;
+}
+.domain-tabs {
+  margin-bottom: 20px;
+}
+.domain-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.domain-metric {
+  display: grid;
+  gap: 5px;
+  padding: 16px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 7px;
+  background: var(--bgColor-muted);
+}
+.domain-metric span {
+  color: var(--fgColor-muted);
+  font-size: 12px;
+}
+.domain-metric strong {
+  font-size: 22px;
+}
+.domain-details {
+  margin-top: 18px;
+}
+.domain-overview-caption {
+  margin: 14px 0 0;
+  color: var(--fgColor-muted);
+}
+.domain-details summary {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.domain-loading-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 18px;
+}
+.domain-loading-grid h3,
+.domain-subheading {
+  margin: 22px 0 10px;
+}
+.domain-distribution-controls {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) repeat(2, minmax(130px, 0.7fr)) minmax(220px, 1fr);
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.domain-distribution-controls > *:first-child {
+  grid-column: 1 / -1;
+}
+.domain-space-controls {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.7fr) minmax(240px, 1fr) minmax(280px, 1.2fr);
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.domain-shift-layout select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2359636e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+.domain-shift-layout [data-component="Select"] + svg {
+  display: none;
+}
+.domain-bin-control input {
+  display: block;
+}
+.domain-clip-control {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+.domain-top-n-control {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.domain-top-n-control input {
+  grid-column: 1 / -1;
+}
+.danger {
+  color: var(--fgColor-danger);
+}
+@media (max-width: 1000px) {
+  .domain-feature-choice {
+    grid-template-columns: 1fr;
+  }
+  .domain-shift-layout {
+    grid-template-columns: 1fr;
+  }
+  .domain-shift-config {
+    position: static;
+  }
+  .domain-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .domain-space-controls,
+  .domain-distribution-controls {
+    grid-template-columns: 1fr;
+  }
 }
 .result-data {
   margin-top: 18px;

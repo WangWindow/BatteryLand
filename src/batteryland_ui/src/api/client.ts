@@ -3,12 +3,21 @@ import type {
   Battery,
   Component,
   DataSource,
+  DomainShiftAnalysis,
+  DomainShiftArchitecture,
+  DomainShiftCacheStatus,
+  DomainShiftConfig,
+  DomainShiftDistribution,
+  DomainShiftFeatureSource,
+  DomainShiftJob,
+  DomainShiftModelOption,
   Experiment,
   ExperimentSummary,
   NodeResources,
   Page,
   Result,
   Schema,
+  SohCurvesResult,
   Split,
   SplitWrite,
   Validation,
@@ -170,6 +179,30 @@ export const api = {
     send<Schema["LogicalDataset"]>("/logical-datasets", body),
   deleteLogicalDataset: (id: string) =>
     request<{ deleted: boolean }>(`/logical-datasets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  domainShiftModels: (signal?: AbortSignal) => get<DomainShiftModelOption[]>("/domain-shift/models", signal),
+  domainShiftArchitectures: (signal?: AbortSignal) =>
+    get<DomainShiftArchitecture[]>("/domain-shift/architectures", signal),
+  domainShiftCacheStatus: (source_ids: string[], stride: number, context: DomainShiftFeatureSource = {}) =>
+    send<DomainShiftCacheStatus>("/domain-shift/cache/status", { source_ids, stride, ...context }),
+  startDomainShiftBuild: (
+    source_ids: string[],
+    stride: number,
+    workers: number,
+    options: DomainShiftFeatureSource & { batch_size?: number; device?: string } = {},
+  ) => send<DomainShiftJob>("/domain-shift/jobs", { source_ids, stride, workers, ...options }),
+  domainShiftJob: (id: string, signal?: AbortSignal) =>
+    get<DomainShiftJob>(`/domain-shift/jobs/${encodeURIComponent(id)}`, signal),
+  domainShiftAnalysis: (body: DomainShiftConfig) => send<DomainShiftAnalysis>("/domain-shift/analysis", body),
+  domainShiftDistribution: (
+    body: DomainShiftConfig & {
+      feature: string
+      group_by: "dataset" | "domain"
+      bins: number
+      clip: boolean
+    },
+  ) => send<DomainShiftDistribution>("/domain-shift/distribution", body),
+  sohCurves: (body: { dataset_name: string; file_names: string[]; max_points?: number }) =>
+    send<SohCurvesResult>("/single-model/soh-curves", body),
 }
 
 export async function download(path: string, name: string): Promise<void> {

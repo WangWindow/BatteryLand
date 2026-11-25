@@ -1,7 +1,9 @@
 import {
+  AiModelIcon,
   BeakerIcon,
   DatabaseIcon,
   GearIcon,
+  GitCompareIcon,
   GraphIcon,
   MoonIcon,
   PackageIcon,
@@ -37,6 +39,9 @@ const nav = [
     pages: [
       { to: "/analysis/datasets", name: "数据集比较", icon: GraphIcon },
       { to: "/analysis/experiments", name: "实验结果比较", icon: GraphIcon },
+      { to: "/analysis/domain-shift", name: "电池域差异分析", icon: GitCompareIcon },
+      { to: "/analysis/single-model", name: "单模型预测", icon: AiModelIcon },
+      { to: "/analysis/multi-model", name: "多模型结果对比", icon: GraphIcon },
     ],
   },
 ]
@@ -80,9 +85,13 @@ export function Shell() {
                       rel="noopener noreferrer"
                       title="在新标签页打开数据层"
                     >
-                      <NavList.LeadingVisual><page.icon /></NavList.LeadingVisual>
+                      <NavList.LeadingVisual>
+                        <page.icon />
+                      </NavList.LeadingVisual>
                       {page.name}
-                      <span className="data-layer-external-mark" aria-hidden="true">↗</span>
+                      <span className="data-layer-external-mark" aria-hidden="true">
+                        ↗
+                      </span>
                       <span className="sr-only">（数据层，在新标签页打开）</span>
                     </NavList.Item>
                   ) : (
@@ -92,7 +101,9 @@ export function Shell() {
                       to={page.to}
                       aria-current={location.pathname.startsWith(page.to) ? "page" : undefined}
                     >
-                      <NavList.LeadingVisual><page.icon /></NavList.LeadingVisual>
+                      <NavList.LeadingVisual>
+                        <page.icon />
+                      </NavList.LeadingVisual>
                       {page.name}
                     </NavList.Item>
                   ),

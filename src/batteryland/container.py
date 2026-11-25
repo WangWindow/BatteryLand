@@ -13,11 +13,14 @@ from batteryland.datasets.service import ResourceService
 from batteryland.datasets.splits import SplitService
 from batteryland.db.database import Database
 from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.domain_shift.model_features import ModelFeatureExtractor
+from batteryland.domain_shift.service import DomainShiftService
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.results.service import ResultService
 from batteryland.results.storage import LocalResultFiles
 from batteryland.scheduler.processes import RuntimeLease
 from batteryland.scheduler.state import SchedulerStateService
+from batteryland.single_model.service import SingleModelService
 from batteryland.training.gateway import DeeplatformGateway
 from batteryland.training.runs import TrainingRunService
 
@@ -84,7 +87,11 @@ class Container:
             BasicDifferenceAnalyzer(),
             BasicChartBuilder(),
         )
+        self.model_features = ModelFeatureExtractor(settings, self.database.unit_of_work)
+        self.domain_shift = DomainShiftService(settings, self.database.unit_of_work, self.model_features)
+        self.single_model = SingleModelService(settings, self.database.unit_of_work)
 
     def close(self) -> None:
+        self.domain_shift.close()
         self.database.engine.dispose()
         self.lease.close()
