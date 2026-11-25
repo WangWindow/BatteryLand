@@ -1,5 +1,5 @@
 import { DownloadIcon, StopIcon } from "@primer/octicons-react"
-import { Button } from "@primer/react"
+import { ActionList, ActionMenu, Button } from "@primer/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
@@ -137,6 +137,13 @@ export default function ExperimentDetailPage() {
         artifacts.data?.find((item) => item.id === artifactId)?.name ?? "artifact",
       ),
   })
+  const exportModel = useMutation({
+    mutationFn: (precision: "fp32" | "fp16" | "int8") =>
+      download(
+        `/experiments/${encodeURIComponent(id)}/export?precision=${precision}`,
+        `${experiment.data?.name ?? "model"}-${precision}.zip`,
+      ),
+  })
   const row = experiment.data
   return (
     <>
@@ -172,6 +179,20 @@ export default function ExperimentDetailPage() {
                 终止实验
               </Button>
             )}
+            {row?.state === "succeeded" && (
+              <ActionMenu>
+                <ActionMenu.Button leadingVisual={DownloadIcon} loading={exportModel.isPending}>
+                  导出模型
+                </ActionMenu.Button>
+                <ActionMenu.Overlay>
+                  <ActionList>
+                    <ActionList.Item onSelect={() => exportModel.mutate("fp32")}>ONNX · FP32</ActionList.Item>
+                    <ActionList.Item onSelect={() => exportModel.mutate("fp16")}>ONNX · FP16</ActionList.Item>
+                    <ActionList.Item onSelect={() => exportModel.mutate("int8")}>ONNX · INT8</ActionList.Item>
+                  </ActionList>
+                </ActionMenu.Overlay>
+              </ActionMenu>
+            )}
             <Button onClick={() => navigate("/experiments")}>返回列表</Button>
           </div>
         }
@@ -184,7 +205,8 @@ export default function ExperimentDetailPage() {
           logs.error ??
           submit.error ??
           stop.error ??
-          artifactDownload.error
+          artifactDownload.error ??
+          exportModel.error
         }
       />
       {experiment.isPending ? (

@@ -4,7 +4,8 @@ BatteryLand 是用于管理电池数据、创建实验并查看训练结果的�
 SQLite，前端使用 React；训练由独立 Python 环境运行。
 侧栏“数据”包含电池与数据集、电池详情、数据概览和多曲线对比等页面。电池与数据集页面
 集中完成物理目录浏览、电池选择以及带训练/验证/测试分组的版本化数据集管理。数据模型和
-流程说明见[电池与数据集工作台](docs/architecture/data-workspace.md)。
+流程说明见[电池与数据集工作台](docs/architecture/data-workspace.md)。已完成实验可以导出
+ONNX 部署包，说明见[模型导出](docs/architecture/model-export.md)。
 
 ## 环境要求
 
@@ -39,10 +40,11 @@ bun install --frozen-lockfile
 cd ../..
 ```
 
-若要运行训练任务，再安装独立的训练依赖环境（包含 PyTorch，下载时间较长）：
+若要运行训练任务并导出 ONNX 模型，再安装独立的训练/导出依赖环境（包含 PyTorch，下载时间较长）：
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv-training uv sync --python 3.14 --only-group training
+UV_PROJECT_ENVIRONMENT=.venv-training uv sync --python 3.14 \
+  --only-group training --only-group deploy
 ```
 
 ## 数据准备

@@ -16,6 +16,7 @@ from batteryland.documents.store import SQLiteDocumentStore
 from batteryland.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.domain_shift.service import DomainShiftService
 from batteryland.experiments.validated import ValidatedExperimentService
+from batteryland.exports.service import ModelExportService
 from batteryland.results.service import ResultService
 from batteryland.results.storage import LocalResultFiles
 from batteryland.scheduler.processes import RuntimeLease
@@ -90,8 +91,12 @@ class Container:
         self.model_features = ModelFeatureExtractor(settings, self.database.unit_of_work)
         self.domain_shift = DomainShiftService(settings, self.database.unit_of_work, self.model_features)
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
+        self.model_exports = ModelExportService(
+            settings, self.database.unit_of_work, self.artifacts
+        )
 
     def close(self) -> None:
+        self.model_exports.close()
         self.domain_shift.close()
         self.database.engine.dispose()
         self.lease.close()

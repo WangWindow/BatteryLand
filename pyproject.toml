@@ -46,6 +46,12 @@ training = [
     "tqdm>=4.67,<5",
     "wandb>=0.21,<1",
 ]
+deploy = [
+    "ml-dtypes>=0.5,<1",
+    "onnx>=1.18,<2",
+    "onnxruntime>=1.20,<2",
+    "onnxscript>=0.5,<1",
+]
 
 [tool.uv]
 default-groups = ["dev"]

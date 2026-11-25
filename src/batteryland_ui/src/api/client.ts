@@ -215,7 +215,14 @@ export const api = {
 
 export async function download(path: string, name: string): Promise<void> {
   const response = await fetch(`${root}${path}`)
-  if (!response.ok) throw new Error(`下载失败（${response.status}）`)
+  if (!response.ok) {
+    let message = `下载失败（${response.status}）`
+    if ((response.headers.get("content-type") ?? "").includes("application/json")) {
+      const body = (await response.json().catch(() => null)) as { message?: unknown } | null
+      if (body && typeof body.message === "string") message = body.message
+    }
+    throw new Error(message)
+  }
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement("a")

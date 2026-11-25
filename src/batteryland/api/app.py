@@ -23,6 +23,7 @@ from batteryland.datasets.selection_routes import router as selections_router
 from batteryland.datasets.split_routes import router as splits_router
 from batteryland.domain_shift.routes import router as domain_shift_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
+from batteryland.exports.routes import router as exports_router
 from batteryland.results.routes import router as results_router
 from batteryland.scheduler.routes import router as scheduler_router
 from batteryland.scheduler.service import LocalScheduler
@@ -127,6 +128,7 @@ def create_app(
     app.include_router(domain_shift_router)
     app.include_router(single_model_router)
     app.include_router(validated_experiments_router)
+    app.include_router(exports_router)
     app.include_router(training_router)
     app.mount("/data-layer", create_data_layer_app(configuration))
 
