@@ -12,7 +12,7 @@ import { partitions } from "../lib/format"
 type Part = "train" | "val" | "test"
 type SetChoice = {
   key: string
-  kind: "source" | "split" | "logical"
+  kind: "source" | "split"
   ref: string
   label: string
   version?: number
@@ -26,10 +26,6 @@ export default function DatasetAnalysisPage() {
   const splits = useQuery({
     queryKey: ["splits", "analysis"],
     queryFn: ({ signal }) => api.splits({ page_size: 100 }, signal),
-  })
-  const logicalDatasets = useQuery({
-    queryKey: ["logical-datasets"],
-    queryFn: ({ signal }) => api.logicalDatasets(1, signal),
   })
   const [kind, setKind] = useState<SetChoice["kind"]>("source")
   const [reference, setReference] = useState("")
@@ -45,13 +41,6 @@ export default function DatasetAnalysisPage() {
           label: `${item.name} · ${item.battery_count.toLocaleString()} 个电池`,
         })) ?? []
       )
-    if (kind === "logical")
-      return (
-        logicalDatasets.data?.items.map((item) => ({
-          value: item.id,
-          label: `${item.name} · ${item.member_count.toLocaleString()} 个电池${item.stale ? " · 来源已更新" : ""}`,
-        })) ?? []
-      )
     if (kind === "split")
       return (
         splits.data?.items.map((item) => ({
@@ -60,7 +49,7 @@ export default function DatasetAnalysisPage() {
         })) ?? []
       )
     return []
-  }, [kind, sources.data, splits.data, logicalDatasets.data])
+  }, [kind, sources.data, splits.data])
   const request = useMemo<Schema["DifferenceRequest"]>(
     () => ({
       analysis_kind: analysis,
@@ -70,9 +59,7 @@ export default function DatasetAnalysisPage() {
         partitions: choice.parts,
         ...(choice.kind === "source"
           ? { source_id: choice.ref }
-          : choice.kind === "logical"
-            ? { logical_dataset_id: choice.ref }
-            : { split: { id: choice.ref, version: choice.version ?? 1 } }),
+          : { split: { id: choice.ref, version: choice.version ?? 1 } }),
       })),
     }),
     [analysis, category, choices],
@@ -126,14 +113,11 @@ export default function DatasetAnalysisPage() {
     )
   }
 
-  const loading = sources.isPending || splits.isPending || logicalDatasets.isPending
+  const loading = sources.isPending || splits.isPending
   return (
     <>
-      <PageHeader
-        title="数据集比较"
-        description="比较已登记数据来源和已保存数据划分，可查看整体或训练、验证、测试分组的统计差异。"
-      />
-      <ErrorNotice error={sources.error ?? splits.error ?? logicalDatasets.error ?? compare.error} />
+      <PageHeader title="数据集比较" description="比较数据来源和已保存数据集的分组统计差异。" />
+      <ErrorNotice error={sources.error ?? splits.error ?? compare.error} />
       {loading ? (
         <Loading />
       ) : (
@@ -141,14 +125,12 @@ export default function DatasetAnalysisPage() {
           <section className="analysis-config">
             <div className="section-title">
               <h2>比较对象</h2>
-              <span className="subtle">添加需要比较的数据</span>
             </div>
             <fieldset className="choice-kind">
               <legend className="sr-only">数据对象类型</legend>
               {[
                 ["source", "数据来源"],
-                ["logical", "逻辑数据集"],
-                ["split", "数据划分"],
+                ["split", "数据集"],
               ].map(([value, name]) => (
                 <Button
                   key={value}
@@ -205,15 +187,9 @@ export default function DatasetAnalysisPage() {
                       />
                     </div>
                     <span className="subtle">
-                      {item.kind === "source"
-                        ? "完整数据来源"
-                        : item.kind === "logical"
-                          ? "完整逻辑数据集"
-                          : `数据集划分 v${item.version}`}
+                      {item.kind === "source" ? "完整数据来源" : `数据集 v${item.version}`}
                     </span>
-                    {item.kind === "source" || item.kind === "logical" ? (
-                      <span className="subtle">以完整集合参与统计。</span>
-                    ) : (
+                    {item.kind === "source" ? null : (
                       <div className="part-checkboxes">
                         {partitions.map((part) => (
                           <div className="part-checkbox" key={part}>
@@ -274,11 +250,10 @@ export default function DatasetAnalysisPage() {
           <section className="analysis-results">
             <div className="section-title">
               <h2>统计结果</h2>
-              {compare.data && <span className="subtle">统计由后端差异接口生成</span>}
             </div>
             {!compare.data ? (
               <Empty title="选择数据后开始比较">
-                <p>结果使用已保存的统计特征计算。</p>
+                <p>统计基于已保存的电池属性。</p>
               </Empty>
             ) : (
               <>

@@ -5,7 +5,7 @@ import { useRef, useState } from "react"
 import { api, download } from "../api/client"
 import type { Component } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
-import { Details, Empty, ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
 import { categories } from "../lib/format"
 
 const order = [
@@ -16,6 +16,7 @@ const order = [
   "schedulers",
   "loss",
   "metric",
+  "hook",
   "validate",
   "runtime",
   "others",
@@ -50,7 +51,7 @@ export default function ComponentsPage() {
     <>
       <PageHeader
         title="组件库"
-        description="按用途标签页浏览组件，点击条目查看详情与参数。"
+        description="按用途浏览组件，点击查看参数。"
         actions={
           <Button
             leadingVisual={PlusIcon}
@@ -93,10 +94,6 @@ export default function ComponentsPage() {
               role="tabpanel"
               aria-labelledby={`component-tab-${active}`}
             >
-              <div className="section-title">
-                <h2>{categories[active] ?? active}</h2>
-                <span className="subtle">{active}</span>
-              </div>
               <div className="component-grid">
                 {activeItems.map((item) => (
                   <button
@@ -208,17 +205,8 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
     <Modal title={item.type} onClose={onClose} wide>
       <div className="actions">
         <Label variant="accent">{categories[item.scope] ?? item.scope}</Label>
-        <Label>{item.origin}</Label>
+        <Label>{item.origin === "uploaded" ? "本地" : "内置"}</Label>
       </div>
-      <Details
-        values={{
-          类型: item.type,
-          注册域: item.scope,
-          模块: data.module,
-          文件: item.resource_ref,
-          提供方版本: item.provider_commit,
-        }}
-      />
       <h3>构造参数</h3>
       <ErrorNotice error={schema.error} />
       {schema.isPending && !item.schema ? (
@@ -296,7 +284,7 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
         </>
       )}
       <details>
-        <summary>组件登记数据</summary>
+        <summary>技术详情（JSON）</summary>
         <CodeEditor
           ariaLabel="组件登记数据 JSON 只读预览"
           height="420px"

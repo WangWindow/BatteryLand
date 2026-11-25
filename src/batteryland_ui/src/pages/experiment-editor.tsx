@@ -49,6 +49,7 @@ export default function ExperimentEditorPage() {
   const components = componentsQuery.data ?? []
   const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
   const yamlError = useMemo(() => {
+    if (!configText.trim()) return null
     try {
       const parsed = parse(configText)
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -92,7 +93,7 @@ export default function ExperimentEditorPage() {
 
   const validate = useMutation({
     mutationFn: () => {
-      if (!splitId || !splitDetail.data) throw new Error("请先选择一个已保存的数据划分")
+      if (!splitId || !splitDetail.data) throw new Error("请先选择一个已保存的数据集")
       return api.validate(configText, splitId, splitDetail.data.version)
     },
     onSuccess: setValidation,
@@ -203,9 +204,9 @@ export default function ExperimentEditorPage() {
               />
             </FormControl>
             <FormControl required>
-              <FormControl.Label>数据划分</FormControl.Label>
+              <FormControl.Label>数据集</FormControl.Label>
               <Select value={splitId} onChange={(event) => changeSplit(event.target.value)}>
-                <Select.Option value="">选择已保存的数据划分</Select.Option>
+                <Select.Option value="">选择已保存的数据集</Select.Option>
                 {runnableSplits.map((item) => (
                   <Select.Option key={item.id} value={item.id}>
                     {item.name} · v{item.version} ·{" "}
@@ -296,7 +297,7 @@ export default function ExperimentEditorPage() {
             />
           ) : (
             <div className="empty">
-              <p>选择数据划分后加载属性编辑器。</p>
+              <p>选择数据集后加载属性编辑器。</p>
             </div>
           )}
           {yamlError && <ErrorNotice error={yamlError} />}
@@ -311,7 +312,7 @@ export default function ExperimentEditorPage() {
                 </strong>
               </div>
               <div className="validation-facts">
-                <span>DeepPlatform 组件和数据划分校验通过</span>
+                <span>DeepPlatform 组件和数据集校验通过</span>
                 {validation.limitations.length > 0 && (
                   <ul>
                     {validation.limitations.map((item) => (
@@ -321,9 +322,9 @@ export default function ExperimentEditorPage() {
                 )}
               </div>
               <details>
-                <summary>查看校验后的数据划分 JSON</summary>
+                <summary>查看校验后的数据集 JSON</summary>
                 <CodeEditor
-                  ariaLabel="校验后的数据划分 JSON 只读预览"
+                  ariaLabel="校验后的数据集 JSON 只读预览"
                   height="360px"
                   language="json"
                   readOnly

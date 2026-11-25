@@ -1,5 +1,6 @@
 import {
   ArrowLeftIcon,
+  ChevronRightIcon,
   FileDirectoryIcon,
   ListUnorderedIcon,
   PlusIcon,
@@ -267,7 +268,7 @@ export function BatteryExplorer({
             : scanQuery.data.state === "failed"
               ? `目录更新失败：${scanQuery.data.error ?? "未知错误"}。继续使用上次完成的索引。`
               : scanQuery.data.completed_at
-                ? `目录已索引 ${scanQuery.data.file_count.toLocaleString()} 个文件 · 更新于 ${date(scanQuery.data.completed_at)}`
+                ? `目录索引已就绪 · 更新于 ${date(scanQuery.data.completed_at)}`
                 : "等待后台首次扫描固定数据目录。"}
         </div>
       )}
@@ -457,7 +458,7 @@ export function BatteryExplorer({
                   value={folderSearch}
                   onChange={(event) => setFolderSearch(event.target.value)}
                 />
-                <span className="subtle">打开文件夹浏览内部电池；勾选可将整个文件夹放入选择篮。</span>
+                <span className="subtle">打开文件夹浏览电池；勾选可整目录选择。</span>
               </div>
               {filteredSources.length === 0 ? (
                 <Empty title={sources.length ? "没有匹配的数据集文件夹" : "等待数据目录首次扫描"}>
@@ -503,9 +504,7 @@ export function BatteryExplorer({
                               : `已选 ${selected.battery_ids?.length ?? 0} 项`}
                           </span>
                         )}
-                        <Button size="small" onClick={() => setOpenSourceId(source.id)}>
-                          打开
-                        </Button>
+                        <ChevronRightIcon className="dataset-folder-chevron" aria-hidden="true" />
                       </div>
                     )
                   })}

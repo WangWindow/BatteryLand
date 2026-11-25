@@ -277,8 +277,8 @@ test("creates a split, validates a config, saves and submits an experiment", asy
       return success({
         valid: true,
         config: {},
-        split: { dataset: "实验数据划分", train: [], val: [], test: [] },
-        split_text: JSON.stringify({ dataset: "实验数据划分", train: [], val: [], test: [] }),
+        split: { dataset: "实验数据集", train: [], val: [], test: [] },
+        split_text: JSON.stringify({ dataset: "实验数据集", train: [], val: [], test: [] }),
         split_id: splitId,
         split_version: 1,
         receipt: { execution_supported: true, signature: "fixture" },
@@ -356,7 +356,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect(page.getByText("电池实验与数据管理", { exact: true })).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "电池与数据集" })).toBeVisible()
-  await page.getByRole("button", { name: "打开", exact: true }).click()
+  await page.locator(".dataset-folder-open").first().click()
   const firstFile = page.getByRole("button", { name: "选择 B1.pkl" })
   const secondFile = page.getByRole("button", { name: "选择 B2.pkl" })
   const firstBox = await firstFile.boundingBox()
@@ -379,9 +379,9 @@ test("creates a split, validates a config, saves and submits an experiment", asy
 
   await expect(page.getByRole("heading", { name: "新建数据集" })).toBeVisible()
   await page.getByRole("button", { name: "预览划分" }).click()
-  await expect(page.getByRole("textbox", { name: "划分名称" })).toHaveValue("实验数据划分")
+  await expect(page.getByRole("textbox", { name: "数据集名称" })).toHaveValue("实验数据集")
   await page.getByRole("button", { name: "保存数据集" }).click()
-  await expect(page.getByRole("heading", { name: "实验数据划分" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "实验数据集" })).toBeVisible()
   await page.getByRole("button", { name: "查看电池成员" }).click()
   await expect(page.getByRole("button", { name: /训练集/ })).toHaveAttribute("aria-pressed", "true")
   const missingMember = page.getByRole("row").filter({ hasText: "B2.pkl" })
@@ -397,7 +397,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect(page.getByText("配置已通过校验")).toBeVisible()
   await page.getByRole("button", { name: "保存实验" }).click()
-  await expect(page.getByRole("heading", { name: "实验数据划分 实验" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "实验数据集 实验" })).toBeVisible()
   await page.getByRole("button", { name: "提交训练" }).click()
   await expect(page.getByText("排队中")).toBeVisible()
 
@@ -430,10 +430,10 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "导入数据集", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Imported baseline" })).toBeVisible()
   await page.getByRole("button", { name: "编辑数据集", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "编辑数据集划分" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "编辑数据集" })).toBeVisible()
   await page.getByRole("button", { name: "预览划分" }).click()
   await page.getByRole("button", { name: "保存新版本" }).click()
-  await expect(page.getByText("v2", { exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "v2", exact: true })).toBeVisible()
   await page.goto(`/splits?open=${problematicSplitId}`)
   await expect(page.getByRole("heading", { name: "Incomplete built-in dataset" })).toBeVisible()
   await page.getByRole("button", { name: "查看电池成员" }).click()

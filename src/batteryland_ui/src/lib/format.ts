@@ -8,6 +8,7 @@ export const categories: Record<string, string> = {
   schedulers: "学习率调度",
   loss: "损失函数",
   metric: "评估指标",
+  hook: "钩子",
   runtime: "运行环境",
   others: "扩展组件",
   validate: "验证器",

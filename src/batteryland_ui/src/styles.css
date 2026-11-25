@@ -463,7 +463,7 @@ tbody tr:hover {
 }
 .dataset-folder-row {
   display: grid;
-  grid-template-columns: 22px 22px minmax(0, 1fr) auto auto;
+  grid-template-columns: 22px 22px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   min-height: 60px;
@@ -495,6 +495,9 @@ tbody tr:hover {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dataset-folder-chevron {
+  color: var(--fgColor-muted);
 }
 .dataset-folder-meta,
 .dataset-folder-selected {
@@ -973,29 +976,9 @@ input[type="range"] {
   border-bottom-color: var(--fgColor-accent, #fd8c73);
   font-weight: 600;
 }
-.split-list {
-  display: flex;
-  flex-direction: column;
-}
-.split-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 17px 0;
-  border-bottom: 1px solid var(--borderColor-default);
-}
-.split-info {
-  min-width: 0;
-  flex: 1;
-}
-.split-info > .subtle {
-  font-size: 12px;
-  margin-top: 3px;
-}
-.split-row .ratio-bar {
-  width: 140px;
-  height: 6px;
-  margin: 0;
+.split-counts {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .split-readiness-notice p {
   margin: 2px 0 4px;
@@ -1541,12 +1524,6 @@ input[type="range"] {
     border-right: 0;
     border-bottom: 1px solid var(--borderColor-default);
   }
-  .split-row {
-    flex-wrap: wrap;
-  }
-  .split-row .split-info {
-    flex-basis: 100%;
-  }
   .member-inspector-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -1646,7 +1623,6 @@ body {
   color: var(--fgColor-muted, #59636e);
 }
 .selection-toolbar,
-.split-row,
 .detail-section,
 .dashboard-section {
   border-color: var(--borderColor-default, #d8dee4);

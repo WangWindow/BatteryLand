@@ -25,7 +25,7 @@ export default function SchedulerPage() {
     <>
       <PageHeader
         title="任务与资源"
-        description="查看本机调度状态、待运行任务，以及最近一次采样的 CPU、内存和 GPU 信息。"
+        description="查看调度状态、任务队列和最近一次资源采样。"
         actions={
           <Button
             leadingVisual={SyncIcon}
@@ -111,10 +111,9 @@ export default function SchedulerPage() {
                       {resources.gpus?.length ? (
                         <div className="gpu-list">
                           {resources.gpus.map((gpu) => (
-                            <div className="gpu-row" key={gpu.uuid}>
+                            <div className="gpu-row" key={gpu.uuid} title={gpu.uuid}>
                               <div>
                                 <strong>GPU {gpu.cuda_index}</strong>
-                                <span className="subtle">{gpu.uuid}</span>
                               </div>
                               <span>
                                 利用率 {gpu.utilization_percent == null ? "—" : `${gpu.utilization_percent}%`}
@@ -143,28 +142,24 @@ export default function SchedulerPage() {
               <Empty title="还没有节点资源记录" />
             )}
           </section>
-          <section className="dashboard-section">
-            <div className="section-title">
-              <h2>正在运行</h2>
-              <span className="subtle">{queue.data?.active.length ?? 0}</span>
-            </div>
-            {queue.data?.active.length ? (
+          {queue.data?.active.length ? (
+            <section className="dashboard-section">
+              <div className="section-title">
+                <h2>正在运行</h2>
+                <span className="subtle">{queue.data.active.length}</span>
+              </div>
               <QueueTable rows={queue.data.active} />
-            ) : (
-              <p className="subtle">当前没有运行中的训练任务。</p>
-            )}
-          </section>
-          <section className="dashboard-section">
-            <div className="section-title">
-              <h2>等待调度</h2>
-              <span className="subtle">{queue.data?.waiting.length ?? 0}</span>
-            </div>
-            {queue.data?.waiting.length ? (
+            </section>
+          ) : null}
+          {queue.data?.waiting.length ? (
+            <section className="dashboard-section">
+              <div className="section-title">
+                <h2>等待调度</h2>
+                <span className="subtle">{queue.data.waiting.length}</span>
+              </div>
               <QueueTable rows={queue.data.waiting} />
-            ) : (
-              <p className="subtle">队列为空。</p>
-            )}
-          </section>
+            </section>
+          ) : null}
         </>
       )}
     </>

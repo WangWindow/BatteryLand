@@ -424,9 +424,9 @@ export default function ExperimentDetailPage() {
                 />
               </section>
               <section className="detail-section">
-                <h2>数据划分清单</h2>
+                <h2>数据集成员</h2>
                 <CodeEditor
-                  ariaLabel="数据划分 JSON 只读预览"
+                  ariaLabel="数据集成员 JSON 只读预览"
                   height="360px"
                   language="json"
                   readOnly

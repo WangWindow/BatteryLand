@@ -134,6 +134,7 @@ export default function SingleModelPage() {
 
   const loading =
     experiments.isPending || (Boolean(experimentId) && (experiment.isPending || result.isPending))
+  const noExperiments = !experiments.isPending && !experiments.data?.items.length
   const requestError = experiments.error ?? experiment.error ?? result.error
 
   function resetRows() {
@@ -143,53 +144,52 @@ export default function SingleModelPage() {
 
   return (
     <div className="sp-page">
-      <PageHeader
-        title="单模型预测"
-        description="选择一个已完成实验，分析该模型在测试集上的寿命预测、误差指标和真实 SOH 退化曲线。"
-      />
+      <PageHeader title="单模型预测" description="选择已完成实验，查看测试集预测、误差指标和 SOH 曲线。" />
       <ErrorNotice error={requestError} />
 
-      <section className="sp-panel sp-experiment-panel" aria-labelledby="sp-experiment-title">
-        <div className="sp-heading">
-          <div>
-            <h2 id="sp-experiment-title">选择已完成实验</h2>
-          </div>
-          <Button as={Link} to="/experiments" leadingVisual={LinkExternalIcon}>
-            前往实验模块
-          </Button>
-        </div>
-        <div className="sp-filters sp-experiment-controls">
-          <FormControl className="sp-experiment-select">
-            <FormControl.Label>已完成实验</FormControl.Label>
-            <Select
-              aria-label="已完成实验"
-              value={experimentId}
-              disabled={experiments.isPending || !experiments.data?.items.length}
-              onChange={(event) => {
-                setExperimentId(event.target.value)
-                resetRows()
-              }}
-            >
-              {!experiments.data?.items.length && <Select.Option value="">暂无可用实验</Select.Option>}
-              {experiments.data?.items.map((item) => (
-                <Select.Option key={item.id} value={item.id}>
-                  {item.name} · {formatTime(item.created_at)}
-                </Select.Option>
-              ))}
-            </Select>
-          </FormControl>
-          {selected && <StateTag state={selected.state} />}
-          {experimentId && (
-            <Button as={Link} to={`/experiments/${experimentId}`} leadingVisual={LinkExternalIcon}>
-              查看实验详情
+      {!noExperiments && (
+        <section className="sp-panel sp-experiment-panel" aria-labelledby="sp-experiment-title">
+          <div className="sp-heading">
+            <div>
+              <h2 id="sp-experiment-title">选择已完成实验</h2>
+            </div>
+            <Button as={Link} to="/experiments" leadingVisual={LinkExternalIcon}>
+              前往实验模块
             </Button>
-          )}
-        </div>
-      </section>
+          </div>
+          <div className="sp-filters sp-experiment-controls">
+            <FormControl className="sp-experiment-select">
+              <FormControl.Label>已完成实验</FormControl.Label>
+              <Select
+                aria-label="已完成实验"
+                value={experimentId}
+                disabled={experiments.isPending || !experiments.data?.items.length}
+                onChange={(event) => {
+                  setExperimentId(event.target.value)
+                  resetRows()
+                }}
+              >
+                {!experiments.data?.items.length && <Select.Option value="">暂无可用实验</Select.Option>}
+                {experiments.data?.items.map((item) => (
+                  <Select.Option key={item.id} value={item.id}>
+                    {item.name} · {formatTime(item.created_at)}
+                  </Select.Option>
+                ))}
+              </Select>
+            </FormControl>
+            {selected && <StateTag state={selected.state} />}
+            {experimentId && (
+              <Button as={Link} to={`/experiments/${experimentId}`} leadingVisual={LinkExternalIcon}>
+                查看实验详情
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
 
       {loading ? (
         <Loading label="正在加载实验预测结果" />
-      ) : !experiments.data?.items.length ? (
+      ) : noExperiments ? (
         <section className="sp-panel">
           <Empty title="暂无已完成实验">
             <p>请先到“实验”模块新建实验、校验并提交训练；训练完成后会自动出现在这里。</p>

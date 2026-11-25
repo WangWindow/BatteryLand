@@ -57,7 +57,7 @@ export default function ExperimentsPage() {
     <>
       <PageHeader
         title="实验"
-        description="管理已保存配置和训练任务。每次提交都会创建一次新的训练运行。"
+        description="管理配置、训练任务和运行状态。"
         actions={
           <Button as={Link} to="/experiments/new" leadingVisual={PlusIcon} variant="primary">
             新建实验
@@ -96,7 +96,7 @@ export default function ExperimentsPage() {
         <Loading />
       ) : !query.data?.items.length ? (
         <Empty title="没有匹配的实验">
-          <p>创建实验时可选择数据划分，导入或可视化编辑配置，再由后端校验。</p>
+          <p>选择数据集，编辑配置并提交训练。</p>
           <Button as={Link} to="/experiments/new" variant="primary">
             新建实验
           </Button>

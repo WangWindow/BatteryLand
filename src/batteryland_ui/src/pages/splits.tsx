@@ -62,6 +62,7 @@ export function SplitWorkspace() {
     queryFn: ({ signal }) => api.splits({ page, page_size: 30, q: search }, signal),
     placeholderData: keepPreviousData,
   })
+  const hasCustomDatasets = query.data?.items.some((item) => item.origin !== "builtin") ?? false
   if (params.has("create"))
     return (
       <SplitWizard
@@ -79,12 +80,6 @@ export function SplitWorkspace() {
     )
   return (
     <>
-      <div className="section-title">
-        <div>
-          <h2>数据集</h2>
-          <p className="subtle">每个数据集保存电池成员、训练/验证/测试分组和版本历史。</p>
-        </div>
-      </div>
       <div className="toolbar">
         <TextInput
           aria-label="搜索数据集"
@@ -117,37 +112,42 @@ export function SplitWorkspace() {
           </Button>
         </Empty>
       ) : (
-        <div className="split-list">
-          {query.data.items.map((split) => (
-            <div className="split-row" key={split.id}>
-              <div className="split-info">
-                <button
-                  className="text-link"
-                  type="button"
-                  onClick={() => setParams({ view: "datasets", open: split.id })}
-                >
-                  {split.name}
-                </button>
-                <div className="subtle">
-                  v{split.version} · {date(split.created_at)} ·{" "}
-                  {Object.values(split.counts)
-                    .reduce((a, b) => a + b, 0)
-                    .toLocaleString()}{" "}
-                  个电池
-                  {split.origin === "builtin" && " · 内置"}
-                  {!split.execution_ready && " · 尚不可训练"}
-                </div>
-              </div>
-              <span className="subtle">
-                {split.counts.train} / {split.counts.val} / {split.counts.test}
-              </span>
-              <Button size="small" onClick={() => setParams({ view: "datasets", open: split.id })}>
-                详情
-              </Button>
-            </div>
-          ))}
+        <>
+          <div className="table-wrap">
+            <table className="split-table">
+              <thead>
+                <tr>
+                  <th>数据集</th>
+                  <th>版本</th>
+                  <th title="训练 / 验证 / 测试">训练 / 验证 / 测试</th>
+                  {hasCustomDatasets && <th>类型</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {query.data.items.map((split) => (
+                  <tr key={split.id}>
+                    <td>
+                      <button
+                        className="text-link"
+                        type="button"
+                        onClick={() => setParams({ view: "datasets", open: split.id })}
+                      >
+                        {split.name}
+                      </button>
+                      {!split.execution_ready && <span className="subtle"> · 未就绪</span>}
+                    </td>
+                    <td>v{split.version}</td>
+                    <td className="split-counts">
+                      {split.counts.train} / {split.counts.val} / {split.counts.test}
+                    </td>
+                    {hasCustomDatasets && <td>{split.origin === "builtin" ? "内置" : "自建"}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
-        </div>
+        </>
       )}
       {params.get("open") && (
         <SplitDetails id={params.get("open") ?? ""} close={() => setParams({ view: "datasets" })} />
@@ -205,7 +205,7 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
             disabled={split.data?.read_only}
             loading={remove.isPending}
             onClick={() => {
-              if (window.confirm("删除此数据划分？已被实验引用的版本将由后端保护。")) remove.mutate()
+              if (window.confirm("删除此数据集？已被实验引用的版本将由后端保护。")) remove.mutate()
             }}
           >
             删除
@@ -248,10 +248,7 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
                       ? "导入的数据集"
                       : "自建数据集",
                 来源: split.data.sources
-                  .map(
-                    (source) =>
-                      sources.data?.items.find((item) => item.id === source.source_id)?.name ?? "数据来源",
-                  )
+                  .map((source) => sources.data?.items.find((item) => item.id === source.id)?.name ?? "—")
                   .join(" + "),
                 创建时间: date(split.data.created_at),
                 训练集: split.data.counts.train,
@@ -764,7 +761,7 @@ function SplitWizard({
               : item,
           )
       const body: SplitWrite = {
-        name: name.trim() || "新数据划分",
+        name: name.trim() || "新数据集",
         source_selections: logicalDatasetId ? [] : sourceSelections,
         ...(logicalDatasetId ? { logical_dataset_id: logicalDatasetId } : {}),
         method,
@@ -783,7 +780,7 @@ function SplitWizard({
     },
     onSuccess: (result) => {
       setPreview(result)
-      if (!name.trim()) setName("实验数据划分")
+      if (!name.trim()) setName("实验数据集")
       setStep(2)
     },
   })
@@ -818,7 +815,7 @@ function SplitWizard({
   return (
     <>
       <PageHeader
-        title={editSplitId ? "编辑数据集划分" : "新建数据集"}
+        title={editSplitId ? "编辑数据集" : "新建数据集"}
         description={
           editSplitId
             ? "调整已有数据集的分组并保存为新版本。"
@@ -1080,7 +1077,7 @@ function SplitWizard({
       {step === 2 && preview && (
         <div className="editor-narrow form-stack">
           <FormControl required>
-            <FormControl.Label>划分名称</FormControl.Label>
+            <FormControl.Label>数据集名称</FormControl.Label>
             <TextInput block maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
           </FormControl>
           <div className="stat-strip">

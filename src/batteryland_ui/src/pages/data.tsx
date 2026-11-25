@@ -42,7 +42,7 @@ export default function DataPage() {
     <>
       <PageHeader
         title="电池与数据集"
-        description="浏览物理数据源中的电池文件，并创建带训练、验证和测试分组的版本化数据集。"
+        description="浏览电池文件，创建带训练、验证、测试分组的版本化数据集。"
       />
       <div className="data-view-toolbar">
         <SegmentedControl

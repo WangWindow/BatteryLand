@@ -204,7 +204,7 @@ export default function MultiModelPage() {
     <div className="mm-page">
       <PageHeader
         title="多模型结果对比"
-        description="选择2～4个使用相同数据划分的已完成实验，在共同测试电池上公平比较寿命预测结果。"
+        description="选择2～4个使用相同数据集的已完成实验，比较共同测试电池上的预测结果。"
       />
       <ErrorNotice error={requestError} />
 
@@ -212,7 +212,7 @@ export default function MultiModelPage() {
         <div className="mm-heading">
           <div>
             <h2 id="mm-select-title">选择可比实验</h2>
-            <p>第一个实验作为基准；数据集、任务或数据划分不同的实验不能同时选择。</p>
+            <p>第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。</p>
           </div>
           <Button as={Link} to="/experiments" leadingVisual={LinkExternalIcon}>
             前往实验模块
@@ -234,7 +234,7 @@ export default function MultiModelPage() {
                 <label
                   className={`mm-experiment-choice${selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}`}
                   key={item.summary.id}
-                  title={incompatible ? "与基准实验的数据集、任务或数据划分不一致" : undefined}
+                  title={incompatible ? "与基准实验的数据集、任务或训练配置不一致" : undefined}
                 >
                   <input
                     type="checkbox"
@@ -260,15 +260,19 @@ export default function MultiModelPage() {
             })}
           </div>
         )}
-        <p className="mm-selection-note">已选择 {selectedIds.length} / 4 个实验。</p>
+        {candidates.length > 0 && (
+          <p className="mm-selection-note">已选择 {selectedIds.length} / 4 个实验。</p>
+        )}
       </section>
 
       {selectedIds.length < 2 ? (
-        <section className="mm-panel">
-          <Empty title="请选择至少两个可比实验">
-            <p>系统默认尝试选择最近的一组可比实验，也可以手动调整。</p>
-          </Empty>
-        </section>
+        candidates.length === 0 ? null : (
+          <section className="mm-panel">
+            <Empty title="请选择至少两个可比实验">
+              <p>系统默认尝试选择最近的一组可比实验，也可以手动调整。</p>
+            </Empty>
+          </section>
+        )
       ) : resultsPending ? (
         <Loading label="正在读取多个实验的预测结果" />
       ) : missingResults ? (
@@ -338,7 +342,7 @@ export default function MultiModelPage() {
                     ))}
                   </tr>
                   <tr>
-                    <th>数据划分</th>
+                    <th>数据集</th>
                     {selectedCandidates.map((item) => (
                       <td key={item.summary.id}>v{item.detail?.split_version ?? "—"}</td>
                     ))}
