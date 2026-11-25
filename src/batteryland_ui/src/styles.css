@@ -817,25 +817,11 @@ tbody tr:hover {
   font-size: 22px;
   margin-top: 3px;
 }
-.category-jumps {
-  display: flex;
+.component-tabs {
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 0 18px;
-  border-bottom: 1px solid var(--borderColor-default);
-}
-.category-jumps a {
-  padding: 5px 9px;
-  border-radius: 5px;
-  color: var(--fgColor-default);
-  font-size: 13px;
-}
-.category-jumps a:hover {
-  background: var(--bgColor-muted);
-  text-decoration: none;
+  row-gap: 0;
 }
 .component-category {
-  scroll-margin-top: 18px;
   margin: 24px 0 32px;
 }
 .component-grid {

@@ -28,6 +28,7 @@ export default function ComponentsPage() {
     staleTime: 300_000,
   })
   const [selected, setSelected] = useState<Component | null>(null)
+  const [activeScope, setActiveScope] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadScope, setUploadScope] = useState("")
   const [uploadFile, setUploadFile] = useState<File | null>(null)
@@ -37,6 +38,10 @@ export default function ComponentsPage() {
       bi = order.indexOf(b)
     return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b)
   })
+  const active = activeScope && scopes.includes(activeScope) ? activeScope : (scopes[0] ?? "")
+  const activeItems = components
+    .filter((item) => item.scope === active)
+    .sort((a, b) => a.type.localeCompare(b.type))
   const mutate = useMutation({
     mutationFn: ({ scope, file }: { scope: string; file: File }) => api.uploadComponent(scope, file),
     onSuccess: () => client.invalidateQueries({ queryKey: ["components"] }),
@@ -45,7 +50,7 @@ export default function ComponentsPage() {
     <>
       <PageHeader
         title="组件库"
-        description="按照用途分区浏览组件，点击条目查看详情与参数。"
+        description="按用途标签页浏览组件，点击条目查看详情与参数。"
         actions={
           <Button
             leadingVisual={PlusIcon}
@@ -65,39 +70,49 @@ export default function ComponentsPage() {
         <Empty title="暂无可用组件" />
       ) : (
         <>
-          <nav className="category-jumps" aria-label="组件分类">
+          <div className="dataset-tabs component-tabs" role="tablist" aria-label="组件分类">
             {scopes.map((scope) => (
-              <a key={scope} href={`#component-${scope}`}>
+              <button
+                key={scope}
+                type="button"
+                role="tab"
+                id={`component-tab-${scope}`}
+                aria-selected={scope === active}
+                aria-controls={`component-panel-${scope}`}
+                onClick={() => setActiveScope(scope)}
+              >
                 {categories[scope] ?? scope}
                 <CounterLabel>{components.filter((item) => item.scope === scope).length}</CounterLabel>
-              </a>
+              </button>
             ))}
-          </nav>
-          {scopes.map((scope) => (
-            <section className="component-category" id={`component-${scope}`} key={scope}>
+          </div>
+          {active && (
+            <section
+              className="component-category"
+              id={`component-panel-${active}`}
+              role="tabpanel"
+              aria-labelledby={`component-tab-${active}`}
+            >
               <div className="section-title">
-                <h2>{categories[scope] ?? scope}</h2>
-                <span className="subtle">{scope}</span>
+                <h2>{categories[active] ?? active}</h2>
+                <span className="subtle">{active}</span>
               </div>
               <div className="component-grid">
-                {components
-                  .filter((item) => item.scope === scope)
-                  .sort((a, b) => a.type.localeCompare(b.type))
-                  .map((item) => (
-                    <button
-                      type="button"
-                      className="component-item"
-                      key={item.id}
-                      onClick={() => setSelected(item)}
-                    >
-                      <FileCodeIcon />
-                      <span>{item.type}</span>
-                      {item.origin === "uploaded" && <Label size="small">本地</Label>}
-                    </button>
-                  ))}
+                {activeItems.map((item) => (
+                  <button
+                    type="button"
+                    className="component-item"
+                    key={item.id}
+                    onClick={() => setSelected(item)}
+                  >
+                    <FileCodeIcon />
+                    <span>{item.type}</span>
+                    {item.origin === "uploaded" && <Label size="small">本地</Label>}
+                  </button>
+                ))}
               </div>
             </section>
-          ))}
+          )}
         </>
       )}
       {selected && <ComponentDetails item={selected} onClose={() => setSelected(null)} />}

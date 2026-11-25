@@ -443,4 +443,12 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   const splitActions = page.locator(".split-actions")
   await expect(splitActions.getByRole("button", { name: "导入 JSON" })).toBeVisible()
   await expect(splitActions.getByRole("button", { name: "新建数据集" })).toBeVisible()
+
+  await page.goto("/components")
+  await expect(page.getByRole("tab")).toHaveCount(9)
+  await expect(page.getByRole("tabpanel")).toHaveCount(1)
+  await expect(page.locator(".component-item")).toHaveCount(1)
+  await page.getByRole("tab", { name: /评估指标/ }).click()
+  await expect(page.locator(".component-item")).toHaveCount(2)
+  await expect(page.getByRole("tab", { name: /评估指标/ })).toHaveAttribute("aria-selected", "true")
 })
