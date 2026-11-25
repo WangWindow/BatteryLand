@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
-from batteryland.db.models import Base, BatteryRow, DataSourceRow
+from batteryland.db.models import Base, BatteryRow, DataSourceRow, SplitRow, SplitSourceRow
 
 
 def page_of[T: Base](
@@ -34,6 +34,7 @@ def source_value(row: DataSourceRow) -> Record:
         "revision": row.revision,
         "battery_count": 0,
         "available_battery_count": 0,
+        "dataset_count": 0,
         "availability": row.availability,
         "created_at": row.created_at,
     }
@@ -80,6 +81,12 @@ class SqlResourceRepository:
             select(func.count())
             .select_from(BatteryRow)
             .where(BatteryRow.source_id == identity, BatteryRow.availability == "available")
+        )
+        result["dataset_count"] = self.session.scalar(
+            select(func.count(func.distinct(SplitRow.id)))
+            .select_from(SplitSourceRow)
+            .join(SplitRow, SplitRow.head_document_id == SplitSourceRow.document_id)
+            .where(SplitSourceRow.source_id == identity)
         )
         return result
 
@@ -193,12 +200,23 @@ class SqlResourceRepository:
                 .group_by(BatteryRow.source_id)
             )
         }
+        dataset_counts = {
+            identity: count
+            for identity, count in self.session.execute(
+                select(SplitSourceRow.source_id, func.count(func.distinct(SplitRow.id)))
+                .select_from(SplitSourceRow)
+                .join(SplitRow, SplitRow.head_document_id == SplitSourceRow.document_id)
+                .where(SplitSourceRow.source_id.in_([row.id for row in rows]))
+                .group_by(SplitSourceRow.source_id)
+            )
+        }
         return {
             "items": [
                 source_value(row)
                 | {
                     "battery_count": counts.get(row.id, 0),
                     "available_battery_count": available_counts.get(row.id, 0),
+                    "dataset_count": dataset_counts.get(row.id, 0),
                 }
                 for row in rows
             ],

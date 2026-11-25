@@ -445,6 +445,7 @@ class SplitService:
                     counts,
                     resolution,
                     execution_ready=ready,
+                    logical_dataset_id=payload.get("logical_dataset_id"),
                 )
                 unit.splits.add_members(document.id, {name: payload[name] for name in PARTITIONS})
                 unit.splits.add_statistics(document.id, statistics)
@@ -494,6 +495,7 @@ class SplitService:
                     counts,
                     resolution,
                     ready,
+                    logical_dataset_id=payload.get("logical_dataset_id"),
                 )
                 unit.splits.add_members(document.id, {name: payload[name] for name in PARTITIONS})
                 unit.splits.add_statistics(document.id, statistics)
@@ -525,11 +527,20 @@ class SplitService:
         return self._view(header, document.version, payload, statistics)
 
     def list(
-        self, source_ids: Sequence[str] | None, q: str | None, page: int, page_size: int
+        self,
+        source_ids: Sequence[str] | None,
+        logical_dataset_id: str | None,
+        q: str | None,
+        page: int,
+        page_size: int,
     ) -> Record:
         with self.units() as unit:
             result = unit.splits.list_splits(
-                list(source_ids) if source_ids is not None else None, q, page, page_size
+                list(source_ids) if source_ids is not None else None,
+                logical_dataset_id,
+                q,
+                page,
+                page_size,
             )
         for item in result["items"]:
             item.pop("head_document_id")

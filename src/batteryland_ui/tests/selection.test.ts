@@ -10,6 +10,7 @@ const source: DataSource = {
   revision: 3,
   battery_count: 4,
   available_battery_count: 4,
+  dataset_count: 1,
   availability: "available",
   created_at: "2026-10-25T00:00:00Z",
 }

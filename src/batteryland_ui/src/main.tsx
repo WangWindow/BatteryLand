@@ -25,9 +25,10 @@ const router = createBrowserRouter([
         path: "analysis/multi-model",
         lazy: async () => ({ Component: (await import("./pages/multi-model")).default }),
       },
-      { index: true, element: <Navigate to="/batteries" replace /> },
-      { path: "batteries", lazy: async () => ({ Component: (await import("./pages/batteries")).default }) },
-      { path: "splits", lazy: async () => ({ Component: (await import("./pages/splits")).default }) },
+      { index: true, element: <Navigate to="/data" replace /> },
+      { path: "data", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
+      { path: "batteries", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
+      { path: "splits", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "components", lazy: async () => ({ Component: (await import("./pages/components")).default }) },
       {
         path: "experiments",

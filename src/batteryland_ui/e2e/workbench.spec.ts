@@ -341,7 +341,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     })
   })
 
-  await page.goto("/batteries")
+  await page.goto("/data")
   const themeRoot = page.locator('[data-component="ThemeProvider"]')
   await page.setViewportSize({ width: 700, height: 900 })
   await page.getByRole("button", { name: "设置" }).click()
@@ -355,7 +355,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await expect(themeRoot).toHaveAttribute("data-color-mode", "light")
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect(page.getByText("电池实验与数据管理", { exact: true })).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "电池目录" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "电池与数据集" })).toBeVisible()
   await page.getByRole("button", { name: "打开", exact: true }).click()
   const firstFile = page.getByRole("button", { name: "选择 B1.pkl" })
   const secondFile = page.getByRole("button", { name: "选择 B2.pkl" })
@@ -375,11 +375,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     await checkbox.check()
     await expect(checkbox).toBeChecked()
   }
-  await page.getByRole("button", { name: "保存为逻辑数据集", exact: true }).click()
-  await page.getByRole("textbox", { name: "逻辑数据集名称" }).fill("Selected CALCE cells")
-  await page.getByRole("button", { name: "保存到数据库" }).click()
-  await page.getByRole("button", { name: "Selected CALCE cells", exact: true }).click()
-  await page.getByRole("button", { name: "创建数据划分" }).click()
+  await page.getByRole("button", { name: "创建数据集", exact: true }).click()
 
   await expect(page.getByRole("heading", { name: "新建数据集" })).toBeVisible()
   await page.getByRole("button", { name: "预览划分" }).click()
@@ -405,8 +401,9 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "提交训练" }).click()
   await expect(page.getByText("排队中")).toBeVisible()
 
-  expect(previewRequest.logical_dataset_id).toBe("44444444-4444-4444-8444-444444444444")
-  expect(previewRequest.source_selections).toEqual([])
+  expect(previewRequest.logical_dataset_id).toBeUndefined()
+  expect(previewRequest.source_selections).toHaveLength(1)
+  expect((previewRequest.source_selections as { battery_ids: string[] }[])[0].battery_ids).toHaveLength(5)
   expect(validationRequest.split_id).toBe(splitId)
   const configText = String(validationRequest.config_text)
   expect(configText).toContain("BatteryLandBatteryLifeDatasetFactory")

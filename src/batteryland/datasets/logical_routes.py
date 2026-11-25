@@ -10,25 +10,14 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.container import Container
 from batteryland.datasets.logical import LogicalDatasetService
 from batteryland.datasets.routes import Battery
+from batteryland.datasets.selection_routes import PreviewWrite, SourceSelection
 
 router = APIRouter(prefix="/api/v1/logical-datasets", tags=["logical-datasets"])
-
-
-class SourceSelection(RequestModel):
-    source_id: UUID
-    expected_revision: int = Field(ge=1)
-    include_all: bool = False
-    battery_ids: list[UUID] = Field(default_factory=list)
-    excluded_battery_ids: list[UUID] = Field(default_factory=list)
 
 
 class LogicalDatasetWrite(RequestModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
-    source_selections: list[SourceSelection] = Field(min_length=1)
-
-
-class PreviewWrite(RequestModel):
     source_selections: list[SourceSelection] = Field(min_length=1)
 
 

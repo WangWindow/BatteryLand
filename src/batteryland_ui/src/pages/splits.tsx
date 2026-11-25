@@ -2,23 +2,23 @@ import { DownloadIcon, PlusIcon } from "@primer/octicons-react"
 import { Button, Checkbox, FormControl, Select, TextInput } from "@primer/react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { api, download } from "../api/client"
 import type { Battery, Schema, Split, SplitWrite } from "../api/types"
 import { useSelection } from "../app/context"
 import { BatteryExplorer } from "../components/battery-explorer"
 import { Details, Empty, ErrorNotice, Loading, Modal, PageHeader, Pager } from "../components/common"
 import { date, partitions } from "../lib/format"
-import { countSelection, includes, type Selection } from "../lib/selection"
+import { countSelection, type Selection } from "../lib/selection"
 
 async function collectRows(selection: Selection): Promise<Battery[]> {
-  const ids = Object.keys(selection),
-    rows: Battery[] = []
+  const sourceSelections = Object.values(selection)
+  const rows: Battery[] = []
   let page = 1
   while (true) {
-    const result = await api.batteries({ source_ids: ids, page, page_size: 200 })
+    const result = await api.selectionPreview({ source_selections: sourceSelections }, page)
     rows.push(...result.items)
-    if (rows.length >= result.total) return rows.filter((row) => includes(selection, row))
+    if (rows.length >= result.total) return rows
     if (!result.items.length) throw new Error("目录已变化，请重新选择电池")
     page += 1
   }
@@ -52,7 +52,7 @@ async function collectSplitRows(id: string) {
   return { rows, assigned }
 }
 
-export default function SplitsPage() {
+export function SplitWorkspace() {
   const [params, setParams] = useSearchParams()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
@@ -65,27 +65,30 @@ export default function SplitsPage() {
   if (params.has("create"))
     return (
       <SplitWizard
-        close={() => setParams({})}
+        close={() => setParams({ view: "datasets" })}
         logicalDatasetId={params.get("logical_dataset_id") ?? undefined}
+        fromSelection={params.get("from_selection") === "1"}
       />
     )
   if (params.get("edit"))
-    return <SplitWizard close={() => setParams({})} editSplitId={params.get("edit") ?? undefined} />
+    return (
+      <SplitWizard
+        close={() => setParams({ view: "datasets" })}
+        editSplitId={params.get("edit") ?? undefined}
+      />
+    )
   return (
     <>
-      <PageHeader
-        title="数据划分"
-        description="把选中的电池分为训练、验证和测试集合。"
-        actions={
-          <Button as={Link} to="/batteries">
-            浏览电池
-          </Button>
-        }
-      />
+      <div className="section-title">
+        <div>
+          <h2>数据集</h2>
+          <p className="subtle">每个数据集保存电池成员、训练/验证/测试分组和版本历史。</p>
+        </div>
+      </div>
       <div className="toolbar">
         <TextInput
-          aria-label="搜索划分"
-          placeholder="搜索划分名称…"
+          aria-label="搜索数据集"
+          placeholder="搜索数据集名称…"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value)
@@ -94,7 +97,11 @@ export default function SplitsPage() {
         />
         <div className="actions split-actions">
           <Button onClick={() => setImportOpen(true)}>导入 JSON</Button>
-          <Button leadingVisual={PlusIcon} variant="primary" onClick={() => setParams({ create: "1" })}>
+          <Button
+            leadingVisual={PlusIcon}
+            variant="primary"
+            onClick={() => setParams({ view: "datasets", create: "1" })}
+          >
             新建数据集
           </Button>
         </div>
@@ -105,7 +112,7 @@ export default function SplitsPage() {
       ) : !query.data?.items.length ? (
         <Empty title="还没有可用的数据集">
           <p>直接选择电池并分配训练、验证和测试数据，或导入已有划分 JSON。</p>
-          <Button variant="primary" onClick={() => setParams({ create: "1" })}>
+          <Button variant="primary" onClick={() => setParams({ view: "datasets", create: "1" })}>
             新建数据集
           </Button>
         </Empty>
@@ -114,7 +121,11 @@ export default function SplitsPage() {
           {query.data.items.map((split) => (
             <div className="split-row" key={split.id}>
               <div className="split-info">
-                <button className="text-link" type="button" onClick={() => setParams({ open: split.id })}>
+                <button
+                  className="text-link"
+                  type="button"
+                  onClick={() => setParams({ view: "datasets", open: split.id })}
+                >
                   {split.name}
                 </button>
                 <div className="subtle">
@@ -130,7 +141,7 @@ export default function SplitsPage() {
               <span className="subtle">
                 {split.counts.train} / {split.counts.val} / {split.counts.test}
               </span>
-              <Button size="small" onClick={() => setParams({ open: split.id })}>
+              <Button size="small" onClick={() => setParams({ view: "datasets", open: split.id })}>
                 详情
               </Button>
             </div>
@@ -138,7 +149,9 @@ export default function SplitsPage() {
           <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
         </div>
       )}
-      {params.get("open") && <SplitDetails id={params.get("open") ?? ""} close={() => setParams({})} />}
+      {params.get("open") && (
+        <SplitDetails id={params.get("open") ?? ""} close={() => setParams({ view: "datasets" })} />
+      )}
       {importOpen && <SplitImport onClose={() => setImportOpen(false)} />}
     </>
   )
@@ -172,6 +185,7 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
     mutationFn: () => api.deleteSplit(id),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["splits"] })
+      client.invalidateQueries({ queryKey: ["sources"] })
       close()
     },
   })
@@ -202,7 +216,7 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
           </Button>
           <Button
             disabled={split.data?.read_only}
-            onClick={() => navigate(`/splits?edit=${encodeURIComponent(id)}`)}
+            onClick={() => navigate(`/data?view=datasets&edit=${encodeURIComponent(id)}`)}
           >
             编辑数据集
           </Button>
@@ -471,7 +485,7 @@ function SplitImport({ onClose }: { onClose: () => void }) {
     onSuccess: (split) => {
       client.invalidateQueries({ queryKey: ["splits"] })
       onClose()
-      navigate(`/splits?open=${encodeURIComponent(split.id)}`)
+      navigate(`/data?view=datasets&open=${encodeURIComponent(split.id)}`)
     },
   })
   const issues = preview.data?.resolution.issues ?? []
@@ -646,10 +660,12 @@ function SplitWizard({
   close,
   logicalDatasetId,
   editSplitId,
+  fromSelection = false,
 }: {
   close: () => void
   logicalDatasetId?: string
   editSplitId?: string
+  fromSelection?: boolean
 }) {
   const navigate = useNavigate(),
     client = useQueryClient()
@@ -681,6 +697,12 @@ function SplitWizard({
     : logicalDatasetId
       ? (logicalDataset.data?.member_count ?? 0)
       : countSelection(selection, sources)
+  const selectionInitialized = useRef(false)
+  useEffect(() => {
+    if (!fromSelection || selectionInitialized.current || !total) return
+    selectionInitialized.current = true
+    setStep(1)
+  }, [fromSelection, total])
   const [marked, setMarked] = useState<string[]>([]),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1)
@@ -776,8 +798,9 @@ function SplitWizard({
     onSuccess: (split) => {
       client.setQueryData(["split", split.id], split)
       client.invalidateQueries({ queryKey: ["splits"] })
+      client.invalidateQueries({ queryKey: ["sources"] })
       if (!logicalDatasetId && !editSplitId) setSelection({})
-      navigate("/splits?open=" + split.id)
+      navigate("/data?view=datasets&open=" + split.id)
     },
   })
   const filtered = rows.filter((item) => item.file_name.toLowerCase().includes(search.toLowerCase()))
@@ -829,11 +852,16 @@ function SplitWizard({
       />
       {logicalDatasetId && logicalDataset.data?.stale && (
         <div className="notice error" role="alert">
-          逻辑数据集使用的物理数据源已更新。请返回电池目录重新保存逻辑数据集后再创建划分。
+          逻辑数据集使用的物理数据源已更新。请返回电池视图重新保存逻辑数据集后再创建数据集。
         </div>
       )}
       {step === 0 && (
-        <BatteryExplorer selection={selection} setSelection={setSelection} allowLogicalDataset={false} />
+        <BatteryExplorer
+          selection={selection}
+          setSelection={setSelection}
+          allowLogicalDataset={false}
+          createSplitPath={null}
+        />
       )}
       {step === 1 && (
         <div className="editor-narrow form-stack">

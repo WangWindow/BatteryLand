@@ -149,6 +149,7 @@ class SplitRepository(Protocol):
         source_ref: str | None = None,
         source_hash: str | None = None,
         execution_ready: bool = True,
+        logical_dataset_id: str | None = None,
     ) -> Record: ...
     def get_by_source_ref(self, source_ref: str) -> Record | None: ...
     def mark_missing_builtins(self, source_refs: set[str]) -> None: ...
@@ -178,12 +179,18 @@ class SplitRepository(Protocol):
         counts: Record,
         resolution: Record,
         execution_ready: bool,
+        logical_dataset_id: str | None = None,
     ) -> Record: ...
     def add_members(self, document_id: str, partitions: dict[str, list[str]]) -> None: ...
     def add_statistics(self, document_id: str, profile: Record) -> None: ...
     def statistics(self, document_id: str) -> Record | None: ...
     def list_splits(
-        self, source_ids: list[str] | None, q: str | None, page: int, page_size: int
+        self,
+        source_ids: list[str] | None,
+        logical_dataset_id: str | None,
+        q: str | None,
+        page: int,
+        page_size: int,
     ) -> Record: ...
     def members(
         self,

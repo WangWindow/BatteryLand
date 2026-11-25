@@ -9,7 +9,6 @@ import {
   PackageIcon,
   PulseIcon,
   SunIcon,
-  WorkflowIcon,
 } from "@primer/octicons-react"
 import { ActionList, ActionMenu, BaseStyles, NavList } from "@primer/react"
 import { useTheme } from "@primer/react/next"
@@ -19,8 +18,7 @@ const nav = [
   {
     label: "数据",
     pages: [
-      { to: "/batteries", name: "电池目录", icon: DatabaseIcon },
-      { to: "/splits", name: "数据划分", icon: WorkflowIcon },
+      { to: "/data", name: "电池与数据集", icon: DatabaseIcon },
       { to: "/data-layer/", name: "电池详情", icon: DatabaseIcon },
       { to: "/data-layer/overview", name: "数据概览", icon: GraphIcon },
       { to: "/data-layer/trends", name: "多曲线对比", icon: GraphIcon },
@@ -50,6 +48,7 @@ export function Shell() {
   const location = useLocation()
   const { colorMode, setColorMode } = useTheme()
   const isDark = colorMode === "night" || colorMode === "dark"
+  const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   function chooseColorMode(mode: "day" | "night") {
     setColorMode(mode)
@@ -67,7 +66,7 @@ export function Shell() {
           跳到主内容
         </a>
         <aside className="sidebar">
-          <Link to="/batteries" className="brand">
+          <Link to="/data" className="brand">
             <BeakerIcon size={23} />
             <span>BatteryLand</span>
           </Link>
@@ -99,7 +98,15 @@ export function Shell() {
                       key={page.to}
                       as={NavLink}
                       to={page.to}
-                      aria-current={location.pathname.startsWith(page.to) ? "page" : undefined}
+                      aria-current={
+                        (
+                          page.to === "/data"
+                            ? ["/data", "/batteries", "/splits"].some(matchesPath)
+                            : matchesPath(page.to)
+                        )
+                          ? "page"
+                          : undefined
+                      }
                     >
                       <NavList.LeadingVisual>
                         <page.icon />

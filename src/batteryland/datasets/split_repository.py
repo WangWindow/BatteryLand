@@ -22,6 +22,7 @@ def split_header(row: SplitRow, sources: list[Record] | None = None) -> Record:
         "name": row.name,
         "sources": sources or [],
         "head_document_id": row.head_document_id,
+        "logical_dataset_id": row.logical_dataset_id,
         "revision": row.revision,
         "origin": row.origin,
         "read_only": row.origin == "builtin",
@@ -74,11 +75,13 @@ class SqlSplitRepository:
         source_ref: str | None = None,
         source_hash: str | None = None,
         execution_ready: bool = True,
+        logical_dataset_id: str | None = None,
     ) -> Record:
         row = SplitRow(
             id=identity,
             name=name,
             head_document_id=document_id,
+            logical_dataset_id=logical_dataset_id,
             origin=origin,
             source_ref=source_ref,
             source_hash=source_hash,
@@ -191,6 +194,7 @@ class SqlSplitRepository:
         counts: Record,
         resolution: Record,
         execution_ready: bool,
+        logical_dataset_id: str | None = None,
     ) -> Record:
         updated = self.session.scalar(
             update(SplitRow)
@@ -199,6 +203,7 @@ class SqlSplitRepository:
                 name=name,
                 revision=revision + 1,
                 head_document_id=document_id,
+                logical_dataset_id=logical_dataset_id,
                 execution_ready=execution_ready,
                 counts=counts,
                 resolution=resolution,
@@ -237,7 +242,12 @@ class SqlSplitRepository:
         return row.summary if row is not None else None
 
     def list_splits(
-        self, source_ids: list[str] | None, q: str | None, page: int, page_size: int
+        self,
+        source_ids: list[str] | None,
+        logical_dataset_id: str | None,
+        q: str | None,
+        page: int,
+        page_size: int,
     ) -> Record:
         statement = select(SplitRow)
         if source_ids is not None:
@@ -252,6 +262,8 @@ class SqlSplitRepository:
                     .where(SplitSourceRow.source_id.in_(source_ids))
                     .distinct()
                 )
+        if logical_dataset_id is not None:
+            statement = statement.where(SplitRow.logical_dataset_id == logical_dataset_id)
         if q:
             statement = statement.where(SplitRow.name.contains(q, autoescape=True))
         result = page_of(

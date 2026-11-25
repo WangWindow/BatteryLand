@@ -111,8 +111,12 @@ class DocumentRow(Identity, Base):
 
 class SplitRow(Identity, Base):
     __tablename__ = "splits"
+    __table_args__ = (Index("ix_split_logical_dataset", "logical_dataset_id"),)
     name: Mapped[str]
     head_document_id: Mapped[str] = mapped_column(ForeignKey("document_versions.id"))
+    logical_dataset_id: Mapped[str | None] = mapped_column(
+        ForeignKey("logical_datasets.id", ondelete="SET NULL")
+    )
     revision: Mapped[int] = mapped_column(default=1, server_default="1")
     origin: Mapped[str] = mapped_column(default="created", server_default="created")
     source_ref: Mapped[str | None] = mapped_column(unique=True)

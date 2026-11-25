@@ -248,8 +248,8 @@ def test_manual_split_combines_members_and_revisions_from_multiple_sources(tmp_p
     assert {source["id"] for source in split["sources"]} == {first["id"], second["id"]}
     assert split["counts"] == {"train": 2, "val": 1, "test": 1}
     assert set(split["payload"]["train"]) == {members["a.pkl"], members["c.pkl"]}
-    assert splits.list([second["id"]], None, 1, 10)["total"] == 1
-    assert splits.list([], None, 1, 10)["total"] == 0
+    assert splits.list([second["id"]], None, None, 1, 10)["total"] == 1
+    assert splits.list([], None, None, 1, 10)["total"] == 0
     database.engine.dispose()
 
 
@@ -288,7 +288,7 @@ def test_preview_returns_exact_counts_without_saving_a_split(tmp_path: Path) -> 
             ],
         },
     }
-    assert splits.list([source["id"]], None, 1, 10)["total"] == 0
+    assert splits.list([source["id"]], None, None, 1, 10)["total"] == 0
     created = splits.create(body)
     assert created["counts"] == {"train": result["counts"]["train"], "val": 0, "test": 0}
     database.engine.dispose()

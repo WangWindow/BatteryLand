@@ -222,10 +222,10 @@ export default function ExperimentDetailPage() {
                     <dd>{date(row.created_at)}</dd>
                   </div>
                   <div>
-                    <dt>数据划分</dt>
+                    <dt>数据集</dt>
                     <dd>
                       {row.split_id ? (
-                        <Link to={`/splits?open=${row.split_id}`}>
+                        <Link to={`/data?view=datasets&open=${row.split_id}`}>
                           {row.split_id} · v{row.split_version}
                         </Link>
                       ) : (

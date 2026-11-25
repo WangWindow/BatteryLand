@@ -33,10 +33,12 @@ export function BatteryExplorer({
   selection,
   setSelection,
   allowLogicalDataset = true,
+  createSplitPath = "/data?view=datasets&create=1&from_selection=1",
 }: {
   selection: Selection
   setSelection: Dispatch<SetStateAction<Selection>>
   allowLogicalDataset?: boolean
+  createSplitPath?: string | null
 }) {
   const navigate = useNavigate()
   const client = useQueryClient()
@@ -269,24 +271,26 @@ export function BatteryExplorer({
                 : "等待后台首次扫描固定数据目录。"}
         </div>
       )}
-      <div className="dataset-tabs" role="tablist" aria-label="数据集目录类型">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "physical"}
-          onClick={() => setMode("physical")}
-        >
-          物理数据集 <span>{sources.length.toLocaleString()}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "logical"}
-          onClick={() => setMode("logical")}
-        >
-          逻辑数据集 <span>{logicalQuery.data?.total.toLocaleString() ?? "—"}</span>
-        </button>
-      </div>
+      {allowLogicalDataset && (
+        <div className="dataset-tabs" role="tablist" aria-label="数据集目录类型">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "physical"}
+            onClick={() => setMode("physical")}
+          >
+            物理数据集 <span>{sources.length.toLocaleString()}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "logical"}
+            onClick={() => setMode("logical")}
+          >
+            逻辑数据集 <span>{logicalQuery.data?.total.toLocaleString() ?? "—"}</span>
+          </button>
+        </div>
+      )}
 
       {mode === "physical" ? (
         <>
@@ -486,6 +490,7 @@ export function BatteryExplorer({
                           <span className="dataset-folder-name">{source.name}</span>
                           <span className="dataset-folder-meta">
                             {source.available_battery_count.toLocaleString()} 个可用电池
+                            {source.dataset_count > 0 && ` · ${source.dataset_count} 个数据集`}
                             {source.battery_count !== source.available_battery_count &&
                               ` · ${source.battery_count - source.available_battery_count} 个已移除`}
                             {source.availability !== "available" && " · 目录不可用"}
@@ -518,7 +523,7 @@ export function BatteryExplorer({
               }}
               onClear={clearSelection}
               onCreateDataset={allowLogicalDataset ? () => setCreateOpen(true) : undefined}
-              onCreateSplit={allowLogicalDataset ? () => navigate("/splits?create=1") : undefined}
+              onCreateSplit={createSplitPath ? () => navigate(createSplitPath) : undefined}
             />
           )}
         </>
@@ -685,7 +690,7 @@ function SelectionCartBar({
         )}
         {onCreateSplit && (
           <Button size="small" variant="primary" onClick={onCreateSplit}>
-            创建数据划分
+            创建数据集
           </Button>
         )}
       </div>
@@ -806,7 +811,7 @@ function LogicalDatasetDetails({
           <Button onClick={onClose}>关闭</Button>
           <span className="grow" />
           <Button variant="primary" disabled={dataset.data?.stale} onClick={() => onCreateSplit(id)}>
-            创建数据划分
+            创建数据集
           </Button>
         </div>
       }

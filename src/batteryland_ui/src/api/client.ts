@@ -76,8 +76,16 @@ export const api = {
     signal?: AbortSignal,
   ) => get<Page<Battery>>(`/batteries${qs({ page_size: 120, ...params })}`, signal),
   battery: (id: string, signal?: AbortSignal) => get<Battery>(`/batteries/${encodeURIComponent(id)}`, signal),
-  splits: (params: { page?: number; page_size?: number; q?: string } = {}, signal?: AbortSignal) =>
-    get<Page<Split>>(`/splits${qs({ page_size: 50, ...params })}`, signal),
+  splits: (
+    params: {
+      page?: number
+      page_size?: number
+      q?: string
+      source_ids?: string[]
+      logical_dataset_id?: string
+    } = {},
+    signal?: AbortSignal,
+  ) => get<Page<Split>>(`/splits${qs({ page_size: 50, ...params })}`, signal),
   split: (id: string, signal?: AbortSignal) => get<Split>(`/splits/${encodeURIComponent(id)}`, signal),
   previewSplit: (body: SplitWrite) => send<Schema["SplitPreviewResponse"]>("/splits/preview", body),
   createSplit: (body: SplitWrite) => send<Split>("/splits", body),
@@ -160,7 +168,7 @@ export const api = {
   charts: (body: Schema["ChartRequest"]) => send<Schema["ChartBundle"]>("/charts", body),
   catalogStatus: (signal?: AbortSignal) => get<Schema["CatalogStatus"]>("/catalog/status", signal),
   selectionPreview: (body: Schema["PreviewWrite"], page = 1, signal?: AbortSignal) =>
-    request<Page<Battery>>(`/logical-datasets/preview${qs({ page, page_size: 40 })}`, {
+    request<Page<Battery>>(`/selections/preview${qs({ page, page_size: 40 })}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

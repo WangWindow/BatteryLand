@@ -166,6 +166,7 @@ def service(request: Request) -> SplitService:
 def list_splits(
     splits: Annotated[SplitService, Depends(service)],
     source_ids: Annotated[list[UUID] | None, Query()] = None,
+    logical_dataset_id: Annotated[UUID | None, Query()] = None,
     q: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
@@ -173,6 +174,7 @@ def list_splits(
     return {
         "data": splits.list(
             [str(source_id) for source_id in source_ids] if source_ids is not None else None,
+            str(logical_dataset_id) if logical_dataset_id is not None else None,
             q,
             page,
             page_size,

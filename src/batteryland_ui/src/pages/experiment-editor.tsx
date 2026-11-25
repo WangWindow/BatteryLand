@@ -240,8 +240,8 @@ export default function ExperimentEditorPage() {
             )}
             {!runnableSplits.length && (
               <div className="notice">
-                需要先保存一个数据划分。
-                <Button as="a" href="/splits?create=1" size="small">
+                需要先保存一个数据集。
+                <Button as="a" href="/data?view=datasets&create=1" size="small">
                   前往创建
                 </Button>
               </div>

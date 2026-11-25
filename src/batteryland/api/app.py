@@ -19,6 +19,7 @@ from batteryland.data_layer.web import create_data_layer_app
 from batteryland.datasets.catalog_status_routes import router as catalog_status_router
 from batteryland.datasets.logical_routes import router as logical_datasets_router
 from batteryland.datasets.routes import router as resources_router
+from batteryland.datasets.selection_routes import router as selections_router
 from batteryland.datasets.split_routes import router as splits_router
 from batteryland.domain_shift.routes import router as domain_shift_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
@@ -117,6 +118,7 @@ def create_app(
     app.include_router(resources_router)
     app.include_router(catalog_status_router)
     app.include_router(logical_datasets_router)
+    app.include_router(selections_router)
     app.include_router(splits_router)
     app.include_router(scheduler_router)
     app.include_router(components_router)

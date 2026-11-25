@@ -114,5 +114,8 @@ def test_logical_dataset_can_be_the_input_to_a_saved_split(tmp_path: Path):
         )
         assert split["logical_dataset_id"] == logical["id"]
         assert sum(split["counts"].values()) == 3
+        listed = splits.list(None, logical["id"], None, 1, 10)
+        assert listed["total"] == 1
+        assert listed["items"][0]["logical_dataset_id"] == logical["id"]
     finally:
         database.engine.dispose()

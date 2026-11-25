@@ -26,6 +26,7 @@ class DataSource(RequestModel):
     revision: int
     battery_count: int
     available_battery_count: int
+    dataset_count: int = 0
     availability: str
     created_at: str
 

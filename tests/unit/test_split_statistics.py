@@ -122,5 +122,5 @@ def test_split_and_statistics_roll_back_together_when_profile_write_fails(
     with pytest.raises(RuntimeError, match="statistics unavailable"):
         splits.create(body)
 
-    assert splits.list([source["id"]], None, 1, 10)["total"] == 0
+    assert splits.list([source["id"]], None, None, 1, 10)["total"] == 0
     database.engine.dispose()
