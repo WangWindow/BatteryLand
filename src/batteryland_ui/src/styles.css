@@ -1398,26 +1398,6 @@ input[type="range"] {
   border-radius: 3px;
   background: #0969da;
 }
-.compare-layout {
-  display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
-  gap: 28px;
-}
-.compare-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.compare-choice {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--borderColor-muted);
-}
-.compare-choice span {
-  flex: 1;
-}
 .resource-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -1440,9 +1420,6 @@ input[type="range"] {
   }
   .component-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .compare-layout {
-    grid-template-columns: 230px minmax(0, 1fr);
   }
 }
 @media (max-width: 780px) {
@@ -1488,13 +1465,6 @@ input[type="range"] {
   }
   .selection-toolbar .text-right {
     display: none;
-  }
-  .compare-layout {
-    grid-template-columns: 1fr;
-  }
-  .compare-options {
-    max-height: 280px;
-    overflow: auto;
   }
   .config-workspace {
     grid-template-columns: 175px minmax(0, 1fr);
@@ -1791,68 +1761,6 @@ body {
 .property-hint {
   margin-top: 20px;
   font-size: 12px;
-}
-.analysis-layout {
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  align-items: start;
-  gap: 32px;
-}
-.analysis-config {
-  position: sticky;
-  top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 18px;
-  border: 1px solid var(--borderColor-default, #d8dee4);
-  border-radius: 6px;
-  background: var(--bgColor-default, #fff);
-}
-.analysis-config .section-title {
-  margin-bottom: 0;
-}
-.choice-kind {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.analysis-choice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.analysis-choice {
-  padding: 11px 12px;
-  border: 1px solid var(--borderColor-default, #d8dee4);
-  border-radius: 6px;
-  background: var(--bgColor-muted, #f6f8fa);
-}
-.analysis-choice .section-title {
-  margin-bottom: 3px;
-}
-.analysis-choice .subtle {
-  display: block;
-  font-size: 11px;
-}
-.part-checkboxes {
-  display: flex;
-  gap: 10px 16px;
-  flex-wrap: wrap;
-  margin-top: 9px;
-}
-.part-checkboxes label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.analysis-results {
-  min-width: 0;
-}
-.analysis-results > .section-title {
-  min-height: 34px;
 }
 
 .domain-feature-choice {
@@ -2170,55 +2078,6 @@ body {
     grid-template-columns: 1fr;
   }
 }
-.result-data {
-  margin-top: 18px;
-}
-.result-data summary {
-  padding: 10px 0;
-  color: var(--fgColor-accent, #0969da);
-  font-weight: 600;
-}
-.result-data .table-wrap {
-  margin-top: 8px;
-}
-.experiment-pick-list {
-  max-height: 380px;
-  overflow: auto;
-  border-top: 1px solid var(--borderColor-default, #d8dee4);
-  border-bottom: 1px solid var(--borderColor-default, #d8dee4);
-}
-.experiment-pick {
-  display: flex;
-  align-items: start;
-  gap: 9px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--borderColor-default, #d8dee4);
-  cursor: pointer;
-}
-.experiment-pick:last-child {
-  border-bottom: 0;
-}
-.experiment-pick > span {
-  min-width: 0;
-  flex: 1;
-}
-.experiment-pick strong {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.experiment-pick small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  color: var(--fgColor-muted, #59636e);
-  font-size: 11px;
-}
-.compare-options > p {
-  font-size: 12px;
-}
 .detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
@@ -2412,10 +2271,6 @@ button.artifact-preview-trigger:focus-visible {
   margin-left: auto;
 }
 @media (max-width: 1050px) {
-  .analysis-layout {
-    grid-template-columns: minmax(245px, 300px) minmax(0, 1fr);
-    gap: 20px;
-  }
   .detail-layout {
     grid-template-columns: minmax(0, 1.3fr) minmax(250px, 1fr);
   }
@@ -2424,12 +2279,8 @@ button.artifact-preview-trigger:focus-visible {
   .editor-toolbar {
     grid-template-columns: 1fr;
   }
-  .analysis-layout,
   .detail-layout {
     grid-template-columns: 1fr;
-  }
-  .analysis-config {
-    position: static;
   }
   .detail-side {
     display: grid;
