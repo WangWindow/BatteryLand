@@ -10,6 +10,7 @@ src/batteryland/
     assets/         物理数据源和电池文件索引
     catalog/        目录同步、文件选择和逻辑数据集
     splits/         版本化划分、导入和统计
+    analysis/       按需电池分析、核验、分类和交付清单
   experiments/      草稿、已校验输入和状态
     scheduler/      入队后的调度、设备选择和停止
     training/       DeepPlatform 适配、独立运行时和执行回执
@@ -20,7 +21,6 @@ src/batteryland/
     comparisons/    数据集与实验比较、图表数据
     domain_shift/   域差异及模型特征提取
     single_model/   单模型预测分析
-  data_layer/       旧数据浏览与索引工具，保留现有 CLI 和路由
   api/              FastAPI 应用、公共响应和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
   common/           跨功能的错误、序列化和受控文件操作
@@ -34,6 +34,9 @@ src/batteryland/
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
   `experiments/scheduler/service.py` 调度，再由 `experiments/training/runs.py` 交给独立训练解释器。
+- **电池分析**：`datasets/analysis/routes.py` → `service.py`。只读 Worker 在独立子进程解包
+  文件，结果按内容哈希存入 SQLite；概览、核验和清单由 `audit_routes.py` → `audit_service.py`
+  从同一份结果生成。
 - **模型导出和特征提取**：分别看 `experiments/artifacts/export/service.py` 和
   `analysis/domain_shift/model_features.py`。两个子进程的 `worker.py` 都和自己的调用方放在一起。
 

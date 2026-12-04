@@ -389,7 +389,7 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
         anode_material="graphite",
         form_factor="pouch",
         charge_protocol=[{"rate_in_C": 1.0}],
-        discharge_protocol=[{"current_in_A": 1.0}],
+        discharge_protocol=[{"rate_in_C": 0.5}],
     )
     duplicate = root / "total_MICH" / "a.pkl"
     duplicate.parent.mkdir(parents=True)
@@ -442,6 +442,9 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
         "discharge_control_kind": "电压",
         "soc": "0～100%",
     }
+    assert calb["charge_rate_in_c"] is None
+    assert calb["discharge_rate_in_c"] is None
+    assert calb["valid_discharge_points"] == 1
     assert calb["protocol"]["charge"]["stage_count"] == 1
     assert calb["flags"] == [
         "label_outside_detailed_cycles",
@@ -456,6 +459,10 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
     assert mich["categories"]["cathode"] == "NMC / NCM"
     assert mich["categories"]["capacity_band"] == "1.5～<3 Ah"
     assert mich["categories"]["soc"] == "20～80%"
+    assert mich["categories"]["discharge_control_kind"] == "倍率"
+    assert mich["charge_rate_in_c"] == 1.0
+    assert mich["discharge_rate_in_c"] == 0.5
+    assert mich["valid_discharge_points"] == 2
     assert mich["protocol"]["charge"]["control_kinds"] == ["rate_in_C"]
     assert mich["flags"] == ["label_outside_detailed_cycles"]
 
@@ -522,7 +529,7 @@ def test_manifest_requires_complete_coverage_and_counts_files_once(
         nominal_capacity_in_Ah=2.0,
         SOC_interval=[0.2, 0.8],
         charge_protocol=[{"rate_in_C": 1.0}],
-        discharge_protocol=[{"current_in_A": 1.0}],
+        discharge_protocol=[{"rate_in_C": 0.5}],
     )
     duplicate = root / "total_MICH" / "a.pkl"
     duplicate.parent.mkdir(parents=True)

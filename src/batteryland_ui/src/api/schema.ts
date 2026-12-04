@@ -1632,11 +1632,17 @@ export interface components {
             /** Label Beyond Detail */
             label_beyond_detail: boolean;
             categories: components["schemas"]["ClassificationCategories"];
+            /** Charge Rate In C */
+            charge_rate_in_c: number | null;
+            /** Discharge Rate In C */
+            discharge_rate_in_c: number | null;
             protocol: components["schemas"]["ProtocolDetails"];
             /** Flags */
             flags: string[];
             /** Integrity Issues */
             integrity_issues: number;
+            /** Valid Discharge Points */
+            valid_discharge_points: number;
         };
         /** ClassificationPage */
         ClassificationPage: {

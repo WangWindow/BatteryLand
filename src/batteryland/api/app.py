@@ -16,7 +16,6 @@ from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorFie
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
-from batteryland.data_layer.web import create_data_layer_app
 from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
 from batteryland.datasets.analysis.routes import router as battery_analysis_router
 from batteryland.datasets.assets.routes import router as resources_router
@@ -135,7 +134,6 @@ def create_app(
     app.include_router(validated_experiments_router)
     app.include_router(exports_router)
     app.include_router(training_router)
-    app.mount("/data-layer", create_data_layer_app(configuration))
 
     @app.get("/api/v1/health", response_model=Envelope[dict[str, str]], tags=["service"])
     def health() -> dict[str, object]:

@@ -53,9 +53,12 @@ class ClassificationItem(RequestModel):
     nominal_capacity_ah: Any = None
     label_beyond_detail: bool
     categories: ClassificationCategories
+    charge_rate_in_c: float | None
+    discharge_rate_in_c: float | None
     protocol: ProtocolDetails
     flags: list[str]
     integrity_issues: int
+    valid_discharge_points: int
 
 
 class ClassificationPage(RequestModel):

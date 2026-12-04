@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "window_records": 100,
+  "source": "Captured from the retired legacy data layer before its removal.",
+  "files": [
+    {
+      "source": "CALB",
+      "name": "CALB_0_B189.pkl",
+      "size_bytes": 1790922,
+      "sha256": "9008fc3f9ea02a55bf7bc0c2d784ec3950b658a71954e41b9a394b0a951ff207",
+      "label": 164.0,
+      "summary": {
+        "cycle_count": 100,
+        "cycle_min": 1,
+        "cycle_max": 100,
+        "first_discharge_ah": 50.56625,
+        "nominal_window_ah": 58.0
+      },
+      "cycle_array_sha256": {
+        "number": "f9e2dbde0ae4640704fb66ee02c101cf84abe35137363d62647622606df61279",
+        "discharge_ah": "46fdf257cfc08bff2b15a7e274703f1bc8b86a11931e95ae227408f7166057fa",
+        "charge_ah": "504d57836260adb9be8cb3aca7fa82c76cf889672d222b5ab67e8fcbcd02ca3b"
+      },
+      "sample_index": 0,
+      "sample_sha256": "0c3891bb6cbf79f73e04b59ec6de3a057f7482d6dae30ec8de60824f5a39c528",
+      "incremental_sha256": "0ff155b33a3c12e87708270fa63fe6ce264e38a201d9043c9adf4ef3b1d8cd7a",
+      "flags": [
+        "label_outside_detailed_cycles"
+      ],
+      "integrity": {
+        "cycle_count": 100,
+        "inspected_records": 100,
+        "first_number": 1,
+        "last_inspected_number": 100,
+        "invalid_numbers_in_window": 0,
+        "missing_numbers_between_adjacent_records": 0,
+        "contiguous_records_from_first": 100,
+        "starts_at_one": true,
+        "first_window_is_1_to_n": true,
+        "field_totals": {
+          "time_in_s": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "voltage_in_V": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "current_in_A": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "discharge_capacity_in_Ah": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "charge_capacity_in_Ah": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "temperature_in_C": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          }
+        },
+        "core_with_finite_records": 100,
+        "core_equal_length_records": 100,
+        "core_equal_time_records": 100,
+        "examples": {
+          "number_gap": [],
+          "core_missing_or_empty": [],
+          "core_length_mismatch": []
+        }
+      }
+    },
+    {
+      "source": "MICH",
+      "name": "MICH_MCForm35_pouch_NMC_45C_0-100_1-1C_e.pkl",
+      "size_bytes": 17216557,
+      "sha256": "ed32e3b6c67292176d2802fcf5b178918df4e4f0a9ea97b4c7d2e2bf2c3e2dd2",
+      "label": 351.0,
+      "summary": {
+        "cycle_count": 446,
+        "cycle_min": 1,
+        "cycle_max": 446,
+        "first_discharge_ah": 2.35,
+        "nominal_window_ah": 2.36
+      },
+      "cycle_array_sha256": {
+        "number": "d67b5f1becb8e57df15012399a7d1488e465a89a947d45afd18125df0e4c4463",
+        "discharge_ah": "b6e631777a94a5f94febf58db16f07457606e9a5a7548fcad1b25065a00b99b8",
+        "charge_ah": "16698f4f1fe66f28f2dd941d6bf9802190f511bd3dd2b65d4170c488c82cc1f4"
+      },
+      "sample_index": 0,
+      "sample_sha256": "e6fed3be77bdb2d686a4014c5d2a282b0f4ff03bbef5d81becf960c447632588",
+      "incremental_sha256": "73c84d549ea20bdf4f20d5ca75b80e03f135a27e491cd6e46b6ea2b8a86ee0e1",
+      "flags": [],
+      "integrity": {
+        "cycle_count": 446,
+        "inspected_records": 100,
+        "first_number": 1,
+        "last_inspected_number": 100,
+        "invalid_numbers_in_window": 0,
+        "missing_numbers_between_adjacent_records": 0,
+        "contiguous_records_from_first": 100,
+        "starts_at_one": true,
+        "first_window_is_1_to_n": true,
+        "field_totals": {
+          "time_in_s": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "voltage_in_V": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "current_in_A": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "discharge_capacity_in_Ah": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "charge_capacity_in_Ah": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 100,
+            "all_values_finite": 100,
+            "different_length_from_time": 0
+          },
+          "temperature_in_C": {
+            "absent": 0,
+            "empty": 0,
+            "invalid_shape": 0,
+            "with_finite_values": 0,
+            "all_values_finite": 0,
+            "different_length_from_time": 0
+          }
+        },
+        "core_with_finite_records": 100,
+        "core_equal_length_records": 100,
+        "core_equal_time_records": 100,
+        "examples": {
+          "number_gap": [],
+          "core_missing_or_empty": [],
+          "core_length_mismatch": []
+        }
+      }
+    }
+  ]
+}

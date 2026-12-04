@@ -1,8 +1,8 @@
-"""Classification, quality and integrity checks ported from the legacy pages.
+"""Classification, quality and integrity checks for the battery analysis views.
 
-The legacy modules remain untouched until the old pages retire; this module
-reproduces their wording and decisions so the platform analysis rows can feed the
-same overview, quality, integrity and delivery-manifest views.
+This module reproduces the retired catalog wording and decisions so the
+platform analysis rows can feed the same overview, quality, integrity and
+delivery-manifest views.
 """
 
 from __future__ import annotations
@@ -216,6 +216,39 @@ def categories(metadata: dict[str, Any]) -> dict[str, str]:
         "discharge_control_kind": discharge_control,
         "soc": soc_interval_group(metadata.get("SOC_interval")),
     }
+
+
+def single_stage_rate(protocol) -> float | None:
+    """Return the single-stage C-rate when the protocol has exactly one positive stage."""
+    if not isinstance(protocol, list) or len(protocol) != 1:
+        return None
+    stage = protocol[0]
+    if not isinstance(stage, dict):
+        return None
+    rate = stage.get("rate_in_C")
+    if (
+        isinstance(rate, (int, float))
+        and not isinstance(rate, bool)
+        and math.isfinite(rate)
+        and rate > 0
+    ):
+        return float(rate)
+    return None
+
+
+def valid_discharge_points(cycles: dict[str, Any]) -> int:
+    """Count cycles with a finite, positive stored discharge capacity."""
+    values = cycles.get("discharge_ah") if isinstance(cycles, dict) else None
+    if not isinstance(values, list):
+        return 0
+    return sum(
+        1
+        for value in values
+        if isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
 
 
 def inspect_protocol(value, direction: str, flags: list[str]) -> dict[str, Any]:

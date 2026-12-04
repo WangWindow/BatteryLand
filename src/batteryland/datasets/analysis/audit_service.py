@@ -79,19 +79,28 @@ class AnalysisAuditService:
         offset = self._offset(cursor)
         rows = self._rows(source_ids)
         seen: set[str] = set()
-        items = []
+        indexed: list[tuple[Record, bool]] = []
         for row in rows:
-            item = self._classification(row, duplicate=row["content_sha256"] in seen)
+            indexed.append((row, row["content_sha256"] in seen))
             seen.add(row["content_sha256"])
-            items.append(item)
-        page = items[offset : offset + limit]
-        next_offset = offset + len(page)
+        page_rows = indexed[offset : offset + limit]
+        with self.units() as unit:
+            cycles = unit.analysis.cycles_for([row["content_sha256"] for row, _ in page_rows])
+        items = [
+            self._classification(
+                row,
+                duplicate=duplicate,
+                cycles=cycles.get(row["content_sha256"]) or {},
+            )
+            for row, duplicate in page_rows
+        ]
+        next_offset = offset + len(items)
         return {
-            "items": page,
-            "next_cursor": str(next_offset) if next_offset < len(items) else None,
+            "items": items,
+            "next_cursor": str(next_offset) if next_offset < len(indexed) else None,
         }
 
-    def _classification(self, row: Record, *, duplicate: bool) -> Record:
+    def _classification(self, row: Record, *, duplicate: bool, cycles: Record) -> Record:
         metadata = row["metadata"] or {}
         details = row["details"] or {}
         integrity = details.get("integrity") or {}
@@ -114,9 +123,12 @@ class AnalysisAuditService:
             and cycle_max is not None
             and label > cycle_max,
             "categories": audits.categories(metadata),
+            "charge_rate_in_c": audits.single_stage_rate(metadata.get("charge_protocol")),
+            "discharge_rate_in_c": audits.single_stage_rate(metadata.get("discharge_protocol")),
             "protocol": details.get("protocol") or {},
             "flags": details.get("flags") or [],
             "integrity_issues": audits.integrity_issue_count(integrity),
+            "valid_discharge_points": audits.valid_discharge_points(cycles),
         }
 
     @staticmethod

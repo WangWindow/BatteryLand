@@ -1,0 +1,105 @@
+# 电池分析服务
+
+## 结论
+
+电池详情、数据概览和多曲线对比直接使用平台的电池分析 API。服务按需读取只读的
+BatteryLife `.pkl` 文件，在独立子进程中计算一次并写入平台 SQLite；不再需要
+`prepare` 命令、旧数据层目录或第二套数据。
+
+## 计算内容
+
+每个文件只解包一次，同时得到：
+
+- 每个 Cycle 的最大放电/充电容量、首个有效放电容量、额定容量 × SOC 窗口；
+- 归一化并按最多 600 点抽稀的退化轨迹；
+- 充电/放电协议的阶段数、数值控制项和 C 倍率；
+- 质量核验标记（标签、SOC 区间、协议结构与范围）；
+- 文件顺序前 100 条 Cycle 的完整性统计和问题示例。
+
+结果按文件内容的 SHA-256 保存，并记录 `schema_version`。旧版本结果被视为未完成，在读取
+或建立索引时自动重新分析。
+
+## 按需读取与建立索引
+
+- 打开电池详情、Cycle 采样或增量容量曲线时，API 等待自己的分析任务最多约 20 秒；未完成
+  则返回 HTTP 202 `{status: queued|running, battery_id}`，前端轮询。
+- 数据概览提供“建立分析索引”：批量排队所有尚未就绪的电池，可暂停和继续。暂停只阻止
+  新任务开始，不会中断正在运行的文件。
+- 后台只有一个分析线程，一次只运行一个子进程；每个任务都是新进程。
+- Worker 启动时提高 niceness，并将虚拟内存限制在 8 GiB（受系统硬限制约束）；超时由 API
+  杀死整个进程组。原始数据目录始终只读。
+
+## 相同副本与去重
+
+Worker 在读取文件时计算 SHA-256。字节完全相同的副本（例如 `total_MICH` 汇总目录）共享
+同一条分析结果；请求另一个副本时先检查平台指纹缓存，命中后直接建立链接，不再解包。
+
+- 文件的时间戳/大小/设备/inode 一旦变化，旧链接失效，下次读取重新分析。
+- `content_sha256` 可用于前端折叠重复项；`is_duplicate` 表示按“来源名、相对路径”排序后
+  前面已有相同内容的副本。
+- 质量统计、完整性统计和交付清单按内容去重，每个不同文件只计一次；索引覆盖度仍按全部
+  电池计数。
+
+## 存储
+
+| 表 | 内容 |
+| --- | --- |
+| `battery_analyses` | 按 `content_sha256` 主键保存摘要、Cycle 数组、轨迹、协议、质量标记和前 100 条完整性结果（`details` JSON） |
+| `battery_analysis_status` | 每块电池的内容哈希、文件戳和 `queued/running/ready/failed/missing` 状态 |
+| `battery_cycle_caches` | 按内容、参数和 Cycle 缓存的采样/增量容量结果 |
+
+## 接口
+
+所有响应使用平台统一 Envelope；未就绪读取返回 202，错误使用 `DomainError` 错误码。
+
+| 方法/路径 | 响应 |
+| --- | --- |
+| `GET /api/v1/batteries/analysis` | `{state: idle|running|paused, queued, active, total, analyzed, failed, pending, current}` |
+| `POST /api/v1/batteries/analysis/jobs` | 可选 `{source_ids}`；入队后返回索引状态 |
+| `POST /api/v1/batteries/analysis/pause` / `resume` | 索引状态 |
+| `GET /api/v1/batteries/{id}/analysis` | `{status, battery_id, source_id, file_name, label, content_sha256, cycle_count, cycle_min, cycle_max, first_discharge_ah, nominal_window_ah, metadata, trajectory {cycle, relative}, duplicate_count, error}`；202 `{status: queued|running, battery_id}` |
+| `GET /api/v1/batteries/{id}/cycles?start&end` | `{battery_id, start, end, total, number[], discharge_ah[], charge_ah[]}`；202 同上 |
+| `GET /api/v1/batteries/{id}/cycles/{cycle}/samples` | 旧详情页同布局的 `{index, number, point_count, sample_indices, duration_min, time_unit, points, features}`；202 |
+| `GET /api/v1/batteries/{id}/cycles/{cycle}/incremental-capacity?phase=charge|discharge` | `{index, number, method, charge, discharge}` 或单阶段；202 |
+| `GET /api/v1/batteries/classifications?cursor&limit&source_ids` | `{items[], next_cursor}`；每行含分类、协议、标记、`charge_rate_in_c`、`discharge_rate_in_c`、`valid_discharge_points`、`is_duplicate` |
+| `GET /api/v1/batteries/quality` | `{complete, coverage {analyzed,total,failed,pending}, generated_at, unique_cells, protocol_review_cells, flag_counts, flag_labels, per_source}` |
+| `GET /api/v1/batteries/integrity` | `{complete, coverage, window_records: 100, generated_at, summary, per_source}` |
+| `GET /api/v1/batteries/delivery-manifest.json` / `.csv` | 覆盖完整时下载旧版列结构的清单；否则 409 并给出仍缺少的电池数量 |
+
+分类行示例：
+
+```json
+{
+  "battery_id": "…", "source_id": "…", "source_name": "CALB",
+  "file_name": "c.pkl", "content_sha256": "…", "is_duplicate": false,
+  "label": 50.0, "cycle_count": 1, "cycle_max": 1,
+  "first_discharge_ah": 0.238, "nominal_window_ah": 0.4,
+  "nominal_capacity_ah": 0.4, "label_beyond_detail": true,
+  "categories": {"form_factor": "方形", "cathode": "LFP", "anode": "石墨",
+                 "capacity_band": "<0.5 Ah", "charge_protocol": "1 阶段",
+                 "charge_control_kind": "未识别数值控制",
+                 "discharge_protocol": "1 阶段", "discharge_control_kind": "电压",
+                 "soc": "0～100%"},
+  "charge_rate_in_c": null, "discharge_rate_in_c": null,
+  "protocol": {"charge": {"stage_count": 1, "control_kinds": [], "…": "…"},
+               "discharge": {"stage_count": 1, "control_kinds": ["voltage_in_V"], "…": "…"}},
+  "flags": ["label_outside_detailed_cycles",
+            "charge_protocol_stage_without_numeric_control"],
+  "integrity_issues": 0, "valid_discharge_points": 1
+}
+```
+
+`charge_rate_in_c` / `discharge_rate_in_c` 仅在协议只有一个阶段且该阶段 `rate_in_C` 为有限
+正数时给出，否则为 `null`。`valid_discharge_points` 是存储的 Cycle 中放电容量为有限正数的
+数量。
+
+## 统一数据清单
+
+清单在请求时从数据库生成，不写缓存文件。只有当每块电池都有当前版本的就绪分析时
+（`coverage.analyzed == total`）才可下载；否则返回 409，并在消息中说明仍缺少多少块电池。
+CSV 保持旧版列顺序、UTF-8 BOM 和 CRLF；JSON 保持旧版结构，并按内容哈希去重后稳定排序。
+
+## 已停用的旧数据层
+
+旧数据层静态页面、其 Python 包、`prepare` 命令和旧专用启动脚本已删除。运行数据目录下
+原先存放 `catalog.sqlite3`、核验 JSON、清单和轨迹缓存的旧子目录不再被读取，可直接删除。

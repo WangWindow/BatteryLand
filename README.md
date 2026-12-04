@@ -50,21 +50,17 @@ UV_PROJECT_ENVIRONMENT=.venv-training uv sync --python 3.14 \
 
 ## 数据准备
 
-数据文件不随仓库克隆。BatteryLife 数据默认从 `/data/BatteryLife_Processed` 读取；若实际目录不同，在准备数据和启动服务前设置：
+数据文件不随仓库克隆。BatteryLife 数据默认从 `/data/BatteryLife_Processed` 读取；若实际目录不同，在启动服务前设置：
 
 ```bash
 export BATTERYLAND_SOURCE_ROOTS='{"battery_life":"/绝对路径/数据目录"}'
 ```
 
-首次使用电池详情、数据概览和多曲线对比前，在项目根目录建立数据层索引与核验结果：
+电池详情、数据概览和多曲线对比使用平台的分析服务按需读取数据，不再需要 `prepare` 命令。首次打开某块电池时通常几秒内完成；仍未就绪时页面会轮询结果。在“数据概览”点击“建立分析索引”可批量分析全部电池，并可暂停或继续。分析结果保存在平台 SQLite，内容完全相同的副本只分析一次；原始数据目录只读。
 
-```bash
-.venv/bin/python -m batteryland.data_layer.prepare
-```
+数据质量核验、前 100 条 Cycle 完整性核验和统一数据清单都从同一份分析结果生成。统一清单只有在全部电池分析完成后才能下载。计算口径、接口和存储说明见[电池分析服务](docs/integrations/battery-analysis.md)。
 
-准备结果默认写入 `var/data-layer/`，原始数据目录只读。首次准备可能耗时较长；以后启动服务不会重复执行。数据文件变化时重新运行准备命令，未变化的文件可复用已有索引。若设置 `BATTERYLAND_DATA_DIR` 改变运行目录，请在**准备和启动前设置为相同的值**，让两步使用同一份索引。数据层的索引口径与排错方法见[数据层技术说明](docs/integrations/batterylife-data-layer.md)。
-
-平台原有的电池目录会在启动后自动扫描数据文件；这项扫描不会生成上述数据层索引。未配置 BatteryLife 数据时，平台的其他功能仍可启动。
+平台原有的电池目录会在启动后自动扫描数据文件；这项扫描只读取文件清单，不解析电池内容。未配置 BatteryLife 数据时，平台的其他功能仍可启动。
 
 ## 启动
 

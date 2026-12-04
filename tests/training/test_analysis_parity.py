@@ -1,6 +1,11 @@
-"""Opt-in parity between the analysis worker and the legacy BatteryDataset."""
+"""Opt-in parity against a fixture captured from the retired legacy data layer.
 
-import hashlib
+The fixture records the legacy summary numbers, rounded cycle-array digests, one
+cycle sample, one incremental-capacity payload, audit flags and the first-100-record
+integrity fields for two real files. Regenerate it only from the old package while
+that package still exists; the platform worker must keep matching it.
+"""
+
 import json
 import subprocess
 import sys
@@ -8,18 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.data_layer.legacy.dataset import BatteryDataset
-from batteryland.data_layer.legacy.scripts import audit_data_quality, audit_early_cycles
-from batteryland.data_layer.legacy.scripts.build_catalog import json_value as catalog_json_value
-from batteryland.datasets.analysis import rules
+from tests.analysis_support import canonical_digest
 
 pytestmark = pytest.mark.training
 
 ROOT = Path("/data/BatteryLife_Processed")
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "analysis_golden.json"
 if not ROOT.is_dir():
     pytest.skip("BatteryLife dataset is not mounted", allow_module_level=True)
-
-SOURCES = ("CALB", "MICH")
 
 
 def run_worker(tmp_path: Path, request: dict) -> dict:
@@ -36,64 +37,53 @@ def run_worker(tmp_path: Path, request: dict) -> dict:
     return json.loads(result_path.read_text("utf-8"))
 
 
-def smallest_file(source: str) -> Path:
-    return min((ROOT / source).glob("*.pkl"), key=lambda path: path.stat().st_size)
-
-
-def test_worker_matches_legacy_on_two_real_sources(tmp_path: Path) -> None:
-    dataset = BatteryDataset(ROOT)
-    for source in SOURCES:
-        path = smallest_file(source)
-        name = path.name
+def test_worker_matches_the_legacy_golden_fixture(tmp_path: Path) -> None:
+    document = json.loads(FIXTURE.read_text("utf-8"))
+    assert document["schema_version"] == 1
+    assert document["window_records"] == 100
+    for entry in document["files"]:
+        path = ROOT / entry["source"] / entry["name"]
+        if not path.is_file():
+            pytest.skip(f"Golden fixture file is absent: {path}")
         common = {"root": str(ROOT), "path": str(path)}
-
-        expected = dataset.summary(source, name)
-        raw = dataset.raw(source, name)
         analyzed = run_worker(
             tmp_path,
-            {"action": "analyze", "label": expected["label"], **common},
+            {"action": "analyze", "label": entry["label"], **common},
         )
-        assert analyzed["content_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
-        assert analyzed["cycle_count"] == expected["cycle_count"]
-        assert analyzed["cycles"]["number"] == [row[0] for row in expected["cycles"]]
-        assert analyzed["cycles"]["discharge_ah"] == [row[1] for row in expected["cycles"]]
-        assert analyzed["cycles"]["charge_ah"] == [row[2] for row in expected["cycles"]]
-        metadata = {field: catalog_json_value(raw.get(field)) for field in rules.META_FIELDS}
-        assert analyzed["metadata"] == metadata
-        assert analyzed["first_discharge_ah"] == expected["first_discharge_ah"]
-        assert analyzed["nominal_window_ah"] == expected["nominal_window_ah"]
+        summary = entry["summary"]
+        assert analyzed["content_sha256"] == entry["sha256"]
+        assert analyzed["schema_version"] == 2
+        assert analyzed["cycle_count"] == summary["cycle_count"]
+        numbers = analyzed["cycles"]["number"]
+        assert (min(numbers) if numbers else None) == summary["cycle_min"]
+        assert (max(numbers) if numbers else None) == summary["cycle_max"]
+        assert analyzed["first_discharge_ah"] == pytest.approx(summary["first_discharge_ah"])
+        assert analyzed["nominal_window_ah"] == pytest.approx(summary["nominal_window_ah"])
+        assert {
+            name: canonical_digest(analyzed["cycles"][name])
+            for name in ("number", "discharge_ah", "charge_ah")
+        } == entry["cycle_array_sha256"]
+        assert analyzed["flags"] == entry["flags"]
+        assert analyzed["integrity"] == entry["integrity"]
 
-        numbers = [
-            audit_early_cycles.cycle_number(cycle.get("cycle_number"))
-            for cycle in raw["cycle_data"]
-        ]
-        valid = [number for number in numbers if number is not None]
-        legacy_quality = audit_data_quality.inspect_cell(
-            {
-                "metadata_json": json.dumps(metadata),
-                "label_value": expected["label"],
-                "max_cycle": max(valid) if valid else None,
-                "source": source,
-                "name": name,
-                "label_file": None,
-                "cycle_count": expected["cycle_count"],
-            }
+        samples = run_worker(
+            tmp_path,
+            {"action": "samples", "index": entry["sample_index"], **common},
         )
-        assert analyzed["flags"] == legacy_quality["flags"]
-        assert analyzed["protocol"] == legacy_quality["protocol"]
-        assert analyzed["integrity"] == audit_early_cycles.inspect_data(raw)
-        points = rules.trajectory_points(expected)[0]
-        assert analyzed["trajectory"] == {
-            "cycle": [None if point is None else point[0] for point in points or []],
-            "relative": [None if point is None else point[1] for point in points or []],
-        }
+        assert (
+            canonical_digest(
+                {key: value for key, value in samples.items() if key != "content_sha256"}
+            )
+            == entry["sample_sha256"]
+        )
 
-        samples = run_worker(tmp_path, {"action": "samples", "index": 0, **common})
-        assert {
-            key: value for key, value in samples.items() if key != "content_sha256"
-        } == dataset.cycle(source, name, 0)
-
-        incremental = run_worker(tmp_path, {"action": "incremental", "index": 0, **common})
-        assert {
-            key: value for key, value in incremental.items() if key != "content_sha256"
-        } == dataset.incremental_capacity(source, name, 0)
+        incremental = run_worker(
+            tmp_path,
+            {"action": "incremental", "index": entry["sample_index"], **common},
+        )
+        assert (
+            canonical_digest(
+                {key: value for key, value in incremental.items() if key != "content_sha256"}
+            )
+            == entry["incremental_sha256"]
+        )

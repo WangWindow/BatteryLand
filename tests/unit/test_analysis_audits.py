@@ -1,11 +1,8 @@
-"""Ported classification, quality and integrity logic matches the legacy producers."""
+"""Classification, quality and integrity checks keep the documented legacy labels."""
 
 import csv
 import io
-import json
 
-from batteryland.data_layer.legacy import catalog_service
-from batteryland.data_layer.legacy.scripts import audit_data_quality, audit_early_cycles
 from batteryland.datasets.analysis import audits
 
 
@@ -23,7 +20,7 @@ def metadata(**overrides):
     return base
 
 
-def test_categories_match_legacy_display_labels() -> None:
+def test_categories_use_the_legacy_display_labels() -> None:
     values = metadata()
     assert audits.categories(values) == {
         "form_factor": "软包",
@@ -38,27 +35,90 @@ def test_categories_match_legacy_display_labels() -> None:
     }
     assert audits.category(None, audits.CATHODE) == "未知"
     assert audits.category("unknown chemistry", audits.CATHODE) == "未分类"
-    for value in (None, "", 0, 0.4, 0.5, 1.5, 3, 9.99, 10, "bad", True):
-        assert audits.capacity_band(value) == catalog_service.capacity_band(value)
-    for value in (None, [], "bad", [{}], [{"rate_in_C": 1}], [{"rate_in_C": 1, "current_in_A": 2}]):
-        assert audits.protocol_categories(value) == catalog_service.protocol_categories(value)
-    for value in (None, [], [0, 1], [0.2, 0.8], [0.1, 0.9], [20, 80], [0.5, 2], "bad"):
-        assert audits.soc_interval_group(value) == catalog_service.soc_interval_group(value)
+    assert audits.capacity_band(None) == "未提供"
+    assert audits.capacity_band("") == "未提供"
+    for value in (0, -1, True, "bad"):
+        assert audits.capacity_band(value) == "其他/待核对"
+    for value, expected in (
+        (0.4, "<0.5 Ah"),
+        (0.5, "0.5～<1.5 Ah"),
+        (1.5, "1.5～<3 Ah"),
+        (3, "3～<10 Ah"),
+        (9.99, "3～<10 Ah"),
+        (10, "≥10 Ah"),
+        ("2.5", "1.5～<3 Ah"),
+    ):
+        assert audits.capacity_band(value) == expected
+    for value, expected in (
+        (None, ("未提供", "未提供")),
+        ([], ("未提供", "未提供")),
+        ("bad", ("其他/待核对", "其他/待核对")),
+        ([{}], ("1 阶段", "未识别数值控制")),
+        ([{"rate_in_C": 1}], ("1 阶段", "倍率")),
+        ([{"rate_in_C": 1, "current_in_A": 2}], ("1 阶段", "混合控制")),
+        ([{"current_in_A": 2}, {"voltage_in_V": 3}], ("2 阶段", "混合控制")),
+        ([{"power_in_W": 1}], ("1 阶段", "功率")),
+    ):
+        assert audits.protocol_categories(value) == expected
+    for value, expected in (
+        (None, "未提供"),
+        ([], "未提供"),
+        ("bad", "其他/待核对"),
+        ([0, 1], "0～100%"),
+        ([0.2, 0.8], "20～80%"),
+        ([0.1, 0.9], "其他固定区间"),
+        ([20, 80], "百分制待核对"),
+        ([0.5, 2], "其他/待核对"),
+        ([0.5, 0.5], "其他/待核对"),
+    ):
+        assert audits.soc_interval_group(value) == expected
 
 
-def test_quality_flags_match_legacy_inspection() -> None:
+def test_quality_flags_are_explicit() -> None:
+    base = metadata()
+    flags, protocol = audits.quality_audit(base, 25, 30)
+    assert flags == []
+    assert protocol == {
+        "charge": {
+            "stage_count": 1,
+            "stages_with_numeric_control": 1,
+            "control_kinds": ["rate_in_C"],
+            "stages_without_numeric_control": [],
+            "soc_outside_0_1": [],
+        },
+        "discharge": {
+            "stage_count": 1,
+            "stages_with_numeric_control": 1,
+            "control_kinds": ["current_in_A"],
+            "stages_without_numeric_control": [],
+            "soc_outside_0_1": [],
+        },
+    }
+
     cases = [
-        (metadata(), 25, 30),
-        (metadata(), None, 30),
-        (metadata(), 0, 30),
-        (metadata(), 25.5, 30),
-        (metadata(), 40, 30),
-        (metadata(SOC_interval=[80, 90]), 25, 30),
-        (metadata(SOC_interval="bad"), 25, 30),
-        (metadata(charge_protocol=None), 25, 30),
-        (metadata(charge_protocol="bad"), 25, 30),
-        (metadata(charge_protocol=[{}]), 25, 30),
-        (metadata(charge_protocol=[{"start_soc": 2}]), 25, 30),
+        (base, None, 30, ["label_missing"]),
+        (base, 0, 30, ["label_invalid_number"]),
+        (base, 25.5, 30, ["label_invalid_number"]),
+        (base, 40, 30, ["label_outside_detailed_cycles"]),
+        (metadata(SOC_interval=[80, 90]), 25, 30, ["cell_soc_interval_invalid"]),
+        (metadata(SOC_interval="bad"), 25, 30, ["cell_soc_interval_invalid"]),
+        (metadata(charge_protocol=None), 25, 30, ["charge_protocol_missing"]),
+        (metadata(charge_protocol="bad"), 25, 30, ["charge_protocol_invalid_shape"]),
+        (
+            metadata(charge_protocol=[{}]),
+            25,
+            30,
+            ["charge_protocol_stage_without_numeric_control"],
+        ),
+        (
+            metadata(charge_protocol=[{"start_soc": 2}]),
+            25,
+            30,
+            [
+                "charge_protocol_stage_without_numeric_control",
+                "charge_protocol_soc_outside_0_1",
+            ],
+        ),
         (
             metadata(
                 charge_protocol=[{"rate_in_C": 1, "current_in_A": 2}],
@@ -66,23 +126,17 @@ def test_quality_flags_match_legacy_inspection() -> None:
             ),
             25,
             30,
+            [],
         ),
     ]
-    for values, label, max_cycle in cases:
-        flags, protocol = audits.quality_audit(values, label, max_cycle)
-        legacy = audit_data_quality.inspect_cell(
-            {
-                "metadata_json": json.dumps(values),
-                "label_value": label,
-                "max_cycle": max_cycle,
-                "source": "MICH",
-                "name": "a.pkl",
-                "label_file": None,
-                "cycle_count": 30,
-            }
-        )
-        assert flags == legacy["flags"]
-        assert protocol == legacy["protocol"]
+    for values, label, max_cycle, expected in cases:
+        assert audits.quality_audit(values, label, max_cycle)[0] == expected
+
+    _, invalid = audits.quality_audit(metadata(charge_protocol=[{"start_soc": 2}]), 25, 30)
+    assert invalid["charge"]["stages_without_numeric_control"] == [0]
+    assert invalid["charge"]["soc_outside_0_1"] == [
+        {"stage_index": 0, "field": "start_soc", "value": 2}
+    ]
 
 
 def integrity_data() -> dict:
@@ -106,26 +160,72 @@ def integrity_data() -> dict:
     return {"cycle_data": cycles}
 
 
-def test_integrity_audit_matches_the_legacy_first_window_check() -> None:
-    data = integrity_data()
-    result = audits.integrity_audit(data)
-    assert result == audit_early_cycles.inspect_data(data)
+def test_integrity_audit_reports_the_first_window() -> None:
+    result = audits.integrity_audit(integrity_data())
+    assert result["cycle_count"] == 120
     assert result["inspected_records"] == 100
+    assert result["first_number"] == 1
+    assert result["last_inspected_number"] == 100
     assert result["invalid_numbers_in_window"] == 0
     assert result["missing_numbers_between_adjacent_records"] == 14
+    assert result["contiguous_records_from_first"] == 5
+    assert result["starts_at_one"] is True
+    assert result["first_window_is_1_to_n"] is False
+    assert result["core_with_finite_records"] == 99
     assert result["core_equal_length_records"] == 98
+    assert result["core_equal_time_records"] == 98
+    assert result["examples"] == {
+        "number_gap": [[5, 20], [20, 7]],
+        "core_missing_or_empty": [8],
+        "core_length_mismatch": [10],
+    }
+    assert result["field_totals"]["voltage_in_V"]["absent"] == 1
+    assert result["field_totals"]["voltage_in_V"]["with_finite_values"] == 99
+    assert result["field_totals"]["current_in_A"]["different_length_from_time"] == 1
     assert result["field_totals"]["temperature_in_C"]["absent"] == 1
+    assert result["field_totals"]["temperature_in_C"]["with_finite_values"] == 99
     assert audits.integrity_issue_count(result) == 16
 
 
-def test_integrity_summary_matches_the_legacy_per_source_summary() -> None:
+def test_integrity_summary_reports_per_source_totals() -> None:
     first = {"source": "MICH", **audits.integrity_audit(integrity_data())}
     second_data = integrity_data()
     second_data["cycle_data"] = second_data["cycle_data"][:40]
     second = {"source": "CALB", **audits.integrity_audit(second_data)}
-    assert audits.summarize_integrity([first, second]) == audit_early_cycles.summarize(
-        [first, second], 100
-    )
+    summary = audits.summarize_integrity([first, second])
+    assert summary["unique_cells"] == 2
+    assert summary["at_least_window"] == 1
+    assert summary["window_from_cycle_one"] == 0
+    assert summary["window_with_core_finite"] == 0
+    assert summary["window_with_core_equal_length"] == 0
+    assert summary["inspected_records"] == 140
+    assert summary["cells_with_gap_in_window"] == 2
+    assert summary["sources"] == [
+        {
+            "source": "CALB",
+            "cells": 1,
+            "at_least_window": 0,
+            "window_from_cycle_one": 0,
+            "window_with_core_finite": 0,
+            "window_with_core_equal_length": 0,
+            "cells_with_gap_in_window": 1,
+            "cells_with_missing_temperature": 1,
+        },
+        {
+            "source": "MICH",
+            "cells": 1,
+            "at_least_window": 1,
+            "window_from_cycle_one": 0,
+            "window_with_core_finite": 0,
+            "window_with_core_equal_length": 0,
+            "cells_with_gap_in_window": 1,
+            "cells_with_missing_temperature": 1,
+        },
+    ]
+    assert summary["fields"]["voltage_in_V"]["absent"] == 2
+    assert summary["fields"]["current_in_A"]["different_length_from_time"] == 2
+    assert summary["fields"]["temperature_in_C"]["absent"] == 2
+    assert summary["fields"]["temperature_in_C"]["with_finite_values"] == 138
 
 
 def manifest_cell(source: str, name: str, **overrides) -> dict:
@@ -201,6 +301,20 @@ def test_manifest_document_and_csv_keep_the_legacy_shape() -> None:
     assert row["index_completed_at"] == "2026-01-01T00:00:00+00:00"
     assert audits.csv_safe("=1+1") == "'=1+1"
     assert audits.csv_safe(True) == "是"
+
+
+def test_single_stage_rate_and_valid_discharge_points() -> None:
+    assert audits.single_stage_rate([{"rate_in_C": 1.5}]) == 1.5
+    assert audits.single_stage_rate([{"rate_in_C": 1}, {"rate_in_C": 2}]) is None
+    assert audits.single_stage_rate([{"rate_in_C": 0}]) is None
+    assert audits.single_stage_rate([{"rate_in_C": -1}]) is None
+    assert audits.single_stage_rate([{"rate_in_C": "1"}]) is None
+    assert audits.single_stage_rate([{"rate_in_C": True}]) is None
+    assert audits.single_stage_rate([{}]) is None
+    assert audits.single_stage_rate(None) is None
+    assert audits.valid_discharge_points({"discharge_ah": [0, None, 0.5, -1, 2]}) == 2
+    assert audits.valid_discharge_points({"discharge_ah": [None, 0, -0.1]}) == 0
+    assert audits.valid_discharge_points({}) == 0
 
 
 def test_cell_audit_combines_protocol_flags_and_integrity() -> None:

@@ -1,4 +1,4 @@
-"""The standalone worker honours its request protocol and the legacy math."""
+"""The standalone worker honours its request protocol and the shared rules."""
 
 import hashlib
 import json
@@ -9,9 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.data_layer.legacy.battery_storage import write_compressed
-from batteryland.data_layer.legacy.dataset import BatteryDataset
-from tests.analysis_support import example_cycle, write_battery_cell
+from batteryland.datasets.analysis import rules
+from tests.analysis_support import (
+    example_cycle,
+    write_battery_cell,
+    write_compressed_cell,
+)
 
 
 def run_worker(tmp_path: Path, request: dict) -> tuple[int, dict | None]:
@@ -30,7 +33,6 @@ def run_worker(tmp_path: Path, request: dict) -> tuple[int, dict | None]:
 
 def make_root(tmp_path: Path) -> tuple[Path, Path]:
     root = tmp_path / "root"
-    (root / "Life labels").mkdir(parents=True)
     path = write_battery_cell(
         root / "MATR" / "cell.pkl",
         cycles=[example_cycle(1), example_cycle(3, sign=-1.0), example_cycle(5)],
@@ -70,9 +72,9 @@ def test_worker_analyze_returns_content_addressed_summary(tmp_path: Path) -> Non
     assert result["integrity"]["inspected_records"] == 3
 
 
-def test_worker_samples_match_the_legacy_cycle_layout(tmp_path: Path) -> None:
+def test_worker_samples_match_the_shared_cycle_layout(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
-    dataset = BatteryDataset(root)
+    cycles = rules.require_cycle_data(pickle.loads(path.read_bytes()))
 
     code, result = run_worker(
         tmp_path,
@@ -80,7 +82,7 @@ def test_worker_samples_match_the_legacy_cycle_layout(tmp_path: Path) -> None:
     )
 
     assert code == 0, result
-    expected = dataset.cycle("MATR", "cell.pkl", 1)
+    expected = rules.cycle_sample(cycles[1], 1)
     assert result["content_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     assert {key: value for key, value in result.items() if key != "content_sha256"} == expected
     assert result["time_unit"] == "min"
@@ -94,9 +96,9 @@ def test_worker_samples_match_the_legacy_cycle_layout(tmp_path: Path) -> None:
     ]
 
 
-def test_worker_incremental_capacity_matches_the_legacy_result(tmp_path: Path) -> None:
+def test_worker_incremental_capacity_matches_the_shared_rules(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
-    dataset = BatteryDataset(root)
+    cycles = rules.require_cycle_data(pickle.loads(path.read_bytes()))
 
     code, result = run_worker(
         tmp_path,
@@ -104,7 +106,7 @@ def test_worker_incremental_capacity_matches_the_legacy_result(tmp_path: Path) -
     )
 
     assert code == 0, result
-    expected = dataset.incremental_capacity("MATR", "cell.pkl", 1)
+    expected = rules.cycle_incremental(cycles[1], 1)
     assert {key: value for key, value in result.items() if key != "content_sha256"} == expected
     assert result["charge"]["status"] == "unavailable"
     assert result["discharge"]["status"] == "ready"
@@ -113,7 +115,7 @@ def test_worker_incremental_capacity_matches_the_legacy_result(tmp_path: Path) -
 def test_worker_reads_compressed_display_copies(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
     compressed = path.with_name("cell.pkl.xz")
-    write_compressed(pickle.loads(path.read_bytes()), compressed)
+    write_compressed_cell(pickle.loads(path.read_bytes()), compressed)
 
     code, result = run_worker(
         tmp_path,
