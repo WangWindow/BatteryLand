@@ -1,6 +1,6 @@
 # BatteryLand UI
 
-React application for the BatteryLand FastAPI service. It uses GitHub Primer React for interface components and design tokens, React Router for navigation, TanStack Query for API state, and ECharts for charts.
+React application for the BatteryLand FastAPI service. All pages use Tailwind CSS v4, shadcn/ui, and lucide icons. React Router handles navigation, TanStack Query handles API state, and ECharts renders charts. The UI contract is in `../../docs/architecture/ui-design-system.md`.
 
 ```sh
 bun install --frozen-lockfile

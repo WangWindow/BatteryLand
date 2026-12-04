@@ -17,11 +17,11 @@ export function IntervalChart({ rows }: { rows: Prediction[] }) {
   const selected = rows.find((row) => row.id === active)
   return (
     <>
-      <div className="sp-chart-scroll">
+      <div className="overflow-x-auto">
         <svg
           viewBox={`0 0 ${chartWidth} 340`}
           width={chartWidth}
-          className="sp-chart sp-interval-chart"
+          className="block text-xs text-muted-foreground"
           role="img"
           aria-label="各电池预测值、真实值与预测区间；完整数值见下方明细表"
         >
@@ -32,7 +32,14 @@ export function IntervalChart({ rows }: { rows: Prediction[] }) {
             const value = (ceiling * i) / 4
             return (
               <g key={i}>
-                <line x1="62" x2={chartWidth - 25} y1={y(value)} y2={y(value)} className="sp-grid" />
+                <line
+                  x1="62"
+                  x2={chartWidth - 25}
+                  y1={y(value)}
+                  y2={y(value)}
+                  className="stroke-border"
+                  strokeDasharray="4 3"
+                />
                 <text x="52" y={y(value) + 5} textAnchor="end" fill="currentColor">
                   {value}
                 </text>
@@ -49,6 +56,7 @@ export function IntervalChart({ rows }: { rows: Prediction[] }) {
                 tabIndex={0}
                 role="button"
                 aria-label={description}
+                className="focus:outline-none focus:[&>rect]:fill-muted"
                 onFocus={() => setActive(row.id)}
                 onBlur={() => setActive(null)}
                 onMouseEnter={() => setActive(row.id)}
@@ -62,24 +70,20 @@ export function IntervalChart({ rows }: { rows: Prediction[] }) {
                 }}
               >
                 <title>{description}</title>
-                <rect
-                  x={x - 35}
-                  y="30"
-                  width="70"
-                  height="260"
-                  fill={active === row.id ? "var(--bgColor-muted, #f6f8fa)" : "transparent"}
-                />
+                <rect x={x - 35} y="30" width="70" height="260" fill="transparent" />
                 {validInterval(row) && (
                   <path
                     d={`M ${x} ${y(row.lower as number)} V ${y(row.upper as number)} M ${x - 7} ${y(row.lower as number)} H ${x + 7} M ${x - 7} ${y(row.upper as number)} H ${x + 7}`}
-                    stroke="#218bff"
-                    strokeWidth="2"
+                    className="stroke-chart-1"
+                    strokeWidth={2}
                     fill="none"
                   />
                 )}
-                {row.prediction !== null && <circle cx={x} cy={y(row.prediction)} r="6" fill="#0969da" />}
+                {row.prediction !== null && (
+                  <circle cx={x} cy={y(row.prediction)} r="6" className="fill-chart-1" />
+                )}
                 {row.target !== null && (
-                  <path d={`M ${x} ${y(row.target) - 7} l 7 7 l -7 7 l -7 -7 Z`} fill="#f0883e" />
+                  <path d={`M ${x} ${y(row.target) - 7} l 7 7 l -7 7 l -7 -7 Z`} className="fill-chart-4" />
                 )}
                 <text x={x} y="305" textAnchor="middle" fill="currentColor">
                   {row.id}
@@ -92,18 +96,27 @@ export function IntervalChart({ rows }: { rows: Prediction[] }) {
           </text>
         </svg>
       </div>
-      <div className="sp-legend">
-        <span>
-          <b className="sp-blue">●</b> 预测值
+      <div className="mt-2 flex flex-wrap justify-center gap-x-7 gap-y-2 text-sm">
+        <span className="inline-flex items-center gap-1.5">
+          <b className="text-chart-1" aria-hidden="true">
+            ●
+          </b>
+          预测值
         </span>
-        <span>
-          <b className="sp-orange">◆</b> 真实值
+        <span className="inline-flex items-center gap-1.5">
+          <b className="text-chart-4" aria-hidden="true">
+            ◆
+          </b>
+          真实值
         </span>
-        <span>
-          <b className="sp-blue">↕</b> 预测区间
+        <span className="inline-flex items-center gap-1.5">
+          <b className="text-chart-1" aria-hidden="true">
+            ↕
+          </b>
+          预测区间
         </span>
       </div>
-      <div className="sp-hover" aria-live="polite">
+      <div className="mt-3 min-h-6 text-center text-xs text-muted-foreground" aria-live="polite">
         {selected
           ? `${selected.id} · 预测 ${selected.prediction ?? "暂无"} · 真实值 ${selected.target ?? "暂无"} · 预测区间 ${validInterval(selected) ? `${selected.lower}～${selected.upper}` : "未提供"} · 相对误差 ${relativeError(selected) === null ? "无法计算" : `${((relativeError(selected) ?? 0) * 100).toFixed(2)}%`}`
           : "悬停或使用 Tab 聚焦电池，查看具体数值。"}

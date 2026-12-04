@@ -204,6 +204,12 @@ def test_one_backend_port_validates_and_runs_once_with_local_coordinator(setting
         artifacts = client.get(f"/api/v1/experiments/{identity}/artifacts").json()["data"]
         assert any(item["name"] == "report.txt" for item in artifacts)
         assert sum(item["name"] == "best_result.json" for item in artifacts) == 1
+        # The tree view groups by run folder; the storage key itself stays private.
+        assert {item["path"] for item in artifacts if item["name"] == "report.txt"} == {
+            "runs/run/report.txt"
+        }
+        assert all(item["path"].startswith("runs/") for item in artifacts)
+        assert all("relative_key" not in item for item in artifacts)
         log = container.results.logs(identity, "console", None, 65536)
         assert log["text"] == "done\n"
         assert (

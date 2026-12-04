@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { SohCurvesResult } from "../../api/types"
+import { cn } from "../../lib/utils"
 import type { CommonBattery, ComparedRun } from "./data"
 
 const width = 500
@@ -9,18 +10,18 @@ const right = 18
 const top = 30
 const bottom = 48
 const groupSize = 4
-const batteryColors = ["#0969da", "#f0883e", "#1a7f37", "#cf222e"]
+const batteryColors = ["text-chart-1", "text-chart-4", "text-chart-2", "text-chart-3"]
 
-function marker(shape: number, x: number, y: number, color: string, key: string, title: string) {
+function marker(shape: number, x: number, y: number, key: string, title: string) {
   if (shape === 1)
     return (
-      <path key={key} d={`M ${x} ${y - 5} l 5 9 h -10 Z`} fill={color} className="mm-eol-marker">
+      <path key={key} d={`M ${x} ${y - 5} l 5 9 h -10 Z`} fill="currentColor">
         <title>{title}</title>
       </path>
     )
   if (shape === 2)
     return (
-      <rect key={key} x={x - 4} y={y - 4} width="8" height="8" fill={color} className="mm-eol-marker">
+      <rect key={key} x={x - 4} y={y - 4} width="8" height="8" fill="currentColor">
         <title>{title}</title>
       </rect>
     )
@@ -29,15 +30,14 @@ function marker(shape: number, x: number, y: number, color: string, key: string,
       <path
         key={key}
         d={`M ${x - 5} ${y - 5} L ${x + 5} ${y + 5} M ${x + 5} ${y - 5} L ${x - 5} ${y + 5}`}
-        stroke={color}
+        stroke="currentColor"
         strokeWidth="2.5"
-        className="mm-eol-marker"
       >
         <title>{title}</title>
       </path>
     )
   return (
-    <circle key={key} cx={x} cy={y} r="4.5" fill={color} className="mm-eol-marker">
+    <circle key={key} cx={x} cy={y} r="4.5" fill="currentColor">
       <title>{title}</title>
     </circle>
   )
@@ -80,23 +80,34 @@ export function ComparisonSoh({
 
   return (
     <div>
-      <fieldset className="mm-model-marker-legend" aria-label="模型预测标记图例">
-        {runs.map((run, index) => (
-          <button
-            type="button"
-            key={run.id}
-            className={hiddenModels.has(run.id) ? "is-hidden" : undefined}
-            aria-pressed={!hiddenModels.has(run.id)}
-            onClick={() => toggle(setHiddenModels, run.id)}
-          >
-            <b>{shapeSymbol(index)}</b>
-            {run.name}
-          </button>
-        ))}
-        <span>◇ 真实EOL</span>
+      <fieldset
+        className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-2 text-xs"
+        aria-label="模型预测标记图例"
+      >
+        {runs.map((run, index) => {
+          const isHidden = hiddenModels.has(run.id)
+          return (
+            <button
+              type="button"
+              key={run.id}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                isHidden && "text-muted-foreground line-through opacity-40",
+              )}
+              aria-pressed={!isHidden}
+              onClick={() => toggle(setHiddenModels, run.id)}
+            >
+              <b className="w-4 text-center text-base" aria-hidden="true">
+                {shapeSymbol(index)}
+              </b>
+              {run.name}
+            </button>
+          )
+        })}
+        <span className="text-muted-foreground">◇ 真实EOL</span>
       </fieldset>
-      <section className="mm-soh-scroll" aria-label="多模型SOH曲线，可横向滚动查看更多分组">
-        <div className="mm-soh-track">
+      <section className="overflow-x-auto" aria-label="多模型SOH曲线，可横向滚动查看更多分组">
+        <div className="flex w-max gap-4">
           {groups.map((group) => {
             const key = group.map((entry) => entry.curve.file_name).join("|")
             const targets = group.map((entry) => entry.battery.target)
@@ -114,36 +125,66 @@ export function ComparisonSoh({
             const y = (soh: number) => top + ((maxSoh - soh) / (maxSoh - minSoh)) * (height - top - bottom)
             const ticks = Array.from({ length: 5 }, (_, index) => minSoh + ((maxSoh - minSoh) * index) / 4)
             return (
-              <article className="mm-soh-card" key={key}>
-                <h3>{title}</h3>
-                <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title} 多模型EOL对比`}>
+              <article className="w-[520px] shrink-0 rounded-lg border border-border bg-card p-4" key={key}>
+                <h3 className="mb-1 text-center text-sm font-semibold">{title}</h3>
+                <svg
+                  viewBox={`0 0 ${width} ${height}`}
+                  role="img"
+                  aria-label={`${title} 多模型EOL对比`}
+                  className="block w-full fill-muted-foreground text-xs"
+                >
                   {ticks.map((value) => (
                     <g key={value}>
-                      <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} className="mm-grid" />
+                      <line
+                        x1={left}
+                        x2={width - right}
+                        y1={y(value)}
+                        y2={y(value)}
+                        className="stroke-border"
+                        strokeDasharray="4 4"
+                      />
                       <text x={left - 7} y={y(value) + 4} textAnchor="end">
                         {value.toFixed(2)}
                       </text>
                     </g>
                   ))}
-                  <line x1={left} x2={width - right} y1={y(0.8)} y2={y(0.8)} className="mm-eol-line" />
-                  <text x={width - right - 3} y={y(0.8) - 6} textAnchor="end" className="mm-eol-label">
+                  <line
+                    x1={left}
+                    x2={width - right}
+                    y1={y(0.8)}
+                    y2={y(0.8)}
+                    className="stroke-foreground"
+                    strokeWidth={1.5}
+                    strokeDasharray="7 6"
+                  />
+                  <text x={width - right - 3} y={y(0.8) - 6} textAnchor="end">
                     EOL = 0.80
                   </text>
                   {group.map(({ curve, battery }, batteryIndex) => {
                     if (hiddenBatteries.has(curve.file_name)) return null
-                    const color = batteryColors[batteryIndex]
                     const line = curve.points
                       .map((point, index) => `${index ? "L" : "M"} ${x(point.cycle)} ${y(point.soh)}`)
                       .join(" ")
                     return (
-                      <g key={curve.file_name} aria-label={`${curve.cell_id} 曲线与多模型EOL标记`}>
-                        <path d={line} className="mm-soh-line" style={{ stroke: color }}>
+                      <g
+                        key={curve.file_name}
+                        className={batteryColors[batteryIndex]}
+                        aria-label={`${curve.cell_id} 曲线与多模型EOL标记`}
+                      >
+                        <path
+                          d={line}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2.2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
                           <title>{curve.cell_id}</title>
                         </path>
                         <path
                           d={`M ${x(battery.target)} ${y(0.8) - 5} l 5 5 l -5 5 l -5 -5 Z`}
-                          fill="white"
-                          stroke={color}
+                          className="fill-background"
+                          stroke="currentColor"
                           strokeWidth="1.8"
                         >
                           <title>{`${curve.cell_id} 真实EOL：${battery.target}`}</title>
@@ -156,7 +197,6 @@ export function ComparisonSoh({
                                   modelIndex,
                                   x(battery.predictions[run.id]),
                                   y(0.8),
-                                  color,
                                   `${curve.file_name}-${run.id}`,
                                   `${curve.cell_id} · ${run.name}预测EOL：${battery.predictions[run.id].toFixed(2)}`,
                                 ),
@@ -172,22 +212,31 @@ export function ComparisonSoh({
                     SOH
                   </text>
                 </svg>
-                <div className="mm-battery-legend">
-                  {group.map(({ curve }, index) => (
-                    <button
-                      type="button"
-                      key={curve.file_name}
-                      className={hiddenBatteries.has(curve.file_name) ? "is-hidden" : undefined}
-                      aria-pressed={!hiddenBatteries.has(curve.file_name)}
-                      aria-label={`${hiddenBatteries.has(curve.file_name) ? "显示" : "隐藏"} ${curve.cell_id}`}
-                      onClick={() => toggle(setHiddenBatteries, curve.file_name)}
-                    >
-                      <i style={{ background: batteryColors[index] }} />
-                      {curve.cell_id}
-                    </button>
-                  ))}
+                <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
+                  {group.map(({ curve }, index) => {
+                    const isHidden = hiddenBatteries.has(curve.file_name)
+                    return (
+                      <button
+                        type="button"
+                        key={curve.file_name}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                          batteryColors[index],
+                          isHidden && "text-muted-foreground line-through opacity-40",
+                        )}
+                        aria-pressed={!isHidden}
+                        aria-label={`${isHidden ? "显示" : "隐藏"} ${curve.cell_id}`}
+                        onClick={() => toggle(setHiddenBatteries, curve.file_name)}
+                      >
+                        <i className="inline-block h-0.5 w-4 shrink-0 bg-current" aria-hidden="true" />
+                        {curve.cell_id}
+                      </button>
+                    )
+                  })}
                 </div>
-                <p>颜色区分电池，标记形状区分模型；点击图例可隐藏或显示。</p>
+                <p className="mt-2.5 text-center text-xs text-muted-foreground">
+                  颜色区分电池，标记形状区分模型；点击图例可隐藏或显示。
+                </p>
               </article>
             )
           })}

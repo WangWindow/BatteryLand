@@ -1,40 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import type { ElementType, ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import SingleModelPage from "../src/pages/single-model"
-
-vi.mock("@primer/react", () => {
-  const FormControl = Object.assign(
-    ({ children, className }: { children: ReactNode; className?: string }) => (
-      <div className={className}>{children}</div>
-    ),
-    { Label: ({ children }: { children: ReactNode }) => <span>{children}</span> },
-  )
-  const Select = Object.assign(
-    (props: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...props} />,
-    { Option: (props: React.OptionHTMLAttributes<HTMLOptionElement>) => <option {...props} /> },
-  )
-  return {
-    Button: ({
-      as: Component = "button",
-      children,
-      leadingVisual: _leadingVisual,
-      ...props
-    }: { as?: ElementType; children?: ReactNode; leadingVisual?: unknown } & Record<string, unknown>) => (
-      <Component {...props}>{children}</Component>
-    ),
-    Dialog: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, {
-      Body: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-      Footer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    }),
-    FormControl,
-    Select,
-    Spinner: () => <span>加载中</span>,
-  }
-})
 
 vi.mock("../src/api/client", () => ({
   api: {

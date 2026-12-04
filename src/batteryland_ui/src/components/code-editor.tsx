@@ -1,9 +1,9 @@
 import { json } from "@codemirror/lang-json"
 import { yaml } from "@codemirror/lang-yaml"
-import { useTheme } from "@primer/react"
 import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
 import CodeMirror from "@uiw/react-codemirror"
 import { useMemo } from "react"
+import { useTheme } from "../app/theme"
 
 export type CodeLanguage = "json" | "text" | "yaml"
 

@@ -5,6 +5,8 @@ import { initialConfig } from "../src/lib/initial-config"
 
 const types: Array<[string, string]> = [
   ["task", "batteryliferun"],
+  ["task", "batterylifefinetune"],
+  ["task", "batterylifeevaluate"],
   ["runtime", "accelerator"],
   ["datafactory", "batterylandbatterylifedatasetfactory"],
   ["model", "cpmlp"],
@@ -76,9 +78,11 @@ describe("new experiment default config", () => {
   })
 
   it("does not replace a missing preferred built-in with an unrelated component", () => {
+    const model = components.find((item) => item.scope === "model")
+    if (!model) throw new Error("model fixture is missing")
     const alternate = [
       {
-        ...components[3],
+        ...model,
         id: "alternate-model",
         type: "externallinear",
       },
@@ -101,5 +105,64 @@ describe("new experiment default config", () => {
       mae: "@mae",
       rmse: "@rmse",
     })
+  })
+
+  it("builds a fine-tune draft with training components but no checkpoint path", () => {
+    const config = parse(
+      initialConfig(components, "Three batteries", { shape: "finetune" }),
+    ) as DefaultConfig & {
+      mate: Record<string, unknown>
+      task: { type: string }
+      loss: { type: string }
+      others: { type: string }[]
+    }
+
+    expect(config.task.type).toBe("batterylifefinetune")
+    expect(config.mate).toMatchObject({ seed: 42, epochs: 100, lr: 0.0001 })
+    expect(config.mate.pretrain_path).toBeUndefined()
+    expect(config.optimizers.params).toEqual({ model: "@model", lr: "@lr" })
+    expect(config.schedulers.params).toEqual({ train_epochs: "@epochs", max_lr: "@lr" })
+    expect(config.loss.type).toBe("mse")
+    expect(config.others).toHaveLength(1)
+    expect(config.validate.params.used_metric).toEqual({
+      mape: "@mape",
+      mae: "@mae",
+      rmse: "@rmse",
+    })
+  })
+
+  it("builds an evaluate draft without optimizer, scheduler, loss, or early stop", () => {
+    const config = parse(initialConfig(components, "Three batteries", { shape: "evaluate" })) as Record<
+      string,
+      unknown
+    > & {
+      mate: Record<string, unknown>
+      task: { type: string }
+      metric: { type: string }[]
+      validate: { params: { used_metric: Record<string, string> } }
+    }
+
+    expect(config.task.type).toBe("batterylifeevaluate")
+    expect(config.mate).not.toHaveProperty("epochs")
+    expect(config.mate).not.toHaveProperty("lr")
+    expect(config).not.toHaveProperty("optimizers")
+    expect(config).not.toHaveProperty("schedulers")
+    expect(config).not.toHaveProperty("loss")
+    expect(config).not.toHaveProperty("others")
+    expect(config.metric.map((item) => item.type)).toEqual(["mape", "mae", "rmse"])
+    expect(config.validate.params.used_metric).toEqual({
+      mape: "@mape",
+      mae: "@mae",
+      rmse: "@rmse",
+    })
+  })
+
+  it("uses an explicitly registered task type for a custom draft", () => {
+    const config = parse(initialConfig(components, "Three batteries", { taskType: "mytask" })) as Record<
+      string,
+      unknown
+    > & { task: { type: string } }
+
+    expect(config.task.type).toBe("mytask")
   })
 })

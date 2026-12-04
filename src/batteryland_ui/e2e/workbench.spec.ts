@@ -404,6 +404,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "用于新实验" }).click()
 
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
+  await page.getByRole("button", { name: /^训练/ }).click()
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect(page.getByText("配置已通过校验")).toBeVisible()
   await page.getByRole("button", { name: "保存实验" }).click()
@@ -443,7 +444,8 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await expect(page.getByRole("heading", { name: "编辑数据集" })).toBeVisible()
   await page.getByRole("button", { name: "预览划分" }).click()
   await page.getByRole("button", { name: "保存新版本" }).click()
-  await expect(page.getByRole("cell", { name: "v2", exact: true })).toBeVisible()
+  // The dataset dialog is a modal: the background list leaves the accessibility tree.
+  await expect(page.getByRole("dialog").getByText("v2", { exact: true })).toBeVisible()
   await page.goto(`/splits?open=${problematicSplitId}`)
   await expect(page.getByRole("heading", { name: "Incomplete built-in dataset" })).toBeVisible()
   await page.getByRole("button", { name: "查看电池成员" }).click()

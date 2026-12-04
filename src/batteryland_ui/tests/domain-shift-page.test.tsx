@@ -6,25 +6,11 @@ import { api } from "../src/api/client"
 import type { DomainShiftAnalysis, DomainShiftModelOption } from "../src/api/types"
 import DomainShiftPage from "../src/pages/domain-shift"
 
-vi.mock("@primer/react/next", () => ({ useTheme: () => ({ colorMode: "day" }) }))
 vi.mock("echarts/core", () => ({
   use: vi.fn(),
   init: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
 }))
 
-vi.mock("@primer/react", () => ({
-  FormControl: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, {
-    Label: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  }),
-  Select: Object.assign((props: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...props} />, {
-    Option: (props: React.OptionHTMLAttributes<HTMLOptionElement>) => <option {...props} />,
-  }),
-  Button: ({ children, disabled, onClick }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" disabled={disabled} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}))
 vi.mock("../src/components/common", () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: ReactNode }) => (
     <header>

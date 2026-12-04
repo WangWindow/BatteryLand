@@ -1,7 +1,14 @@
-import { FileCodeIcon, PlusIcon, UploadIcon } from "@primer/octicons-react"
-import { Button, CounterLabel, FormControl, Label, Select } from "@primer/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { ChevronDown, Download, FileCode2, Loader2, Plus, Upload } from "lucide-react"
 import { useRef, useState } from "react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "@/lib/utils"
 import { api, download } from "../api/client"
 import type { Component } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
@@ -21,6 +28,51 @@ const order = [
   "runtime",
   "others",
 ]
+
+function FileField({
+  id,
+  label,
+  accept,
+  file,
+  onChange,
+}: {
+  id: string
+  label: string
+  accept: string
+  file: File | null
+  onChange: (file: File | null) => void
+}) {
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => ref.current?.click()}>
+          选择文件
+        </Button>
+        <span className={cn("text-sm", file ? "text-foreground" : "text-muted-foreground")}>
+          {file?.name ?? "未选择文件"}
+        </span>
+        <input
+          ref={ref}
+          id={id}
+          type="file"
+          accept={accept}
+          aria-label={label}
+          tabIndex={-1}
+          className="sr-only"
+          onChange={(event) => {
+            onChange(event.target.files?.[0] ?? null)
+            event.target.value = ""
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function ComponentsPage() {
   const client = useQueryClient()
   const query = useQuery({
@@ -40,26 +92,25 @@ export default function ComponentsPage() {
     return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b)
   })
   const active = activeScope && scopes.includes(activeScope) ? activeScope : (scopes[0] ?? "")
-  const activeItems = components
-    .filter((item) => item.scope === active)
-    .sort((a, b) => a.type.localeCompare(b.type))
+  const itemsFor = (scope: string) =>
+    components.filter((item) => item.scope === scope).sort((a, b) => a.type.localeCompare(b.type))
   const mutate = useMutation({
     mutationFn: ({ scope, file }: { scope: string; file: File }) => api.uploadComponent(scope, file),
     onSuccess: () => client.invalidateQueries({ queryKey: ["components"] }),
   })
   return (
-    <>
+    <div className="ui-root">
       <PageHeader
         title="组件库"
         description="按用途浏览组件，点击查看参数。"
         actions={
           <Button
-            leadingVisual={PlusIcon}
             onClick={() => {
               setUploadScope(scopes[0] ?? "model")
               setUploading(true)
             }}
           >
+            <Plus aria-hidden="true" />
             上传组件
           </Button>
         }
@@ -70,60 +121,59 @@ export default function ComponentsPage() {
       ) : !components.length ? (
         <Empty title="暂无可用组件" />
       ) : (
-        <>
-          <div className="dataset-tabs component-tabs" role="tablist" aria-label="组件分类">
+        <Tabs value={active} onValueChange={setActiveScope}>
+          <TabsList variant="line" aria-label="组件分类" className="w-full justify-start overflow-x-auto">
             {scopes.map((scope) => (
-              <button
-                key={scope}
-                type="button"
-                role="tab"
-                id={`component-tab-${scope}`}
-                aria-selected={scope === active}
-                aria-controls={`component-panel-${scope}`}
-                onClick={() => setActiveScope(scope)}
-              >
+              <TabsTrigger key={scope} value={scope} className="flex-none px-2.5">
                 {categories[scope] ?? scope}
-                <CounterLabel>{components.filter((item) => item.scope === scope).length}</CounterLabel>
-              </button>
+                <span className="text-xs text-muted-foreground tabular-nums">{itemsFor(scope).length}</span>
+              </TabsTrigger>
             ))}
-          </div>
-          {active && (
-            <section
-              className="component-category"
-              id={`component-panel-${active}`}
-              role="tabpanel"
-              aria-labelledby={`component-tab-${active}`}
-            >
-              <div className="component-grid">
-                {activeItems.map((item) => (
+          </TabsList>
+          {scopes.map((scope) => (
+            <TabsContent key={scope} value={scope} className="mt-4">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {itemsFor(scope).map((item) => (
                   <button
                     type="button"
-                    className="component-item"
+                    className="component-item group flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-ring/40 hover:bg-muted/40"
                     key={item.id}
                     onClick={() => setSelected(item)}
                   >
-                    <FileCodeIcon />
-                    <span>{item.type}</span>
-                    {item.origin === "uploaded" && <Label size="small">本地</Label>}
+                    <FileCode2
+                      className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium">
+                      {item.type}
+                    </span>
+                    {item.origin === "uploaded" && (
+                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                        本地
+                      </Badge>
+                    )}
                   </button>
                 ))}
               </div>
-            </section>
-          )}
-        </>
+            </TabsContent>
+          ))}
+        </Tabs>
       )}
       {selected && <ComponentDetails item={selected} onClose={() => setSelected(null)} />}
       {uploading && (
         <Modal
           title="上传组件"
-          onClose={() => setUploading(false)}
+          onClose={() => {
+            if (!mutate.isPending) setUploading(false)
+          }}
           footer={
-            <div className="actions">
-              <Button onClick={() => setUploading(false)}>取消</Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={mutate.isPending} onClick={() => setUploading(false)}>
+                取消
+              </Button>
               <Button
-                variant="primary"
-                loading={mutate.isPending}
-                disabled={!uploadFile || !uploadScope}
+                disabled={!uploadFile || !uploadScope || mutate.isPending}
+                title={!uploadFile ? "请选择 Python 文件" : undefined}
                 onClick={() => {
                   if (uploadFile && uploadScope)
                     mutate.mutate(
@@ -137,37 +187,37 @@ export default function ComponentsPage() {
                     )
                 }}
               >
+                {mutate.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 上传
               </Button>
             </div>
           }
         >
           <ErrorNotice error={mutate.error} />
-          <FormControl>
-            <FormControl.Label>组件类别</FormControl.Label>
-            <Select
+          <Field>
+            <FieldLabel htmlFor="component-scope">组件类别</FieldLabel>
+            <NativeSelect
+              id="component-scope"
               value={uploadScope || scopes[0] || "model"}
               onChange={(event) => setUploadScope(event.target.value)}
             >
               {scopes.map((scope) => (
-                <Select.Option key={scope} value={scope}>
+                <NativeSelectOption key={scope} value={scope}>
                   {categories[scope] ?? scope}
-                </Select.Option>
+                </NativeSelectOption>
               ))}
-            </Select>
-          </FormControl>
-          <FormControl>
-            <FormControl.Label>Python 文件</FormControl.Label>
-            <input
-              aria-label="组件文件"
-              type="file"
-              accept=".py"
-              onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}
-            />
-          </FormControl>
+            </NativeSelect>
+          </Field>
+          <FileField
+            id="component-file"
+            label="Python 文件"
+            accept=".py"
+            file={uploadFile}
+            onChange={setUploadFile}
+          />
         </Modal>
       )}
-    </>
+    </div>
   )
 }
 
@@ -203,54 +253,69 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
     : []
   return (
     <Modal title={item.type} onClose={onClose} wide>
-      <div className="actions">
-        <Label variant="accent">{categories[item.scope] ?? item.scope}</Label>
-        <Label>{item.origin === "uploaded" ? "本地" : "内置"}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">{categories[item.scope] ?? item.scope}</Badge>
+        <Badge variant="secondary">{item.origin === "uploaded" ? "本地" : "内置"}</Badge>
       </div>
-      <h3>构造参数</h3>
-      <ErrorNotice error={schema.error} />
-      {schema.isPending && !item.schema ? (
-        <Loading />
-      ) : params.length ? (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>参数</th>
-                <th>类型</th>
-                <th>默认值</th>
-                <th>配置方式</th>
-              </tr>
-            </thead>
-            <tbody>
-              {params.map((param) => (
-                <tr key={param.name}>
-                  <td>
-                    <code>{param.name}</code>
-                  </td>
-                  <td>{param.annotation ?? "—"}</td>
-                  <td>
-                    <code>{param.has_default ? JSON.stringify(param.default) : "—"}</code>
-                  </td>
-                  <td>{param.required ? "必填" : "可选"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="subtle">没有公开构造参数。</p>
-      )}
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">构造参数</h3>
+        <ErrorNotice error={schema.error} />
+        {schema.isPending && !item.schema ? (
+          <Loading />
+        ) : params.length ? (
+          <div className="overflow-hidden rounded-lg border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">参数</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">类型</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">默认值</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                    配置方式
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {params.map((param) => (
+                  <TableRow key={param.name}>
+                    <TableCell className="px-3 py-2">
+                      <code className="font-mono text-xs">{param.name}</code>
+                    </TableCell>
+                    <TableCell className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                      {param.annotation ?? "—"}
+                    </TableCell>
+                    <TableCell className="px-3 py-2">
+                      <code className="font-mono text-xs">
+                        {param.has_default ? JSON.stringify(param.default) : "—"}
+                      </code>
+                    </TableCell>
+                    <TableCell className="px-3 py-2 text-muted-foreground">
+                      {param.required ? "必填" : "可选"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">没有公开构造参数。</p>
+        )}
+      </section>
       {item.scope === "model" && (
-        <>
-          <div className="section-title">
-            <h3>模型权重</h3>
+        <section className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">模型权重</h3>
             <Button
-              size="small"
-              leadingVisual={UploadIcon}
-              loading={upload.isPending}
+              variant="outline"
+              size="sm"
+              disabled={upload.isPending}
               onClick={() => fileRef.current?.click()}
             >
+              {upload.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload aria-hidden="true" />
+              )}
               上传权重
             </Button>
             <input
@@ -258,6 +323,7 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
               type="file"
               className="sr-only"
               aria-label="选择模型权重"
+              tabIndex={-1}
               onChange={(event) => {
                 const file = event.target.files?.[0]
                 if (file) upload.mutate(file)
@@ -267,32 +333,52 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
           </div>
           <ErrorNotice error={upload.error ?? checkpoints.error ?? downloadWeight.error} />
           {checkpoints.data?.items.length ? (
-            <div className="compact-list">
+            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
               {checkpoints.data.items.map((weight) => (
-                <div key={weight.id}>
-                  <span>{weight.name}</span>
-                  <span className="subtle">{weight.size?.toLocaleString() ?? "—"} bytes</span>
-                  <Button size="small" onClick={() => downloadWeight.mutate(weight.id)}>
+                <div className="flex flex-wrap items-center gap-3 px-3 py-2" key={weight.id}>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm">{weight.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {weight.size?.toLocaleString() ?? "—"} bytes
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={downloadWeight.isPending}
+                    onClick={() => downloadWeight.mutate(weight.id)}
+                  >
+                    <Download aria-hidden="true" />
                     下载
                   </Button>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="subtle">尚未上传权重。</p>
+            <p className="text-sm text-muted-foreground">尚未上传权重。</p>
           )}
-        </>
+        </section>
       )}
-      <details>
-        <summary>技术详情（JSON）</summary>
-        <CodeEditor
-          ariaLabel="组件登记数据 JSON 只读预览"
-          height="420px"
-          language="json"
-          readOnly
-          value={JSON.stringify({ ...item, schema: schema.data ?? item.schema })}
-        />
-      </details>
+      <Collapsible>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="group -ml-2 text-muted-foreground">
+            <ChevronDown
+              className="transition-transform group-data-[state=open]:rotate-180"
+              aria-hidden="true"
+            />
+            技术详情（JSON）
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-2">
+          <CodeEditor
+            ariaLabel="组件登记数据 JSON 只读预览"
+            height="420px"
+            language="json"
+            readOnly
+            value={JSON.stringify({ ...item, schema: schema.data ?? item.schema })}
+          />
+        </CollapsibleContent>
+      </Collapsible>
     </Modal>
   )
 }

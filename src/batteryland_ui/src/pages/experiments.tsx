@@ -1,8 +1,18 @@
-import { KebabHorizontalIcon, PlusIcon, SearchIcon, StopIcon, TrashIcon } from "@primer/octicons-react"
-import { ActionList, ActionMenu, Button, Select, TextInput } from "@primer/react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Loader2, MoreHorizontal, Plus, Search, Square, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader, Pager, StateTag } from "../components/common"
 import { date } from "../lib/format"
@@ -21,6 +31,8 @@ const states = [
 ]
 const deletableStates = new Set(["draft", "succeeded", "failed", "cancelled", "stopped"])
 const stoppableStates = new Set(["queued", "starting", "running"])
+const deleteBlockedReason = (state: string) =>
+  state === "needs_reconciliation" ? "请先核实原训练进程的状态。" : "请先终止实验并等待任务结束后再删除。"
 
 export default function ExperimentsPage() {
   const client = useQueryClient()
@@ -54,29 +66,39 @@ export default function ExperimentsPage() {
     },
   })
   return (
-    <>
+    <div className="ui-root">
       <PageHeader
         title="实验"
         description="管理配置、训练任务和运行状态。"
         actions={
-          <Button as={Link} to="/experiments/new" leadingVisual={PlusIcon} variant="primary">
-            新建实验
+          <Button asChild>
+            <Link to="/experiments/new">
+              <Plus aria-hidden="true" />
+              新建实验
+            </Link>
           </Button>
         }
       />
-      <div className="toolbar">
-        <TextInput
-          aria-label="搜索实验"
-          placeholder="搜索实验名称或 ID…"
-          leadingVisual={SearchIcon}
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            setPage(1)
-          }}
-        />
-        <Select
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="搜索实验"
+            placeholder="搜索实验名称或 ID…"
+            className="pl-8"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+          />
+        </div>
+        <NativeSelect
           aria-label="实验状态"
+          className="w-full sm:w-36"
           value={state}
           onChange={(event) => {
             setState(event.target.value)
@@ -84,112 +106,129 @@ export default function ExperimentsPage() {
           }}
         >
           {states.map(([value, label]) => (
-            <Select.Option key={value} value={value}>
+            <NativeSelectOption key={value} value={value}>
               {label}
-            </Select.Option>
+            </NativeSelectOption>
           ))}
-        </Select>
-        <span className="subtle">{query.data?.total.toLocaleString() ?? "—"} 项</span>
+        </NativeSelect>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {query.data?.total.toLocaleString() ?? "—"} 项
+        </span>
       </div>
       <ErrorNotice error={query.error ?? stop.error} />
       {query.isPending ? (
         <Loading />
       ) : !query.data?.items.length ? (
         <Empty title="没有匹配的实验">
-          <p>选择数据集，编辑配置并提交训练。</p>
-          <Button as={Link} to="/experiments/new" variant="primary">
-            新建实验
+          <p className="text-sm text-muted-foreground">选择数据集，编辑配置并提交训练。</p>
+          <Button asChild>
+            <Link to="/experiments/new">新建实验</Link>
           </Button>
         </Empty>
       ) : (
         <>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>实验</th>
-                  <th>状态</th>
-                  <th>请求设备</th>
-                  <th>实际设备</th>
-                  <th>创建时间</th>
-                  <th className="experiment-actions-heading">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {query.data.items.map((experiment) => (
-                  <tr key={experiment.id}>
-                    <td>
-                      <Link to={`/experiments/${experiment.id}`} className="experiment-link">
-                        <strong>{experiment.name}</strong>
-                        <span className="subtle">{experiment.id}</span>
-                      </Link>
-                    </td>
-                    <td>
-                      <StateTag state={experiment.state} />
-                    </td>
-                    <td>{experiment.requested_device ?? "—"}</td>
-                    <td>{experiment.actual_device ?? experiment.effective_device ?? "等待调度"}</td>
-                    <td>{date(experiment.created_at)}</td>
-                    <td className="experiment-actions-cell">
-                      <ActionMenu>
-                        <ActionMenu.Button
-                          aria-label={`实验操作：${experiment.name}`}
-                          leadingVisual={KebabHorizontalIcon}
-                          trailingAction={null}
-                          className="experiment-menu-button"
-                        />
-                        <ActionMenu.Overlay side="outside-bottom" align="end">
-                          <ActionList>
-                            <ActionList.Item onSelect={() => navigate(`/experiments/${experiment.id}`)}>
+          <div className="my-3 overflow-hidden rounded-lg border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">实验</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">状态</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
+                    请求设备
+                  </TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
+                    实际设备
+                  </TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
+                    创建时间
+                  </TableHead>
+                  <TableHead className="h-9 w-10 bg-muted/40 px-2">
+                    <span className="sr-only">操作</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {query.data.items.map((experiment) => {
+                  const deletable = deletableStates.has(experiment.state)
+                  const stoppable = stoppableStates.has(experiment.state)
+                  const stopping = stop.isPending && stop.variables === experiment.id
+                  return (
+                    <TableRow key={experiment.id}>
+                      <TableCell className="px-4 py-3">
+                        <Link
+                          to={`/experiments/${experiment.id}`}
+                          className="flex flex-col gap-0.5 text-foreground hover:text-primary"
+                        >
+                          <span className="font-medium">{experiment.name}</span>
+                          <span className="font-mono text-[11px] break-all text-muted-foreground">
+                            {experiment.id}
+                          </span>
+                        </Link>
+                      </TableCell>
+                      <TableCell className="px-4 py-3">
+                        <StateTag state={experiment.state} />
+                      </TableCell>
+                      <TableCell className="px-4 py-3">{experiment.requested_device ?? "—"}</TableCell>
+                      <TableCell className="px-4 py-3">
+                        {experiment.actual_device ?? experiment.effective_device ?? "等待调度"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3">{date(experiment.created_at)}</TableCell>
+                      <TableCell className="px-2 py-3 text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`实验操作：${experiment.name}`}
+                            >
+                              <MoreHorizontal aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem onSelect={() => navigate(`/experiments/${experiment.id}`)}>
                               查看实验
-                            </ActionList.Item>
+                            </DropdownMenuItem>
                             {experiment.state === "draft" && (
-                              <ActionList.Item
+                              <DropdownMenuItem
                                 onSelect={() => navigate(`/experiments/new?edit=${experiment.id}`)}
                               >
                                 编辑配置
-                              </ActionList.Item>
+                              </DropdownMenuItem>
                             )}
-                            {stoppableStates.has(experiment.state) && (
-                              <ActionList.Item
-                                loading={stop.isPending && stop.variables === experiment.id}
+                            {stoppable && (
+                              <DropdownMenuItem
+                                disabled={stopping}
                                 onSelect={() => stop.mutate(experiment.id)}
                               >
-                                <ActionList.LeadingVisual>
-                                  <StopIcon />
-                                </ActionList.LeadingVisual>
+                                {stopping ? (
+                                  <Loader2 className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Square aria-hidden="true" />
+                                )}
                                 终止实验
-                              </ActionList.Item>
+                              </DropdownMenuItem>
                             )}
-                            <ActionList.Divider />
-                            <ActionList.Item
-                              variant="danger"
-                              disabled={!deletableStates.has(experiment.state)}
-                              inactiveText={
-                                experiment.state === "needs_reconciliation"
-                                  ? "请先核实原训练进程的状态。"
-                                  : deletableStates.has(experiment.state)
-                                    ? undefined
-                                    : "请先终止实验并等待任务结束后再删除。"
-                              }
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={!deletable}
+                              title={deletable ? undefined : deleteBlockedReason(experiment.state)}
                               onSelect={() => {
                                 remove.reset()
                                 setDeleteTarget({ id: experiment.id, name: experiment.name })
                               }}
                             >
-                              <ActionList.LeadingVisual>
-                                <TrashIcon />
-                              </ActionList.LeadingVisual>
+                              <Trash2 aria-hidden="true" />
                               删除实验
-                            </ActionList.Item>
-                          </ActionList>
-                        </ActionMenu.Overlay>
-                      </ActionMenu>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
           </div>
           <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
         </>
@@ -201,15 +240,16 @@ export default function ExperimentsPage() {
             if (!remove.isPending) setDeleteTarget(null)
           }}
           footer={
-            <div className="actions">
-              <Button disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
               <Button
-                variant="danger"
-                loading={remove.isPending}
+                variant="destructive"
+                disabled={remove.isPending}
                 onClick={() => remove.mutate(deleteTarget.id)}
               >
+                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除实验
               </Button>
             </div>
@@ -219,6 +259,6 @@ export default function ExperimentsPage() {
           <ErrorNotice error={remove.error} />
         </Modal>
       )}
-    </>
+    </div>
   )
 }

@@ -1,8 +1,13 @@
-import { DownloadIcon, LinkExternalIcon } from "@primer/octicons-react"
-import { Button } from "@primer/react"
 import { useQueries, useQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Download, ExternalLink, Info } from "lucide-react"
+import type { ReactNode } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Experiment, ExperimentSummary } from "../api/types"
 import { Empty, ErrorNotice, Loading, PageHeader } from "../components/common"
@@ -18,9 +23,9 @@ import {
   winnerCounts,
 } from "../features/multi-model/data"
 import { ErrorHeatmap } from "../features/multi-model/error-heatmap"
-import "../features/multi-model/multi-model.css"
+import { cn } from "../lib/utils"
 
-const colors = ["#0969da", "#f0883e", "#1a7f37", "#cf222e"]
+const colors = ["var(--chart-1)", "var(--chart-4)", "var(--chart-2)", "var(--chart-3)"]
 type MetricKey = "mae" | "rmse" | "mape" | "accuracy15"
 
 type Candidate = {
@@ -88,6 +93,7 @@ export default function MultiModelPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [metric, setMetric] = useState<MetricKey>("mape")
   const autoSelected = useRef(false)
+  const candidatePrefix = useId().replaceAll(":", "")
   const experiments = useQuery({
     queryKey: ["experiments", "multi-model", "succeeded"],
     queryFn: ({ signal }) => api.experiments({ state: "succeeded", page_size: 100 }, signal),
@@ -201,297 +207,421 @@ export default function MultiModelPage() {
   }
 
   return (
-    <div className="mm-page">
+    <div className="ui-root">
       <PageHeader
         title="多模型结果对比"
         description="选择2～4个使用相同数据集的已完成实验，比较共同测试电池上的预测结果。"
       />
       <ErrorNotice error={requestError} />
 
-      <section className="mm-panel" aria-labelledby="mm-select-title">
-        <div className="mm-heading">
-          <div>
-            <h2 id="mm-select-title">选择可比实验</h2>
-            <p>第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。</p>
+      <div className="flex flex-col gap-7">
+        <section aria-labelledby="mm-select-title" className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="mm-select-title" className="text-base font-semibold">
+                选择可比实验
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。
+              </p>
+            </div>
+            <Button variant="outline" asChild>
+              <Link to="/experiments">
+                <ExternalLink aria-hidden="true" />
+                前往实验模块
+              </Link>
+            </Button>
           </div>
-          <Button as={Link} to="/experiments" leadingVisual={LinkExternalIcon}>
-            前往实验模块
-          </Button>
-        </div>
-        {experiments.isPending || detailsPending ? (
-          <Loading label="正在读取已完成实验配置" />
-        ) : !candidates.length ? (
-          <Empty title="暂无已完成实验">
-            <p>请先在“实验”模块完成至少两个可比实验。</p>
+          {experiments.isPending || detailsPending ? (
+            <Loading label="正在读取已完成实验配置" />
+          ) : !candidates.length ? (
+            <Empty title="暂无已完成实验">
+              <p className="text-sm text-muted-foreground">请先在“实验”模块完成至少两个可比实验。</p>
+            </Empty>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {candidates.map((item) => {
+                const selected = selectedIds.includes(item.summary.id)
+                const incompatible = Boolean(baseline && item.compatibilityKey !== baseline.compatibilityKey)
+                const disabled = !selected && (incompatible || selectedIds.length >= 4 || !item.detail)
+                return (
+                  <label
+                    htmlFor={`${candidatePrefix}-${item.summary.id}`}
+                    className={cn(
+                      "relative flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3 pr-16 transition-colors",
+                      selected && "border-primary/50 bg-primary/5",
+                      !selected && !disabled && "hover:border-primary/40",
+                      disabled && "cursor-not-allowed opacity-55",
+                    )}
+                    key={item.summary.id}
+                    title={incompatible ? "与基准实验的数据集、任务或训练配置不一致" : undefined}
+                  >
+                    <Checkbox
+                      id={`${candidatePrefix}-${item.summary.id}`}
+                      className="mt-0.5"
+                      checked={selected}
+                      disabled={disabled}
+                      onChange={(event) => toggleExperiment(item, event.target.checked)}
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <strong className="text-sm break-words">{item.summary.name}</strong>
+                      <small className="truncate text-xs text-muted-foreground">
+                        {item.model} · {item.dataset}
+                      </small>
+                      <small className="truncate text-xs text-muted-foreground">
+                        {item.detail
+                          ? `划分 v${item.detail.split_version ?? "—"} · ${formatTime(item.summary.created_at)}`
+                          : "正在读取配置"}
+                      </small>
+                    </span>
+                    <span className="absolute top-3 right-3 flex gap-1">
+                      {selectedIds[0] === item.summary.id && (
+                        <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
+                          基准
+                        </Badge>
+                      )}
+                      {incompatible && (
+                        <Badge variant="outline" className="bg-muted text-muted-foreground">
+                          不可比
+                        </Badge>
+                      )}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          )}
+          {candidates.length > 0 && (
+            <p className="text-xs text-muted-foreground">已选择 {selectedIds.length} / 4 个实验。</p>
+          )}
+        </section>
+
+        {selectedIds.length < 2 ? (
+          candidates.length === 0 ? null : (
+            <Empty title={candidates.length < 2 ? "暂无可比实验" : "请选择至少两个可比实验"}>
+              <p className="text-sm text-muted-foreground">
+                {candidates.length < 2
+                  ? `比较需要两个可比实验；当前只有 ${candidates.length} 个。`
+                  : "系统默认尝试选择最近的一组可比实验，也可以手动调整。"}
+              </p>
+            </Empty>
+          )
+        ) : resultsPending ? (
+          <Loading label="正在读取多个实验的预测结果" />
+        ) : missingResults ? (
+          <Empty title="部分实验没有可用预测结果">
+            <p className="text-sm text-muted-foreground">
+              请确认所选实验的 best_result.json 均包含测试集预测记录。
+            </p>
+          </Empty>
+        ) : !batteries.length ? (
+          <Empty title="没有可用于公平比较的共同测试电池">
+            <p className="text-sm text-muted-foreground">所选实验没有共同且真实标签一致的测试记录。</p>
           </Empty>
         ) : (
-          <div className="mm-experiment-grid">
-            {candidates.map((item) => {
-              const selected = selectedIds.includes(item.summary.id)
-              const incompatible = Boolean(baseline && item.compatibilityKey !== baseline.compatibilityKey)
-              const disabled = !selected && (incompatible || selectedIds.length >= 4 || !item.detail)
-              return (
-                <label
-                  className={`mm-experiment-choice${selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}`}
-                  key={item.summary.id}
-                  title={incompatible ? "与基准实验的数据集、任务或训练配置不一致" : undefined}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    disabled={disabled}
-                    onChange={(event) => toggleExperiment(item, event.target.checked)}
-                  />
-                  <span>
-                    <strong>{item.summary.name}</strong>
-                    <small>
-                      {item.model} · {item.dataset}
-                    </small>
-                    <small>
-                      {item.detail
-                        ? `划分 v${item.detail.split_version ?? "—"} · ${formatTime(item.summary.created_at)}`
-                        : "正在读取配置"}
-                    </small>
-                  </span>
-                  {selectedIds[0] === item.summary.id && <b className="mm-baseline-tag">基准</b>}
-                  {incompatible && <b className="mm-incompatible-tag">不可比</b>}
-                </label>
-              )
-            })}
-          </div>
-        )}
-        {candidates.length > 0 && (
-          <p className="mm-selection-note">已选择 {selectedIds.length} / 4 个实验。</p>
-        )}
-      </section>
-
-      {selectedIds.length < 2 ? (
-        candidates.length === 0 ? null : (
-          <section className="mm-panel">
-            <Empty title="请选择至少两个可比实验">
-              <p>系统默认尝试选择最近的一组可比实验，也可以手动调整。</p>
-            </Empty>
-          </section>
-        )
-      ) : resultsPending ? (
-        <Loading label="正在读取多个实验的预测结果" />
-      ) : missingResults ? (
-        <section className="mm-panel">
-          <Empty title="部分实验没有可用预测结果">
-            <p>请确认所选实验的 best_result.json 均包含测试集预测记录。</p>
-          </Empty>
-        </section>
-      ) : !batteries.length ? (
-        <section className="mm-panel">
-          <Empty title="没有可用于公平比较的共同测试电池">
-            <p>所选实验没有共同且真实标签一致的测试记录。</p>
-          </Empty>
-        </section>
-      ) : (
-        <>
-          <section className="mm-panel" aria-labelledby="mm-info-title">
-            <div className="mm-heading">
-              <div>
-                <h2 id="mm-info-title">实验与模型信息</h2>
-                <p>本次比较统一使用 {batteries.length} 块共同测试电池。</p>
+          <>
+            <section aria-labelledby="mm-info-title" className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 id="mm-info-title" className="text-base font-semibold">
+                    实验与模型信息
+                  </h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    本次比较统一使用 {batteries.length} 块共同测试电池。
+                  </p>
+                </div>
+                <Button variant="outline" onClick={() => saveComparison(runs, batteries)}>
+                  <Download aria-hidden="true" />
+                  下载对比CSV
+                </Button>
               </div>
-              <Button leadingVisual={DownloadIcon} onClick={() => saveComparison(runs, batteries)}>
-                下载对比CSV
-              </Button>
-            </div>
-            {omitted > 0 && (
-              <div className="mm-notice">
-                为保证公平比较，已排除 {omitted} 条非共同、缺失预测或真实标签不一致的记录。
+              {omitted > 0 && (
+                <Alert className="bg-card">
+                  <Info aria-hidden="true" />
+                  <AlertDescription>
+                    为保证公平比较，已排除 {omitted} 条非共同、缺失预测或真实标签不一致的记录。
+                  </AlertDescription>
+                </Alert>
+              )}
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table className="min-w-[640px]">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="h-9 w-36 bg-muted/40 px-4 text-xs text-muted-foreground">
+                        项目
+                      </TableHead>
+                      {selectedCandidates.map((item, index) => (
+                        <TableHead
+                          key={item.summary.id}
+                          className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-block size-2.5 rounded-full"
+                              style={{ background: colors[index] }}
+                              aria-hidden="true"
+                            />
+                            {item.model}
+                          </span>
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableHead
+                        scope="row"
+                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
+                      >
+                        实验
+                      </TableHead>
+                      {selectedCandidates.map((item) => (
+                        <TableCell key={item.summary.id} className="px-4 py-2.5">
+                          <Link to={`/experiments/${item.summary.id}`} className="hover:text-primary">
+                            {item.summary.name}
+                          </Link>
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                    <TableRow>
+                      <TableHead
+                        scope="row"
+                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
+                      >
+                        数据集
+                      </TableHead>
+                      {selectedCandidates.map((item) => (
+                        <TableCell key={item.summary.id} className="px-4 py-2.5">
+                          {item.dataset}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                    <TableRow>
+                      <TableHead
+                        scope="row"
+                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
+                      >
+                        训练 / 验证 / 测试
+                      </TableHead>
+                      {selectedCandidates.map((item) => (
+                        <TableCell key={item.summary.id} className="px-4 py-2.5 tabular-nums">
+                          {item.detail?.split_counts.train ?? 0} / {item.detail?.split_counts.val ?? 0} /{" "}
+                          {item.detail?.split_counts.test ?? 0}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                    <TableRow>
+                      <TableHead
+                        scope="row"
+                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
+                      >
+                        划分版本
+                      </TableHead>
+                      {selectedCandidates.map((item) => (
+                        <TableCell key={item.summary.id} className="px-4 py-2.5">
+                          v{item.detail?.split_version ?? "—"}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                    <TableRow>
+                      <TableHead
+                        scope="row"
+                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
+                      >
+                        最佳轮次
+                      </TableHead>
+                      {resultQueries.map((query, index) => (
+                        <TableCell key={selectedIds[index]} className="px-4 py-2.5 tabular-nums">
+                          {query.data?.best_epoch ?? "—"}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  </TableBody>
+                </Table>
               </div>
-            )}
-            <div className="mm-table-scroll">
-              <table className="mm-info-table">
-                <thead>
-                  <tr>
-                    <th>项目</th>
-                    {selectedCandidates.map((item, index) => (
-                      <th key={item.summary.id}>
-                        <i style={{ background: colors[index] }} />
-                        {item.model}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th>实验</th>
-                    {selectedCandidates.map((item) => (
-                      <td key={item.summary.id}>
-                        <Link to={`/experiments/${item.summary.id}`}>{item.summary.name}</Link>
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th>数据集</th>
-                    {selectedCandidates.map((item) => (
-                      <td key={item.summary.id}>{item.dataset}</td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th>训练/验证/测试</th>
-                    {selectedCandidates.map((item) => (
-                      <td key={item.summary.id}>
-                        {item.detail?.split_counts.train ?? 0} / {item.detail?.split_counts.val ?? 0} /{" "}
-                        {item.detail?.split_counts.test ?? 0}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th>数据集</th>
-                    {selectedCandidates.map((item) => (
-                      <td key={item.summary.id}>v{item.detail?.split_version ?? "—"}</td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th>最佳轮次</th>
-                    {resultQueries.map((query, index) => (
-                      <td key={selectedIds[index]}>{query.data?.best_epoch ?? "—"}</td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="mm-panel" aria-labelledby="mm-metrics-title">
-            <div className="mm-heading">
-              <div>
-                <h2 id="mm-metrics-title">核心指标对比</h2>
-                <p>所有指标均由共同测试电池重新计算，绿色表示当前最优结果。</p>
-              </div>
-            </div>
-            <div className="mm-table-scroll">
-              <table className="mm-metric-table">
-                <thead>
-                  <tr>
-                    <th>模型与实验</th>
-                    <th>MAE ↓</th>
-                    <th>RMSE ↓</th>
-                    <th>MAPE ↓</th>
-                    <th>15%-ACC ↑</th>
-                    <th>单电池最优</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {compared.map((item) => (
-                    <tr key={item.run.id}>
-                      <th>
-                        <i style={{ background: item.run.color }} />
-                        {item.run.name}
-                      </th>
-                      <td className={bestMap.mae === item.run.id ? "is-best" : undefined}>
-                        {display(item.summary.mae)}
-                      </td>
-                      <td className={bestMap.rmse === item.run.id ? "is-best" : undefined}>
-                        {display(item.summary.rmse)}
-                      </td>
-                      <td className={bestMap.mape === item.run.id ? "is-best" : undefined}>
-                        {display(item.summary.mape, true)}
-                      </td>
-                      <td className={bestMap.accuracy15 === item.run.id ? "is-best" : undefined}>
-                        {display(item.summary.accuracy15.value, true)}
-                      </td>
-                      <td>{wins[item.run.id]} 块</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mm-metric-chart">
-              <fieldset className="mm-metric-tabs" aria-label="选择柱状图指标">
-                {(["mae", "rmse", "mape", "accuracy15"] as MetricKey[]).map((key) => (
-                  <button
-                    type="button"
-                    key={key}
-                    className={metric === key ? "is-active" : undefined}
-                    onClick={() => setMetric(key)}
-                  >
-                    {metricLabel(key)}
-                  </button>
-                ))}
-              </fieldset>
-              <div className="mm-bars">
-                {compared.map((item) => {
-                  const value = metricValue(item, metric) ?? 0
-                  return (
-                    <div className="mm-bar-row" key={item.run.id}>
-                      <span>{item.run.model}</span>
-                      <div>
-                        <i
-                          style={{
-                            width: `${Math.max(2, (value / chartMaximum) * 100)}%`,
-                            background: item.run.color,
-                          }}
-                        />
-                      </div>
-                      <strong>{display(value, isPercent(metric))}</strong>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </section>
-
-          {bestMape && (
-            <section className="mm-conclusion" aria-label="自动比较结论">
-              <strong>比较结论</strong>
-              <p>
-                {bestMape.run.name} 在共同测试集上的MAPE最低，为 {display(bestMape.summary.mape, true)}
-                {improvement !== null && improvement > 1e-12
-                  ? `，比基准实验降低 ${(improvement * 100).toFixed(2)} 个百分点`
-                  : ""}
-                ；其15%误差范围内电池为 {bestMape.summary.accuracy15.passed} /{" "}
-                {bestMape.summary.accuracy15.total}。
-              </p>
             </section>
-          )}
 
-          <section className="mm-panel" aria-labelledby="mm-scatter-title">
-            <h2 id="mm-scatter-title">预测值与真实值</h2>
-            <ComparisonScatter runs={runs} batteries={batteries} />
-          </section>
-
-          <section className="mm-panel" aria-labelledby="mm-error-title">
-            <div className="mm-heading">
+            <section aria-labelledby="mm-metrics-title" className="flex flex-col gap-3">
               <div>
-                <h2 id="mm-error-title">逐电池预测误差详细数据</h2>
-                <p>逐项比较每块共同测试电池的真实EOL、模型预测值和相对误差。</p>
+                <h2 id="mm-metrics-title" className="text-base font-semibold">
+                  核心指标对比
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  所有指标均由共同测试电池重新计算，绿色表示当前最优结果。
+                </p>
               </div>
-            </div>
-            <ErrorHeatmap runs={runs} batteries={batteries} />
-          </section>
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table className="min-w-[720px]">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      {["模型与实验", "MAE ↓", "RMSE ↓", "MAPE ↓", "15%-ACC ↑", "单电池最优"].map((label) => (
+                        <TableHead key={label} className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
+                          {label}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {compared.map((item) => (
+                      <TableRow key={item.run.id}>
+                        <TableHead scope="row" className="px-4 py-2.5 font-normal">
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-block size-2.5 rounded-full"
+                              style={{ background: item.run.color }}
+                              aria-hidden="true"
+                            />
+                            {item.run.name}
+                          </span>
+                        </TableHead>
+                        <BestCell best={bestMap.mae === item.run.id}>{display(item.summary.mae)}</BestCell>
+                        <BestCell best={bestMap.rmse === item.run.id}>{display(item.summary.rmse)}</BestCell>
+                        <BestCell best={bestMap.mape === item.run.id}>
+                          {display(item.summary.mape, true)}
+                        </BestCell>
+                        <BestCell best={bestMap.accuracy15 === item.run.id}>
+                          {display(item.summary.accuracy15.value, true)}
+                        </BestCell>
+                        <TableCell className="px-4 py-2.5 text-right tabular-nums">
+                          {wins[item.run.id]} 块
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <fieldset className="mb-4 flex flex-wrap gap-2" aria-label="选择柱状图指标">
+                  {(["mae", "rmse", "mape", "accuracy15"] as MetricKey[]).map((key) => (
+                    <button
+                      type="button"
+                      key={key}
+                      aria-pressed={metric === key}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                        metric === key
+                          ? "border-primary/40 bg-primary/10 font-medium text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+                      )}
+                      onClick={() => setMetric(key)}
+                    >
+                      {metricLabel(key)}
+                    </button>
+                  ))}
+                </fieldset>
+                <div className="flex flex-col gap-2.5">
+                  {compared.map((item) => {
+                    const value = metricValue(item, metric) ?? 0
+                    return (
+                      <div
+                        className="grid grid-cols-[minmax(70px,130px)_minmax(0,1fr)_72px] items-center gap-3"
+                        key={item.run.id}
+                      >
+                        <span className="truncate text-xs" title={item.run.name}>
+                          {item.run.model}
+                        </span>
+                        <div className="h-4 overflow-hidden rounded-sm bg-muted">
+                          <div
+                            className="h-full rounded-sm"
+                            style={{
+                              width: `${Math.max(2, (value / chartMaximum) * 100)}%`,
+                              background: item.run.color,
+                            }}
+                          />
+                        </div>
+                        <strong className="text-right text-xs font-medium tabular-nums">
+                          {display(value, isPercent(metric))}
+                        </strong>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </section>
 
-          <section className="mm-panel" aria-labelledby="mm-soh-title">
-            <div className="mm-heading">
-              <div>
-                <h2 id="mm-soh-title">真实SOH退化曲线与多模型EOL预测</h2>
-                <p>真实曲线只绘制一次；颜色区分电池，形状区分模型预测，菱形表示真实EOL。</p>
-              </div>
-            </div>
-            {curves.isPending ? (
-              <Loading label="正在读取共同测试电池真实循环数据" />
-            ) : curves.error ? (
-              <ErrorNotice error={curves.error} />
-            ) : curves.data?.items.length ? (
-              <ComparisonSoh
-                key={selectedIds.join("|")}
-                curves={curves.data.items}
-                batteries={batteries}
-                runs={runs}
-              />
-            ) : (
-              <Empty title="暂无可用的真实SOH曲线">
-                <p>{curves.data?.warnings.join("；") ?? "没有匹配到共同测试集的原始电池文件。"}</p>
-              </Empty>
+            {bestMape && (
+              <section
+                className="rounded-lg border border-success/30 bg-success/10 p-4"
+                aria-label="自动比较结论"
+              >
+                <strong className="text-sm font-semibold text-success">比较结论</strong>
+                <p className="mt-1.5 text-sm">
+                  {bestMape.run.name} 在共同测试集上的MAPE最低，为 {display(bestMape.summary.mape, true)}
+                  {improvement !== null && improvement > 1e-12
+                    ? `，比基准实验降低 ${(improvement * 100).toFixed(2)} 个百分点`
+                    : ""}
+                  ；其15%误差范围内电池为 {bestMape.summary.accuracy15.passed} /{" "}
+                  {bestMape.summary.accuracy15.total}。
+                </p>
+              </section>
             )}
-          </section>
-        </>
-      )}
+
+            <section aria-labelledby="mm-scatter-title" className="flex flex-col gap-3">
+              <h2 id="mm-scatter-title" className="text-base font-semibold">
+                预测值与真实值
+              </h2>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <ComparisonScatter runs={runs} batteries={batteries} />
+              </div>
+            </section>
+
+            <section aria-labelledby="mm-error-title" className="flex flex-col gap-3">
+              <div>
+                <h2 id="mm-error-title" className="text-base font-semibold">
+                  逐电池预测误差详细数据
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  逐项比较每块共同测试电池的真实EOL、模型预测值和相对误差。
+                </p>
+              </div>
+              <ErrorHeatmap runs={runs} batteries={batteries} />
+            </section>
+
+            <section aria-labelledby="mm-soh-title" className="flex flex-col gap-3">
+              <div>
+                <h2 id="mm-soh-title" className="text-base font-semibold">
+                  真实SOH退化曲线与多模型EOL预测
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  真实曲线只绘制一次；颜色区分电池，形状区分模型预测，菱形表示真实EOL。
+                </p>
+              </div>
+              {curves.isPending ? (
+                <Loading label="正在读取共同测试电池真实循环数据" />
+              ) : curves.error ? (
+                <ErrorNotice error={curves.error} />
+              ) : curves.data?.items.length ? (
+                <ComparisonSoh
+                  key={selectedIds.join("|")}
+                  curves={curves.data.items}
+                  batteries={batteries}
+                  runs={runs}
+                />
+              ) : (
+                <Empty title="暂无可用的真实SOH曲线">
+                  <p className="text-sm text-muted-foreground">
+                    {curves.data?.warnings.join("；") ?? "没有匹配到共同测试集的原始电池文件。"}
+                  </p>
+                </Empty>
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </div>
+  )
+}
+
+function BestCell({ best, children }: { best: boolean; children: ReactNode }) {
+  return (
+    <TableCell
+      className={cn(
+        "px-4 py-2.5 text-right tabular-nums",
+        best && "bg-success/10 font-semibold text-success",
+      )}
+    >
+      {children}
+      {best && <span className="sr-only">最优</span>}
+    </TableCell>
   )
 }

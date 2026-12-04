@@ -1,59 +1,28 @@
-import { DownloadIcon, StopIcon } from "@primer/octicons-react"
-import { ActionList, ActionMenu, Button } from "@primer/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { AlertCircle, ChevronDown, Download, Loader2, Square } from "lucide-react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
-import { ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
-import { bytes, date, partitions } from "../lib/format"
+import { Empty, ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
+import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
+import { Alert, AlertDescription } from "../components/ui/alert"
+import { Button } from "../components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table"
+import { groupArtifacts, isTextPreviewable, previewLanguage } from "../lib/artifact-tree"
+import { date, partitions } from "../lib/format"
+import { cn } from "../lib/utils"
 
 const activeStates = new Set(["queued", "starting", "running", "stopping"])
 const terminal = new Set(["succeeded", "failed", "stopped", "cancelled", "needs_reconciliation"])
-const textExtensions = new Set([
-  ".csv",
-  ".ini",
-  ".json",
-  ".jsonl",
-  ".log",
-  ".md",
-  ".py",
-  ".sh",
-  ".toml",
-  ".tsv",
-  ".txt",
-  ".xml",
-  ".yaml",
-  ".yml",
-])
-const modelExtensions = new Set([
-  ".h5",
-  ".keras",
-  ".mlmodel",
-  ".npy",
-  ".npz",
-  ".onnx",
-  ".pb",
-  ".pth",
-  ".pt",
-  ".safetensors",
-  ".tflite",
-])
-
-function previewKind(name: string): "model" | "text" | null {
-  const suffix = `.${name.split(".").at(-1)?.toLowerCase() ?? ""}`
-  if (textExtensions.has(suffix)) return "text"
-  if (modelExtensions.has(suffix)) return "model"
-  return null
-}
-
-function previewLanguage(name: string): "json" | "text" | "yaml" {
-  const suffix = name.split(".").at(-1)?.toLowerCase()
-  if (suffix === "yaml" || suffix === "yml") return "yaml"
-  if (suffix === "json" || suffix === "jsonl") return "json"
-  return "text"
-}
 
 function displayLogText(text: string): string {
   return text
@@ -65,12 +34,14 @@ function displayLogText(text: string): string {
 
 export default function ExperimentDetailPage() {
   const { id = "" } = useParams()
-  const client = useQueryClient(),
-    navigate = useNavigate()
+  const client = useQueryClient()
+  const navigate = useNavigate()
   const [stream, setStream] = useState<"train" | "console">("console")
   const [cursor, setCursor] = useState<string | undefined>()
   const [logText, setLogText] = useState("")
   const [previewArtifact, setPreviewArtifact] = useState<Artifact | null>(null)
+  const [predictionsOpen, setPredictionsOpen] = useState(false)
+  const [stopOpen, setStopOpen] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
   const experiment = useQuery({
     queryKey: ["experiment", id],
@@ -104,11 +75,11 @@ export default function ExperimentDetailPage() {
       void client.invalidateQueries({ queryKey: ["artifacts", id] })
     }
   }, [client, id, status.data])
-  const artifactPreviewKind = previewArtifact ? previewKind(previewArtifact.name) : null
+  const artifactPreviewable = previewArtifact ? isTextPreviewable(previewArtifact.name) : false
   const artifactPreviewText = useQuery({
     queryKey: ["artifact-preview", previewArtifact?.id],
     queryFn: ({ signal }) => api.artifactText(previewArtifact?.id ?? "", signal),
-    enabled: artifactPreviewKind === "text" && Boolean(previewArtifact),
+    enabled: Boolean(previewArtifact) && artifactPreviewable,
   })
   const logs = useQuery({
     queryKey: ["logs", id, stream, cursor],
@@ -149,14 +120,14 @@ export default function ExperimentDetailPage() {
   const submit = useMutation({ mutationFn: () => api.submit(id), onSuccess: updateRun })
   const stop = useMutation({
     mutationFn: () => api.stop(id),
-    onSuccess: updateRun,
+    onSuccess: async (response) => {
+      await updateRun(response)
+      setStopOpen(false)
+    },
   })
   const artifactDownload = useMutation({
-    mutationFn: (artifactId: string) =>
-      download(
-        `/artifacts/${encodeURIComponent(artifactId)}/download`,
-        artifacts.data?.find((item) => item.id === artifactId)?.name ?? "artifact",
-      ),
+    mutationFn: (artifact: Artifact) =>
+      download(`/artifacts/${encodeURIComponent(artifact.id)}/download`, artifact.name),
   })
   const exportModel = useMutation({
     mutationFn: (precision: "fp32" | "fp16" | "int8") =>
@@ -165,56 +136,98 @@ export default function ExperimentDetailPage() {
         `${experiment.data?.name ?? "model"}-${precision}.zip`,
       ),
   })
+  const runGroups = useMemo(() => groupArtifacts(artifacts.data ?? []), [artifacts.data])
+  const receipt = (row?.receipt ?? {}) as Record<string, unknown>
+  const executionSupported = receipt.execution_supported === true
+  const metadata: Array<{ label: string; content: ReactNode }> = row
+    ? [
+        {
+          label: "实验 ID",
+          content: <code className="font-mono text-[11px] break-all">{row.experiment_id}</code>,
+        },
+        { label: "创建时间", content: date(row.created_at) },
+        {
+          label: "数据集",
+          content: row.split_id ? (
+            <Link to={`/data?view=datasets&open=${row.split_id}`} className="text-primary hover:underline">
+              {row.split_id} · v{row.split_version}
+            </Link>
+          ) : (
+            "—"
+          ),
+        },
+        { label: "训练集", content: row.split_counts.train?.toLocaleString() ?? "—" },
+        { label: "验证集", content: row.split_counts.val?.toLocaleString() ?? "—" },
+        { label: "测试集", content: row.split_counts.test?.toLocaleString() ?? "—" },
+        {
+          label: "Provider 版本",
+          content: <code className="font-mono text-[11px] break-all">{row.provider_commit}</code>,
+        },
+      ]
+    : []
+
   return (
-    <>
+    <div className="ui-root">
       <PageHeader
         title={row?.name ?? "实验详情"}
-        description={
-          row ? `实验 ID ${row.experiment_id} · 配置版本 v${row.version}` : "查看实验配置、运行日志和产物。"
-        }
+        description={row ? `配置版本 v${row.version}` : "查看实验配置、运行日志和产物。"}
         actions={
-          <div className="actions">
+          <>
             {row?.state === "draft" && (
-              <Button as={Link} to={`/experiments/new?edit=${id}`}>
-                编辑配置
+              <Button variant="outline" asChild>
+                <Link to={`/experiments/new?edit=${id}`}>编辑配置</Link>
               </Button>
             )}
             {row?.state === "draft" && (
               <Button
-                variant="primary"
-                disabled={!(row.receipt as Record<string, unknown>).execution_supported}
-                loading={submit.isPending}
+                disabled={!executionSupported || submit.isPending}
+                title={executionSupported ? undefined : "当前任务暂不支持提交，可保存草稿。"}
                 onClick={() => submit.mutate()}
               >
+                {submit.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 提交训练
               </Button>
             )}
             {active && (
               <Button
-                variant="danger"
-                leadingVisual={StopIcon}
-                loading={stop.isPending}
-                onClick={() => stop.mutate()}
+                variant="destructive"
+                disabled={stop.isPending}
+                onClick={() => {
+                  stop.reset()
+                  setStopOpen(true)
+                }}
               >
+                {stop.isPending ? (
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Square aria-hidden="true" />
+                )}
                 终止实验
               </Button>
             )}
             {row?.state === "succeeded" && (
-              <ActionMenu>
-                <ActionMenu.Button leadingVisual={DownloadIcon} loading={exportModel.isPending}>
-                  导出模型
-                </ActionMenu.Button>
-                <ActionMenu.Overlay>
-                  <ActionList>
-                    <ActionList.Item onSelect={() => exportModel.mutate("fp32")}>ONNX · FP32</ActionList.Item>
-                    <ActionList.Item onSelect={() => exportModel.mutate("fp16")}>ONNX · FP16</ActionList.Item>
-                    <ActionList.Item onSelect={() => exportModel.mutate("int8")}>ONNX · INT8</ActionList.Item>
-                  </ActionList>
-                </ActionMenu.Overlay>
-              </ActionMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" disabled={exportModel.isPending}>
+                    {exportModel.isPending ? (
+                      <Loader2 className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download aria-hidden="true" />
+                    )}
+                    导出模型
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-36">
+                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp32")}>ONNX · FP32</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp16")}>ONNX · FP16</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => exportModel.mutate("int8")}>ONNX · INT8</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
-            <Button onClick={() => navigate("/experiments")}>返回列表</Button>
-          </div>
+            <Button variant="outline" onClick={() => navigate("/experiments")}>
+              返回列表
+            </Button>
+          </>
         }
       />
       <ErrorNotice
@@ -230,294 +243,319 @@ export default function ExperimentDetailPage() {
           exportModel.error
         }
       />
+      {row?.state === "draft" && !executionSupported && (
+        <Alert className="mb-4 border-warning/30 bg-warning/10 text-warning">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription className="text-current">
+            当前任务暂不支持提交运行，可保存草稿；等待权重绑定后再提交。
+          </AlertDescription>
+        </Alert>
+      )}
       {experiment.isPending ? (
         <Loading />
       ) : (
         row && (
-          <div className="detail-layout">
-            <section className="detail-main">
-              <section className="detail-section">
-                <div className="section-title">
-                  <h2>运行信息</h2>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="flex min-w-0 flex-col gap-6">
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
+                  <h2 className="text-base font-semibold">运行信息</h2>
                   <StateTag state={row.state} />
                 </div>
-                <div className="stat-strip">
-                  <div>
-                    <span>请求设备</span>
-                    <strong>{row.requested_device ?? "—"}</strong>
-                  </div>
-                  <div>
-                    <span>调度设备</span>
-                    <strong>{row.resolved_device ?? "等待调度"}</strong>
-                  </div>
-                  <div>
-                    <span>实际设备</span>
-                    <strong>{row.actual_device ?? "等待运行记录"}</strong>
-                  </div>
-                  <div>
-                    <span>GPU UUID</span>
-                    <strong className="metric-small">{row.actual_gpu_uuid ?? "—"}</strong>
-                  </div>
+                <div className="p-4">
+                  <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(4,minmax(0,1fr))]">
+                    {[
+                      { label: "请求设备", value: row.requested_device ?? "—", mono: false },
+                      { label: "调度设备", value: row.resolved_device ?? "等待调度", mono: false },
+                      { label: "实际设备", value: row.actual_device ?? "等待运行记录", mono: false },
+                      { label: "GPU UUID", value: row.actual_gpu_uuid ?? "—", mono: true },
+                    ].map((item) => (
+                      <div key={item.label} className="min-w-0 bg-background p-3">
+                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                        <dd
+                          className={cn(
+                            "mt-1 text-sm font-medium break-words",
+                            item.mono && "font-mono text-[11px] break-all",
+                          )}
+                        >
+                          {item.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    {metadata.map((item) => (
+                      <div key={item.label} className="min-w-0">
+                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                        <dd className="mt-1 text-[13px] break-words">{item.content}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
-                <dl className="details-grid detail-meta">
-                  <div>
-                    <dt>创建时间</dt>
-                    <dd>{date(row.created_at)}</dd>
-                  </div>
-                  <div>
-                    <dt>数据集</dt>
-                    <dd>
-                      {row.split_id ? (
-                        <Link to={`/data?view=datasets&open=${row.split_id}`}>
-                          {row.split_id} · v{row.split_version}
-                        </Link>
-                      ) : (
-                        "—"
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>训练集</dt>
-                    <dd>{row.split_counts.train?.toLocaleString() ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>验证集</dt>
-                    <dd>{row.split_counts.val?.toLocaleString() ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>测试集</dt>
-                    <dd>{row.split_counts.test?.toLocaleString() ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>Provider 版本</dt>
-                    <dd>
-                      <code>{row.provider_commit}</code>
-                    </dd>
-                  </div>
-                </dl>
               </section>
-              <section className="detail-section">
-                <div className="section-title">
-                  <h2>运行日志</h2>
-                  <div className="actions">
+
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
+                  <h2 className="text-base font-semibold">运行日志</h2>
+                  <fieldset className="flex min-w-0 items-center rounded-lg border border-border bg-muted/40 p-0.5">
+                    <legend className="sr-only">日志流</legend>
                     <Button
-                      size="small"
+                      size="xs"
+                      variant={stream === "console" ? "secondary" : "ghost"}
                       aria-pressed={stream === "console"}
                       onClick={() => setStream("console")}
                     >
                       控制台
                     </Button>
-                    <Button size="small" aria-pressed={stream === "train"} onClick={() => setStream("train")}>
+                    <Button
+                      size="xs"
+                      variant={stream === "train" ? "secondary" : "ghost"}
+                      aria-pressed={stream === "train"}
+                      onClick={() => setStream("train")}
+                    >
                       训练输出
                     </Button>
-                  </div>
+                  </fieldset>
                 </div>
-                {row.state === "draft" ? (
-                  <p className="subtle">提交训练后可在此查看日志。</p>
-                ) : logs.isPending && !logText ? (
-                  <Loading label="等待训练日志" />
-                ) : (
-                  <pre className="log-view" ref={logRef}>
-                    {logText ? displayLogText(logText) : "暂无日志输出。"}
-                  </pre>
-                )}
+                <div className="p-4">
+                  {row.state === "draft" ? (
+                    <p className="text-sm text-muted-foreground">提交训练后可在此查看日志。</p>
+                  ) : logs.isPending && !logText ? (
+                    <Loading label="等待训练日志" />
+                  ) : (
+                    <pre
+                      ref={logRef}
+                      className="max-h-[520px] min-h-[200px] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre"
+                    >
+                      {logText ? displayLogText(logText) : "暂无日志输出。"}
+                    </pre>
+                  )}
+                </div>
               </section>
-              <section className="detail-section">
-                <div className="section-title">
-                  <h2>实验结果</h2>
-                  <span className="subtle">
+
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
+                  <h2 className="text-base font-semibold">实验结果</h2>
+                  <span className="text-xs text-muted-foreground">
                     {result.data?.available ? `结果版本 v${result.data.version}` : "运行结束后读取"}
                   </span>
                 </div>
-                {result.isPending && row.state !== "draft" && !terminal.has(row.state) ? (
-                  <p className="subtle">训练进行中，结果将在任务结束后生成。</p>
-                ) : result.data?.available ? (
-                  <>
-                    {result.data.warnings.length > 0 && (
-                      <ul className="warning-list">
-                        {result.data.warnings.map((warning) => (
-                          <li key={warning}>{warning}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {result.data.metrics.length ? (
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>阶段</th>
-                              <th>指标</th>
-                              <th>轮次</th>
-                              <th>值</th>
-                              <th>单位</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {result.data.metrics.map((metric) => (
-                              <tr
-                                key={`${metric.stage}-${metric.name}-${metric.epoch}-${metric.granularity}-${metric.value}-${metric.unit}`}
-                              >
-                                <td>{metric.stage}</td>
-                                <td>{metric.name}</td>
-                                <td>{metric.epoch ?? "最终"}</td>
-                                <td>{metric.value ?? "—"}</td>
-                                <td>{metric.unit || "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <p className="subtle">结果文件中没有登记指标。</p>
-                    )}
-                    {result.data.predictions.length > 0 && (
-                      <details>
-                        <summary>预测值（{result.data.predictions.length.toLocaleString()} 条）</summary>
-                        <div className="table-wrap">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>电池</th>
-                                <th>粒度</th>
-                                <th>预测值</th>
-                                <th>真实值</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {result.data.predictions.slice(0, 100).map((prediction) => (
-                                <tr
-                                  key={`${prediction.battery_id}-${prediction.granularity}-${prediction.prediction}-${prediction.target}`}
+                <div className="flex flex-col gap-4 p-4">
+                  {result.isPending && row.state !== "draft" && !terminal.has(row.state) ? (
+                    <p className="text-sm text-muted-foreground">训练进行中，结果将在任务结束后生成。</p>
+                  ) : result.data?.available ? (
+                    <>
+                      {result.data.warnings.length > 0 && (
+                        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-warning">
+                          {result.data.warnings.map((warning) => (
+                            <li key={warning}>{warning}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {result.data.metrics.length ? (
+                        <div className="overflow-hidden rounded-lg border border-border">
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="hover:bg-transparent">
+                                {["阶段", "指标", "轮次", "值", "单位"].map((head) => (
+                                  <TableHead
+                                    key={head}
+                                    className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground"
+                                  >
+                                    {head}
+                                  </TableHead>
+                                ))}
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {result.data.metrics.map((metric) => (
+                                <TableRow
+                                  key={`${metric.stage}-${metric.name}-${metric.epoch}-${metric.granularity}-${metric.value}-${metric.unit}`}
                                 >
-                                  <td>{prediction.file_name}</td>
-                                  <td>{prediction.granularity}</td>
-                                  <td>{prediction.prediction ?? "—"}</td>
-                                  <td>{prediction.target ?? "—"}</td>
-                                </tr>
+                                  <TableCell className="px-3 py-2">{metric.stage}</TableCell>
+                                  <TableCell className="px-3 py-2">{metric.name}</TableCell>
+                                  <TableCell className="px-3 py-2">{metric.epoch ?? "最终"}</TableCell>
+                                  <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                    {metric.value ?? "—"}
+                                  </TableCell>
+                                  <TableCell className="px-3 py-2">{metric.unit || "—"}</TableCell>
+                                </TableRow>
                               ))}
-                            </tbody>
-                          </table>
-                          {result.data.predictions.length > 100 && (
-                            <p className="subtle table-note">此处显示前 100 条。</p>
-                          )}
+                            </TableBody>
+                          </Table>
                         </div>
-                      </details>
-                    )}
-                  </>
-                ) : (
-                  <p className="subtle">{result.data?.reason ?? "尚无可读取的结果。"}</p>
-                )}
+                      ) : (
+                        <p className="text-sm text-muted-foreground">结果文件中没有登记指标。</p>
+                      )}
+                      {result.data.predictions.length > 0 && (
+                        <Collapsible open={predictionsOpen} onOpenChange={setPredictionsOpen}>
+                          <CollapsibleTrigger asChild>
+                            <Button variant="ghost" size="sm" className="self-start">
+                              预测值（{result.data.predictions.length.toLocaleString()} 条）
+                              <ChevronDown
+                                className={cn("transition-transform", predictionsOpen && "rotate-180")}
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          </CollapsibleTrigger>
+                          <CollapsibleContent className="mt-2 flex flex-col gap-2">
+                            <div className="overflow-hidden rounded-lg border border-border">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow className="hover:bg-transparent">
+                                    {["电池", "粒度", "预测值", "真实值"].map((head) => (
+                                      <TableHead
+                                        key={head}
+                                        className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground"
+                                      >
+                                        {head}
+                                      </TableHead>
+                                    ))}
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {result.data.predictions.slice(0, 100).map((prediction) => (
+                                    <TableRow
+                                      key={`${prediction.battery_id}-${prediction.granularity}-${prediction.prediction}-${prediction.target}`}
+                                    >
+                                      <TableCell className="px-3 py-2">{prediction.file_name}</TableCell>
+                                      <TableCell className="px-3 py-2">{prediction.granularity}</TableCell>
+                                      <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                        {prediction.prediction ?? "—"}
+                                      </TableCell>
+                                      <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                        {prediction.target ?? "—"}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                            {result.data.predictions.length > 100 && (
+                              <p className="text-xs text-muted-foreground">此处显示前 100 条。</p>
+                            )}
+                          </CollapsibleContent>
+                        </Collapsible>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {result.data?.reason ?? "尚无可读取的结果。"}
+                    </p>
+                  )}
+                </div>
               </section>
-            </section>
-            <aside className="detail-side">
-              <section className="detail-section">
-                <h2>产物</h2>
-                {artifacts.isPending ? (
-                  <Loading />
-                ) : artifacts.data?.length ? (
-                  <div className="artifact-list">
-                    {artifacts.data.map((artifact) => (
-                      <div className="artifact-row" key={artifact.id}>
-                        {artifact.availability === "available" &&
-                        !artifact.is_directory &&
-                        previewKind(artifact.name) ? (
-                          <button
-                            type="button"
-                            className="artifact-preview-trigger"
-                            aria-label={`预览 ${artifact.name}`}
-                            onClick={() => setPreviewArtifact(artifact)}
-                          >
-                            <strong>{artifact.name}</strong>
-                            <span className="subtle">
-                              {artifact.kind} · {bytes(artifact.size)} · 点击预览
-                            </span>
-                          </button>
-                        ) : (
-                          <div className="artifact-preview-trigger artifact-preview-unavailable">
-                            <strong>{artifact.name}</strong>
-                            <span className="subtle">
-                              {artifact.kind} · {bytes(artifact.size)} · {artifact.availability}
-                            </span>
-                          </div>
-                        )}
-                        <div className="actions">
-                          <Button
-                            aria-label={`下载 ${artifact.name}`}
-                            size="small"
-                            leadingVisual={DownloadIcon}
-                            onClick={() => artifactDownload.mutate(artifact.id)}
-                          >
-                            下载
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+            </div>
+
+            <aside className="flex min-w-0 flex-col gap-6">
+              {artifacts.isPending ? (
+                <section className="overflow-hidden rounded-lg border border-border">
+                  <div className="border-b border-border bg-muted/40 px-4 py-3">
+                    <h2 className="text-base font-semibold">运行产物</h2>
                   </div>
-                ) : (
-                  <p className="subtle">暂无运行产物。</p>
-                )}
-              </section>
-              <section className="detail-section">
-                <h2>配置摘要</h2>
-                <CodeEditor
-                  ariaLabel="实验 YAML 配置只读预览"
-                  height="360px"
-                  language="yaml"
-                  readOnly
-                  value={row.config_text}
+                  <Loading />
+                </section>
+              ) : artifacts.data?.length ? (
+                <ExperimentArtifactTree
+                  runs={runGroups}
+                  onPreview={setPreviewArtifact}
+                  onDownload={(artifact) => artifactDownload.mutate(artifact)}
+                  downloadingId={artifactDownload.isPending ? artifactDownload.variables?.id : undefined}
+                  onExport={(precision) => exportModel.mutate(precision)}
+                  exportEnabled={row.state === "succeeded"}
+                  exportPending={exportModel.isPending}
                 />
+              ) : (
+                <Empty title="暂无运行产物">
+                  <p className="text-sm text-muted-foreground">运行产生文件后会按运行归集到这里。</p>
+                </Empty>
+              )}
+
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="border-b border-border bg-muted/40 px-4 py-3">
+                  <h2 className="text-base font-semibold">配置摘要</h2>
+                </div>
+                <div className="p-4">
+                  <CodeEditor
+                    ariaLabel="实验 YAML 配置只读预览"
+                    height="320px"
+                    language="yaml"
+                    readOnly
+                    value={row.config_text}
+                  />
+                </div>
               </section>
-              <section className="detail-section">
-                <h2>数据集成员</h2>
-                <CodeEditor
-                  ariaLabel="数据集成员 JSON 只读预览"
-                  height="360px"
-                  language="json"
-                  readOnly
-                  value={row.split_text}
-                />
-                <p className="subtle">
-                  {partitions.map((part) => `${part}: ${row.split_counts[part] ?? 0}`).join(" · ")}
-                </p>
+
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="border-b border-border bg-muted/40 px-4 py-3">
+                  <h2 className="text-base font-semibold">数据集成员</h2>
+                </div>
+                <div className="p-4">
+                  <CodeEditor
+                    ariaLabel="数据集成员 JSON 只读预览"
+                    height="320px"
+                    language="json"
+                    readOnly
+                    value={row.split_text}
+                  />
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {partitions.map((part) => `${part}: ${row.split_counts[part] ?? 0}`).join(" · ")}
+                  </p>
+                </div>
               </section>
             </aside>
           </div>
         )
       )}
-      {previewArtifact && artifactPreviewKind && (
+      {stopOpen && (
         <Modal
-          extraWide={artifactPreviewKind === "model"}
+          title="终止实验"
+          onClose={() => {
+            if (!stop.isPending) setStopOpen(false)
+          }}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={stop.isPending} onClick={() => setStopOpen(false)}>
+                取消
+              </Button>
+              <Button variant="destructive" disabled={stop.isPending} onClick={() => stop.mutate()}>
+                {stop.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                终止实验
+              </Button>
+            </div>
+          }
+        >
+          <p>确定终止“{row?.name ?? "此实验"}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
+          <ErrorNotice error={stop.error} />
+        </Modal>
+      )}
+      {previewArtifact && artifactPreviewable && (
+        <Modal
           title={previewArtifact.name}
           onClose={() => setPreviewArtifact(null)}
+          extraWide
           footer={
-            <div className="preview-footer">
-              <span className="subtle">只读预览 · 不会修改产物</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground">只读预览 · 不会修改产物</span>
               <Button onClick={() => setPreviewArtifact(null)}>关闭</Button>
             </div>
           }
         >
-          {artifactPreviewKind === "text" ? (
-            artifactPreviewText.isPending ? (
-              <Loading label="正在读取产物" />
-            ) : artifactPreviewText.error ? (
-              <ErrorNotice error={artifactPreviewText.error} />
-            ) : (
-              <CodeEditor
-                ariaLabel={`${previewArtifact.name} 只读预览`}
-                height="min(68vh, 760px)"
-                language={previewLanguage(previewArtifact.name)}
-                readOnly
-                value={artifactPreviewText.data ?? ""}
-              />
-            )
+          {artifactPreviewText.isPending ? (
+            <Loading label="正在读取产物" />
+          ) : artifactPreviewText.error ? (
+            <ErrorNotice error={artifactPreviewText.error} />
           ) : (
-            <iframe
-              className="model-preview-frame"
-              title={`${previewArtifact.name} 模型结构预览`}
-              src={`/api/v1/artifacts/${encodeURIComponent(previewArtifact.id)}/preview/model`}
+            <CodeEditor
+              ariaLabel={`${previewArtifact.name} 只读预览`}
+              height="min(68vh, 760px)"
+              language={previewLanguage(previewArtifact.name)}
+              readOnly
+              value={artifactPreviewText.data ?? ""}
             />
           )}
         </Modal>
       )}
-    </>
+    </div>
   )
 }

@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import type { ChangeEvent, KeyboardEvent, ReactNode } from "react"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { parse } from "yaml"
@@ -44,49 +43,6 @@ vi.mock("../src/api/client", () => ({
     }),
   },
 }))
-
-vi.mock("@primer/react", async () => {
-  const React = await import("react")
-  type Props = {
-    children?: ReactNode
-    onClick?: () => void
-    onChange?: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void
-    checked?: boolean
-    value?: string
-    type?: string
-    id?: string
-    disabled?: boolean
-    placeholder?: string
-    "aria-label"?: string
-    onBlur?: () => void
-    onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
-  }
-  const Button = ({ children, onClick, ...props }: Props) =>
-    React.createElement("button", { ...withoutVisualProps(props), onClick, type: "button" }, children)
-  const Checkbox = ({ checked, onChange, ...props }: Props) =>
-    React.createElement("input", { ...props, type: "checkbox", checked, onChange })
-  const TextInput = ({ onChange, ...props }: Props) => React.createElement("input", { ...props, onChange })
-  const Select = Object.assign(
-    ({ children, onChange, value, ...props }: Props) =>
-      React.createElement("select", { ...props, onChange, value }, children),
-    {
-      Option: ({ children, value }: Props) => React.createElement("option", { value }, children),
-    },
-  )
-  const FormControl = Object.assign(
-    ({ children }: { children?: ReactNode }) => React.createElement("div", null, children),
-    {
-      Label: ({ children }: { children?: ReactNode }) => React.createElement("label", null, children),
-    },
-  )
-  return { Button, Checkbox, FormControl, Select, TextInput, useTheme: () => ({ colorMode: "day" }) }
-})
-
-function withoutVisualProps(props: object) {
-  const rest: Record<string, unknown> = { ...props }
-  for (const key of ["leadingVisual", "variant", "size", "loading"]) delete rest[key]
-  return rest
-}
 
 const components: Component[] = [
   {

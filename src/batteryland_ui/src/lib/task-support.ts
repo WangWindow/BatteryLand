@@ -18,13 +18,13 @@ const knownTasks: Record<string, TaskCapability> = {
     label: "微调",
     summary: "在预训练权重上继续训练。",
     badge: "需权重",
-    note: "该任务需要预训练权重；保存草稿不受影响。",
+    note: "需在 YAML 中补充 mate.pretrain_path；暂不可提交运行，保存草稿不受影响。",
   },
   batterylifeevaluate: {
     label: "评估",
     summary: "加载已有权重评估。",
     badge: "需权重",
-    note: "该任务需要预训练权重；保存草稿不受影响。",
+    note: "需在 YAML 中补充 mate.pretrain_path；暂不可提交运行，保存草稿不受影响。",
   },
   mytask: {
     label: "示例任务",

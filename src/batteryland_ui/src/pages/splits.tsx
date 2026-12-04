@@ -1,14 +1,33 @@
-import { DownloadIcon, PlusIcon } from "@primer/octicons-react"
-import { Button, Checkbox, FormControl, Select, TextInput } from "@primer/react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  Check,
+  CircleAlert,
+  CircleCheck,
+  Download,
+  Loader2,
+  Plus,
+  Search,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "@/lib/utils"
 import { api, download } from "../api/client"
 import type { Battery, Schema, Split, SplitWrite } from "../api/types"
 import { useSelection } from "../app/context"
-import { BatteryExplorer } from "../components/battery-explorer"
+import { AvailabilityTag, BatteryExplorer, IndeterminateCheckbox } from "../components/battery-explorer"
 import { Details, Empty, ErrorNotice, Loading, Modal, PageHeader, Pager } from "../components/common"
-import { date, partitions } from "../lib/format"
+import { date, partitions, partLabel } from "../lib/format"
 import { countSelection, type Selection } from "../lib/selection"
 
 async function collectRows(selection: Selection): Promise<Battery[]> {
@@ -52,15 +71,86 @@ async function collectSplitRows(id: string) {
   return { rows, assigned }
 }
 
+const partitionColor: Record<(typeof partitions)[number], string> = {
+  train: "bg-chart-1",
+  val: "bg-chart-2",
+  test: "bg-chart-3",
+}
+
+function RatioBar({ values }: { values: Record<(typeof partitions)[number], number> }) {
+  const total = values.train + values.val + values.test
+  return (
+    <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+      {total > 0 &&
+        partitions.map((part) =>
+          values[part] > 0 ? (
+            <div
+              key={part}
+              className={cn("h-full first:rounded-l-full last:rounded-r-full", partitionColor[part])}
+              style={{ width: `${(values[part] / total) * 100}%` }}
+            />
+          ) : null,
+        )}
+    </div>
+  )
+}
+
+function RatioSlider({
+  id,
+  label,
+  value,
+  max,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: number
+  max: number
+  onChange: (value: number) => void
+}) {
+  const percent = max > 0 ? Math.min(100, (value / max) * 100) : 0
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="flex items-center justify-between text-sm">
+        <span>{label}</span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{value}%</span>
+      </label>
+      <input
+        id={id}
+        type="range"
+        min="0"
+        max={max}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        style={{
+          background: `linear-gradient(to right, var(--primary) ${percent}%, var(--muted) ${percent}%)`,
+        }}
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-background [&::-moz-range-thumb]:bg-primary [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-background [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-sm"
+      />
+    </div>
+  )
+}
+
 export function SplitWorkspace() {
   const [params, setParams] = useSearchParams()
+  const client = useQueryClient()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const [importOpen, setImportOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Split | null>(null)
   const query = useQuery({
     queryKey: ["splits", page, search],
     queryFn: ({ signal }) => api.splits({ page, page_size: 30, q: search }, signal),
     placeholderData: keepPreviousData,
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => api.deleteSplit(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["splits"] })
+      void client.invalidateQueries({ queryKey: ["sources"] })
+      if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
+      setDeleteTarget(null)
+    },
   })
   const hasCustomDatasets = query.data?.items.some((item) => item.origin !== "builtin") ?? false
   if (params.has("create"))
@@ -80,23 +170,29 @@ export function SplitWorkspace() {
     )
   return (
     <>
-      <div className="toolbar">
-        <TextInput
-          aria-label="搜索数据集"
-          placeholder="搜索数据集名称…"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            setPage(1)
-          }}
-        />
-        <div className="actions split-actions">
-          <Button onClick={() => setImportOpen(true)}>导入 JSON</Button>
-          <Button
-            leadingVisual={PlusIcon}
-            variant="primary"
-            onClick={() => setParams({ view: "datasets", create: "1" })}
-          >
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="搜索数据集"
+            placeholder="搜索数据集名称…"
+            className="pl-8"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+          />
+        </div>
+        <div className="split-actions ml-auto flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            导入 JSON
+          </Button>
+          <Button onClick={() => setParams({ view: "datasets", create: "1" })}>
+            <Plus aria-hidden="true" />
             新建数据集
           </Button>
         </div>
@@ -105,61 +201,140 @@ export function SplitWorkspace() {
       {query.isPending ? (
         <Loading />
       ) : !query.data?.items.length ? (
-        <Empty title="还没有可用的数据集">
-          <p>直接选择电池并分配训练、验证和测试数据，或导入已有划分 JSON。</p>
-          <Button variant="primary" onClick={() => setParams({ view: "datasets", create: "1" })}>
-            新建数据集
-          </Button>
+        <Empty title={search ? "没有匹配的数据集" : "还没有可用的数据集"}>
+          {search ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch("")
+                setPage(1)
+              }}
+            >
+              清除搜索
+            </Button>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                直接选择电池并分配训练、验证和测试数据，或导入已有划分 JSON。
+              </p>
+              <Button onClick={() => setParams({ view: "datasets", create: "1" })}>新建数据集</Button>
+            </>
+          )}
         </Empty>
       ) : (
         <>
-          <div className="table-wrap">
-            <table className="split-table">
-              <thead>
-                <tr>
-                  <th>数据集</th>
-                  <th>版本</th>
-                  <th title="训练 / 验证 / 测试">训练 / 验证 / 测试</th>
-                  {hasCustomDatasets && <th>类型</th>}
-                </tr>
-              </thead>
-              <tbody>
+          <div className="mt-3 overflow-hidden rounded-lg border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">数据集</TableHead>
+                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">版本</TableHead>
+                  <TableHead
+                    className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground"
+                    title="训练 / 验证 / 测试"
+                  >
+                    训练 / 验证 / 测试
+                  </TableHead>
+                  {hasCustomDatasets && (
+                    <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">类型</TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {query.data.items.map((split) => (
-                  <tr key={split.id}>
-                    <td>
-                      <button
-                        className="text-link"
-                        type="button"
-                        onClick={() => setParams({ view: "datasets", open: split.id })}
-                      >
-                        {split.name}
-                      </button>
-                      {!split.execution_ready && <span className="subtle"> · 未就绪</span>}
-                    </td>
-                    <td>v{split.version}</td>
-                    <td className="split-counts">
+                  <TableRow key={split.id}>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="text-sm font-medium text-foreground hover:text-primary"
+                          onClick={() => setParams({ view: "datasets", open: split.id })}
+                        >
+                          {split.name}
+                        </button>
+                        {!split.execution_ready && (
+                          <Badge
+                            variant="outline"
+                            className="h-5 rounded-full border-warning/30 bg-warning/10 px-2 text-[11px] font-medium text-warning"
+                          >
+                            未就绪
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-4 py-3 font-mono text-xs">v{split.version}</TableCell>
+                    <TableCell className="px-4 py-3 tabular-nums">
                       {split.counts.train} / {split.counts.val} / {split.counts.test}
-                    </td>
-                    {hasCustomDatasets && <td>{split.origin === "builtin" ? "内置" : "自建"}</td>}
-                  </tr>
+                    </TableCell>
+                    {hasCustomDatasets && (
+                      <TableCell className="px-4 py-3 text-muted-foreground">
+                        {split.origin === "builtin" ? "内置" : "自建"}
+                      </TableCell>
+                    )}
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-          <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
+          {(query.data.total ?? 0) > 30 && (
+            <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
+          )}
         </>
       )}
       {params.get("open") && (
-        <SplitDetails id={params.get("open") ?? ""} close={() => setParams({ view: "datasets" })} />
+        <SplitDetails
+          id={params.get("open") ?? ""}
+          close={() => setParams({ view: "datasets" })}
+          onDelete={(split) => {
+            setDeleteTarget(split)
+            setParams({ view: "datasets" })
+          }}
+        />
       )}
       {importOpen && <SplitImport onClose={() => setImportOpen(false)} />}
+      {deleteTarget && (
+        <Modal
+          title="删除数据集"
+          onClose={() => {
+            if (!remove.isPending) setDeleteTarget(null)
+          }}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
+                取消
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(deleteTarget.id)}
+              >
+                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                删除数据集
+              </Button>
+            </div>
+          }
+        >
+          <p>
+            确定删除“{deleteTarget.name}”吗？已被实验引用的版本会由后端保护，其余版本将删除。此操作无法撤销。
+          </p>
+          <ErrorNotice error={remove.error} />
+        </Modal>
+      )}
     </>
   )
 }
 
-function SplitDetails({ id, close }: { id: string; close: () => void }) {
-  const navigate = useNavigate(),
-    client = useQueryClient()
+function SplitDetails({
+  id,
+  close,
+  onDelete,
+}: {
+  id: string
+  close: () => void
+  onDelete: (split: Split) => void
+}) {
+  const navigate = useNavigate()
   const split = useQuery({ queryKey: ["split", id], queryFn: ({ signal }) => api.split(id, signal) })
   const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
   const [partition, setPartition] = useState("train"),
@@ -181,17 +356,9 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
   const unavailableOnPage =
     members.data?.items.filter((item) => item.availability !== "available").length ?? 0
   const visibleProblemCount = unavailableOnPage + visiblePartitionIssues.length
-  const remove = useMutation({
-    mutationFn: () => api.deleteSplit(id),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["splits"] })
-      client.invalidateQueries({ queryKey: ["sources"] })
-      close()
-    },
-  })
   const exportFile = useMutation({
     mutationFn: () =>
-      download("/splits/" + encodeURIComponent(id) + "/export", (split.data?.name ?? "split") + ".json"),
+      download(`/splits/${encodeURIComponent(id)}/export`, `${split.data?.name ?? "split"}.json`),
   })
   return (
     <Modal
@@ -199,40 +366,50 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
       onClose={close}
       wide
       footer={
-        <div className="actions">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={close}>
+            关闭
+          </Button>
           <Button
-            variant="danger"
+            variant="destructive"
             disabled={split.data?.read_only}
-            loading={remove.isPending}
-            onClick={() => {
-              if (window.confirm("删除此数据集？已被实验引用的版本将由后端保护。")) remove.mutate()
-            }}
+            title={split.data?.read_only ? "内置数据集为只读，不能删除" : undefined}
+            onClick={() => split.data && onDelete(split.data)}
           >
-            删除
+            <Trash2 aria-hidden="true" />
+            删除数据集
           </Button>
-          <span className="grow" />
-          <Button leadingVisual={DownloadIcon} onClick={() => exportFile.mutate()}>
-            导出 JSON
-          </Button>
-          <Button
-            disabled={split.data?.read_only}
-            onClick={() => navigate(`/data?view=datasets&edit=${encodeURIComponent(id)}`)}
-          >
-            编辑数据集
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!split.data?.execution_ready}
-            onClick={() =>
-              navigate("/experiments/new", { state: { splitId: id, splitVersion: split.data?.version } })
-            }
-          >
-            用于新实验
-          </Button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button variant="outline" disabled={exportFile.isPending} onClick={() => exportFile.mutate()}>
+              {exportFile.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Download aria-hidden="true" />
+              )}
+              导出 JSON
+            </Button>
+            <Button
+              variant="outline"
+              disabled={split.data?.read_only}
+              title={split.data?.read_only ? "内置数据集为只读，不能编辑" : undefined}
+              onClick={() => navigate(`/data?view=datasets&edit=${encodeURIComponent(id)}`)}
+            >
+              编辑数据集
+            </Button>
+            <Button
+              disabled={!split.data?.execution_ready}
+              title={split.data?.execution_ready ? undefined : "数据集未就绪，不能用于训练"}
+              onClick={() =>
+                navigate("/experiments/new", { state: { splitId: id, splitVersion: split.data?.version } })
+              }
+            >
+              用于新实验
+            </Button>
+          </div>
         </div>
       }
     >
-      <ErrorNotice error={split.error ?? remove.error ?? exportFile.error} />
+      <ErrorNotice error={split.error ?? exportFile.error} />
       {split.isPending ? (
         <Loading />
       ) : (
@@ -240,7 +417,7 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
           <>
             <Details
               values={{
-                版本: "v" + split.data.version,
+                版本: `v${split.data.version}`,
                 类型:
                   split.data.origin === "builtin"
                     ? "内置数据集"
@@ -248,7 +425,11 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
                       ? "导入的数据集"
                       : "自建数据集",
                 来源: split.data.sources
-                  .map((source) => sources.data?.items.find((item) => item.id === source.id)?.name ?? "—")
+                  .map((source) => {
+                    if (typeof source.name === "string") return source.name
+                    const sourceId = source.id ?? source.source_id
+                    return sources.data?.items.find((item) => item.id === sourceId)?.name ?? "—"
+                  })
                   .join(" + "),
                 创建时间: date(split.data.created_at),
                 训练集: split.data.counts.train,
@@ -257,56 +438,75 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
               }}
             />
             {!split.data.execution_ready && (
-              <div className="notice error split-readiness-notice" role="status">
-                <div>
-                  <strong>当前无法用于训练</strong>
-                  <p>
-                    {split.data.resolution.missing > 0 && `缺少 ${split.data.resolution.missing} 个文件。`}
-                    {split.data.resolution.ambiguous > 0 &&
-                      `有 ${split.data.resolution.ambiguous} 个文件名对应多个电池。`}
-                    {split.data.resolution.duplicates > 0 &&
-                      `有 ${split.data.resolution.duplicates} 个重复成员。`}
-                    {split.data.resolution.manifest_missing && "内置划分清单已不存在。"}
-                    {(split.data.resolution.issues ?? []).some(
-                      (issue) => issue.status === "empty_partition",
-                    ) && "存在空分组。"}
-                  </p>
-                  <span className="subtle">展开电池成员，可按训练、验证和测试分组定位问题文件。</span>
-                </div>
-              </div>
+              <Alert className="border-warning/30 bg-warning/10 [&>svg]:text-warning">
+                <TriangleAlert aria-hidden="true" />
+                <AlertTitle className="text-warning">当前无法用于训练</AlertTitle>
+                <AlertDescription className="text-warning/90">
+                  {split.data.resolution.missing > 0 && `缺少 ${split.data.resolution.missing} 个文件。`}
+                  {split.data.resolution.ambiguous > 0 &&
+                    `有 ${split.data.resolution.ambiguous} 个文件名对应多个电池。`}
+                  {split.data.resolution.duplicates > 0 &&
+                    `有 ${split.data.resolution.duplicates} 个重复成员。`}
+                  {split.data.resolution.manifest_missing && "内置划分清单已不存在。"}
+                  {(split.data.resolution.issues ?? []).some((issue) => issue.status === "empty_partition") &&
+                    "存在空分组。"}{" "}
+                  展开电池成员，可按训练、验证和测试分组定位问题文件。
+                </AlertDescription>
+              </Alert>
             )}
             <Statistics statistics={split.data.statistics} />
-            <Button onClick={() => setShowMembers(!showMembers)}>
-              {showMembers ? "隐藏成员" : "查看电池成员"}
-            </Button>
+            <div>
+              <Button variant="outline" onClick={() => setShowMembers(!showMembers)}>
+                {showMembers ? "隐藏成员" : "查看电池成员"}
+              </Button>
+            </div>
             {showMembers && (
-              <section className="member-inspector" aria-label="电池成员">
-                <header className="member-inspector-heading">
+              <section className="flex flex-col gap-3" aria-label="电池成员">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3>电池成员</h3>
-                    <p>按分组浏览文件；异常成员会标出原因和来源位置。</p>
+                    <h3 className="text-sm font-semibold">电池成员</h3>
+                    <p className="text-xs text-muted-foreground">
+                      按分组浏览文件；异常成员会标出原因和来源位置。
+                    </p>
                   </div>
-                  <div className="member-inspector-meta">
-                    <span className="subtle">{members.data?.total.toLocaleString() ?? "—"} 个已登记成员</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {members.data?.total.toLocaleString() ?? "—"} 个已登记成员
+                    </span>
                     {members.data && (
-                      <span className={`member-health${visibleProblemCount ? " has-problems" : ""}`}>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "h-5 rounded-full px-2 text-[11px] font-medium",
+                          visibleProblemCount > 0
+                            ? "border-warning/30 bg-warning/10 text-warning"
+                            : members.data.total > 0
+                              ? "border-success/30 bg-success/10 text-success"
+                              : "border-border bg-muted text-muted-foreground",
+                        )}
+                      >
                         {visibleProblemCount > 0
                           ? `${visibleProblemCount} 个问题文件`
                           : members.data.total > 0
                             ? "未发现异常"
                             : "没有已登记成员"}
-                      </span>
+                      </Badge>
                     )}
                   </div>
-                </header>
-                <fieldset className="member-partition-tabs">
+                </div>
+                <fieldset className="m-0 inline-flex w-fit min-w-0 rounded-lg bg-muted p-[3px]">
                   <legend className="sr-only">选择数据分组</legend>
                   {partitions.map((item) => {
-                    const label = item === "train" ? "训练集" : item === "val" ? "验证集" : "测试集"
+                    const active = partition === item
                     return (
                       <button
-                        aria-pressed={partition === item}
-                        className={`member-partition-tab${partition === item ? " is-active" : ""}`}
+                        aria-pressed={active}
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                          active
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
                         key={item}
                         onClick={() => {
                           setPartition(item)
@@ -314,23 +514,34 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
                         }}
                         type="button"
                       >
-                        <span>{label}</span>
-                        <strong>{(split.data?.counts[item] ?? 0).toLocaleString()}</strong>
+                        {partLabel[item]}
+                        <span className="font-mono text-[11px] tabular-nums">
+                          {(split.data?.counts[item] ?? 0).toLocaleString()}
+                        </span>
                       </button>
                     )
                   })}
                 </fieldset>
-                <div className="member-list-toolbar">
-                  <TextInput
-                    aria-label="搜索电池成员"
-                    placeholder="按文件名或路径搜索…"
-                    value={memberSearch}
-                    onChange={(event) => {
-                      setMemberSearch(event.target.value)
-                      setPage(1)
-                    }}
-                  />
-                  <span className="subtle">{members.data?.total.toLocaleString() ?? "—"} 项匹配</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative w-full sm:max-w-xs">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      aria-label="搜索电池成员"
+                      placeholder="按文件名或路径搜索…"
+                      className="pl-8"
+                      value={memberSearch}
+                      onChange={(event) => {
+                        setMemberSearch(event.target.value)
+                        setPage(1)
+                      }}
+                    />
+                  </div>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {members.data?.total.toLocaleString() ?? "—"} 项匹配
+                  </span>
                 </div>
                 <ErrorNotice error={members.error} />
                 {members.isPending ? (
@@ -338,83 +549,110 @@ function SplitDetails({ id, close }: { id: string; close: () => void }) {
                 ) : (
                   <>
                     {visiblePartitionIssues.length > 0 && (
-                      <div className="member-issue-list" role="alert">
-                        <div className="member-issue-heading">
-                          <strong>未匹配的清单文件</strong>
-                          <span>{visiblePartitionIssues.length} 项需要处理</span>
+                      <div
+                        className="overflow-hidden rounded-lg border border-warning/30 bg-warning/5"
+                        role="alert"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/20 px-3 py-2">
+                          <strong className="text-xs font-medium">未匹配的清单文件</strong>
+                          <span className="text-xs text-muted-foreground">
+                            {visiblePartitionIssues.length} 项需要处理
+                          </span>
                         </div>
-                        {visiblePartitionIssues.map((issue) => (
-                          <div
-                            className={`member-issue-row member-issue--${issue.status === "ambiguous" ? "warning" : "error"}`}
-                            key={`${issue.file_name}-${issue.status}`}
-                          >
-                            <code title={issue.file_name}>{issue.file_name}</code>
-                            <span className="member-status-label">{resolutionLabel(issue.status)}</span>
-                            {issue.candidates && issue.candidates.length > 0 && (
-                              <small>
-                                候选来源：
-                                {issue.candidates
-                                  .map((candidate) => `${candidate.source_name} · ${candidate.relative_key}`)
-                                  .join(" / ")}
-                              </small>
-                            )}
-                          </div>
-                        ))}
+                        <div className="divide-y divide-warning/20">
+                          {visiblePartitionIssues.map((issue) => (
+                            <div
+                              className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+                              key={`${issue.file_name}-${issue.status}`}
+                            >
+                              <code className="font-mono break-all" title={issue.file_name}>
+                                {issue.file_name}
+                              </code>
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  "h-5 rounded-full px-2 text-[11px] font-medium",
+                                  issue.status === "ambiguous"
+                                    ? "border-warning/30 bg-warning/10 text-warning"
+                                    : "border-destructive/30 bg-destructive/10 text-destructive",
+                                )}
+                              >
+                                {resolutionLabel(issue.status)}
+                              </Badge>
+                              {issue.candidates && issue.candidates.length > 0 && (
+                                <span className="w-full text-muted-foreground">
+                                  候选来源：
+                                  {issue.candidates
+                                    .map(
+                                      (candidate) => `${candidate.source_name} · ${candidate.relative_key}`,
+                                    )
+                                    .join(" / ")}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                     {members.data?.items.length ? (
-                      <div className="member-table-wrap">
-                        <table className="member-table">
-                          <thead>
-                            <tr>
-                              <th scope="col">#</th>
-                              <th scope="col">电池文件</th>
-                              <th scope="col">数据来源</th>
-                              <th scope="col">状态</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {members.data.items.map((item, index) => {
-                              const statusKind =
-                                item.availability === "available"
-                                  ? "available"
-                                  : item.availability === "missing"
-                                    ? "missing"
-                                    : "warning"
-                              const sourceName =
-                                sources.data?.items.find((source) => source.id === item.source_id)?.name ??
-                                "未知来源"
-                              return (
-                                <tr className={`member-table-row is-${statusKind}`} key={item.id}>
-                                  <td className="member-row-number">
-                                    {((page - 1) * 100 + index + 1).toLocaleString()}
-                                  </td>
-                                  <td>
-                                    <code className="member-file-name" title={item.file_name}>
-                                      {item.file_name}
-                                    </code>
-                                    <small className="member-file-path" title={item.relative_key}>
-                                      {item.relative_key}
-                                    </small>
-                                  </td>
-                                  <td className="member-source-name">{sourceName}</td>
-                                  <td>
-                                    <span className={`member-status is-${statusKind}`}>
-                                      {item.availability === "available"
-                                        ? "可用"
-                                        : item.availability === "missing"
-                                          ? "文件不存在"
-                                          : `状态异常 · ${item.availability}`}
-                                    </span>
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                          </tbody>
-                        </table>
+                      <div className="overflow-hidden rounded-lg border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                              <TableHead className="h-9 w-14 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
+                                #
+                              </TableHead>
+                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                                电池文件
+                              </TableHead>
+                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                                数据来源
+                              </TableHead>
+                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                                状态
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {members.data.items.map((item, index) => (
+                              <TableRow
+                                className={
+                                  item.availability === "available"
+                                    ? undefined
+                                    : item.availability === "missing"
+                                      ? "is-missing"
+                                      : "is-warning"
+                                }
+                                key={item.id}
+                              >
+                                <TableCell className="px-3 py-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                                  {((page - 1) * 100 + index + 1).toLocaleString()}
+                                </TableCell>
+                                <TableCell className="px-3 py-2 whitespace-normal">
+                                  <code className="font-mono text-xs break-all" title={item.file_name}>
+                                    {item.file_name}
+                                  </code>
+                                  <span
+                                    className="mt-0.5 block text-[11px] break-all text-muted-foreground"
+                                    title={item.relative_key}
+                                  >
+                                    {item.relative_key}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="px-3 py-2 text-muted-foreground">
+                                  {sources.data?.items.find((source) => source.id === item.source_id)?.name ??
+                                    "未知来源"}
+                                </TableCell>
+                                <TableCell className="px-3 py-2">
+                                  <AvailabilityTag availability={item.availability} />
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
                       </div>
                     ) : visiblePartitionIssues.length === 0 ? (
-                      <div className="member-empty">
+                      <div className="rounded-lg border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">
                         {memberSearch ? "没有匹配的电池文件。" : "此分组没有已登记的电池文件。"}
                       </div>
                     ) : null}
@@ -465,6 +703,50 @@ function uniqueIssues(issues: Schema["ImportIssue"][]): Schema["ImportIssue"][] 
   })
 }
 
+function FileField({
+  id,
+  label,
+  accept,
+  file,
+  onChange,
+}: {
+  id: string
+  label: string
+  accept: string
+  file: File | null
+  onChange: (file: File | null) => void
+}) {
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => ref.current?.click()}>
+          选择文件
+        </Button>
+        <span className={cn("text-sm", file ? "text-foreground" : "text-muted-foreground")}>
+          {file?.name ?? "未选择文件"}
+        </span>
+        <input
+          ref={ref}
+          id={id}
+          type="file"
+          accept={accept}
+          aria-label={label}
+          tabIndex={-1}
+          className="sr-only"
+          onChange={(event) => {
+            onChange(event.target.files?.[0] ?? null)
+            event.target.value = ""
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
 function SplitImport({ onClose }: { onClose: () => void }) {
   const client = useQueryClient(),
     navigate = useNavigate()
@@ -495,37 +777,36 @@ function SplitImport({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       wide
       footer={
-        <div className="actions">
-          <Button onClick={onClose}>取消</Button>
-          <span className="grow" />
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
           <Button
-            variant="primary"
             disabled={!canSave || save.isPending}
-            loading={save.isPending}
+            title={canSave ? undefined : "先完成预览并处理所有重名文件"}
             onClick={() => save.mutate()}
           >
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             导入数据集
           </Button>
         </div>
       }
     >
-      <p className="subtle">
+      <p className="text-sm text-muted-foreground">
         上传包含 dataset、train、val、test 的 JSON。系统会在所有已索引来源中匹配文件名。
       </p>
-      <label className="form-stack">
-        <span>划分 JSON</span>
-        <input
-          type="file"
-          accept=".json,application/json"
-          onChange={(event) => {
-            const next = event.target.files?.[0] ?? null
-            setFile(next)
-            setBindings({})
-            preview.reset()
-            if (next) preview.mutate({ file: next, bindings: {} })
-          }}
-        />
-      </label>
+      <FileField
+        id="split-import-file"
+        label="划分 JSON"
+        accept=".json,application/json"
+        file={file}
+        onChange={(next) => {
+          setFile(next)
+          setBindings({})
+          preview.reset()
+          if (next) preview.mutate({ file: next, bindings: {} })
+        }}
+      />
       <ErrorNotice error={preview.error ?? save.error} />
       {preview.data && (
         <>
@@ -539,14 +820,20 @@ function SplitImport({ onClose }: { onClose: () => void }) {
             }}
           />
           {ambiguous.length > 0 && (
-            <section className="form-stack" aria-label="确认同名文件来源">
-              <h3>确认重名文件</h3>
-              <p className="subtle">每个文件名对应多个来源，请选择划分 JSON 实际指向的电池。</p>
-              {ambiguous.map((issue) => (
-                <FormControl key={issue.file_name}>
-                  <FormControl.Label>{issue.file_name}</FormControl.Label>
-                  <Select
+            <section className="flex flex-col gap-3" aria-label="确认同名文件来源">
+              <div>
+                <h3 className="text-sm font-semibold">确认重名文件</h3>
+                <p className="text-xs text-muted-foreground">
+                  每个文件名对应多个来源，请选择划分 JSON 实际指向的电池。
+                </p>
+              </div>
+              {ambiguous.map((issue, index) => (
+                <Field key={issue.file_name}>
+                  <FieldLabel htmlFor={`split-binding-${index}`}>{issue.file_name}</FieldLabel>
+                  <NativeSelect
+                    id={`split-binding-${index}`}
                     aria-label={`选择 ${issue.file_name} 的匹配电池`}
+                    disabled={preview.isPending}
                     value={bindings[issue.file_name] ?? ""}
                     onChange={(event) => {
                       const next = { ...bindings, [issue.file_name]: event.target.value }
@@ -554,21 +841,21 @@ function SplitImport({ onClose }: { onClose: () => void }) {
                       if (file) preview.mutate({ file, bindings: next })
                     }}
                   >
-                    <Select.Option value="">选择来源…</Select.Option>
+                    <NativeSelectOption value="">选择来源…</NativeSelectOption>
                     {issue.candidates?.map((candidate) => (
-                      <Select.Option key={candidate.battery_id} value={candidate.battery_id}>
+                      <NativeSelectOption key={candidate.battery_id} value={candidate.battery_id}>
                         {candidate.source_name} · {candidate.relative_key}
-                      </Select.Option>
+                      </NativeSelectOption>
                     ))}
-                  </Select>
-                </FormControl>
+                  </NativeSelect>
+                </Field>
               ))}
             </section>
           )}
           {issues.some((issue) => issue.status !== "ambiguous") && (
-            <section className="form-stack">
-              <h3>需要修正的内容</h3>
-              <ul>
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold">需要修正的内容</h3>
+              <ul className="list-disc pl-5 text-sm text-muted-foreground">
                 {uniqueIssues(issues.filter((issue) => issue.status !== "ambiguous")).map((issue) => (
                   <li key={`${issue.file_name}-${issue.status}-${issue.partition ?? ""}`}>
                     {issue.file_name || issue.partition || "数据文件"} · {resolutionLabel(issue.status)}
@@ -578,13 +865,17 @@ function SplitImport({ onClose }: { onClose: () => void }) {
             </section>
           )}
           {preview.data.execution_ready ? (
-            <div className="notice success" role="status">
-              所有成员已唯一匹配，可以导入。
-            </div>
+            <Alert className="border-success/30 bg-success/10 py-2 [&>svg]:text-success">
+              <CircleCheck aria-hidden="true" />
+              <AlertDescription className="text-success">所有成员已唯一匹配，可以导入。</AlertDescription>
+            </Alert>
           ) : (
-            <div className="notice error" role="status">
-              先处理重名、缺失文件或空分组后才能导入训练数据集。
-            </div>
+            <Alert className="border-destructive/30 bg-destructive/10 py-2 [&>svg]:text-destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription className="text-destructive">
+                先处理重名、缺失文件或空分组后才能导入训练数据集。
+              </AlertDescription>
+            </Alert>
           )}
         </>
       )}
@@ -594,61 +885,66 @@ function SplitImport({ onClose }: { onClose: () => void }) {
 
 function Statistics({ statistics }: { statistics: Schema["DatasetStatistics"] | null | undefined }) {
   const [scope, setScope] = useState<"all" | "train" | "val" | "test">("all")
-  if (!statistics) return <p className="subtle">尚无预计算统计特征。</p>
+  if (!statistics) return <p className="text-sm text-muted-foreground">尚无预计算统计特征。</p>
+  const scopes = ["all", ...partitions] as const
   const values = statistics.scopes[scope]
   return (
-    <div>
-      <div className="tabs" role="tablist" aria-label="统计范围">
-        {(["all", ...partitions] as const).map((key) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={scope === key}
-            key={key}
-            onClick={() => setScope(key)}
-          >
-            {key === "all" ? "全部" : key === "train" ? "训练集" : key === "val" ? "验证集" : "测试集"}
-          </button>
-        ))}
-      </div>
-      <p className="subtle">{values.sample_count.toLocaleString()} 个样本</p>
-      {Object.keys(values.attributes).length ? (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>属性</th>
-                <th>分布或范围</th>
-                <th>有效</th>
-                <th>缺失</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(values.attributes).map(([name, value]) => (
-                <tr key={name}>
-                  <td>{name}</td>
-                  <td>
-                    {value.kind === "numeric"
-                      ? "均值 " +
-                        (value.mean ?? "—") +
-                        " · " +
-                        (value.min ?? "—") +
-                        " – " +
-                        (value.max ?? "—")
-                      : (value.categories
-                          ?.map((item) => String(item.value) + " (" + item.count + ")")
-                          .join(" · ") ?? "—")}
-                  </td>
-                  <td>{value.valid_count}</td>
-                  <td>{value.missing_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section aria-label="数据统计" className="flex flex-col gap-3">
+      <Tabs value={scope} onValueChange={(value) => setScope(value as typeof scope)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList variant="line" aria-label="统计范围">
+            {scopes.map((key) => (
+              <TabsTrigger key={key} value={key} className="px-2.5">
+                {key === "all" ? "全部" : partLabel[key]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <span className="text-xs text-muted-foreground">{values.sample_count.toLocaleString()} 个样本</span>
         </div>
-      ) : (
-        <p className="subtle">没有已登记的属性。</p>
-      )}
+        {scopes.map((key) => (
+          <TabsContent key={key} value={key} className="mt-2">
+            <ScopeStatistics values={statistics.scopes[key]} />
+          </TabsContent>
+        ))}
+      </Tabs>
+    </section>
+  )
+}
+
+function ScopeStatistics({ values }: { values: Schema["StatisticsScope"] }) {
+  if (!Object.keys(values.attributes).length)
+    return <p className="text-sm text-muted-foreground">没有已登记的属性。</p>
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">属性</TableHead>
+            <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">分布或范围</TableHead>
+            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
+              有效
+            </TableHead>
+            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
+              缺失
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Object.entries(values.attributes).map(([name, value]) => (
+            <TableRow key={name}>
+              <TableCell className="px-3 py-2">{name}</TableCell>
+              <TableCell className="px-3 py-2 text-muted-foreground">
+                {value.kind === "numeric"
+                  ? `均值 ${value.mean ?? "—"} · ${value.min ?? "—"} – ${value.max ?? "—"}`
+                  : (value.categories?.map((item) => `${String(item.value)} (${item.count})`).join(" · ") ??
+                    "—")}
+              </TableCell>
+              <TableCell className="px-3 py-2 text-right tabular-nums">{value.valid_count}</TableCell>
+              <TableCell className="px-3 py-2 text-right tabular-nums">{value.missing_count}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   )
 }
@@ -797,7 +1093,7 @@ function SplitWizard({
       client.invalidateQueries({ queryKey: ["splits"] })
       client.invalidateQueries({ queryKey: ["sources"] })
       if (!logicalDatasetId && !editSplitId) setSelection({})
-      navigate("/data?view=datasets&open=" + split.id)
+      navigate(`/data?view=datasets&open=${split.id}`)
     },
   })
   const filtered = rows.filter((item) => item.file_name.toLowerCase().includes(search.toLowerCase()))
@@ -812,6 +1108,15 @@ function SplitWizard({
       return next
     })
   }
+  const incompleteManual = manual && !fillRest && Object.keys(assigned).length !== total
+  const previewDisabledReason = !total
+    ? "请先选择电池"
+    : expand.isPending
+      ? "正在载入电池成员"
+      : incompleteManual
+        ? "请为所有电池指定分组"
+        : undefined
+  const steps = ["选择电池", "设置分组", "预览保存"]
   return (
     <>
       <PageHeader
@@ -821,20 +1126,43 @@ function SplitWizard({
             ? "调整已有数据集的分组并保存为新版本。"
             : "选择电池、设定分组并查看后端计算的实际数量。"
         }
-        actions={<Button onClick={close}>返回</Button>}
+        actions={
+          <Button variant="outline" onClick={close}>
+            返回
+          </Button>
+        }
       />
-      <nav className="stepper" aria-label="创建划分步骤">
-        {["选择电池", "设置分组", "预览保存"].map((label, index) => (
-          <button
-            key={label}
-            type="button"
-            aria-current={step === index ? "step" : undefined}
-            disabled={index > step || (Boolean(editSplitId) && index === 0)}
-            onClick={() => setStep(index)}
-          >
-            <span className="step-number">{index + 1}</span>
-            {label}
-          </button>
+      <nav aria-label="创建划分步骤" className="mb-6 flex flex-wrap items-center gap-1">
+        {steps.map((label, index) => (
+          <div className="flex items-center" key={label}>
+            {index > 0 && <span className="mx-1 h-px w-4 bg-border sm:w-6" aria-hidden="true" />}
+            <button
+              type="button"
+              aria-current={step === index ? "step" : undefined}
+              disabled={index > step || (Boolean(editSplitId) && index === 0)}
+              onClick={() => setStep(index)}
+              className={cn(
+                "flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
+                step === index
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground disabled:hover:text-muted-foreground",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex size-5 items-center justify-center rounded-full border text-[11px] tabular-nums",
+                  step > index
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : step === index
+                      ? "border-primary text-primary"
+                      : "border-border",
+                )}
+              >
+                {step > index ? <Check className="size-3" aria-hidden="true" /> : index + 1}
+              </span>
+              {label}
+            </button>
+          </div>
         ))}
       </nav>
       <ErrorNotice
@@ -848,9 +1176,12 @@ function SplitWizard({
         }
       />
       {logicalDatasetId && logicalDataset.data?.stale && (
-        <div className="notice error" role="alert">
-          逻辑数据集使用的物理数据源已更新。请返回电池视图重新保存逻辑数据集后再创建数据集。
-        </div>
+        <Alert className="border-destructive/30 bg-destructive/10 [&>svg]:text-destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription className="text-destructive">
+            逻辑数据集使用的物理数据源已更新。请返回电池视图重新保存逻辑数据集后再创建数据集。
+          </AlertDescription>
+        </Alert>
       )}
       {step === 0 && (
         <BatteryExplorer
@@ -858,42 +1189,66 @@ function SplitWizard({
           setSelection={setSelection}
           allowLogicalDataset={false}
           createSplitPath={null}
+          onContinue={() => setStep(1)}
         />
       )}
       {step === 1 && (
-        <div className="editor-narrow form-stack">
-          <div className="section-title">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2>{total.toLocaleString()} 个已选电池</h2>
-              {logicalDataset.data && <p className="subtle">来自逻辑数据集：{logicalDataset.data.name}</p>}
+              <h2 className="text-base font-semibold">{total.toLocaleString()} 个已选电池</h2>
+              {logicalDataset.data && (
+                <p className="text-xs text-muted-foreground">来自逻辑数据集：{logicalDataset.data.name}</p>
+              )}
             </div>
-            <div className="actions">
-              <Button size="small" aria-pressed={!manual} onClick={() => setManual(false)}>
-                按比例
-              </Button>
-              <Button
-                size="small"
-                aria-pressed={manual}
-                loading={expand.isPending}
-                onClick={() => expand.mutate()}
+            <fieldset className="m-0 inline-flex min-w-0 rounded-lg bg-muted p-[3px]">
+              <legend className="sr-only">分组方式</legend>
+              <button
+                type="button"
+                aria-pressed={!manual}
+                onClick={() => setManual(false)}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                  !manual
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
+                按比例
+              </button>
+              <button
+                type="button"
+                aria-pressed={manual}
+                disabled={expand.isPending}
+                onClick={() => expand.mutate()}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-50",
+                  manual
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {expand.isPending && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
                 指定部分电池
-              </Button>
-            </div>
+              </button>
+            </fieldset>
           </div>
           {!manual && (
             <>
-              <p className="subtle">默认按比例随机分配。相关电池保持在同一分组，人数按后端规则计算。</p>
-              <div className="actions">
-                <span className="subtle">常用比例</span>
+              <p className="text-sm text-muted-foreground">
+                默认按比例随机分配，相关电池会保持在同一分组；最终数量以后端计算结果为准。
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">常用比例</span>
                 {[
                   [70, 15],
                   [80, 10],
                   [80, 0],
                 ].map(([a, b]) => (
                   <Button
-                    key={a + "-" + b}
-                    size="small"
+                    key={`${a}-${b}`}
+                    size="sm"
+                    variant="outline"
                     onClick={() => {
                       setTrain(a)
                       setVal(b)
@@ -903,121 +1258,120 @@ function SplitWizard({
                   </Button>
                 ))}
               </div>
-              <div className="ratio-bar">
-                {[
-                  ["train", train],
-                  ["val", val],
-                  ["test", 100 - train - val],
-                ].map(([part, value]) => (
-                  <div
-                    className={"partition-" + part}
-                    key={String(part)}
-                    style={{ width: String(value) + "%" }}
-                  >
-                    {Number(value) > 0
-                      ? (part === "train" ? "训练" : part === "val" ? "验证" : "测试") + " " + value + "%"
-                      : ""}
-                  </div>
-                ))}
-              </div>
-              <div className="ratio-controls">
-                <div>
-                  <label className="range-label" htmlFor="train-ratio">
-                    训练集 <span className="ratio-number">{train}%</span>
-                  </label>
-                  <input
+              <div className="flex flex-col gap-5">
+                <RatioBar values={{ train, val, test: 100 - train - val }} />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <RatioSlider
                     id="train-ratio"
-                    type="range"
-                    min="0"
-                    max="100"
+                    label="训练集"
                     value={train}
-                    onChange={(event) => {
-                      const n = Number(event.target.value)
-                      setTrain(n)
-                      if (val > 100 - n) setVal(100 - n)
+                    max={100}
+                    onChange={(next) => {
+                      setTrain(next)
+                      if (val > 100 - next) setVal(100 - next)
                     }}
                   />
-                </div>
-                <div>
-                  <label className="range-label" htmlFor="val-ratio">
-                    验证集 <span className="ratio-number">{val}%</span>
-                  </label>
-                  <input
+                  <RatioSlider
                     id="val-ratio"
-                    type="range"
-                    min="0"
-                    max={100 - train}
+                    label="验证集"
                     value={val}
-                    onChange={(event) => setVal(Number(event.target.value))}
+                    max={100 - train}
+                    onChange={setVal}
                   />
                 </div>
+                <div className="flex max-w-xs flex-col gap-1.5">
+                  <label htmlFor="split-seed" className="text-sm font-medium">
+                    随机种子
+                  </label>
+                  <Input
+                    id="split-seed"
+                    type="number"
+                    min={0}
+                    max={4294967295}
+                    value={seed}
+                    onChange={(event) => setSeed(Number(event.target.value))}
+                  />
+                  <p className="text-xs text-muted-foreground">固定随机种子可以复现相同分组。</p>
+                </div>
               </div>
-              <FormControl>
-                <FormControl.Label>随机种子</FormControl.Label>
-                <TextInput
-                  type="number"
-                  min="0"
-                  max="4294967295"
-                  value={seed}
-                  onChange={(event) => setSeed(Number(event.target.value))}
-                />
-                <FormControl.Caption>固定随机种子可以复现相同分组。</FormControl.Caption>
-              </FormControl>
             </>
           )}
           {manual && (
             <>
-              <div className="inline-check">
+              <label htmlFor="fill-rest" className="flex w-fit items-center gap-2 text-sm">
                 <Checkbox
+                  id="fill-rest"
                   aria-label="未指定电池按比例分配"
                   checked={fillRest}
                   onChange={(event) => setFillRest(event.target.checked)}
                 />
-                <span>未指定电池按比例分配</span>
-              </div>
-              <div className="toolbar">
-                <TextInput
-                  aria-label="搜索电池成员"
-                  placeholder="搜索文件名…"
-                  value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value)
-                    setPage(1)
-                  }}
-                />
-                <span>
+                未指定电池按比例分配
+              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    aria-label="搜索电池成员"
+                    placeholder="搜索文件名…"
+                    className="pl-8"
+                    value={search}
+                    onChange={(event) => {
+                      setSearch(event.target.value)
+                      setPage(1)
+                    }}
+                  />
+                </div>
+                <span className="ml-auto text-xs text-muted-foreground">
                   已指定 {Object.keys(assigned).length} / {rows.length}
                 </span>
               </div>
-              <div className="actions">
-                <Checkbox
-                  aria-label="选择本页电池"
-                  checked={visible.length > 0 && visible.every((item) => marked.includes(item.id))}
-                  onChange={(event) =>
-                    setMarked((old) =>
-                      event.target.checked
-                        ? [...new Set([...old, ...visible.map((item) => item.id)])]
-                        : old.filter((id) => !visible.some((item) => item.id === id)),
-                    )
-                  }
-                />
-                <span className="subtle">选择电池，再指定分组</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="wizard-select-page"
+                  className="flex items-center gap-2 text-xs text-muted-foreground"
+                >
+                  <IndeterminateCheckbox
+                    id="wizard-select-page"
+                    label="选择本页电池"
+                    checked={visible.length > 0 && visible.every((item) => marked.includes(item.id))}
+                    indeterminate={
+                      !visible.every((item) => marked.includes(item.id)) &&
+                      visible.some((item) => marked.includes(item.id))
+                    }
+                    onChange={(checked) =>
+                      setMarked((old) =>
+                        checked
+                          ? [...new Set([...old, ...visible.map((item) => item.id)])]
+                          : old.filter((id) => !visible.some((item) => item.id === id)),
+                      )
+                    }
+                  />
+                  选择本页
+                </label>
+                <span className="ml-2 text-xs text-muted-foreground">指定为</span>
                 {partitions.map((part) => (
                   <Button
-                    size="small"
+                    size="sm"
+                    variant="outline"
                     key={part}
                     disabled={!marked.length}
+                    title={!marked.length ? "请先勾选电池" : undefined}
                     onClick={() => {
                       assign(marked, part)
                       setMarked([])
                     }}
                   >
-                    {part === "train" ? "训练集" : part === "val" ? "验证集" : "测试集"}
+                    {partLabel[part]}
                   </Button>
                 ))}
                 <Button
-                  size="small"
+                  size="sm"
+                  variant="ghost"
                   disabled={!marked.length}
+                  title={!marked.length ? "请先勾选电池" : undefined}
                   onClick={() => {
                     assign(marked, "auto")
                     setMarked([])
@@ -1025,22 +1379,29 @@ function SplitWizard({
                 >
                   取消指定
                 </Button>
+                <span className="ml-auto text-xs text-muted-foreground">已勾选 {marked.length} 个</span>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th />
-                      <th>电池文件</th>
-                      <th>分组</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="h-9 w-12 bg-muted/40 px-3">
+                        <span className="sr-only">选择</span>
+                      </TableHead>
+                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                        电池文件
+                      </TableHead>
+                      <TableHead className="h-9 w-40 bg-muted/40 px-3 text-xs text-muted-foreground">
+                        分组
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {visible.map((item) => (
-                      <tr key={item.id}>
-                        <td>
+                      <TableRow key={item.id}>
+                        <TableCell className="px-3 py-2">
                           <Checkbox
-                            aria-label={"选择 " + item.file_name}
+                            aria-label={`选择 ${item.file_name}`}
                             checked={marked.includes(item.id)}
                             onChange={(event) =>
                               setMarked((old) =>
@@ -1048,95 +1409,111 @@ function SplitWizard({
                               )
                             }
                           />
-                        </td>
-                        <td>{item.file_name}</td>
-                        <td>
-                          <Select
-                            aria-label={"分配 " + item.file_name}
+                        </TableCell>
+                        <TableCell className="px-3 py-2 font-mono text-xs">{item.file_name}</TableCell>
+                        <TableCell className="px-3 py-2">
+                          <NativeSelect
+                            aria-label={`分配 ${item.file_name}`}
+                            size="sm"
                             value={assigned[item.id] ?? "auto"}
                             onChange={(event) =>
                               assign([item.id], event.target.value as "train" | "val" | "test" | "auto")
                             }
                           >
-                            <Select.Option value="auto">按比例</Select.Option>
-                            <Select.Option value="train">训练集</Select.Option>
-                            <Select.Option value="val">验证集</Select.Option>
-                            <Select.Option value="test">测试集</Select.Option>
-                          </Select>
-                        </td>
-                      </tr>
+                            <NativeSelectOption value="auto">按比例</NativeSelectOption>
+                            <NativeSelectOption value="train">训练集</NativeSelectOption>
+                            <NativeSelectOption value="val">验证集</NativeSelectOption>
+                            <NativeSelectOption value="test">测试集</NativeSelectOption>
+                          </NativeSelect>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
-              <Pager page={page} size={60} total={filtered.length} onChange={setPage} />
+              {filtered.length > 60 && (
+                <Pager page={page} size={60} total={filtered.length} onChange={setPage} />
+              )}
             </>
           )}
         </div>
       )}
       {step === 2 && preview && (
-        <div className="editor-narrow form-stack">
-          <FormControl required>
-            <FormControl.Label>数据集名称</FormControl.Label>
-            <TextInput block maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
-          </FormControl>
-          <div className="stat-strip">
-            {partitions.map((part) => (
-              <div key={part}>
-                <span>{part === "train" ? "训练集" : part === "val" ? "验证集" : "测试集"}</span>
-                <strong>{preview.counts[part].toLocaleString()}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="ratio-bar">
-            {partitions.map((part) => (
-              <div
-                className={"partition-" + part}
-                key={part}
-                style={{
-                  width: (preview.counts.all ? (preview.counts[part] / preview.counts.all) * 100 : 0) + "%",
-                }}
-              >
-                {preview.counts[part] ? part + " " + preview.counts[part] : ""}
-              </div>
-            ))}
-          </div>
-          <p className="subtle">保存后划分成员和预计算统计会随该版本保留。</p>
-          {!preview.execution_ready && (
-            <div className="notice error" role="status">
-              当前分组包含空集合，仍可保存用于统计，但不能用于训练。请返回调整分组。
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+          <Field>
+            <FieldLabel htmlFor="split-name">数据集名称</FieldLabel>
+            <Input
+              id="split-name"
+              maxLength={200}
+              className="max-w-md"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <div className="rounded-lg border border-border p-4">
+            <div className="flex flex-wrap gap-x-10 gap-y-3">
+              {partitions.map((part) => (
+                <div key={part}>
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-2 rounded-full", partitionColor[part])} aria-hidden="true" />
+                    {partLabel[part]}
+                  </div>
+                  <p className="mt-0.5 text-lg font-semibold tabular-nums">
+                    {preview.counts[part].toLocaleString()}
+                  </p>
+                </div>
+              ))}
             </div>
+            <div className="mt-4">
+              <RatioBar values={preview.counts} />
+            </div>
+          </div>
+          <p className="text-sm text-muted-foreground">保存后划分成员和预计算统计会随该版本保留。</p>
+          {!preview.execution_ready && (
+            <Alert className="border-warning/30 bg-warning/10 [&>svg]:text-warning">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription className="text-warning">
+                当前分组包含空集合，仍可保存用于统计，但不能用于训练。请返回调整分组。
+              </AlertDescription>
+            </Alert>
           )}
         </div>
       )}
-      <footer className="bottom-actions">
-        <Button disabled={step === 0 || Boolean(editSplitId)} onClick={() => setStep(step - 1)}>
+      <footer className="mx-auto mt-8 flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <Button
+          variant="outline"
+          disabled={step === 0 || Boolean(editSplitId)}
+          title={editSplitId ? "编辑已有数据集时不能重新选择电池" : step === 0 ? "已经是第一步" : undefined}
+          onClick={() => setStep(step - 1)}
+        >
           上一步
         </Button>
-        <div className="actions">
-          <span className="selection-count">已选 {total.toLocaleString()} 个</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {step < 2 && (
+            <span className="text-xs text-muted-foreground">已选 {total.toLocaleString()} 个</span>
+          )}
           {step === 0 ? (
-            <Button variant="primary" disabled={!total} onClick={() => setStep(1)}>
-              设置分组
-            </Button>
+            total === 0 ? (
+              <Button disabled title="请先选择电池">
+                设置分组
+              </Button>
+            ) : null
           ) : step === 1 ? (
             <Button
-              variant="primary"
-              loading={previewMutation.isPending}
-              disabled={
-                !total || expand.isPending || (manual && !fillRest && Object.keys(assigned).length !== total)
-              }
+              disabled={!total || expand.isPending || incompleteManual || previewMutation.isPending}
+              title={previewDisabledReason}
               onClick={() => previewMutation.mutate()}
             >
+              {previewMutation.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               预览划分
             </Button>
           ) : (
             <Button
-              variant="primary"
-              loading={save.isPending}
-              disabled={!name.trim()}
+              disabled={!name.trim() || save.isPending}
+              title={name.trim() ? undefined : "请填写数据集名称"}
               onClick={() => save.mutate()}
             >
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {editSplitId ? "保存新版本" : "保存数据集"}
             </Button>
           )}

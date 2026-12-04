@@ -1,10 +1,18 @@
-import { Button, Checkbox, FormControl, Select, TextInput } from "@primer/react"
-import { useEffect, useState } from "react"
+import { AlertCircle } from "lucide-react"
+import { useEffect, useId, useState } from "react"
 import type { Component } from "../api/types"
 import { type Data, isRecord } from "../lib/config-document"
 import { configMateFields, configTitles } from "../lib/config-metadata"
 import { taskCapability } from "../lib/task-support"
+import { cn } from "../lib/utils"
 import { CodeEditor } from "./code-editor"
+import { Alert, AlertDescription } from "./ui/alert"
+import { Badge } from "./ui/badge"
+import { Button } from "./ui/button"
+import { Checkbox } from "./ui/checkbox"
+import { Field, FieldLabel } from "./ui/field"
+import { Input } from "./ui/input"
+import { NativeSelect, NativeSelectOption } from "./ui/native-select"
 
 export function MatePanel({
   value,
@@ -35,10 +43,10 @@ export function MatePanel({
   const extras = Object.fromEntries(Object.entries(value).filter(([key]) => !configMateFields.includes(key)))
   return (
     <>
-      <div className="section-title">
-        <h2>{configTitles.mate}</h2>
+      <div className="mb-4">
+        <h2 className="text-base font-semibold">{configTitles.mate}</h2>
       </div>
-      <div className="property-grid">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <FieldEditor
           label="随机种子"
           annotation="int"
@@ -62,51 +70,52 @@ export function MatePanel({
           value={value.experiment}
           onChange={(next) => onChange("experiment", next)}
         />
-        <div className="property-field">
-          <label className="property-label" htmlFor="config-device">
-            计算设备
-          </label>
-          <Select
+        <Field>
+          <FieldLabel htmlFor="config-device">计算设备</FieldLabel>
+          <NativeSelect
             id="config-device"
+            aria-label="计算设备"
             value={currentDevice}
             onChange={(event) => onChange("device", event.target.value)}
           >
             {deviceOptions.map((device) => (
-              <Select.Option key={device} value={device}>
+              <NativeSelectOption key={device} value={device}>
                 {device === "auto" ? "自动选择" : device}
-              </Select.Option>
+              </NativeSelectOption>
             ))}
             {!supportedDevice && (
-              <Select.Option value={currentDevice}>{currentDevice}（平台不支持）</Select.Option>
+              <NativeSelectOption value={currentDevice}>{currentDevice}（平台不支持）</NativeSelectOption>
             )}
-          </Select>
+          </NativeSelect>
           {!supportedDevice && (
-            <p className="property-help error">平台只支持 auto 或 cuda:N，请更换计算设备。</p>
+            <p className="text-xs text-destructive">平台只支持 auto 或 cuda:N，请更换计算设备。</p>
           )}
-          {devicesLoading && <p className="property-help">正在读取 GPU 列表…</p>}
+          {devicesLoading && <p className="text-xs text-muted-foreground">正在读取 GPU 列表…</p>}
           {Boolean(devicesError) && (
-            <p className="property-help">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               无法读取 GPU 列表。
               {onRefreshDevices && (
-                <Button size="small" onClick={onRefreshDevices}>
+                <Button variant="link" size="xs" onClick={onRefreshDevices}>
                   重试
                 </Button>
               )}
-            </p>
+            </div>
           )}
-        </div>
+        </Field>
       </div>
       {Object.keys(extras).length > 0 && (
-        <details className="property-advanced">
-          <summary>高级运行参数</summary>
-          <p className="subtle">未在表单中单独展示的字段，按 JSON 编辑。</p>
-          <JsonFieldEditor
-            label="其他运行参数"
-            value={extras}
-            onChange={(next) => {
-              if (isRecord(next)) onExtrasChange(next)
-            }}
-          />
+        <details className="mt-4 rounded-lg border border-border p-3">
+          <summary className="cursor-pointer text-sm font-medium">高级运行参数</summary>
+          <p className="mt-2 text-xs text-muted-foreground">未在表单中单独展示的字段，按 JSON 编辑。</p>
+          <div className="mt-2">
+            <JsonFieldEditor
+              ariaLabel="其他运行参数"
+              value={extras}
+              onChange={(next) => {
+                if (isRecord(next)) onExtrasChange(next)
+              }}
+            />
+          </div>
         </details>
       )}
     </>
@@ -131,28 +140,39 @@ export function TaskPanel({
   const selectedType = choices.find((item) => item.type.toLowerCase() === type.toLowerCase())?.type ?? type
   return (
     <>
-      <div className="section-title">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2>{configTitles.task}</h2>
-          <p className="subtle">任务决定平台如何执行这份配置。</p>
+          <h2 className="text-base font-semibold">{configTitles.task}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">任务决定平台如何执行这份配置。</p>
         </div>
-        <span className={`task-badge ${capability.note ? "is-limited" : ""}`}>{capability.badge}</span>
+        <Badge
+          variant="outline"
+          className={cn(capability.note && "border-warning/30 bg-warning/10 text-warning")}
+        >
+          {capability.badge}
+        </Badge>
       </div>
-      <FormControl>
-        <FormControl.Label>任务类型</FormControl.Label>
-        <Select aria-label="任务类型" value={selectedType} onChange={(event) => onChange(event.target.value)}>
-          {!known && type && <Select.Option value={type}>{type}（当前配置）</Select.Option>}
+      <Field>
+        <FieldLabel htmlFor="config-task-type">任务类型</FieldLabel>
+        <NativeSelect
+          id="config-task-type"
+          aria-label="任务类型"
+          value={selectedType}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {!known && type && <NativeSelectOption value={type}>{type}（当前配置）</NativeSelectOption>}
           {choices.map((item) => (
-            <Select.Option key={item.id} value={item.type}>
+            <NativeSelectOption key={item.id} value={item.type}>
               {taskCapability(item.type).label} · {item.type}
-            </Select.Option>
+            </NativeSelectOption>
           ))}
-        </Select>
-      </FormControl>
+        </NativeSelect>
+      </Field>
       {capability.note && (
-        <div className="notice" role="status">
-          {capability.note}
-        </div>
+        <Alert className="mt-4 border-warning/30 bg-warning/10 text-warning">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription className="text-current">{capability.note}</AlertDescription>
+        </Alert>
       )}
     </>
   )
@@ -171,18 +191,21 @@ export function FieldEditor({
   placeholder?: string
   onChange: (value: unknown) => void
 }) {
+  const id = useId()
   const type = inputType(annotation, value)
   return (
-    <div className="property-field">
-      <div className="property-label">{label}</div>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {type === "boolean" ? (
         <Checkbox
+          id={id}
           aria-label={label}
           checked={Boolean(value)}
           onChange={(event) => onChange(event.target.checked)}
         />
       ) : type === "number" ? (
-        <TextInput
+        <Input
+          id={id}
           aria-label={label}
           type="number"
           placeholder={placeholder}
@@ -190,33 +213,34 @@ export function FieldEditor({
           onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
         />
       ) : type === "json" ? (
-        <JsonFieldEditor label={label} value={value} onChange={onChange} />
+        <JsonFieldEditor ariaLabel={label} value={value} onChange={onChange} />
       ) : (
-        <TextInput
+        <Input
+          id={id}
           aria-label={label}
           placeholder={placeholder}
           value={value == null ? "" : String(value)}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-    </div>
+    </Field>
   )
 }
 
 export function JsonFieldEditor({
-  label,
   value,
+  ariaLabel,
   onChange,
 }: {
-  label: string
   value: unknown
+  ariaLabel: string
   onChange: (value: unknown) => void
 }) {
   const [draft, setDraft] = useState(() => safeJson(value))
   useEffect(() => setDraft(safeJson(value)), [value])
   return (
     <CodeEditor
-      ariaLabel={label}
+      ariaLabel={ariaLabel}
       height="180px"
       language="json"
       onChange={(text) => {
@@ -274,7 +298,7 @@ export function NameInput({
 
   return (
     <>
-      <TextInput
+      <Input
         id={id}
         aria-label="配置名称"
         value={draft}
@@ -287,7 +311,11 @@ export function NameInput({
           if (event.key === "Enter") commit()
         }}
       />
-      {error && <p className="property-help error">{error}</p>}
+      {error && (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      )}
     </>
   )
 }

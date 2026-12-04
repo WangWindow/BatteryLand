@@ -1,5 +1,3 @@
-import { Button } from "@primer/react"
-import { useTheme } from "@primer/react/next"
 import type { ECharts, EChartsOption } from "echarts"
 import { ScatterChart } from "echarts/charts"
 import {
@@ -11,9 +9,16 @@ import {
 } from "echarts/components"
 import { init, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
+import { ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { DomainShiftAnalysis, DomainShiftModelAnalysis } from "../../api/types"
-import "./model-embedding.css"
+import { useTheme } from "../../app/theme"
+import { Button } from "../../components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible"
+import { Field, FieldLabel } from "../../components/ui/field"
+import { Input } from "../../components/ui/input"
+import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table"
 
 use([
   ScatterChart,
@@ -54,7 +59,11 @@ const cross = "path://M-6,-1 L-1,-1 L-1,-6 L1,-6 L1,-1 L6,-1 L6,1 L1,1 L1,6 L-1,
 const display = (value: number | null | undefined) =>
   value == null || !Number.isFinite(value) ? "—" : value.toFixed(4)
 
-export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: boolean): EChartsOption {
+export function embeddingChartOptions(
+  analysis: DomainShiftModelAnalysis,
+  dark: boolean,
+  tokens: { text?: string; border?: string; background?: string; muted?: string } = {},
+): EChartsOption {
   const source = analysis.points.filter((point) => point.domain === "源域")
   const targets = new Map<string, typeof analysis.points>()
   for (const point of analysis.points.filter((point) => point.domain !== "源域")) {
@@ -62,14 +71,16 @@ export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: 
     group.push(point)
     targets.set(point.dataset, group)
   }
-  const text = dark ? "#c9d1d9" : "#59636e"
-  const border = dark ? "#3d444d" : "#d8dee4"
+  const text = tokens.text || (dark ? "#c9d1d9" : "#59636e")
+  const border = tokens.border || (dark ? "#3d444d" : "#d8dee4")
+  const background = tokens.background || (dark ? "#0d1117" : "#ffffff")
+  const muted = tokens.muted || (dark ? "#9198a1" : "#59636e")
   const method = analysis.method === "tsne" ? "t-SNE" : "PCA"
   const data = (points: typeof analysis.points) =>
     points.map((point) => ({ ...point, value: [point.x, point.y] }))
   return {
     animation: false,
-    backgroundColor: dark ? "#0d1117" : "#ffffff",
+    backgroundColor: background,
     textStyle: { color: text },
     aria: { enabled: true, description: "源域灰色十字、目标域彩色圆点，全部数据联合降维。" },
     tooltip: {
@@ -119,7 +130,7 @@ export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: 
         type: "scatter",
         symbol: cross,
         symbolSize: 12,
-        itemStyle: { color: "#999999", opacity: 0.55 },
+        itemStyle: { color: muted, opacity: 0.55 },
         data: data(source),
         z: 2,
       },
@@ -132,7 +143,7 @@ export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: 
         itemStyle: {
           color: targetColors[points[0].dataset_name] ?? palette[index % palette.length],
           opacity: 0.7,
-          borderColor: dark ? "#0d1117" : "#ffffff",
+          borderColor: background,
           borderWidth: 0.7,
         },
         data: data(points),
@@ -145,12 +156,21 @@ export function embeddingChartOptions(analysis: DomainShiftModelAnalysis, dark: 
 export function ModelEmbeddingChart({ analysis }: { analysis: DomainShiftModelAnalysis }) {
   const host = useRef<HTMLDivElement>(null)
   const instance = useRef<ECharts | null>(null)
-  const { colorMode } = useTheme()
+  const { resolvedMode } = useTheme()
   useEffect(() => {
     if (!host.current) return
     const chart = init(host.current, undefined, { renderer: "canvas" })
     instance.current = chart
-    chart.setOption(embeddingChartOptions(analysis, colorMode === "dark" || colorMode === "night"))
+    const styles = getComputedStyle(host.current)
+    const token = (name: string) => styles.getPropertyValue(name).trim()
+    chart.setOption(
+      embeddingChartOptions(analysis, resolvedMode === "dark", {
+        text: token("--muted-foreground"),
+        border: token("--border"),
+        background: token("--background"),
+        muted: token("--muted-foreground"),
+      }),
+    )
     const resize = () => chart.resize()
     window.addEventListener("resize", resize)
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize)
@@ -161,11 +181,11 @@ export function ModelEmbeddingChart({ analysis }: { analysis: DomainShiftModelAn
       chart.dispose()
       instance.current = null
     }
-  }, [analysis, colorMode])
+  }, [analysis, resolvedMode])
   return (
     <div
       ref={host}
-      className="embedding-chart"
+      className="h-[530px] w-full max-md:h-[410px]"
       role="img"
       aria-label="源域与目标域模型 embedding 联合降维图"
     />
@@ -185,122 +205,134 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
       ) ?? [],
     [analysis, target, search],
   )
-  if (!analysis) return <p className="subtle">模型特征分析结果尚不可用，请重新开始分析。</p>
+  if (!analysis)
+    return <p className="text-sm text-muted-foreground">模型特征分析结果尚不可用，请重新开始分析。</p>
   const method = analysis.method === "tsne" ? "t-SNE" : "PCA"
   const representation = result.representation
   return (
-    <div className="embedding-results">
-      <section className="embedding-intro">
-        <span className="embedding-eyebrow">模型表示分析</span>
-        <h2>源域与目标域的特征空间</h2>
-        <p>
+    <div className="flex min-w-0 flex-col gap-5">
+      <section className="flex flex-col gap-2">
+        <span className="text-xs font-medium text-primary">模型表示分析</span>
+        <h2 className="text-xl font-semibold">源域与目标域的特征空间</h2>
+        <p className="text-sm break-words text-muted-foreground">
           {representation?.model_type} ·{" "}
           {representation?.weight_source === "random"
             ? `随机初始化（种子 ${representation.initialization_seed}）`
             : representation?.checkpoint_name}{" "}
           · embedding
         </p>
-        <div className="domain-metrics">
-          <section className="domain-metric">
-            <span>输入 / 池化维度</span>
-            <strong>
-              {analysis.input_dimensions} / {analysis.pooled_dimensions}
-            </strong>
-          </section>
-          <section className="domain-metric">
-            <span>分析样本（{result.summary.sample_unit}）</span>
-            <strong>{result.summary.sample_count.toLocaleString()}</strong>
-          </section>
-          <section className="domain-metric">
-            <span>源域 / 目标域数据集</span>
-            <strong>
-              {result.summary.source_count} / {result.summary.target_count}
-            </strong>
-          </section>
+        <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <MiniMetric
+            label="输入 / 池化维度"
+            value={`${analysis.input_dimensions} / ${analysis.pooled_dimensions}`}
+          />
+          <MiniMetric
+            label={`分析样本（${result.summary.sample_unit}）`}
+            value={result.summary.sample_count.toLocaleString()}
+          />
+          <MiniMetric
+            label="源域 / 目标域数据集"
+            value={`${result.summary.source_count} / ${result.summary.target_count}`}
+          />
         </div>
       </section>
-      <section className="embedding-plot-panel">
-        <div className="embedding-panel-heading">
-          <h3>{method} 联合降维图</h3>
-          <span>{analysis.points.length.toLocaleString()} 个点</span>
+      <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{method} 联合降维图</h3>
+          <span className="text-xs text-muted-foreground">
+            {analysis.points.length.toLocaleString()} 个点
+          </span>
         </div>
-        <p className="subtle">
+        <p className="text-xs text-muted-foreground">
           源域为灰色十字，目标域按数据集着色。悬停查看电池，点击图例筛选，滚轮缩放，可下载 PNG。
         </p>
         <ModelEmbeddingChart analysis={analysis} />
-        <p className="embedding-caption">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           {result.summary.sample_unit === "电池"
             ? "每个点代表一块电池的窗口 embedding 均值。"
             : "每个点代表一个早期循环窗口。"}
           全部源域和目标域联合拟合；二维图用于观察局部分布，相近程度结合下方原始表示的距离判断。
         </p>
-        <p className="subtle">
+        <p className="text-xs text-muted-foreground">
           {analysis.method === "tsne"
-            ? `PCA 预降维：${analysis.pca_dimensions} 维 · 实际 perplexity：${display(analysis.perplexity)}`
+            ? `PCA 预降维：${analysis.pca_dimensions} 维 · 实际 perplexity：${analysis.perplexity == null ? "—" : analysis.perplexity.toFixed(1)}`
             : `PC1 / PC2 解释方差：${((analysis.explained_variance[0] ?? 0) * 100).toFixed(1)}% / ${((analysis.explained_variance[1] ?? 0) * 100).toFixed(1)}%`}
         </p>
       </section>
       {analysis.warnings.length > 0 && (
-        <ul className="warning-list">
+        <ul className="flex list-disc flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 py-2.5 pr-4 pl-8 text-xs text-warning">
           {analysis.warnings.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
         </ul>
       )}
-      <section className="embedding-distance-panel">
-        <h3>目标域与源域的接近程度</h3>
-        <p className="subtle">距离使用池化 embedding 的余弦距离，越小表示方向越接近。</p>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>目标域</th>
-                <th>电池数</th>
-                <th>中心余弦距离</th>
-                <th>最近源域电池平均距离</th>
-              </tr>
-            </thead>
-            <tbody>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">目标域与源域的接近程度</h3>
+        <p className="text-xs text-muted-foreground">
+          距离使用池化 embedding 的余弦距离，越小表示方向越接近。
+        </p>
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table className="min-w-[640px]">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                {["目标域", "电池数", "中心余弦距离", "最近源域电池平均距离"].map((label) => (
+                  <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                    {label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {analysis.similarities.map((row) => (
-                <tr key={row.target_id}>
-                  <td>{row.target_name}</td>
-                  <td>{row.samples}</td>
-                  <td>{display(row.centroid_cosine_distance)}</td>
-                  <td>{display(row.mean_nearest_source_distance)}</td>
-                </tr>
+                <TableRow key={row.target_id}>
+                  <TableCell className="px-3 py-2">{row.target_name}</TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">{row.samples}</TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {display(row.centroid_cosine_distance)}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {display(row.mean_nearest_source_distance)}
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       </section>
-      <section className="embedding-distance-panel">
-        <h3>目标电池的源域最近邻</h3>
-        <div className="embedding-match-controls">
-          <label>
-            目标域
-            <select
+      <section className="flex flex-col gap-3">
+        <h3 className="text-sm font-semibold">目标电池的源域最近邻</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field className="w-full sm:w-56">
+            <FieldLabel htmlFor="ds-match-target">目标域</FieldLabel>
+            <NativeSelect
+              id="ds-match-target"
               aria-label="匹配表目标域"
+              className="w-full"
               value={target}
               onChange={(event) => setTarget(event.target.value)}
             >
-              <option value="">全部目标域</option>
+              <NativeSelectOption value="">全部目标域</NativeSelectOption>
               {analysis.similarities.map((row) => (
-                <option key={row.target_id} value={row.target_id}>
+                <NativeSelectOption key={row.target_id} value={row.target_id}>
                   {row.target_name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
-          <label>
-            查找电池
-            <input
+            </NativeSelect>
+          </Field>
+          <Field className="w-full sm:w-64">
+            <FieldLabel htmlFor="ds-match-search">查找电池</FieldLabel>
+            <Input
+              id="ds-match-search"
               aria-label="查找目标电池"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="电池编号或文件名"
             />
-          </label>
+          </Field>
           <Button
+            type="button"
+            variant="outline"
+            disabled={!target && !search}
             onClick={() => {
               setTarget("")
               setSearch("")
@@ -309,64 +341,89 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
             清空筛选
           </Button>
         </div>
-        <div className="table-wrap embedding-match-table">
-          <table>
-            <thead>
-              <tr>
-                <th>目标域</th>
-                <th>目标电池</th>
-                <th>最近源域</th>
-                <th>源域电池</th>
-                <th>余弦距离</th>
-              </tr>
-            </thead>
-            <tbody>
+        <div className="max-h-[470px] overflow-auto rounded-lg border border-border">
+          <Table className="min-w-[720px]">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                {["目标域", "目标电池", "最近源域", "源域电池", "余弦距离"].map((label) => (
+                  <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                    {label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {matches.slice(0, 2000).map((row) => (
-                <tr key={`${row.target_id}:${row.cell_uid}`}>
-                  <td>{row.target_name}</td>
-                  <td>{row.cell_uid}</td>
-                  <td>{row.nearest_source_name || "—"}</td>
-                  <td>{row.nearest_source_cell_uid || "—"}</td>
-                  <td>{display(row.cosine_distance)}</td>
-                </tr>
+                <TableRow key={`${row.target_id}:${row.cell_uid}`}>
+                  <TableCell className="px-3 py-2">{row.target_name}</TableCell>
+                  <TableCell className="px-3 py-2 font-mono text-xs break-words">{row.cell_uid}</TableCell>
+                  <TableCell className="px-3 py-2">{row.nearest_source_name || "—"}</TableCell>
+                  <TableCell className="px-3 py-2 font-mono text-xs break-words">
+                    {row.nearest_source_cell_uid || "—"}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {display(row.cosine_distance)}
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
-        {matches.length === 0 && <p className="subtle">没有符合筛选条件的目标电池。</p>}
+        {matches.length === 0 && (
+          <p className="text-sm text-muted-foreground">没有符合筛选条件的目标电池。</p>
+        )}
         {matches.length > 2000 && (
-          <p className="subtle">
+          <p className="text-xs text-muted-foreground">
             当前匹配 {matches.length} 块电池，显示前 2000 条；可按目标域或电池编号筛选。
           </p>
         )}
       </section>
-      <details className="domain-details">
-        <summary>模型分析数据概览</summary>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>数据集</th>
-                <th>域</th>
-                <th>电池数</th>
-                <th>提取窗口</th>
-                <th>分析样本</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.datasets.map((row) => (
-                <tr key={row.source_id}>
-                  <td>{row.name}</td>
-                  <td>{row.domain}</td>
-                  <td>{row.cells}</td>
-                  <td>{row.extracted_cycles}</td>
-                  <td>{row.samples}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <Collapsible>
+        <CollapsibleTrigger className="group inline-flex items-center gap-1 text-sm font-medium hover:text-primary">
+          <ChevronDown
+            className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+            aria-hidden="true"
+          />
+          模型分析数据概览
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-3">
+          <div className="overflow-hidden rounded-lg border border-border">
+            <Table className="min-w-[560px]">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  {["数据集", "域", "电池数", "提取窗口", "分析样本"].map((label) => (
+                    <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                      {label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {result.datasets.map((row) => (
+                  <TableRow key={row.source_id}>
+                    <TableCell className="px-3 py-2">{row.name}</TableCell>
+                    <TableCell className="px-3 py-2">{row.domain}</TableCell>
+                    <TableCell className="px-3 py-2 text-right tabular-nums">{row.cells}</TableCell>
+                    <TableCell className="px-3 py-2 text-right tabular-nums">
+                      {row.extracted_cycles}
+                    </TableCell>
+                    <TableCell className="px-3 py-2 text-right tabular-nums">{row.samples}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+      <span className="block text-xs text-muted-foreground">{label}</span>
+      <strong className="mt-0.5 block text-base font-semibold tabular-nums">{value}</strong>
     </div>
   )
 }

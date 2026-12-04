@@ -1,7 +1,6 @@
-import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react"
-import { Button, FormControl, Select } from "@primer/react"
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useState } from "react"
+import { AlertCircle, ChevronRight, Copy, Plus, Trash2 } from "lucide-react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { api } from "../api/client"
 import type { Component } from "../api/types"
 import {
@@ -30,7 +29,13 @@ import {
 } from "../lib/config-document"
 import { configTitles as titles } from "../lib/config-metadata"
 import { taskCapability } from "../lib/task-support"
+import { cn } from "../lib/utils"
 import { FieldEditor, MatePanel, NameInput, TaskPanel } from "./config-sections"
+import { Alert, AlertDescription } from "./ui/alert"
+import { Badge } from "./ui/badge"
+import { Button } from "./ui/button"
+import { Field, FieldLabel } from "./ui/field"
+import { NativeSelect, NativeSelectOption } from "./ui/native-select"
 
 const scopeOrder = [
   "task",
@@ -45,6 +50,9 @@ const scopeOrder = [
   "validate",
   "others",
 ]
+
+const outlineItem =
+  "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=true]:bg-accent aria-[current=true]:font-medium aria-[current=true]:text-accent-foreground"
 
 type ParameterSchema = {
   name?: unknown
@@ -103,7 +111,7 @@ export function ConfigEditor({
   }, [componentScopes, focus])
 
   if (parsed.error) {
-    return <p className="error-notice">{parsed.error.message}</p>
+    return <p className="text-sm text-destructive">{parsed.error.message}</p>
   }
 
   function apply(mutator: (document: ConfigDocument) => void) {
@@ -210,12 +218,16 @@ export function ConfigEditor({
   const selectedNewType = newTypes[focusScope] ?? choices[0]?.type ?? ""
 
   return (
-    <div className="config-workspace">
-      <nav className="config-outline" aria-label="配置条目">
+    <div className="grid overflow-hidden rounded-lg border border-border lg:grid-cols-[220px_minmax(0,1fr)]">
+      <nav
+        aria-label="配置条目"
+        className="grid grid-cols-[repeat(2,minmax(0,1fr))] content-start gap-0.5 border-b border-border bg-muted/40 p-2 lg:flex lg:flex-col lg:border-r lg:border-b-0"
+      >
         <button
           type="button"
           aria-current={focus === "mate" ? true : undefined}
           onClick={() => selectScope("mate")}
+          className={outlineItem}
         >
           {titles.mate}
         </button>
@@ -223,46 +235,64 @@ export function ConfigEditor({
           type="button"
           aria-current={focus === "task" ? true : undefined}
           onClick={() => selectScope("task")}
+          className={outlineItem}
         >
-          {titles.task}
-          <span className="outline-note">{taskCapability(taskType(config)).label}</span>
+          <span>{titles.task}</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            {taskCapability(taskType(config)).label}
+          </span>
         </button>
         {componentScopes.map((scope) => {
           const entries = listComponentEntries(config, scope)
+          const duplicated = duplicateNames.has(entries[0]?.name ?? "")
           return (
             <button
               key={scope}
               type="button"
               aria-current={focus === scope ? true : undefined}
               onClick={() => selectScope(scope)}
+              className={outlineItem}
             >
-              <span>{titles[scope] ?? scope}</span>
-              {entries.length > 1 && <span className="outline-count">{entries.length}</span>}
-              {duplicateNames.has(entries[0]?.name ?? "") && <span className="outline-warn">!</span>}
+              <span className="min-w-0 truncate">{titles[scope] ?? scope}</span>
+              {entries.length > 1 && (
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                  {entries.length}
+                </Badge>
+              )}
+              {duplicated && (
+                <span title="存在重复名称" className="text-[11px] font-semibold text-warning">
+                  重复
+                </span>
+              )}
             </button>
           )
         })}
         {availableScopes.length > 0 && (
-          <div className="config-add-scope">
-            <Select
-              aria-label="添加配置域"
-              value={scopeToAdd}
-              onChange={(event) => setNewScope(event.target.value)}
-            >
-              {availableScopes.map((scope) => (
-                <Select.Option key={scope} value={scope}>
-                  {titles[scope] ?? scope}
-                </Select.Option>
-              ))}
-            </Select>
-            <Button size="small" leadingVisual={PlusIcon} onClick={addScope}>
-              添加
-            </Button>
+          <div className="col-span-2 mt-2 flex flex-col gap-1.5 border-t border-border pt-2 lg:col-span-1">
+            <span className="px-1 text-[11px] text-muted-foreground">添加配置域</span>
+            <div className="flex items-center gap-1.5">
+              <NativeSelect
+                aria-label="添加配置域"
+                className="w-full"
+                value={scopeToAdd}
+                onChange={(event) => setNewScope(event.target.value)}
+              >
+                {availableScopes.map((scope) => (
+                  <NativeSelectOption key={scope} value={scope}>
+                    {titles[scope] ?? scope}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button variant="outline" size="sm" aria-label="添加配置域" onClick={addScope}>
+                <Plus aria-hidden="true" />
+                添加
+              </Button>
+            </div>
           </div>
         )}
       </nav>
 
-      <section className="config-properties" aria-label={`${titles[focusScope] ?? focusScope}配置`}>
+      <section className="min-w-0 p-4" aria-label={`${titles[focusScope] ?? focusScope}配置`}>
         {focusScope === "mate" ? (
           <MatePanel
             value={isRecord(config.mate) ? config.mate : {}}
@@ -281,29 +311,33 @@ export function ConfigEditor({
           />
         ) : (
           <>
-            <div className="section-title">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2>{titles[focusScope] ?? focusScope}</h2>
+                <h2 className="text-base font-semibold">{titles[focusScope] ?? focusScope}</h2>
                 {focusShape === "list" && focusEntries.length > 0 && (
-                  <p className="subtle">共 {focusEntries.length} 个条目；组件名称用于 @引用，可单独修改。</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    共 {focusEntries.length} 个条目；组件名称用于 @引用，可单独修改。
+                  </p>
                 )}
               </div>
               {choices.length > 0 && (
-                <div className="config-add-entry">
-                  <Select
+                <div className="flex flex-wrap items-center gap-2">
+                  <NativeSelect
                     aria-label={`${titles[focusScope] ?? focusScope}组件类型`}
+                    className="w-44"
                     value={selectedNewType}
                     onChange={(event) =>
                       setNewTypes((current) => ({ ...current, [focusScope]: event.target.value }))
                     }
                   >
                     {choices.map((item) => (
-                      <Select.Option key={item.id} value={item.type}>
+                      <NativeSelectOption key={item.id} value={item.type}>
                         {item.type}
-                      </Select.Option>
+                      </NativeSelectOption>
                     ))}
-                  </Select>
-                  <Button leadingVisual={PlusIcon} onClick={() => addEntry(focusScope)}>
+                  </NativeSelect>
+                  <Button variant="outline" onClick={() => addEntry(focusScope)}>
+                    <Plus aria-hidden="true" />
                     {focusShape === "object" ? "添加另一项" : "添加条目"}
                   </Button>
                 </div>
@@ -311,12 +345,12 @@ export function ConfigEditor({
             </div>
 
             {focusShape === "missing" ? (
-              <div className="empty">
-                <h3>尚未添加{titles[focusScope] ?? focusScope}</h3>
+              <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border px-4 py-8">
+                <h3 className="text-sm font-semibold">尚未添加{titles[focusScope] ?? focusScope}</h3>
                 {choices.length > 0 ? (
                   <Button onClick={() => addEntry(focusScope)}>从组件库添加</Button>
                 ) : (
-                  <p className="subtle">组件目录不可用，暂时只能通过 YAML 编辑。</p>
+                  <p className="text-xs text-muted-foreground">组件目录不可用，暂时只能通过 YAML 编辑。</p>
                 )}
               </div>
             ) : focusIndex !== null ? (
@@ -341,12 +375,12 @@ export function ConfigEditor({
                   onRemove={() => removeEntry(focusScope, focusEntry.index)}
                 />
               ) : (
-                <p className="subtle">该条目已不存在，请重新选择。</p>
+                <p className="text-sm text-muted-foreground">该条目已不存在，请重新选择。</p>
               )
             ) : focusEntries.length === 0 ? (
-              <div className="empty">
-                <h3>添加{titles[focusScope] ?? focusScope}</h3>
-                <p className="subtle">每条组件都会独立保存名称和参数。</p>
+              <div className="rounded-lg border border-dashed border-border px-4 py-8">
+                <h3 className="text-sm font-semibold">添加{titles[focusScope] ?? focusScope}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">每条组件都会独立保存名称和参数。</p>
               </div>
             ) : focusShape === "object" ? (
               <ComponentEditor
@@ -367,45 +401,55 @@ export function ConfigEditor({
                 onRemove={() => removeEntry(focusScope, null)}
               />
             ) : (
-              <div className="component-entry-list">
+              <div className="flex flex-col gap-2">
                 {focusEntries.map((entry) => {
                   const isOpen = expanded === `${focusScope}:${entry.index}`
                   const referenceCount = references.get(entry.name) ?? 0
                   const duplicated = duplicateNames.has(entry.name)
+                  const paramCount = Object.keys(
+                    isRecord(entry.component.params) ? entry.component.params : {},
+                  ).length
                   return (
-                    <div className="component-entry" key={`${focusScope}:${entry.index}`}>
-                      <div className="component-entry-summary">
+                    <div
+                      className="overflow-hidden rounded-lg border border-border"
+                      key={`${focusScope}:${entry.index}`}
+                    >
+                      <div className="flex items-center gap-2 p-1.5">
                         <button
                           type="button"
-                          className="component-entry-toggle"
                           aria-expanded={isOpen}
                           onClick={() => setExpanded(isOpen ? null : `${focusScope}:${entry.index}`)}
+                          className="flex min-w-0 flex-1 items-center rounded-md px-1.5 py-1 text-left hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                         >
-                          <span className="component-entry-name">{entry.name}</span>
-                          <code className="component-entry-type">{String(entry.component.type ?? "")}</code>
-                          <span className="component-entry-meta">
-                            {
-                              Object.keys(isRecord(entry.component.params) ? entry.component.params : {})
-                                .length
-                            }{" "}
-                            个参数
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{entry.name}</span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                              <code className="font-mono">{String(entry.component.type ?? "")}</code>
+                              <span>{paramCount} 个参数</span>
+                              {referenceCount > 0 && <span>{referenceCount} 处引用</span>}
+                              {duplicated && <span className="text-warning">名称重复</span>}
+                            </span>
                           </span>
-                          {referenceCount > 0 && (
-                            <span className="component-entry-meta">{referenceCount} 处引用</span>
-                          )}
-                          {duplicated && <span className="component-entry-warn">名称重复</span>}
+                          <ChevronRight
+                            className={cn(
+                              "size-4 shrink-0 text-muted-foreground transition-transform",
+                              isOpen && "rotate-90",
+                            )}
+                            aria-hidden="true"
+                          />
                         </button>
                         <Button
-                          size="small"
-                          leadingVisual={CopyIcon}
+                          variant="outline"
+                          size="sm"
                           aria-label={`复制${entry.name}`}
                           onClick={() => duplicateEntry(focusScope, entry)}
                         >
+                          <Copy aria-hidden="true" />
                           复制
                         </Button>
                       </div>
                       {isOpen && (
-                        <div className="component-entry-body">
+                        <div className="border-t border-border p-3">
                           <ComponentEditor
                             scope={focusScope}
                             title={titles[focusScope] ?? focusScope}
@@ -433,14 +477,20 @@ export function ConfigEditor({
             )}
 
             {(duplicateNames.size > 0 || unresolved.length > 0) && (
-              <div className="config-issues">
+              <div className="mt-4 flex flex-col gap-2">
                 {duplicateNames.size > 0 && (
-                  <p className="error-notice">
-                    组件名称重复：{[...duplicateNames].join("、")}。请修改名称后再保存。
-                  </p>
+                  <Alert variant="destructive">
+                    <AlertCircle aria-hidden="true" />
+                    <AlertDescription>
+                      组件名称重复：{[...duplicateNames].join("、")}。请修改名称后再保存。
+                    </AlertDescription>
+                  </Alert>
                 )}
                 {unresolved.length > 0 && (
-                  <p className="error-notice">存在未定义的 @引用：{unresolved.join("、")}。</p>
+                  <Alert variant="destructive">
+                    <AlertCircle aria-hidden="true" />
+                    <AlertDescription>存在未定义的 @引用：{unresolved.join("、")}。</AlertDescription>
+                  </Alert>
                 )}
               </div>
             )}
@@ -478,6 +528,7 @@ function ComponentEditor({
   onType: (type: string) => void
   onRemove: () => void
 }) {
+  const idPrefix = useId()
   const type = typeof component.type === "string" ? component.type : ""
   const params = isRecord(component.params) ? component.params : {}
   const currentName = effectiveComponentName(component, scope, index !== null)
@@ -526,29 +577,30 @@ function ComponentEditor({
   }
 
   return (
-    <div className="form-stack">
-      {index !== null && <h3 className="entry-title">{`${title} ${index + 1}`}</h3>}
-      <div className="property-grid">
-        <FormControl>
-          <FormControl.Label>组件类型</FormControl.Label>
-          <Select
+    <div className="flex flex-col gap-4">
+      {index !== null && <h3 className="text-sm font-semibold">{`${title} ${index + 1}`}</h3>}
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-type`}>组件类型</FieldLabel>
+          <NativeSelect
+            id={`${idPrefix}-type`}
             aria-label="组件类型"
             value={selectedType}
             onChange={(event) => requestType(event.target.value)}
           >
-            {!knownType && type && <Select.Option value={type}>{type}（未注册，参数原样保留）</Select.Option>}
+            {!knownType && type && (
+              <NativeSelectOption value={type}>{type}（未注册，参数原样保留）</NativeSelectOption>
+            )}
             {choices.map((item) => (
-              <Select.Option key={item.id} value={item.type}>
+              <NativeSelectOption key={item.id} value={item.type}>
                 {item.type}
-              </Select.Option>
+              </NativeSelectOption>
             ))}
-          </Select>
-        </FormControl>
+          </NativeSelect>
+        </Field>
         {(index !== null || explicitName || referenceCount > 0 || duplicates.has(currentName)) && (
-          <div className="property-field">
-            <label className="property-label" htmlFor={`component-name-${scope}-${index ?? "single"}`}>
-              配置名称
-            </label>
+          <Field>
+            <FieldLabel htmlFor={`component-name-${scope}-${index ?? "single"}`}>配置名称</FieldLabel>
             <NameInput
               id={`component-name-${scope}-${index ?? "single"}`}
               value={explicitName || currentName}
@@ -556,40 +608,45 @@ function ComponentEditor({
               takenNames={takenNames}
               onCommit={onName}
             />
-          </div>
+          </Field>
         )}
       </div>
 
       {pendingType && (
-        <div className="notice" role="status">
-          更换为 {pendingType} 会重置当前参数。
-          <Button
-            size="small"
-            onClick={() => {
-              onType(pendingType)
-              setPendingType(null)
-            }}
-          >
-            确认更换
-          </Button>
-          <Button size="small" onClick={() => setPendingType(null)}>
-            取消
+        <Alert>
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription>
+            <span>更换为 {pendingType} 会重置当前参数。</span>
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  onType(pendingType)
+                  setPendingType(null)
+                }}
+              >
+                确认更换
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setPendingType(null)}>
+                取消
+              </Button>
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {schemaLoading && <p className="text-xs text-muted-foreground">正在读取组件参数定义…</p>}
+      {schemaError && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          无法读取组件参数：{schemaError.message}
+          <Button variant="outline" size="sm" onClick={() => schemaQuery.refetch()}>
+            重试
           </Button>
         </div>
       )}
 
-      {schemaLoading && <p className="property-help">正在读取组件参数定义…</p>}
-      {schemaError && (
-        <p className="error-notice" role="alert">
-          无法读取组件参数：{schemaError.message}
-          <Button size="small" onClick={() => schemaQuery.refetch()}>
-            重试
-          </Button>
-        </p>
-      )}
-
       {visibleParams.length > 0 && (
-        <div className="property-grid">
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {visibleParams.map((parameter) => {
             const name = String(parameter.name)
             const present = Object.hasOwn(params, name)
@@ -608,10 +665,10 @@ function ComponentEditor({
       )}
 
       {extras.length > 0 && (
-        <div className="property-advanced">
-          <h3>其他参数</h3>
-          <p className="subtle">这些字段不在组件定义中，会按当前值原样保留。</p>
-          <div className="property-grid">
+        <div className="rounded-lg border border-border bg-muted/20 p-3">
+          <h3 className="text-sm font-semibold">其他参数</h3>
+          <p className="mt-1 text-xs text-muted-foreground">这些字段不在组件定义中，会按当前值原样保留。</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {extras.map(([name, value]) => (
               <FieldEditor key={name} label={name} value={value} onChange={(next) => onParam(name, next)} />
             ))}
@@ -620,25 +677,30 @@ function ComponentEditor({
       )}
 
       {!schemaLoading && !schemaError && visibleParams.length === 0 && extras.length === 0 && (
-        <p className="subtle">{type ? "该组件没有可发现的参数定义。" : "请选择组件类型。"}现有字段会保留。</p>
+        <p className="text-xs text-muted-foreground">
+          {type ? "该组件没有可发现的参数定义。" : "请选择组件类型。"}现有字段会保留。
+        </p>
       )}
       {referenceCount > 0 && (
-        <p className="property-help">当前名称被 {referenceCount} 处 @引用 使用，改名会自动同步引用。</p>
+        <p className="text-xs text-muted-foreground">
+          当前名称被 {referenceCount} 处 @引用 使用，改名会自动同步引用。
+        </p>
       )}
 
-      <div className="property-actions">
+      <div className="border-t border-border pt-4">
         {pendingDelete ? (
-          <div className="notice error" role="alert">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             删除后会有 {referenceCount} 个 @引用 失效。
-            <Button size="small" onClick={onRemove}>
+            <Button variant="destructive" size="sm" onClick={onRemove}>
               仍然删除
             </Button>
-            <Button size="small" onClick={() => setPendingDelete(false)}>
+            <Button variant="outline" size="sm" onClick={() => setPendingDelete(false)}>
               取消
             </Button>
           </div>
         ) : (
-          <Button variant="danger" leadingVisual={TrashIcon} onClick={requestRemove}>
+          <Button variant="destructive" onClick={requestRemove}>
+            <Trash2 aria-hidden="true" />
             {index === null ? "删除此配置域" : "删除此条目"}
           </Button>
         )}

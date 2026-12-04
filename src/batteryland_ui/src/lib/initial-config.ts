@@ -2,6 +2,14 @@ import { stringify } from "yaml"
 import type { Component } from "../api/types"
 
 type Config = Record<string, unknown>
+export type DraftShape = "train" | "finetune" | "evaluate"
+
+export type InitialConfigOptions = {
+  /** Task family whose starter components should be written. */
+  shape?: DraftShape
+  /** Override the task type, used for tasks registered in the component catalog. */
+  taskType?: string
+}
 
 function componentType(components: Component[], scope: string, preferred: string): string {
   const match = components.find(
@@ -12,7 +20,18 @@ function componentType(components: Component[], scope: string, preferred: string
   return match?.type ?? preferred
 }
 
-export function initialConfig(components: Component[], splitName: string): string {
+/**
+ * Build the starter YAML for a new experiment. Training keeps the existing
+ * BatteryLifeRun draft; fine-tune and evaluate reuse the model/data sections but
+ * only include the components their task reads. `mate.pretrain_path` is left to
+ * YAML because the managed checkpoint binding is not available yet.
+ */
+export function initialConfig(
+  components: Component[],
+  splitName: string,
+  options: InitialConfigOptions = {},
+): string {
+  const shape = options.shape ?? "train"
   const type = (scope: string, preferred: string) => componentType(components, scope, preferred)
   const metricTypes = ["mape", "mae", "rmse"].map(
     (name) =>
@@ -26,9 +45,20 @@ export function initialConfig(components: Component[], splitName: string): strin
   )
   const modelType = type("model", "CPMLP")
   const datafactoryType = type("datafactory", "BatteryLandBatteryLifeDatasetFactory")
+  const defaultTaskType =
+    shape === "finetune"
+      ? "BatteryLifeFinetune"
+      : shape === "evaluate"
+        ? "BatteryLifeEvaluate"
+        : "BatteryLifeRun"
+  const taskType = options.taskType ?? type("task", defaultTaskType)
+  const baseMate =
+    shape === "evaluate"
+      ? { seed: 42, device: "auto", experiment: "BatteryLand" }
+      : { seed: 42, device: "auto", experiment: "BatteryLand", epochs: 100, lr: 0.0001 }
   const config: Config = {
-    mate: { seed: 42, device: "auto", experiment: "BatteryLand", epochs: 100, lr: 0.0001 },
-    task: { type: type("task", "BatteryLifeRun") },
+    mate: baseMate,
+    task: { type: taskType },
     runtime: { type: type("runtime", "accelerator"), name: "accelerator", params: { device: "@device" } },
     datafactory: {
       type: datafactoryType,
@@ -61,25 +91,32 @@ export function initialConfig(components: Component[], splitName: string): strin
             }
           : {},
     },
-    optimizers: {
+  }
+  if (shape !== "evaluate") {
+    config.optimizers = {
       type: type("optimizers", "adamBuilder"),
       name: "optimizer",
       params: { model: "@model", lr: "@lr" },
-    },
-    schedulers: {
+    }
+    config.schedulers = {
       type: type("schedulers", "oneCycleLRBuilder"),
       name: "scheduler",
       params: { train_epochs: "@epochs", max_lr: "@lr" },
-    },
-    loss: { type: type("loss", "mse") },
-    metric: metricTypes.map((type) => ({ type })),
-    validate: {
-      type: type("validate", "batteryLifeValidate"),
-      params: { used_metric: metricReferences },
-    },
-    // BatteryLifeRun unconditionally reads context.early_stop, so the starter
-    // train draft must include it even when the component catalog is unavailable.
-    others: [
+    }
+    config.loss = { type: type("loss", "mse") }
+  }
+  // BatteryLifeEvaluate reads the test loader only, so its draft stops before
+  // the optimizer, scheduler, loss, and early-stop sections.
+  config.metric = metricTypes.map((type) => ({ type }))
+  config.validate = {
+    type: type("validate", "batteryLifeValidate"),
+    params: { used_metric: metricReferences },
+  }
+  if (shape !== "evaluate") {
+    // BatteryLifeRun and BatteryLifeFinetune unconditionally read
+    // context.early_stop, so their starter drafts include it even when the
+    // component catalog is unavailable.
+    config.others = [
       {
         type: earlyStop?.type ?? "earlystop",
         name: "early_stop",
@@ -91,7 +128,7 @@ export function initialConfig(components: Component[], splitName: string): strin
           which_is_better: "less",
         },
       },
-    ],
+    ]
   }
   return stringify(config, { lineWidth: 100 })
 }

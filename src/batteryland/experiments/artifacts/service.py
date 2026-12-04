@@ -29,21 +29,6 @@ TEXT_PREVIEW_SUFFIXES = frozenset(
         ".yml",
     }
 )
-MODEL_PREVIEW_SUFFIXES = frozenset(
-    {
-        ".h5",
-        ".keras",
-        ".mlmodel",
-        ".npy",
-        ".npz",
-        ".onnx",
-        ".pb",
-        ".pth",
-        ".pt",
-        ".safetensors",
-        ".tflite",
-    }
-)
 
 
 class ArtifactService:
@@ -171,7 +156,23 @@ class ArtifactService:
 
     @staticmethod
     def public(value: Record) -> Record:
-        return {key: item for key, item in value.items() if key != "relative_key"}
+        """Describe an artifact without exposing its storage key.
+
+        Args:
+            value: Stored artifact record carrying ``relative_key``.
+
+        Returns:
+            The record without ``relative_key``, plus ``path``: the location relative
+            to the owning experiment for execution artifacts, otherwise ``None``.
+        """
+        experiment_id = value.get("experiment_id")
+        key = value.get("relative_key")
+        path = None
+        if isinstance(experiment_id, str) and experiment_id and isinstance(key, str):
+            path = key.removeprefix(f"experiments/{experiment_id}/")
+        return {item: content for item, content in value.items() if item != "relative_key"} | {
+            "path": path
+        }
 
     def upload_checkpoint(
         self, component_id: str, source_experiment_id: str | None, filename: str, stream: BinaryIO
@@ -276,9 +277,3 @@ class ArtifactService:
         if "\x00" in text:
             raise DomainError("invalid_input", "Binary artifacts cannot be previewed as text")
         return name, text
-
-    def model_preview(self, identity: str) -> tuple[Path, str]:
-        path, name = self.download(identity)
-        if Path(name).suffix.casefold() not in MODEL_PREVIEW_SUFFIXES:
-            raise DomainError("invalid_input", "This artifact format is not supported by Netron")
-        return path, name

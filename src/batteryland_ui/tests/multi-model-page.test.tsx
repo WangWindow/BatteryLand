@@ -1,22 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
-import type { ElementType, ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import MultiModelPage from "../src/pages/multi-model"
-
-vi.mock("@primer/react", () => ({
-  Button: ({
-    as: Component = "button",
-    children,
-    leadingVisual: _leadingVisual,
-    ...props
-  }: { as?: ElementType; children?: ReactNode; leadingVisual?: unknown } & Record<string, unknown>) => (
-    <Component {...props}>{children}</Component>
-  ),
-  Spinner: () => <span>加载中</span>,
-}))
 
 vi.mock("../src/api/client", () => ({
   api: {

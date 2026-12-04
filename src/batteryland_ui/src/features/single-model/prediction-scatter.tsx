@@ -11,7 +11,8 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
       row.target !== null &&
       Number.isFinite(row.target),
   )
-  if (!points.length) return <p className="sp-note">没有同时包含真实值和预测值的记录，无法绘制散点图。</p>
+  if (!points.length)
+    return <p className="text-sm text-muted-foreground">没有同时包含真实值和预测值的记录，无法绘制散点图。</p>
   const values = points.flatMap((row) => [row.target, row.prediction])
   const rawMin = Math.min(...values)
   const rawMax = Math.max(...values)
@@ -42,10 +43,10 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
   const selected = points.find((row) => row.id === active)
   return (
     <>
-      <div className="sp-chart-scroll">
+      <div className="overflow-x-auto">
         <svg
           viewBox="0 0 920 350"
-          className="sp-chart"
+          className="block min-h-[260px] w-full min-w-[650px] text-xs text-muted-foreground"
           role="img"
           aria-label="预测值与真实值散点图，灰色阴影表示理想值上下百分之十五，虚线表示理想预测"
         >
@@ -54,13 +55,31 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
               <rect x="74" y="50" width="790" height="250" />
             </clipPath>
           </defs>
-          <polygon points={accuracyBandPoints} clipPath={`url(#${clipId})`} className="sp-accuracy-band" />
+          <polygon
+            points={accuracyBandPoints}
+            clipPath={`url(#${clipId})`}
+            className="fill-muted-foreground/25"
+          />
           {[0, 1, 2, 3, 4].map((index) => {
             const value = minimum + ((maximum - minimum) * index) / 4
             return (
               <g key={index}>
-                <line x1={scaleX(value)} x2={scaleX(value)} y1="50" y2="300" className="sp-grid" />
-                <line x1="74" x2="864" y1={scaleY(value)} y2={scaleY(value)} className="sp-grid" />
+                <line
+                  x1={scaleX(value)}
+                  x2={scaleX(value)}
+                  y1="50"
+                  y2="300"
+                  className="stroke-border"
+                  strokeDasharray="4 3"
+                />
+                <line
+                  x1="74"
+                  x2="864"
+                  y1={scaleY(value)}
+                  y2={scaleY(value)}
+                  className="stroke-border"
+                  strokeDasharray="4 3"
+                />
                 <text x={scaleX(value)} y="320" textAnchor="middle" fill="currentColor">
                   {value.toFixed(0)}
                 </text>
@@ -75,7 +94,9 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
             y1={scaleY(minimum)}
             x2={scaleX(maximum)}
             y2={scaleY(maximum)}
-            className="sp-reference"
+            className="stroke-muted-foreground"
+            strokeWidth={2}
+            strokeDasharray="8 6"
           />
           {points.map((row) => {
             const description = `${row.id}：真实值 ${row.target}，预测值 ${row.prediction}`
@@ -86,7 +107,7 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
                 cx={scaleX(row.target)}
                 cy={scaleY(row.prediction)}
                 r={active === row.id ? 4 : 2}
-                className="sp-scatter-point"
+                className="cursor-pointer fill-primary/75 focus:stroke-foreground focus:stroke-2 focus:outline-none"
                 tabIndex={0}
                 role="button"
                 aria-label={description}
@@ -107,18 +128,25 @@ export function PredictionScatter({ rows }: { rows: Prediction[] }) {
           </text>
         </svg>
       </div>
-      <div className="sp-legend">
-        <span>
-          <b className="sp-blue">●</b> 电池预测
+      <div className="mt-2 flex flex-wrap justify-center gap-x-7 gap-y-2 text-sm">
+        <span className="inline-flex items-center gap-1.5">
+          <b className="text-primary" aria-hidden="true">
+            ●
+          </b>
+          电池预测
         </span>
-        <span>
-          <b className="sp-band-key" aria-hidden="true" /> 15%-ACC 区间
+        <span className="inline-flex items-center gap-1.5">
+          <b className="inline-block h-2.5 w-5 rounded-sm bg-muted-foreground/25" aria-hidden="true" />
+          15%-ACC 区间
         </span>
-        <span>
-          <b className="sp-gray">━</b> 理想预测 y=x
+        <span className="inline-flex items-center gap-1.5">
+          <b className="text-muted-foreground" aria-hidden="true">
+            ━
+          </b>
+          理想预测 y=x
         </span>
       </div>
-      <div className="sp-hover" aria-live="polite">
+      <div className="mt-3 min-h-6 text-center text-xs text-muted-foreground" aria-live="polite">
         {selected
           ? `${selected.id} · 真实值 ${selected.target} · 预测值 ${selected.prediction}`
           : "悬停或使用 Tab 聚焦数据点，查看具体数值。"}

@@ -1,14 +1,13 @@
-import "@primer/primitives/dist/css/functional/themes/light.css"
-import "@primer/primitives/dist/css/functional/themes/dark.css"
-import { ThemeProvider } from "@primer/react/next"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { retryQuery } from "./api/client"
 import { SelectionProvider } from "./app/context"
 import { Shell } from "./app/shell"
-import "./styles.css"
+import { AppThemeProvider, initializeTheme } from "./app/theme"
+import "./index.css"
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: retryQuery, refetchOnWindowFocus: false } },
@@ -17,7 +16,7 @@ const router = createBrowserRouter([
   {
     Component: Shell,
     HydrateFallback: () => (
-      <div className="loading" role="status">
+      <div className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground" role="status">
         正在加载工作台
       </div>
     ),
@@ -31,6 +30,7 @@ const router = createBrowserRouter([
       { path: "batteries", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "splits", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "components", lazy: async () => ({ Component: (await import("./pages/components")).default }) },
+      { path: "guide", lazy: async () => ({ Component: (await import("./pages/guide")).default }) },
       {
         path: "experiments",
         lazy: async () => ({ Component: (await import("./pages/experiments")).default }),
@@ -60,22 +60,18 @@ const router = createBrowserRouter([
 
 const root = document.getElementById("root")
 if (!root) throw new Error("Application root is missing")
-const initialColorMode = (() => {
-  try {
-    return window.localStorage.getItem("batteryland.color-mode") === "night" ? "night" : "day"
-  } catch {
-    return "day"
-  }
-})()
+initializeTheme()
 
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider colorMode={initialColorMode} dayScheme="light" nightScheme="dark">
-      <QueryClientProvider client={queryClient}>
-        <SelectionProvider>
-          <RouterProvider router={router} />
-        </SelectionProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <AppThemeProvider>
+      <TooltipProvider>
+        <QueryClientProvider client={queryClient}>
+          <SelectionProvider>
+            <RouterProvider router={router} />
+          </SelectionProvider>
+        </QueryClientProvider>
+      </TooltipProvider>
+    </AppThemeProvider>
   </StrictMode>,
 )

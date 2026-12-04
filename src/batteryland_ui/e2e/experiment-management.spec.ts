@@ -142,6 +142,119 @@ test("polls run state without reloading experiment configuration", async ({ page
   expect(detailResponses).toBe(1)
 })
 
+test("groups artifacts by run and keeps model weights out of the text preview", async ({ page }) => {
+  const detail = experiment(completedId)
+  const firstRun = "preview-run_20261026_030000_123456_100"
+  const secondRun = "preview-run_20261027_040000_654321_200"
+
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace("/api/v1", "")
+    if (request.method() === "GET" && path === `/validated-experiments/${completedId}`) {
+      return route.fulfill(envelope(detail))
+    }
+    if (request.method() === "GET" && path === `/experiments/${completedId}/artifacts`) {
+      return route.fulfill(
+        envelope([
+          {
+            id: "artifact-config",
+            experiment_id: completedId,
+            component_id: null,
+            origin: "execution",
+            kind: "config",
+            name: "config.yaml",
+            sha256: "config-hash",
+            size: 120,
+            availability: "available",
+            is_directory: false,
+            created_at: timestamp,
+            path: `runs/${firstRun}/config.yaml`,
+          },
+          {
+            id: "artifact-weights",
+            experiment_id: completedId,
+            component_id: null,
+            origin: "execution",
+            kind: "checkpoint",
+            name: "model.safetensors",
+            sha256: "weights-hash",
+            size: 8_600_000,
+            availability: "available",
+            is_directory: false,
+            created_at: timestamp,
+            path: `runs/${firstRun}/checkpoint/model.safetensors`,
+          },
+          {
+            id: "artifact-result",
+            experiment_id: completedId,
+            component_id: null,
+            origin: "execution",
+            kind: "result",
+            name: "best_result.json",
+            sha256: "result-hash",
+            size: 24,
+            availability: "available",
+            is_directory: false,
+            created_at: timestamp,
+            path: `runs/${secondRun}/best_result.json`,
+          },
+          {
+            id: "artifact-metrics",
+            experiment_id: completedId,
+            component_id: null,
+            origin: "execution",
+            kind: "metrics",
+            name: "metrics.jsonl",
+            sha256: "metrics-hash",
+            size: 64,
+            availability: "available",
+            is_directory: false,
+            created_at: timestamp,
+            path: `runs/${secondRun}/metrics.jsonl`,
+          },
+        ]),
+      )
+    }
+    if (request.method() === "GET" && path === `/experiments/${completedId}/results`) {
+      return route.fulfill(
+        envelope({
+          available: false,
+          version: null,
+          reason: "暂无可读取的结果。",
+          metrics: [],
+          predictions: [],
+          warnings: [],
+        }),
+      )
+    }
+    if (request.method() === "GET" && path === `/experiments/${completedId}/logs`) {
+      return route.fulfill(
+        envelope({ stream: "console", text: "训练完成", next_cursor: "0", eof: true, state: "succeeded" }),
+      )
+    }
+    return route.fulfill(envelope({ detail: `Unmocked ${request.method()} ${path}` }, 404))
+  })
+
+  await page.goto(`/experiments/${completedId}`)
+  await expect(page.getByRole("button", { name: /运行 2026年10月27日 04:00/ })).toBeVisible()
+  const firstRunToggle = page.getByRole("button", { name: /运行 2026年10月26日 03:00/ })
+  await expect(firstRunToggle).toBeVisible()
+  await expect(page.getByRole("button", { name: "预览 best_result.json" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "预览 config.yaml" })).toHaveCount(0)
+
+  await firstRunToggle.click()
+  await expect(page.getByRole("button", { name: "预览 config.yaml" })).toBeVisible()
+  await page.getByRole("button", { name: /^checkpoint\// }).click()
+  const weights = page.getByRole("button", { name: "下载 model.safetensors" })
+  await expect(weights).toBeVisible()
+  await expect(weights).toBeEnabled()
+  await expect(page.getByRole("button", { name: "预览 model.safetensors" })).toHaveCount(0)
+
+  await page.getByRole("button", { name: /导出 2026年10月26日 03:00 的模型/ }).click()
+  await expect(page.getByRole("menu").getByRole("menuitem", { name: "ONNX · FP32" })).toBeVisible()
+  await page.keyboard.press("Escape")
+})
+
 test("clicking a previewable artifact opens its read-only preview while download stays separate", async ({
   page,
 }) => {

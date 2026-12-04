@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { SohCurvesResult } from "../../api/types"
+import { cn } from "../../lib/utils"
 import type { Prediction } from "./data"
 
 const width = 410
@@ -9,7 +10,7 @@ const right = 16
 const top = 30
 const bottom = 48
 const groupSize = 4
-const colors = ["#0969da", "#f0883e", "#1a7f37", "#cf222e"]
+const curveColors = ["text-chart-1", "text-chart-4", "text-chart-2", "text-chart-3"]
 
 type Curve = SohCurvesResult["items"][number]
 type GroupEntry = { curve: Curve; prediction?: Prediction; eol: number }
@@ -55,8 +56,8 @@ export function SohCurveGrid({ curves, rows }: { curves: SohCurvesResult["items"
   }
 
   return (
-    <section className="sp-soh-scroll" aria-label="SOH 退化曲线，可横向滚动查看更多分组">
-      <div className="sp-soh-track">
+    <section className="overflow-x-auto pb-2" aria-label="SOH 退化曲线，可横向滚动查看更多分组">
+      <div className="flex w-max gap-4">
         {groups.map((group) => {
           const groupKey = group.map((entry) => entry.curve.file_name).join("|")
           const markerCycles = group.flatMap(({ prediction }) =>
@@ -79,46 +80,75 @@ export function SohCurveGrid({ curves, rows }: { curves: SohCurvesResult["items"
           const y = (soh: number) => top + ((maxSoh - soh) / (maxSoh - minSoh)) * (height - top - bottom)
           const ticks = Array.from({ length: 5 }, (_, index) => minSoh + ((maxSoh - minSoh) * index) / 4)
           return (
-            <article className="sp-soh-card sp-soh-group-card" key={groupKey}>
-              <h3>{groupTitle(group)}</h3>
+            <article
+              className="w-[440px] shrink-0 rounded-lg border border-border bg-card px-3 pt-3 pb-2.5"
+              key={groupKey}
+            >
+              <h3 className="mb-1 truncate text-center text-sm font-semibold">{groupTitle(group)}</h3>
               <svg
                 viewBox={`0 0 ${width} ${height}`}
                 role="img"
                 aria-label={`${groupTitle(group)} SOH 退化曲线`}
+                className="block w-full fill-muted-foreground text-[11px]"
               >
                 {ticks.map((value) => (
                   <g key={value}>
-                    <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} className="sp-soh-grid" />
+                    <line
+                      x1={left}
+                      x2={width - right}
+                      y1={y(value)}
+                      y2={y(value)}
+                      className="stroke-border"
+                    />
                     <text x={left - 7} y={y(value) + 4} textAnchor="end">
                       {value.toFixed(2)}
                     </text>
                   </g>
                 ))}
-                <line x1={left} x2={width - right} y1={y(0.8)} y2={y(0.8)} className="sp-soh-eol" />
-                <text x={width - right - 3} y={y(0.8) - 5} textAnchor="end" className="sp-soh-eol-label">
+                <line
+                  x1={left}
+                  x2={width - right}
+                  y1={y(0.8)}
+                  y2={y(0.8)}
+                  className="stroke-foreground"
+                  strokeWidth={1.5}
+                  strokeDasharray="6 5"
+                />
+                <text x={width - right - 3} y={y(0.8) - 5} textAnchor="end">
                   EOL = 0.80
                 </text>
                 {group.map(({ curve, prediction }, index) => {
                   if (hiddenFiles.has(curve.file_name)) return null
-                  const color = colors[index]
+                  const colorClass = curveColors[index]
                   const line = curve.points
                     .map((point, pointIndex) => `${pointIndex ? "L" : "M"} ${x(point.cycle)} ${y(point.soh)}`)
                     .join(" ")
                   return (
-                    <g key={curve.file_name} aria-label={`${curve.cell_id} 曲线与 EOL 标记`}>
-                      <path d={line} className="sp-soh-line" style={{ stroke: color }}>
+                    <g
+                      key={curve.file_name}
+                      className={colorClass}
+                      aria-label={`${curve.cell_id} 曲线与 EOL 标记`}
+                    >
+                      <path
+                        d={line}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2.25}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
                         <title>{curve.cell_id}</title>
                       </path>
                       {prediction?.prediction !== null && prediction?.prediction !== undefined && (
-                        <circle cx={x(prediction.prediction)} cy={y(0.8)} r="4" fill={color}>
+                        <circle cx={x(prediction.prediction)} cy={y(0.8)} r="4" fill="currentColor">
                           <title>{`${curve.cell_id} 预测 EOL：${prediction.prediction}`}</title>
                         </circle>
                       )}
                       {prediction?.target !== null && prediction?.target !== undefined && (
                         <path
                           d={`M ${x(prediction.target)} ${y(0.8) - 5} l 5 5 l -5 5 l -5 -5 Z`}
-                          fill="white"
-                          stroke={color}
+                          className="fill-background"
+                          stroke="currentColor"
                           strokeWidth="1.5"
                         >
                           <title>{`${curve.cell_id} 真实 EOL：${prediction.target}`}</title>
@@ -134,27 +164,33 @@ export function SohCurveGrid({ curves, rows }: { curves: SohCurvesResult["items"
                   SOH
                 </text>
               </svg>
-              <div className="sp-soh-legend sp-soh-group-legend">
+              <div className="flex flex-wrap justify-center gap-x-2 gap-y-1 text-xs">
                 {group.map(({ curve }, index) => {
                   const hidden = hiddenFiles.has(curve.file_name)
                   return (
                     <button
                       type="button"
                       key={curve.file_name}
-                      className={hidden ? "sp-soh-legend-hidden" : undefined}
+                      className={cn(
+                        "inline-flex max-w-[185px] items-center gap-1.5 truncate rounded px-1.5 py-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                        curveColors[index],
+                        hidden && "text-muted-foreground line-through opacity-50",
+                      )}
                       aria-pressed={!hidden}
                       aria-label={`${hidden ? "显示" : "隐藏"} ${curve.cell_id}`}
                       title={`${hidden ? "显示" : "隐藏"} ${curve.file_name}`}
                       onClick={() => toggleCurve(curve.file_name)}
                     >
-                      <b className="sp-soh-line-key" style={{ background: colors[index] }} />
+                      <b className="h-0.5 w-4 shrink-0 bg-current" aria-hidden="true" />
                       {curve.cell_id}
                     </button>
                   )
                 })}
               </div>
-              <p className="sp-soh-legend-hint">点击电池图例可隐藏或显示对应曲线和 EOL 标记</p>
-              <p className="sp-soh-marker-note">● 预测 EOL　◇ 真实 EOL</p>
+              <p className="mt-1 text-center text-[11px] text-muted-foreground">
+                点击电池图例可隐藏或显示对应曲线和 EOL 标记
+              </p>
+              <p className="mt-1.5 text-center text-xs text-muted-foreground">● 预测 EOL　◇ 真实 EOL</p>
             </article>
           )
         })}
