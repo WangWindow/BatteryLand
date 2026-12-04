@@ -119,7 +119,7 @@ export function RelativeTrajectory({
         symbolSize: pointCount === 1 ? 6 : 2,
         connectNulls: false,
         sampling: "lttb",
-        triggerLineEvent: true,
+        triggerEvent: true,
         lineStyle: {
           width: 1.2,
           color: entry.color,

@@ -68,9 +68,12 @@ function makeRow(patch: Partial<ClassificationRow> = {}): ClassificationRow {
     nominal_window_ah: 3.4,
     nominal_capacity_ah: 3.4,
     label_beyond_detail: false,
+    charge_rate_in_c: 1,
+    discharge_rate_in_c: 1,
     protocol,
     flags: [],
     integrity_issues: 0,
+    valid_discharge_points: 120,
     ...patch,
     categories: { ...categories, ...patch.categories },
   }
