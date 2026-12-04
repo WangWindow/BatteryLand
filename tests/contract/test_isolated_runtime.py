@@ -8,7 +8,7 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
-from batteryland.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
+from batteryland.experiments.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
 
 
 @pytest.fixture
@@ -41,6 +41,18 @@ def bridge_response(command, runtime, data=None):
     return subprocess.CompletedProcess(command, 0, json.dumps(response), "")
 
 
+def catalog_payload():
+    return {
+        "schema_version": 1,
+        "scopes": [
+            {
+                "scope": "model",
+                "types": [{"scope": "model", "type": "cpmlp", "params": []}],
+            }
+        ],
+    }
+
+
 def test_dynamic_control_uses_selected_training_environment(isolated_gateway, monkeypatch):
     gateway, python = isolated_gateway
     commands = []
@@ -49,10 +61,16 @@ def test_dynamic_control_uses_selected_training_environment(isolated_gateway, mo
         commands.append(command)
         if "-c" not in command:
             assert kwargs["timeout"] == 120
+            if json.loads(kwargs["input"])["operation"] == "catalog":
+                return bridge_response(command, identity(python), catalog_payload())
         return bridge_response(command, identity(python))
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert gateway.schema("model", "cpmlp") == {"scope": "model"}
+    assert gateway.schema("model", "cpmlp") == {
+        "scope": "model",
+        "type": "cpmlp",
+        "params": [],
+    }
     assert commands and all(command[0] == str(python) for command in commands)
 
 
@@ -65,6 +83,8 @@ def test_training_environment_does_not_inherit_api_activation(isolated_gateway, 
     def run(command, **kwargs):
         if "-c" not in command:
             environments.append(kwargs["env"])
+            if json.loads(kwargs["input"])["operation"] == "catalog":
+                return bridge_response(command, identity(python), catalog_payload())
         return bridge_response(command, identity(python))
 
     monkeypatch.setattr(subprocess, "run", run)
@@ -179,7 +199,7 @@ def test_relative_interpreter_preserves_its_virtualenv_symlink(settings, monkeyp
 
 
 def test_real_static_bridge_reports_its_api_environment(settings):
-    bridge = Path("src/batteryland/training/bridge.py").resolve()
+    bridge = Path("src/batteryland/experiments/training/bridge.py").resolve()
     request = {
         "operation": "inspect",
         "provider_root": str(settings.provider_root),
@@ -222,9 +242,7 @@ def test_preparation_rejects_an_inconsistent_inner_runtime(isolated_gateway, mon
             operation = json.loads(kwargs["input"])["operation"]
             if operation == "prepare":
                 data = {
-                    "directory": str(
-                        gateway.experiment_root / "test" / "runs" / "run"
-                    ),
+                    "directory": str(gateway.experiment_root / "test" / "runs" / "run"),
                     "config_sha256": "config",
                     "experiment_id": "test",
                     "runtime": runtime | {"prefix": "/wrong-environment"},

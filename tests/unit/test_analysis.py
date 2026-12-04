@@ -1,7 +1,7 @@
 import pytest
 
-from batteryland.analytics.basic import BasicChartBuilder, BasicDifferenceAnalyzer
-from batteryland.analytics.comparison import compare_results
+from batteryland.analysis.comparisons.basic import BasicChartBuilder, BasicDifferenceAnalyzer
+from batteryland.analysis.comparisons.comparison import compare_results
 from batteryland.common.errors import DomainError
 
 

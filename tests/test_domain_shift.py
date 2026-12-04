@@ -11,10 +11,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import ManagedArtifacts
 from batteryland.db.models import ArtifactRow, ExperimentRow, ValidatedInputRow
-from batteryland.domain_shift.model_features import ModelFeatureExtractor
 
 
 def _battery(path: Path, cell_id: str, voltage_offset: float) -> None:
@@ -307,7 +307,7 @@ def test_in_project_cpmlp_checkpoint_extracts_without_external_batterylife_root(
 ):
     torch = pytest.importorskip("torch")
     safetensors = pytest.importorskip("safetensors.torch")
-    from batteryland.training import feature_worker
+    from batteryland.analysis.domain_shift import worker as feature_worker
 
     _, experiment_id, _ = _model_fixture(client, settings, tmp_path)
     provider = Path(__file__).resolve().parents[1] / "src/deeplatform"

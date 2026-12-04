@@ -2,28 +2,28 @@
 
 from dataclasses import replace
 
-from batteryland.analytics.basic import BasicChartBuilder, BasicDifferenceAnalyzer
-from batteryland.analytics.service import AnalysisService
+from batteryland.analysis.comparisons.basic import BasicChartBuilder, BasicDifferenceAnalyzer
+from batteryland.analysis.comparisons.service import AnalysisService
+from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
+from batteryland.analysis.domain_shift.service import DomainShiftService
+from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
-from batteryland.components.service import ArtifactService
 from batteryland.config import Settings
-from batteryland.datasets.catalog import FixedCatalogIndexer
-from batteryland.datasets.logical import LogicalDatasetService
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
+from batteryland.datasets.catalog.logical import LogicalDatasetService
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
-from batteryland.domain_shift.model_features import ModelFeatureExtractor
-from batteryland.domain_shift.service import DomainShiftService
+from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.experiments.artifacts.export.service import ModelExportService
+from batteryland.experiments.artifacts.service import ArtifactService
+from batteryland.experiments.results.service import ResultService
+from batteryland.experiments.results.storage import LocalResultFiles
+from batteryland.experiments.scheduler.processes import RuntimeLease
+from batteryland.experiments.scheduler.state import SchedulerStateService
+from batteryland.experiments.training.gateway import DeeplatformGateway
+from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
-from batteryland.exports.service import ModelExportService
-from batteryland.results.service import ResultService
-from batteryland.results.storage import LocalResultFiles
-from batteryland.scheduler.processes import RuntimeLease
-from batteryland.scheduler.state import SchedulerStateService
-from batteryland.single_model.service import SingleModelService
-from batteryland.training.gateway import DeeplatformGateway
-from batteryland.training.runs import TrainingRunService
 
 
 class Container:
@@ -46,9 +46,13 @@ class Container:
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.resources = ResourceService(
-            self.database.unit_of_work, LocalSourceFiles(settings.source_roots)
+            self.database.unit_of_work,
+            LocalSourceFiles(
+                settings.source_roots,
+                fingerprint_cache_path=settings.data_dir / "cache" / "fingerprints.json",
+            ),
         )
-        self.splits = SplitService(self.database.unit_of_work, self.documents)
+        self.splits = SplitService(self.database.unit_of_work, self.documents, self.resources.files)
         self.logical_datasets = LogicalDatasetService(self.database.unit_of_work)
         self.catalog_indexer = FixedCatalogIndexer(
             settings, self.resources, self.database.unit_of_work, self.splits
@@ -89,7 +93,9 @@ class Container:
             BasicChartBuilder(),
         )
         self.model_features = ModelFeatureExtractor(settings, self.database.unit_of_work)
-        self.domain_shift = DomainShiftService(settings, self.database.unit_of_work, self.model_features)
+        self.domain_shift = DomainShiftService(
+            settings, self.database.unit_of_work, self.model_features
+        )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
         self.model_exports = ModelExportService(
             settings, self.database.unit_of_work, self.artifacts

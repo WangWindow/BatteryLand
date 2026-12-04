@@ -1,4 +1,4 @@
-from batteryland.scheduler.resources import choose_device
+from batteryland.experiments.scheduler.resources import choose_device
 
 
 def test_auto_chooses_available_cuda_device_and_explicit_never_remaps():

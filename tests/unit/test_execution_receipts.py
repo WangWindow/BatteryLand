@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.training.materializer import ExecutionMaterializer
+from batteryland.experiments.training.materializer import ExecutionMaterializer
 
 
 @pytest.mark.parametrize("mismatch", ["intent", "manifest", "config"])

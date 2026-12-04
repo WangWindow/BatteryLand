@@ -1,1 +1,0 @@
-"""Seeded DeepPlatform component sources."""

@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.scheduler.processes import ProcessSupervisor
-from batteryland.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.processes import ProcessSupervisor
+from batteryland.experiments.scheduler.service import LocalScheduler
 from tests.support import register_split
 
 pytestmark = pytest.mark.training
@@ -154,9 +154,10 @@ def calce_input(settings, device, epochs=1, early_stopping=True):
 
 @pytest.mark.gpu
 def test_real_catalog_and_mytask_use_the_training_environment(training_settings):
-    split = json.loads(
-        (training_settings.provider_root / "datasets/batteryLife/data_split/CALCE.json").read_text()
-    )
+    train_config, split = calce_input(training_settings, "auto")
+    datafactory = yaml.safe_load(train_config)["datafactory"] | {
+        "type": "BatteryLandBatteryLifeDatasetFactory",
+    }
     registered = register_split(
         training_settings,
         split["dataset"],
@@ -169,10 +170,7 @@ def test_real_catalog_and_mytask_use_the_training_environment(training_settings)
             "mate": {"seed": 42, "device": "auto", "experiment": "real-mytask"},
             "task": {"type": "MyTask"},
             "hook": [{"type": "PrintStart"}, {"type": "PrintEnd"}],
-            "datafactory": {
-                "type": "BatteryLandBatteryLifeDatasetFactory",
-                "params": {"dataset": split["dataset"], "num_workers": 0},
-            },
+            "datafactory": datafactory,
         },
         allow_unicode=True,
         sort_keys=False,

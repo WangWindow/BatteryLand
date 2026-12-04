@@ -10,8 +10,8 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
-from batteryland.documents.types import DocumentRef
+from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.types import DocumentRef
 
 
 def make_store(tmp_path: Path) -> tuple[Database, SQLiteDocumentStore]:

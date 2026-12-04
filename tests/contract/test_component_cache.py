@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.training.gateway import DeeplatformGateway
+from batteryland.experiments.training.gateway import DeeplatformGateway
 
 
 @pytest.fixture
@@ -14,9 +14,9 @@ def catalog(settings, monkeypatch):
     operations = []
     control = gateway._control
 
-    def counted(operation, arguments):
+    def counted(operation, arguments, **kwargs):
         operations.append(operation)
-        return control(operation, arguments)
+        return control(operation, arguments, **kwargs)
 
     monkeypatch.setattr(gateway, "_control", counted)
     return gateway, operations
@@ -100,11 +100,11 @@ def test_failed_inspection_can_be_retried(catalog, monkeypatch):
     control = gateway._control
     attempts = []
 
-    def fail_once(operation, arguments):
+    def fail_once(operation, arguments, **kwargs):
         attempts.append(operation)
         if len(attempts) == 1:
             raise DomainError("provider_unavailable", "Temporary inspection failure")
-        return control(operation, arguments)
+        return control(operation, arguments, **kwargs)
 
     monkeypatch.setattr(gateway, "_control", fail_once)
     with pytest.raises(DomainError):

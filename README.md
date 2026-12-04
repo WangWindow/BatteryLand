@@ -6,6 +6,7 @@ SQLite，前端使用 React；训练由独立 Python 环境运行。
 集中完成物理目录浏览、电池选择以及带训练/验证/测试分组的版本化数据集管理。数据模型和
 流程说明见[电池与数据集工作台](docs/architecture/data-workspace.md)。已完成实验可以导出
 ONNX 部署包，说明见[模型导出](docs/architecture/model-export.md)。
+维护后端时，可从[后端目录导航](docs/architecture/backend-layout.md)找到各条业务链路的入口。
 
 ## 环境要求
 

@@ -54,6 +54,42 @@ describe("new experiment default config", () => {
     })
   })
 
+  it("keeps a complete BatteryLifeRun draft when the catalog is unavailable", () => {
+    const config = parse(initialConfig([], "Three batteries")) as DefaultConfig & {
+      metric: { type: string }[]
+      others: { type: string; name: string; params: { monitor: string } }[]
+    }
+
+    expect(config.metric.map((item) => item.type)).toEqual(["mape", "mae", "rmse"])
+    expect(config.validate.params.used_metric).toEqual({
+      mape: "@mape",
+      mae: "@mae",
+      rmse: "@rmse",
+    })
+    expect(config.others).toEqual([
+      expect.objectContaining({
+        type: "earlystop",
+        name: "early_stop",
+        params: expect.objectContaining({ monitor: "mape" }),
+      }),
+    ])
+  })
+
+  it("does not replace a missing preferred built-in with an unrelated component", () => {
+    const alternate = [
+      {
+        ...components[3],
+        id: "alternate-model",
+        type: "externallinear",
+      },
+    ]
+    const config = parse(initialConfig(alternate, "Three batteries")) as {
+      model: { type: string }
+    }
+
+    expect(config.model.type).toBe("CPMLP")
+  })
+
   it("connects default model, optimizer, scheduler, and validation metrics", () => {
     const config = parse(initialConfig(components, "Three batteries")) as DefaultConfig
 

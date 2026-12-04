@@ -9,26 +9,26 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from batteryland.analytics.routes import router as analysis_router
+from batteryland.analysis.comparisons.routes import router as analysis_router
+from batteryland.analysis.domain_shift.routes import router as domain_shift_router
+from batteryland.analysis.single_model.routes import router as single_model_router
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
 from batteryland.common.errors import DomainError
-from batteryland.components.routes import router as components_router
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.data_layer.web import create_data_layer_app
-from batteryland.datasets.catalog_status_routes import router as catalog_status_router
-from batteryland.datasets.logical_routes import router as logical_datasets_router
-from batteryland.datasets.routes import router as resources_router
-from batteryland.datasets.selection_routes import router as selections_router
-from batteryland.datasets.split_routes import router as splits_router
-from batteryland.domain_shift.routes import router as domain_shift_router
+from batteryland.datasets.assets.routes import router as resources_router
+from batteryland.datasets.catalog.logical_routes import router as logical_datasets_router
+from batteryland.datasets.catalog.selection_routes import router as selections_router
+from batteryland.datasets.catalog.status_routes import router as catalog_status_router
+from batteryland.datasets.splits.routes import router as splits_router
+from batteryland.experiments.artifacts.export.routes import router as exports_router
+from batteryland.experiments.artifacts.routes import router as components_router
+from batteryland.experiments.results.routes import router as results_router
+from batteryland.experiments.scheduler.routes import router as scheduler_router
+from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.training.routes import router as training_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
-from batteryland.exports.routes import router as exports_router
-from batteryland.results.routes import router as results_router
-from batteryland.scheduler.routes import router as scheduler_router
-from batteryland.scheduler.service import LocalScheduler
-from batteryland.single_model.routes import router as single_model_router
-from batteryland.training.routes import router as training_router
 
 ERRORS = {
     "invalid_input": (1001, 422),

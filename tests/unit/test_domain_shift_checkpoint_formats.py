@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from batteryland.domain_shift.model_features import ModelFeatureExtractor
+from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 
 
 def test_model_choices_exclude_configuration_files_misclassified_as_checkpoints(
@@ -55,7 +55,7 @@ def test_model_choices_exclude_configuration_files_misclassified_as_checkpoints(
 
 def test_saved_lora_flags_construct_the_correct_backbone(monkeypatch):
     torch = pytest.importorskip("torch")
-    from batteryland.training import feature_worker
+    from batteryland.analysis.domain_shift import worker as feature_worker
 
     class PeftModel(torch.nn.Module):
         def __init__(

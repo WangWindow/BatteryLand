@@ -2,12 +2,12 @@ from pathlib import Path
 
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
-from batteryland.datasets.catalog import FixedCatalogIndexer
-from batteryland.datasets.logical import LogicalDatasetService
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
+from batteryland.datasets.catalog.logical import LogicalDatasetService
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.store import SQLiteDocumentStore
 
 
 def _services(root: Path, data_dir: Path):

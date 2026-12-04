@@ -9,9 +9,9 @@ import pytest
 import yaml
 
 from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
-from batteryland.training.gateway import DeeplatformGateway
-from batteryland.training.materializer import ExecutionMaterializer
-from batteryland.training.resources import BatteryFileResolver
+from batteryland.experiments.training.gateway import DeeplatformGateway
+from batteryland.experiments.training.materializer import ExecutionMaterializer
+from batteryland.experiments.training.resources import BatteryFileResolver
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "src/deeplatform"

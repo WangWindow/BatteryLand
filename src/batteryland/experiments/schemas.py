@@ -5,6 +5,15 @@ from typing import Any
 from batteryland.api.schemas import RequestModel
 
 
+class ExperimentStatus(RequestModel):
+    id: str
+    state: str
+    revision: int
+    resolved_device: str | None
+    actual_device: str | None
+    actual_gpu_uuid: str | None
+
+
 class ExperimentSummary(RequestModel):
     id: str
     name: str

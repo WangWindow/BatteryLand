@@ -1,14 +1,15 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.split_rules import make_split
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.splits.rules import make_split
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.store import SQLiteDocumentStore
 
 
 def source_selection(
@@ -201,6 +202,79 @@ def test_whole_source_split_uses_registered_members_and_expected_revision(tmp_pa
                 "seed": 42,
             }
         )
+    database.engine.dispose()
+
+
+def test_created_split_rejects_duplicate_file_names_across_sources(tmp_path: Path) -> None:
+    roots = {"first": tmp_path / "first", "second": tmp_path / "second"}
+    for root in roots.values():
+        root.mkdir()
+    (roots["first"] / "same.pkl").write_bytes(b"first")
+    (roots["first"] / "only-first.pkl").write_bytes(b"first-only")
+    (roots["second"] / "same.pkl").write_bytes(b"second")
+    (roots["second"] / "only-second.pkl").write_bytes(b"second-only")
+    database = Database(tmp_path / "platform.sqlite")
+    database.initialize()
+    files = LocalSourceFiles(roots)
+    resources = ResourceService(database.unit_of_work, files)
+    first = resources.create_source("First", "first")
+    second = resources.create_source("Second", "second")
+    resources.import_batteries(
+        first["id"], [{"file_name": "same.pkl"}, {"file_name": "only-first.pkl"}]
+    )
+    resources.import_batteries(
+        second["id"], [{"file_name": "same.pkl"}, {"file_name": "only-second.pkl"}]
+    )
+    revisions = {
+        source["id"]: source["revision"] for source in resources.list_sources(1, 10)["items"]
+    }
+    first_items = {
+        item["file_name"]: item["id"]
+        for item in resources.list_batteries({"source_id": first["id"]}, 1, 10)["items"]
+    }
+    second_items = {
+        item["file_name"]: item["id"]
+        for item in resources.list_batteries({"source_id": second["id"]}, 1, 10)["items"]
+    }
+    splits = SplitService(database.unit_of_work, SQLiteDocumentStore(database.unit_of_work), files)
+    body = {
+        "name": "Collision",
+        "source_selections": [
+            {
+                "source_id": first["id"],
+                "expected_revision": revisions[first["id"]],
+                "battery_ids": list(first_items.values()),
+            },
+            {
+                "source_id": second["id"],
+                "expected_revision": revisions[second["id"]],
+                "battery_ids": list(second_items.values()),
+            },
+        ],
+        "method": "manual",
+        "partitions": {
+            "train": [first_items["same.pkl"]],
+            "val": [second_items["same.pkl"]],
+            "test": [first_items["only-first.pkl"], second_items["only-second.pkl"]],
+        },
+    }
+
+    preview = splits.preview(body)
+    assert preview["execution_ready"] is False
+    assert any(
+        issue["file_name"] == "same.pkl" and issue["status"] == "duplicate_member"
+        for issue in preview["resolution"]["issues"]
+    )
+
+    created = splits.create(body)
+    assert created["execution_ready"] is False
+    with database.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE splits SET execution_ready = 1 WHERE id = :identity"),
+            {"identity": created["id"]},
+        )
+    with pytest.raises(DomainError, match="disambiguate"):
+        splits.execution_binding(created["id"])
     database.engine.dispose()
 
 

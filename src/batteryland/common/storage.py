@@ -1,13 +1,17 @@
 import hashlib
+import json
 import os
 import tempfile
-from collections import Counter
+import threading
+from collections import Counter, OrderedDict
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, cast
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
+
+type FingerprintKey = tuple[str, int, int, int, int, int]
 
 
 def contained_path(root: Path, key: str) -> Path:
@@ -22,8 +26,19 @@ def contained_path(root: Path, key: str) -> Path:
 
 
 class LocalSourceFiles:
-    def __init__(self, roots: dict[str, Path]) -> None:
+    def __init__(
+        self,
+        roots: dict[str, Path],
+        *,
+        fingerprint_cache_size: int = 4096,
+        fingerprint_cache_path: Path | None = None,
+    ) -> None:
         self.roots = roots
+        self.fingerprint_cache_size = max(0, fingerprint_cache_size)
+        self.fingerprint_cache_path = fingerprint_cache_path
+        self._fingerprints: OrderedDict[FingerprintKey, str] = OrderedDict()
+        self._fingerprint_lock = threading.Lock()
+        self._load_fingerprints()
 
     def options(self) -> list[Record]:
         return [
@@ -43,6 +58,142 @@ class LocalSourceFiles:
         target = contained_path(root, relative_key) if relative_key else root
         available = target.is_file() if relative_key else target.is_dir()
         return "available" if available and os.access(target, os.R_OK) else "missing"
+
+    def fingerprint(self, alias: str, relative_key: str) -> str | None:
+        """Return a SHA-256 digest for a readable managed file, without loading it whole."""
+        root = self.roots.get(alias)
+        if root is None:
+            return None
+        try:
+            path = contained_path(root, relative_key)
+            if not path.is_file() or not os.access(path, os.R_OK):
+                return None
+            with path.open("rb") as handle:
+                before = os.fstat(handle.fileno())
+                key = self._fingerprint_key(path, before)
+                cached = self._cached_fingerprint(key)
+                if cached is not None:
+                    if self._fingerprint_key(path, os.fstat(handle.fileno())) != key:
+                        return None
+                    return cached
+                digest = hashlib.sha256()
+                while chunk := handle.read(1024 * 1024):
+                    digest.update(chunk)
+                after = os.fstat(handle.fileno())
+            if self._fingerprint_key(path, after) != key:
+                return None
+            value = digest.hexdigest()
+            self._store_fingerprint(key, value)
+            return value
+        except OSError, DomainError:
+            return None
+
+    def _cached_fingerprint(self, key: FingerprintKey) -> str | None:
+        with self._fingerprint_lock:
+            value = self._fingerprints.get(key)
+            if value is not None:
+                self._fingerprints.move_to_end(key)
+            return value
+
+    def _store_fingerprint(self, key: FingerprintKey, value: str) -> None:
+        with self._fingerprint_lock:
+            self._fingerprints[key] = value
+            self._fingerprints.move_to_end(key)
+            while len(self._fingerprints) > self.fingerprint_cache_size:
+                self._fingerprints.popitem(last=False)
+
+    def _load_fingerprints(self) -> None:
+        if self.fingerprint_cache_path is None or self.fingerprint_cache_size == 0:
+            return
+        try:
+            with self.fingerprint_cache_path.open(encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except OSError, TypeError, ValueError, RecursionError:
+            return
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return
+        entries = payload.get("fingerprints")
+        if not isinstance(entries, list):
+            return
+        loaded: list[tuple[FingerprintKey, str]] = []
+        for entry in entries:
+            if not isinstance(entry, list) or len(entry) != 2:
+                continue
+            key = self._decode_fingerprint_key(entry[0])
+            digest = entry[1]
+            if key is None or not isinstance(digest, str) or not self._valid_digest(digest):
+                continue
+            loaded.append((key, digest))
+        with self._fingerprint_lock:
+            self._fingerprints.clear()
+            for key, digest in loaded[-self.fingerprint_cache_size :]:
+                self._fingerprints[key] = digest
+
+    def flush_fingerprints(self) -> None:
+        """Persist fingerprint cache entries atomically; failures are non-fatal."""
+        if self.fingerprint_cache_path is None or self.fingerprint_cache_size == 0:
+            return
+        with self._fingerprint_lock:
+            entries = [[list(key), digest] for key, digest in self._fingerprints.items()]
+        if not entries:
+            return
+        temporary: Path | None = None
+        try:
+            self.fingerprint_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                dir=self.fingerprint_cache_path.parent,
+                prefix=f".{self.fingerprint_cache_path.name}.",
+                delete=False,
+                encoding="utf-8",
+            ) as output:
+                temporary = Path(output.name)
+                json.dump(
+                    {"version": 1, "fingerprints": entries},
+                    output,
+                    separators=(",", ":"),
+                )
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, self.fingerprint_cache_path)
+        except OSError, TypeError, ValueError:
+            pass
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _decode_fingerprint_key(value: object) -> FingerprintKey | None:
+        if not isinstance(value, list) or len(value) != 6:
+            return None
+        path, *statistics = value
+        if not isinstance(path, str) or any(type(item) is not int for item in statistics):
+            return None
+        return cast(FingerprintKey, (path, *statistics))
+
+    @staticmethod
+    def _valid_digest(value: str) -> bool:
+        if len(value) != 64:
+            return False
+        try:
+            bytes.fromhex(value)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _fingerprint_key(path: Path, stat: os.stat_result) -> FingerprintKey:
+        return (
+            str(path),
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
 
     def list_files(
         self, alias: str, q: str | None, page: int, page_size: int, group_prefix: str | None = None

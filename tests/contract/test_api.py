@@ -1,15 +1,12 @@
 import json
-from pathlib import Path
 
 from batteryland.api.app import create_app
+from batteryland.api.openapi import main
 
 
-def test_generated_openapi_matches_reviewed_contract(settings):
-    expected = json.loads(
-        Path("specs/012-backend-service-protocol/contracts/core-openapi.json").read_text()
-    )
-    actual = create_app(settings).openapi()
-    assert actual == expected, "Export the reviewed runtime OpenAPI after reconciling DTO changes"
+def test_openapi_export_matches_app_contract(capsys, settings):
+    main()
+    assert json.loads(capsys.readouterr().out) == create_app(settings).openapi()
 
 
 def test_all_operations_declare_typed_success_and_uniform_errors(settings):
@@ -24,6 +21,7 @@ def test_all_operations_declare_typed_success_and_uniform_errors(settings):
     for path in (
         "/api/v1/training/validation",
         "/api/v1/validated-experiments",
+        "/api/v1/validated-experiments/{experiment_id}/status",
         "/api/v1/validated-experiments/{experiment_id}/members",
         "/api/v1/validated-experiments/{experiment_id}/stop",
         "/api/v1/splits/import/preview",

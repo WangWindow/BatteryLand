@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.datasets.service import ResourceService
+from batteryland.datasets.assets.service import ResourceService
 from batteryland.db.database import Database
 
 

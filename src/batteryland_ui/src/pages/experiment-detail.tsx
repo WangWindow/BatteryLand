@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { api, download } from "../api/client"
-import type { Artifact } from "../api/types"
+import type { Artifact, Experiment } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
 import { bytes, date, partitions } from "../lib/format"
 
-const terminal = new Set(["succeeded", "failed", "stopped", "needs_reconciliation"])
+const activeStates = new Set(["queued", "starting", "running", "stopping"])
+const terminal = new Set(["succeeded", "failed", "stopped", "cancelled", "needs_reconciliation"])
 const textExtensions = new Set([
   ".csv",
   ".ini",
@@ -74,13 +75,23 @@ export default function ExperimentDetailPage() {
   const experiment = useQuery({
     queryKey: ["experiment", id],
     queryFn: ({ signal }) => api.experiment(id, signal),
+  })
+  const status = useQuery({
+    queryKey: ["experiment-status", id],
+    queryFn: ({ signal }) => api.experimentStatus(id, signal),
+    enabled: activeStates.has(experiment.data?.state ?? ""),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 2000),
   })
-  const active = experiment.data && !terminal.has(experiment.data.state) && experiment.data.state !== "draft"
+  const row =
+    experiment.data && status.data && status.data.revision >= experiment.data.revision
+      ? { ...experiment.data, ...status.data }
+      : experiment.data
+  const state = row?.state ?? ""
+  const active = activeStates.has(state)
   const result = useQuery({
     queryKey: ["result", id],
     queryFn: ({ signal }) => api.results(id, signal),
-    enabled: Boolean(experiment.data && terminal.has(experiment.data.state)),
+    enabled: terminal.has(state),
     refetchInterval: false,
   })
   const artifacts = useQuery({
@@ -88,6 +99,11 @@ export default function ExperimentDetailPage() {
     queryFn: ({ signal }) => api.artifacts(id, signal),
     enabled: Boolean(experiment.data),
   })
+  useEffect(() => {
+    if (status.data && terminal.has(status.data.state)) {
+      void client.invalidateQueries({ queryKey: ["artifacts", id] })
+    }
+  }, [client, id, status.data])
   const artifactPreviewKind = previewArtifact ? previewKind(previewArtifact.name) : null
   const artifactPreviewText = useQuery({
     queryKey: ["artifact-preview", previewArtifact?.id],
@@ -97,7 +113,7 @@ export default function ExperimentDetailPage() {
   const logs = useQuery({
     queryKey: ["logs", id, stream, cursor],
     queryFn: ({ signal }) => api.logs(id, stream, cursor, signal),
-    enabled: Boolean(experiment.data && experiment.data.state !== "draft"),
+    enabled: Boolean(state && state !== "draft" && state !== "cancelled"),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 1500),
   })
   // Log data is scoped to the selected experiment and stream; reset it when either key changes.
@@ -116,19 +132,24 @@ export default function ExperimentDetailPage() {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [logText])
-  const submit = useMutation({
-    mutationFn: () => api.submit(id),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["experiment", id] })
-      client.invalidateQueries({ queryKey: ["experiments"] })
-    },
-  })
+  async function updateRun(response: Experiment) {
+    const statusKey = ["experiment-status", id]
+    await client.cancelQueries({ queryKey: statusKey })
+    client.setQueryData(statusKey, {
+      id: response.id,
+      state: response.state,
+      revision: response.revision,
+      resolved_device: response.resolved_device,
+      actual_device: response.actual_device,
+      actual_gpu_uuid: response.actual_gpu_uuid,
+    })
+    client.setQueryData(["experiment", id], response)
+    void client.invalidateQueries({ queryKey: ["experiments"] })
+  }
+  const submit = useMutation({ mutationFn: () => api.submit(id), onSuccess: updateRun })
   const stop = useMutation({
     mutationFn: () => api.stop(id),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["experiment", id] })
-      client.invalidateQueries({ queryKey: ["experiments"] })
-    },
+    onSuccess: updateRun,
   })
   const artifactDownload = useMutation({
     mutationFn: (artifactId: string) =>
@@ -144,7 +165,6 @@ export default function ExperimentDetailPage() {
         `${experiment.data?.name ?? "model"}-${precision}.zip`,
       ),
   })
-  const row = experiment.data
   return (
     <>
       <PageHeader
@@ -200,6 +220,7 @@ export default function ExperimentDetailPage() {
       <ErrorNotice
         error={
           experiment.error ??
+          status.error ??
           result.error ??
           artifacts.error ??
           logs.error ??

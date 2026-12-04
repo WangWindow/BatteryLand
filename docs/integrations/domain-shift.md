@@ -1,7 +1,7 @@
 # 电池域差异分析集成
 
 BatteryLand 已将原 Streamlit 页面改造为原生 React + FastAPI 功能。计算代码位于
-`src/batteryland/domain_shift/`，页面位于
+`src/batteryland/analysis/domain_shift/`，页面位于
 `src/batteryland_ui/src/pages/domain-shift.tsx`。
 
 ## 功能入口
@@ -54,8 +54,8 @@ ${BATTERYLAND_DATA_DIR}/domain-shift/features/
 - `POST /api/v1/domain-shift/analysis`：计算概览、PCA、整体差异和数据集两两差异。
 - `POST /api/v1/domain-shift/distribution`：计算单特征直方分布及描述统计。
 
-完整字段定义见 `/docs` 或
-`specs/012-backend-service-protocol/contracts/core-openapi.json`。
+完整字段定义见 `/docs` 或 `/openapi.json`。修改接口后，在前端目录运行
+`bun run generate:api` 更新 TypeScript 类型；可加 `--check` 检查是否需要更新。
 
 ## 更新依赖与启动
 

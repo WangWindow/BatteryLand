@@ -6,10 +6,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from batteryland.analysis.domain_shift import analysis, data
+from batteryland.analysis.domain_shift.routes import AnalysisRequest
+from batteryland.analysis.domain_shift.service import DomainShiftService
 from batteryland.common.errors import DomainError
-from batteryland.domain_shift import analysis, data
-from batteryland.domain_shift.routes import AnalysisRequest
-from batteryland.domain_shift.service import DomainShiftService
 
 
 def frame_for(vectors, datasets=None, cells=None):

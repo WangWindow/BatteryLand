@@ -1,15 +1,16 @@
 from dataclasses import replace
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from batteryland.api.app import create_app
+from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
-COMMIT = "6b4c76d6e639ddaf9db9c15bf04771179a68d988"
 CONFIG = """mate:\n  device: auto\ndatafactory:\n  type: BatteryLandBatteryLifeDatasetFactory\n  params:\n    dataset: demo\n"""
 
 
-def test_only_provider_validated_original_documents_are_saved(settings):
+def test_only_provider_validated_original_documents_are_saved(settings, monkeypatch):
     configured = replace(settings, validation_secret="shared-secret")
     registered = register_split(
         configured,
@@ -23,7 +24,7 @@ def test_only_provider_validated_original_documents_are_saved(settings):
 
     with TestClient(create_app(configured, start_monitor=False)) as client:
         service = client.app.state.container.training_runs
-        service.gateway.identity = lambda: COMMIT
+        service.gateway.identity = lambda: PROVIDER_COMMIT
         service.gateway.validate_structure = lambda value: {
             "valid": True,
             "errors": [],
@@ -69,16 +70,35 @@ def test_only_provider_validated_original_documents_are_saved(settings):
         assert members.json()["data"]["items"] == [
             {"partition": "test", "ordinal": 0, "file_name": "c.pkl"}
         ]
-        assert stored.json()["data"]["receipt"]["config_sha256"] == validated["receipt"][
-            "config_sha256"
-        ]
+        assert (
+            stored.json()["data"]["receipt"]["config_sha256"]
+            == validated["receipt"]["config_sha256"]
+        )
 
         container = client.app.state.container
+        statements: list[str] = []
+
+        def record_sql(conn, cursor, sql, parameters, context, executemany):
+            statements.append(sql)
+
+        event.listen(container.database.engine, "after_cursor_execute", record_sql)
+        try:
+            status = client.get(f"/api/v1/validated-experiments/{identity}/status")
+        finally:
+            event.remove(container.database.engine, "after_cursor_execute", record_sql)
+        assert status.status_code == 200, status.text
+        assert status.json()["data"] == {
+            "id": identity,
+            "state": "draft",
+            "revision": stored.json()["data"]["revision"],
+            "resolved_device": None,
+            "actual_device": None,
+            "actual_gpu_uuid": None,
+        }
+        assert len(statements) == 1 and "validated_inputs" not in statements[0]
         root = configured.source_roots["demo"]
         (root / "d.pkl").write_bytes(b"d.pkl")
-        container.resources.import_batteries(
-            registered["source"]["id"], [{"file_name": "d.pkl"}]
-        )
+        container.resources.import_batteries(registered["source"]["id"], [{"file_name": "d.pkl"}])
         d_battery = container.resources.list_batteries(
             {"source_id": registered["source"]["id"], "q": "d.pkl"}, 1, 10
         )["items"][0]
@@ -144,6 +164,11 @@ def test_only_provider_validated_original_documents_are_saved(settings):
         ).json()["data"]["items"][0]
         assert original_member["file_name"] == "c.pkl"
         assert current_member["file_name"] == "d.pkl"
+        with monkeypatch.context() as patch:
+            patch.setattr("batteryland.experiments.validated.PROVIDER_COMMIT", "new-provider")
+            stale = client.post(f"/api/v1/validated-experiments/{identity}/submit")
+            assert stale.status_code == 409
+            assert stale.json()["data"]["error"] == "integration_precondition_failed"
         assert client.post(f"/api/v1/validated-experiments/{identity}/submit").status_code == 202
         assert (
             client.put(

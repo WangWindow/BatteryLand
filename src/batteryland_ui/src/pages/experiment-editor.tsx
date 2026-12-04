@@ -1,16 +1,36 @@
-import { CheckIcon, FileIcon, UploadIcon } from "@primer/octicons-react"
+import { AlertIcon, CheckIcon, FileIcon, UploadIcon } from "@primer/octicons-react"
 import { Button, FormControl, Select, TextInput } from "@primer/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
-import { parse, stringify } from "yaml"
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
-import type { Experiment, Schema, Validation } from "../api/types"
+import type { Experiment, Schema, Split, Validation } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, PageHeader } from "../components/common"
 import { ConfigEditor } from "../components/config-editor"
-import { date, partitions } from "../lib/format"
+import { parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
 import { initialConfig } from "../lib/initial-config"
+import { currentValidation, type ValidationState, validationFingerprint } from "../lib/validation"
+
+type ImportPreview = {
+  name: string
+  text: string
+}
+
+type ValidationRequest = {
+  configText: string
+  splitId: string
+  version: number
+  fingerprint: string
+}
+
+const limitationLabels: Record<string, string> = {
+  checkpoint_task_not_supported: "微调/评估任务当前只支持保存草稿，提交运行会被后端拒绝。",
+  custom_split_requires_batterylife_adapter: "当前数据集需要 BatteryLife 自定义数据工厂。",
+  empty_training_partition: "训练、验证或测试分组不能为空。",
+  source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
+  ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",
+}
 
 export default function ExperimentEditorPage() {
   const [params] = useSearchParams()
@@ -18,7 +38,8 @@ export default function ExperimentEditorPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const client = useQueryClient()
-  const routeState = location.state as { splitId?: string; splitVersion?: number } | null
+  const routeState = location.state as { splitId?: string } | null
+
   const componentsQuery = useQuery({
     queryKey: ["components"],
     queryFn: ({ signal }) => api.components(signal),
@@ -28,79 +49,88 @@ export default function ExperimentEditorPage() {
     queryKey: ["splits", "select"],
     queryFn: ({ signal }) => api.splits({ page_size: 100 }, signal),
   })
+  // Device metadata is loaded once. It is not polled and never blocks the editor.
   const resourcesQuery = useQuery({
     queryKey: ["resources"],
     queryFn: ({ signal }) => api.resources(signal),
-    refetchInterval: 15000,
+    staleTime: 300_000,
   })
   const existingQuery = useQuery({
     queryKey: ["experiment", editId],
     queryFn: ({ signal }) => api.experiment(editId as string, signal),
     enabled: Boolean(editId),
   })
+
   const [name, setName] = useState("")
   const [splitId, setSplitId] = useState(routeState?.splitId ?? params.get("split") ?? "")
   const [configText, setConfigText] = useState("")
   const [showYaml, setShowYaml] = useState(false)
-  const [validation, setValidation] = useState<Validation | null>(null)
+  const [validationState, setValidationState] = useState<ValidationState | null>(null)
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importError, setImportError] = useState<unknown>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const didInitialize = useRef(false)
+  const initialized = useRef<string | null>(null)
+
   const components = componentsQuery.data ?? []
   const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
-  const yamlError = useMemo(() => {
-    if (!configText.trim()) return null
-    try {
-      const parsed = parse(configText)
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return new Error("YAML 根节点需要是配置对象。")
-      }
-      return null
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
-    }
-  }, [configText])
-  const splitDetail = useQuery({
+  const listSplit = splitsQuery.data?.items.find((item) => item.id === splitId)
+  const splitFallback = useQuery({
     queryKey: ["split", splitId],
     queryFn: ({ signal }) => api.split(splitId, signal),
-    enabled: Boolean(splitId),
+    enabled: Boolean(splitId) && !listSplit && !splitsQuery.isPending,
   })
+  const selectedSplit: Split | undefined =
+    listSplit ?? (splitFallback.data?.id === splitId ? splitFallback.data : undefined)
+  const parsedConfig = useMemo(() => parseYamlDocument(configText), [configText])
+  const yamlError = configText.trim() ? parsedConfig.error : null
+  const splitOptions = useMemo(() => {
+    const options = [...runnableSplits]
+    if (selectedSplit && !options.some((item) => item.id === selectedSplit.id)) options.push(selectedSplit)
+    return options
+  }, [runnableSplits, selectedSplit])
   const devices = useMemo(
-    () => [
-      "cpu",
-      ...(resourcesQuery.data ?? []).flatMap(
+    () =>
+      (resourcesQuery.data ?? []).flatMap(
         (node) => node.resources.gpus?.map((gpu) => `cuda:${gpu.cuda_index}`) ?? [],
       ),
-    ],
     [resourcesQuery.data],
   )
 
   useEffect(() => {
-    if (editId && existingQuery.data && !didInitialize.current) {
-      const existing = existingQuery.data
-      setName(existing.name)
-      setSplitId(existing.split_id ?? "")
-      setConfigText(existing.config_text)
-      didInitialize.current = true
+    const key = editId ? `edit:${editId}` : "new"
+    if (initialized.current === key) return
+    if (editId) {
+      if (!existingQuery.data) return
+      setName(existingQuery.data.name)
+      setSplitId(existingQuery.data.split_id ?? "")
+      setConfigText(existingQuery.data.config_text)
+      initialized.current = key
       return
     }
-    if (!editId && !didInitialize.current && componentsQuery.isSuccess && splitDetail.data) {
-      setName(`${splitDetail.data.name} 实验`)
-      setConfigText(initialConfig(components, splitDetail.data.name))
-      didInitialize.current = true
-    }
-  }, [editId, existingQuery.data, componentsQuery.isSuccess, splitDetail.data, components])
+    if (!selectedSplit) return
+    setName((current) => current || `${selectedSplit.name} 实验`)
+    setConfigText((current) => current || initialConfig(components, selectedSplit.name))
+    initialized.current = key
+  }, [components, editId, existingQuery.data, selectedSplit])
+
+  const fingerprint = validationFingerprint(configText, splitId, selectedSplit?.version ?? 0)
+  const fingerprintRef = useRef(fingerprint)
+  fingerprintRef.current = fingerprint
+  const validation = currentValidation(validationState, fingerprint)
 
   const validate = useMutation({
-    mutationFn: () => {
-      if (!splitId || !splitDetail.data) throw new Error("请先选择一个已保存的数据集")
-      return api.validate(configText, splitId, splitDetail.data.version)
+    mutationFn: (request: ValidationRequest) =>
+      api.validate(request.configText, request.splitId, request.version),
+    onSuccess: (result: Validation, request: ValidationRequest) => {
+      if (request.fingerprint !== fingerprintRef.current) return
+      setValidationState({ validation: result, fingerprint: request.fingerprint })
     },
-    onSuccess: setValidation,
   })
   const save = useMutation({
     mutationFn: async () => {
-      if (!validation || !splitId || !name.trim()) throw new Error("先完成校验并填写实验名称")
+      if (!validation || !splitId || !name.trim()) {
+        throw new Error("请先完成校验并填写实验名称")
+      }
       const body: Schema["ValidatedExperimentWrite"] = {
         name: name.trim(),
         config_text: configText,
@@ -109,8 +139,12 @@ export default function ExperimentEditorPage() {
         split_version: validation.split_version,
         receipt: validation.receipt,
       }
-      if (editId && existingQuery.data)
-        return api.updateExperiment(editId, { ...body, expected_revision: existingQuery.data.revision })
+      if (editId && existingQuery.data) {
+        return api.updateExperiment(editId, {
+          ...body,
+          expected_revision: existingQuery.data.revision,
+        })
+      }
       return api.saveExperiment(body)
     },
     onSuccess: (experiment: Experiment) => {
@@ -121,76 +155,69 @@ export default function ExperimentEditorPage() {
 
   function updateConfig(text: string) {
     setConfigText(text)
-    setValidation(null)
+    setValidationState(null)
   }
+
   function changeSplit(id: string) {
     setSplitId(id)
-    setValidation(null)
-    const selected = splitsQuery.data?.items.find((item) => item.id === id)
-    const splitToUse = selected ?? (splitDetail.data?.id === id ? splitDetail.data : undefined)
-    if (splitToUse && configText) {
-      try {
-        const config = parse(configText) as Record<string, unknown>
-        const factory = config.datafactory as Record<string, unknown> | undefined
-        if (factory) {
-          const custom = components.find(
-            (item) =>
-              item.scope === "datafactory" &&
-              item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
-          )
-          if (custom) factory.type = custom.type
-          factory.params = {
-            ...((factory.params as Record<string, unknown>) ?? {}),
-            dataset: splitToUse.name,
-          }
-          updateConfig(stringify(config, { lineWidth: 100 }))
-        }
-      } catch {
-        /* Let the YAML editor surface invalid text for correction. */
-      }
-    }
+    setValidationState(null)
+    const splitToUse =
+      splitsQuery.data?.items.find((item) => item.id === id) ??
+      (splitFallback.data?.id === id ? splitFallback.data : undefined)
+    if (!splitToUse || !configText) return
+    const parsed = parseYamlDocument(configText)
+    if (parsed.error) return
+    const custom = components.find(
+      (item) =>
+        item.scope === "datafactory" && item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
+    )
+    const document = parsed.document.clone()
+    setDatasetInDocument(document, splitToUse.name, custom?.type)
+    updateConfig(serializeYaml(document))
   }
-  async function importFile(file: File) {
+
+  async function chooseImport(file: File) {
     setImportError(null)
     try {
       const text = await file.text()
-      parse(text)
-      updateConfig(stringify(parse(text), { lineWidth: 100 }))
-      setShowYaml(false)
+      const parsed = parseYamlDocument(text)
+      if (parsed.error) throw parsed.error
+      setImportPreview({ name: file.name, text })
     } catch (error) {
       setImportError(error instanceof Error ? error : new Error(String(error)))
     }
   }
 
-  const blocked =
-    validate.isPending ||
-    save.isPending ||
-    componentsQuery.isPending ||
-    splitsQuery.isPending ||
-    splitDetail.isPending
+  function applyImport() {
+    if (!importPreview) return
+    updateConfig(importPreview.text)
+    setShowYaml(false)
+    setImportPreview(null)
+  }
+
+  const validationTitle = !validation
+    ? ""
+    : validation.execution_supported
+      ? "配置已通过校验"
+      : "配置格式有效，但当前无法运行"
+  const validationLimited = Boolean(validation && !validation.execution_supported)
+  const validationHint = validation
+    ? "已校验，可保存草稿"
+    : validationState
+      ? "配置已变更，请重新校验"
+      : "保存前需要校验"
+
   return (
     <>
       <PageHeader
         title={editId ? "编辑实验配置" : "新建实验"}
-        description="配置会先交由 DeepPlatform 校验，再保存为一次独立实验。"
+        description="配置经 DeepPlatform 校验后保存为草稿。"
         actions={<Button onClick={() => navigate(-1)}>返回</Button>}
       />
-      <ErrorNotice
-        error={
-          componentsQuery.error ??
-          splitsQuery.error ??
-          resourcesQuery.error ??
-          existingQuery.error ??
-          splitDetail.error ??
-          importError ??
-          validate.error ??
-          save.error
-        }
-      />
-      {(componentsQuery.isPending || splitsQuery.isPending || (editId && existingQuery.isPending)) && (
+      <ErrorNotice error={existingQuery.error} />
+      {editId && existingQuery.isPending ? (
         <Loading />
-      )}
-      {!componentsQuery.isPending && !splitsQuery.isPending && (!editId || !existingQuery.isPending) && (
+      ) : (
         <div className="experiment-editor">
           <section className="editor-toolbar">
             <FormControl required>
@@ -205,53 +232,59 @@ export default function ExperimentEditorPage() {
             </FormControl>
             <FormControl required>
               <FormControl.Label>数据集</FormControl.Label>
-              <Select value={splitId} onChange={(event) => changeSplit(event.target.value)}>
+              <Select
+                disabled={splitsQuery.isPending}
+                value={splitId}
+                onChange={(event) => changeSplit(event.target.value)}
+              >
                 <Select.Option value="">选择已保存的数据集</Select.Option>
-                {runnableSplits.map((item) => (
+                {splitOptions.map((item) => (
                   <Select.Option key={item.id} value={item.id}>
                     {item.name} · v{item.version} ·{" "}
-                    {Object.values(item.counts)
+                    {Object.values(item.counts ?? {})
                       .reduce((sum, value) => sum + value, 0)
                       .toLocaleString()}{" "}
                     个电池
+                    {!item.execution_ready ? " · 未就绪" : ""}
                   </Select.Option>
                 ))}
               </Select>
             </FormControl>
-            {splitDetail.data && (
-              <div className="split-summary">
-                <strong>
-                  {splitDetail.data.name} · v{splitDetail.data.version}
-                </strong>
-                <span>
-                  {partitions
-                    .map(
-                      (part) =>
-                        `${part === "train" ? "训练" : part === "val" ? "验证" : "测试"} ${splitDetail.data?.counts[part] ?? 0}`,
-                    )
-                    .join("　/　")}
-                </span>
-                <span>创建于 {date(splitDetail.data.created_at)}</span>
-              </div>
-            )}
-            {splitDetail.data && !splitDetail.data.execution_ready && (
+            {splitsQuery.error && (
               <div className="notice error" role="status">
-                该数据集尚未完全匹配或包含空分组，不能用于新实验。请先修正数据集划分。
+                数据集列表加载失败。
+                <Button size="small" onClick={() => splitsQuery.refetch()}>
+                  重试
+                </Button>
               </div>
             )}
-            {!runnableSplits.length && (
+            {splitFallback.error && (
+              <div className="notice error" role="status">
+                当前数据集读取失败。
+                <Button size="small" onClick={() => splitFallback.refetch()}>
+                  重试
+                </Button>
+              </div>
+            )}
+            {selectedSplit && !selectedSplit.execution_ready && (
+              <div className="notice error" role="status">
+                该数据集尚未就绪，不能用于新实验。请先修正数据集划分。
+              </div>
+            )}
+            {!runnableSplits.length && splitsQuery.isSuccess && (
               <div className="notice">
-                需要先保存一个数据集。
-                <Button as="a" href="/data?view=datasets&create=1" size="small">
+                需要先保存一个可运行的数据集。
+                <Button as={Link} to="/data?view=datasets&create=1" size="small">
                   前往创建
                 </Button>
               </div>
             )}
           </section>
+
           <div className="editor-section-heading">
             <div>
               <h2>训练配置</h2>
-              <p className="subtle">在属性面板编辑组件和参数；导入 YAML 后也可以继续可视化修改。</p>
+              <p className="subtle">配置按当前 YAML 结构展示；未展示字段会原样保留。</p>
             </div>
             <div className="actions">
               <input
@@ -262,7 +295,7 @@ export default function ExperimentEditorPage() {
                 aria-label="导入 YAML 配置"
                 onChange={(event) => {
                   const file = event.target.files?.[0]
-                  if (file) void importFile(file)
+                  if (file) void chooseImport(file)
                   event.target.value = ""
                 }}
               />
@@ -279,6 +312,28 @@ export default function ExperimentEditorPage() {
               </Button>
             </div>
           </div>
+
+          {componentsQuery.error && (
+            <div className="notice" role="status">
+              组件目录暂不可用；当前配置仍可查看和编辑。
+              <Button size="small" onClick={() => componentsQuery.refetch()}>
+                重试
+              </Button>
+            </div>
+          )}
+          {importPreview && (
+            <div className="notice" role="status">
+              导入 {importPreview.name}？将保留 YAML 原文。
+              <Button size="small" onClick={applyImport}>
+                应用
+              </Button>
+              <Button size="small" onClick={() => setImportPreview(null)}>
+                取消
+              </Button>
+            </div>
+          )}
+          <ErrorNotice error={importError} />
+
           {showYaml || yamlError ? (
             <CodeEditor
               ariaLabel="YAML 配置编辑器"
@@ -293,54 +348,40 @@ export default function ExperimentEditorPage() {
               text={configText}
               components={components}
               devices={devices}
+              devicesLoading={resourcesQuery.isPending}
+              devicesError={resourcesQuery.error}
+              onRefreshDevices={() => resourcesQuery.refetch()}
               onChange={updateConfig}
             />
           ) : (
             <div className="empty">
-              <p>选择数据集后加载属性编辑器。</p>
+              <p>选择数据集或导入 YAML 后开始配置。</p>
             </div>
           )}
           {yamlError && <ErrorNotice error={yamlError} />}
           {validation && (
-            <div
-              className={`validation-result ${validation.execution_supported ? "is-valid" : "is-limited"}`}
-            >
+            <div className={`validation-result ${validationLimited ? "is-limited" : "is-valid"}`}>
               <div className="validation-title">
-                <CheckIcon />
-                <strong>
-                  {validation.execution_supported ? "配置已通过校验" : "配置格式有效，但当前无法运行"}
-                </strong>
+                {validationLimited ? <AlertIcon /> : <CheckIcon />}
+                <strong>{validationTitle}</strong>
               </div>
-              <div className="validation-facts">
-                <span>DeepPlatform 组件和数据集校验通过</span>
-                {validation.limitations.length > 0 && (
+              {validation.limitations.length > 0 ? (
+                <div className="validation-facts">
                   <ul>
                     {validation.limitations.map((item) => (
-                      <li key={item}>{item.replaceAll("_", " ")}</li>
+                      <li key={item}>{limitationLabels[item] ?? item.replaceAll("_", " ")}</li>
                     ))}
                   </ul>
-                )}
-              </div>
-              <details>
-                <summary>查看校验后的数据集 JSON</summary>
-                <CodeEditor
-                  ariaLabel="校验后的数据集 JSON 只读预览"
-                  height="360px"
-                  language="json"
-                  readOnly
-                  value={validation.split_text}
-                />
-              </details>
+                </div>
+              ) : (
+                validationLimited && (
+                  <p className="validation-facts">当前任务或数据集尚不可运行，可保存为草稿。</p>
+                )
+              )}
             </div>
           )}
           <footer className="bottom-actions">
-            <div className="subtle">
-              {validation
-                ? validation.execution_supported
-                  ? "已通过校验，可保存并提交运行"
-                  : "配置有效，可保存；当前数据或组件尚不支持训练"
-                : "保存前需要通过后端校验"}
-            </div>
+            <div className="subtle">{validationHint}</div>
             <div className="actions">
               <Button
                 loading={validate.isPending}
@@ -349,23 +390,33 @@ export default function ExperimentEditorPage() {
                   !splitId ||
                   !configText ||
                   Boolean(yamlError) ||
-                  blocked ||
-                  splitDetail.data?.execution_ready === false
+                  !selectedSplit ||
+                  selectedSplit.execution_ready === false ||
+                  validate.isPending ||
+                  save.isPending
                 }
-                onClick={() => validate.mutate()}
+                onClick={() =>
+                  validate.mutate({
+                    configText,
+                    splitId,
+                    version: selectedSplit?.version ?? 0,
+                    fingerprint,
+                  })
+                }
               >
                 校验配置
               </Button>
               <Button
                 variant="primary"
                 loading={save.isPending}
-                disabled={!validation?.valid || !name.trim()}
+                disabled={!validation?.valid || !name.trim() || save.isPending}
                 onClick={() => save.mutate()}
               >
                 {editId ? "保存修改" : "保存实验"}
               </Button>
             </div>
           </footer>
+          <ErrorNotice error={validate.error ?? save.error} />
         </div>
       )}
     </>

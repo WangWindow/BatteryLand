@@ -8,11 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
-from batteryland.results.storage import LocalResultFiles
-from batteryland.scheduler.service import LocalScheduler
+from batteryland.experiments.results.storage import LocalResultFiles
+from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
-COMMIT = "6b4c76d6e639ddaf9db9c15bf04771179a68d988"
 CONFIG = """mate:
   seed: 7
   device: auto
@@ -107,9 +107,7 @@ class TrainingStub:
                 {
                     "epoch": epoch,
                     "test": {"ABC": 0.5},
-                    "test_predictions": [
-                        {"file_name": "c.pkl", "prediction": 9, "target": 10}
-                    ],
+                    "test_predictions": [{"file_name": "c.pkl", "prediction": 9, "target": 10}],
                 }
             ),
             encoding="utf-8",
@@ -139,7 +137,7 @@ def test_one_backend_port_validates_and_runs_once_with_local_coordinator(setting
     )
     with TestClient(create_app(configured)) as client:
         container = client.app.state.container
-        container.training_runs.gateway.identity = lambda: COMMIT
+        container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
         container.training_runs.gateway.validate_structure = lambda config: {
             "valid": True,
             "components": [],
@@ -239,7 +237,7 @@ def test_local_stop_never_restarts_an_experiment(settings):
     )
     with TestClient(create_app(configured)) as client:
         container = client.app.state.container
-        container.training_runs.gateway.identity = lambda: COMMIT
+        container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
         container.training_runs.gateway.validate_structure = lambda config: {
             "valid": True,
             "components": [],

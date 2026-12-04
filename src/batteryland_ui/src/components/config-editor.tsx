@@ -1,474 +1,673 @@
-import { PlusIcon, TrashIcon } from "@primer/octicons-react"
-import { Button, Checkbox, FormControl, Select, TextInput } from "@primer/react"
+import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react"
+import { Button, FormControl, Select } from "@primer/react"
 import { useQuery } from "@tanstack/react-query"
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { parse, stringify } from "yaml"
+import { useEffect, useMemo, useState } from "react"
 import { api } from "../api/client"
 import type { Component } from "../api/types"
-import { categories } from "../lib/format"
-import { CodeEditor } from "./code-editor"
+import {
+  addComponent,
+  type ComponentEntry,
+  type ConfigComponent,
+  type ConfigDocument,
+  changeComponentType,
+  collectComponentNames,
+  collectReferences,
+  type Data,
+  duplicateComponentNames,
+  effectiveComponentName,
+  isRecord,
+  listComponentEntries,
+  parseYamlDocument,
+  removeComponent,
+  renameReferences,
+  scopeNames,
+  scopeShape,
+  serializeYaml,
+  setComponentField,
+  setComponentParam,
+  uniqueComponentName,
+  unresolvedReferences,
+} from "../lib/config-document"
+import { configTitles as titles } from "../lib/config-metadata"
+import { taskCapability } from "../lib/task-support"
+import { FieldEditor, MatePanel, NameInput, TaskPanel } from "./config-sections"
 
-type Data = Record<string, unknown>
-type ConfigComponent = { type?: string; name?: string; params?: Data; [key: string]: unknown }
-const sections = [
-  "mate",
+const scopeOrder = [
   "task",
-  "runtime",
-  "datafactory",
   "model",
+  "datafactory",
   "optimizers",
   "schedulers",
   "loss",
   "metric",
+  "hook",
+  "runtime",
   "validate",
   "others",
 ]
-const repeated = new Set(["metric", "others"])
-const titleFor: Record<string, string> = {
-  mate: "运行设置",
-  task: "训练任务",
-  runtime: "运行环境",
-  datafactory: "数据处理",
-  model: "模型",
-  optimizers: "优化器",
-  schedulers: "学习率调度",
-  loss: "损失函数",
-  metric: "评估指标",
-  validate: "验证器",
-  others: "其他组件",
-}
 
-function record(value: unknown): Data {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Data) : {}
-}
-function safeParse(text: string): Data {
-  try {
-    return record(parse(text))
-  } catch {
-    return {}
-  }
-}
-function render(value: Data): string {
-  return stringify(value, { lineWidth: 100 })
-}
-function componentScopes(scope: string, components: Component[]) {
-  return components
-    .filter((component) => component.scope === scope)
-    .sort((a, b) => a.type.localeCompare(b.type))
-}
-function parameterDefaults(component: Component | undefined): Data {
-  return defaultsFromSchema(component?.schema)
-}
-function defaultsFromSchema(value: unknown): Data {
-  const schema = record(value)
-  const parameters = Array.isArray(schema.params) ? schema.params : []
-  return Object.fromEntries(
-    parameters.flatMap((raw) => {
-      const parameter = record(raw)
-      return parameter.name &&
-        parameter.configurable !== false &&
-        parameter.has_default &&
-        parameter.default_serializable !== false &&
-        Object.hasOwn(parameter, "default")
-        ? [[String(parameter.name), parameter.default]]
-        : []
-    }),
-  )
-}
-function defaultComponent(scope: string, components: Component[]): ConfigComponent {
-  const values = componentScopes(scope, components)
-  const desired =
-    scope === "datafactory"
-      ? values.find((item) => item.type.toLowerCase() === "batterylandbatterylifedatasetfactory")
-      : undefined
-  const selected = desired ?? values[0]
-  return {
-    type: selected?.type ?? "",
-    name: scope === "model" ? "model" : undefined,
-    params: parameterDefaults(selected),
-  }
-}
-function inputType(annotation: unknown, value: unknown): "number" | "boolean" | "json" | "text" {
-  const hint = typeof annotation === "string" ? annotation.toLowerCase() : ""
-  if (typeof value === "boolean" || hint.includes("bool")) return "boolean"
-  if (typeof value === "number" || hint.includes("int") || hint.includes("float")) return "number"
-  if (
-    Array.isArray(value) ||
-    (value !== null && typeof value === "object") ||
-    hint.includes("dict") ||
-    hint.includes("list")
-  )
-    return "json"
-  return "text"
-}
-
-function FieldEditor({
-  label,
-  value,
-  annotation,
-  onChange,
-}: {
-  label: string
-  value: unknown
+type ParameterSchema = {
+  name?: unknown
   annotation?: unknown
-  onChange: (value: unknown) => void
-}) {
-  const type = inputType(annotation, value)
-  return (
-    <div className="property-field">
-      <div className="property-label">{label}</div>
-      {type === "boolean" ? (
-        <Checkbox
-          aria-label={label}
-          checked={Boolean(value)}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-      ) : type === "number" ? (
-        <TextInput
-          aria-label={label}
-          type="number"
-          value={value == null ? "" : String(value)}
-          onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
-        />
-      ) : type === "json" ? (
-        <JsonFieldEditor label={label} value={value} onChange={onChange} />
-      ) : (
-        <TextInput
-          aria-label={label}
-          value={value == null ? "" : String(value)}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </div>
-  )
+  required?: unknown
+  has_default?: unknown
+  default?: unknown
+  configurable?: unknown
 }
 
-function JsonFieldEditor({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: unknown
-  onChange: (value: unknown) => void
-}) {
-  const [draft, setDraft] = useState(() => JSON.stringify(value ?? {}, null, 2))
-  useEffect(() => setDraft(JSON.stringify(value ?? {}, null, 2)), [value])
-  return (
-    <CodeEditor
-      ariaLabel={label}
-      height="180px"
-      language="json"
-      onChange={(text) => {
-        setDraft(text)
-        try {
-          onChange(JSON.parse(text))
-        } catch {
-          // Keep an incomplete JSON draft visible while the user edits it.
-        }
-      }}
-      value={draft}
-    />
-  )
+type ConfigEditorProps = {
+  text: string
+  components: Component[]
+  devices: string[]
+  devicesLoading?: boolean
+  devicesError?: unknown
+  onRefreshDevices?: () => void
+  onChange: (text: string) => void
 }
 
 export function ConfigEditor({
   text,
   components,
   devices,
+  devicesLoading = false,
+  devicesError,
+  onRefreshDevices,
   onChange,
-}: {
-  text: string
-  components: Component[]
-  devices: string[]
-  onChange: (text: string) => void
-}) {
-  const config = useMemo(() => safeParse(text), [text])
+}: ConfigEditorProps) {
+  const parsed = useMemo(() => parseYamlDocument(text), [text])
+  const config = parsed.value
+  const componentScopes = useMemo(() => orderScopes(scopeNames(config)), [config])
+
   const [focus, setFocus] = useState("mate")
-  const selected = focus.match(/^(metric|others):(\d+)$/)
-  const isSelected = selected !== null
-  const scope = selected?.[1] ?? focus
-  const index = selected ? Number(selected[2]) : -1
-  const rootValue = config[scope]
-  const groupValue = selected ? (Array.isArray(rootValue) ? record(rootValue[index]) : {}) : record(rootValue)
-  const currentType = String(groupValue.type ?? "")
-  const choices = componentScopes(scope, components)
-  const selectedEntry = choices.find((item) => item.type === currentType)
-  const embeddedSchema = record(selectedEntry?.schema)
-  const hasEmbeddedSchema = Array.isArray(embeddedSchema.params)
-  const schemaQuery = useQuery({
-    queryKey: ["component-schema", scope, currentType],
-    queryFn: ({ signal }) => api.componentSchema(scope, currentType, signal),
-    enabled: Boolean(currentType) && !hasEmbeddedSchema,
-    staleTime: 300_000,
-  })
-  const selectedSchema = schemaQuery.data ?? (hasEmbeddedSchema ? embeddedSchema : undefined)
-  const paramSchema = Array.isArray(selectedSchema?.params) ? (selectedSchema.params as Data[]) : []
-  const patch = useCallback(
-    (next: Data) => {
-      onChange(render(next))
-    },
-    [onChange],
-  )
-  const setSection = useCallback(
-    (section: string, value: unknown) => {
-      patch({ ...config, [section]: value })
-    },
-    [config, patch],
-  )
-  const setGroup = useCallback(
-    (nextGroup: ConfigComponent) => {
-      if (isSelected) {
-        const list = Array.isArray(rootValue) ? [...rootValue] : []
-        list[index] = nextGroup
-        setSection(scope, list)
-      } else setSection(scope, nextGroup)
-    },
-    [index, isSelected, rootValue, scope, setSection],
-  )
-  function addGroup(section: string) {
-    const current = Array.isArray(config[section]) ? [...(config[section] as unknown[])] : []
-    current.push(defaultComponent(section, components))
-    patch({ ...config, [section]: current })
-    setFocus(`${section}:${current.length - 1}`)
-  }
-  function removeGroup(section: string, at: number) {
-    const current = Array.isArray(config[section]) ? [...(config[section] as unknown[])] : []
-    current.splice(at, 1)
-    patch({ ...config, [section]: current })
-    setFocus(section)
-  }
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [newTypes, setNewTypes] = useState<Record<string, string>>({})
+  const [newScope, setNewScope] = useState("")
+
+  const allNames = useMemo(() => collectComponentNames(config), [config])
+  const duplicateNames = useMemo(() => duplicateComponentNames(config), [config])
+  const references = useMemo(() => collectReferences(config), [config])
+  const unresolved = useMemo(() => unresolvedReferences(config), [config])
+
+  const availableScopes = useMemo(() => {
+    const existing = new Set(componentScopes)
+    return orderScopes(
+      [...new Set(components.map((item) => item.scope))].filter(
+        (scope) => scope !== "mate" && scope !== "task" && !existing.has(scope),
+      ),
+    )
+  }, [componentScopes, components])
+  const scopeToAdd = newScope && availableScopes.includes(newScope) ? newScope : (availableScopes[0] ?? "")
 
   useEffect(() => {
-    if (!selectedSchema || !currentType) return
-    const params = record(groupValue.params)
-    const defaults = defaultsFromSchema(selectedSchema)
-    const missing = Object.fromEntries(
-      Object.entries(defaults).filter(([name]) => !Object.hasOwn(params, name)),
+    if (focus !== "mate" && focus !== "task" && !componentScopes.includes(focus)) setFocus("mate")
+  }, [componentScopes, focus])
+
+  if (parsed.error) {
+    return <p className="error-notice">{parsed.error.message}</p>
+  }
+
+  function apply(mutator: (document: ConfigDocument) => void) {
+    const current = parseYamlDocument(text)
+    if (current.error) return
+    const document = current.document.clone()
+    mutator(document)
+    onChange(serializeYaml(document))
+  }
+
+  function selectScope(scope: string) {
+    setFocus(scope)
+    setExpanded(null)
+  }
+
+  function updateMate(key: string, value: unknown) {
+    apply((document) => {
+      if (value === undefined) document.deleteIn(["mate", key])
+      else document.setIn(["mate", key], value)
+    })
+  }
+
+  function updateMateExtras(extra: Data) {
+    apply((document) => {
+      const mate = isRecord(config.mate) ? config.mate : {}
+      document.setIn(["mate"], { ...mate, ...extra })
+    })
+  }
+
+  function updateTaskType(type: string) {
+    apply((document) => {
+      if (!isRecord(config.task)) document.setIn(["task"], { type })
+      else document.setIn(["task", "type"], type)
+    })
+  }
+
+  function addEntry(scope: string) {
+    const choices = componentChoices(components, scope)
+    const type = newTypes[scope] ?? choices[0]?.type
+    if (!type) return
+    const component: ConfigComponent = {
+      type,
+      name: uniqueComponentName(config, type),
+      params: {},
+    }
+    const currentShape = scopeShape(config, scope)
+    const currentEntries = listComponentEntries(config, scope)
+    apply((document) => addComponent(document, scope, component))
+    setExpanded(currentShape === "missing" ? null : `${scope}:${currentEntries.length}`)
+  }
+
+  function addScope() {
+    if (!scopeToAdd) return
+    const type = componentChoices(components, scopeToAdd)[0]?.type
+    if (!type) return
+    apply((document) => document.setIn([scopeToAdd], { type, params: {} }))
+    setFocus(scopeToAdd)
+    setExpanded(null)
+  }
+
+  function duplicateEntry(scope: string, entry: ComponentEntry) {
+    const name = uniqueComponentName(config, `${entry.name}_copy`)
+    apply((document) =>
+      addComponent(document, scope, {
+        ...entry.component,
+        name,
+        params: isRecord(entry.component.params) ? { ...entry.component.params } : {},
+      }),
     )
-    if (Object.keys(missing).length) setGroup({ ...groupValue, params: { ...missing, ...params } })
-  }, [currentType, groupValue, selectedSchema, setGroup])
+    const entries = listComponentEntries(config, scope)
+    setExpanded(`${scope}:${entries.length}`)
+  }
+
+  function removeEntry(scope: string, index: number | null) {
+    apply((document) => removeComponent(document, scope, index))
+    setExpanded(null)
+  }
+
+  function rename(scope: string, index: number | null, previous: string, next: string) {
+    apply((document) => {
+      if (!next) {
+        setComponentField(document, scope, index, "name", undefined)
+        return
+      }
+      renameReferences(document, previous, next)
+      setComponentField(document, scope, index, "name", next)
+    })
+  }
+
+  function changeType(scope: string, index: number | null, nextType: string, previous: string) {
+    apply((document) => changeComponentType(document, scope, index, nextType, previous))
+  }
+
+  const focusScope = focus
+  const focusShape = scopeShape(config, focusScope)
+  const focusEntries = listComponentEntries(config, focusScope)
+  const focusIndex =
+    expanded?.startsWith(`${focusScope}:`) && Number.isInteger(Number(expanded.slice(focusScope.length + 1)))
+      ? Number(expanded.slice(focusScope.length + 1))
+      : null
+  const focusEntry =
+    focusIndex === null ? undefined : focusEntries.find((entry) => entry.index === focusIndex)
+  const choices = componentChoices(components, focusScope)
+  const selectedNewType = newTypes[focusScope] ?? choices[0]?.type ?? ""
 
   return (
     <div className="config-workspace">
       <nav className="config-outline" aria-label="配置条目">
-        {sections.map((section) => (
-          <div className="outline-section" key={section}>
+        <button
+          type="button"
+          aria-current={focus === "mate" ? true : undefined}
+          onClick={() => selectScope("mate")}
+        >
+          {titles.mate}
+        </button>
+        <button
+          type="button"
+          aria-current={focus === "task" ? true : undefined}
+          onClick={() => selectScope("task")}
+        >
+          {titles.task}
+          <span className="outline-note">{taskCapability(taskType(config)).label}</span>
+        </button>
+        {componentScopes.map((scope) => {
+          const entries = listComponentEntries(config, scope)
+          return (
             <button
+              key={scope}
               type="button"
-              aria-current={focus === section ? true : undefined}
-              onClick={() => setFocus(section)}
+              aria-current={focus === scope ? true : undefined}
+              onClick={() => selectScope(scope)}
             >
-              {titleFor[section]}
-              {repeated.has(section)
-                ? ` (${Array.isArray(config[section]) ? (config[section] as unknown[]).length : 0})`
-                : ""}
+              <span>{titles[scope] ?? scope}</span>
+              {entries.length > 1 && <span className="outline-count">{entries.length}</span>}
+              {duplicateNames.has(entries[0]?.name ?? "") && <span className="outline-warn">!</span>}
             </button>
-            {repeated.has(section) &&
-              Array.isArray(config[section]) &&
-              (config[section] as unknown[]).map((item, itemIndex) => (
-                <button
-                  type="button"
-                  className="outline-child"
-                  aria-current={focus === `${section}:${itemIndex}` ? true : undefined}
-                  key={JSON.stringify(item) ?? "empty"}
-                  onClick={() => setFocus(`${section}:${itemIndex}`)}
-                >
-                  {String(record(item).name ?? record(item).type ?? `${titleFor[section]} ${itemIndex + 1}`)}
-                </button>
+          )
+        })}
+        {availableScopes.length > 0 && (
+          <div className="config-add-scope">
+            <Select
+              aria-label="添加配置域"
+              value={scopeToAdd}
+              onChange={(event) => setNewScope(event.target.value)}
+            >
+              {availableScopes.map((scope) => (
+                <Select.Option key={scope} value={scope}>
+                  {titles[scope] ?? scope}
+                </Select.Option>
               ))}
-          </div>
-        ))}
-      </nav>
-      <section className="config-properties" aria-label={`${titleFor[scope] ?? scope}属性`}>
-        <div className="section-title">
-          <div>
-            <h2>{selected ? `${titleFor[scope]} ${index + 1}` : titleFor[scope]}</h2>
-            <p className="subtle">属性按组件定义展示，可在此编辑并保存为 YAML。</p>
-          </div>
-          {repeated.has(scope) && (
-            <Button leadingVisual={PlusIcon} onClick={() => addGroup(scope)}>
-              添加条目
+            </Select>
+            <Button size="small" leadingVisual={PlusIcon} onClick={addScope}>
+              添加
             </Button>
-          )}
-        </div>
-        {scope === "mate" ? (
-          <div className="property-grid">
-            {[
-              ["seed", "随机种子"],
-              ["epochs", "训练轮数"],
-              ["lr", "学习率"],
-              ["experiment", "运行标识"],
-            ].map(([key, label]) => (
-              <FieldEditor
-                key={key}
-                label={label}
-                value={config.mate && record(config.mate)[key]}
-                onChange={(value) => setSection("mate", { ...record(config.mate), [key]: value })}
-              />
-            ))}
-            <div className="property-field">
-              <label className="property-label" htmlFor="config-device">
-                计算设备
-              </label>
-              <Select
-                id="config-device"
-                value={String(record(config.mate).device ?? "auto")}
-                onChange={(event) =>
-                  setSection("mate", { ...record(config.mate), device: event.target.value })
-                }
-              >
-                {[
-                  ...new Set(["auto", ...devices, String(record(config.mate).device ?? "")].filter(Boolean)),
-                ].map((device) => (
-                  <Select.Option key={device} value={device}>
-                    {device === "auto" ? "自动选择" : device}
-                  </Select.Option>
-                ))}
-              </Select>
-            </div>
-            <FieldEditor
-              label="未展示属性（JSON）"
-              value={Object.fromEntries(
-                Object.entries(record(config.mate)).filter(
-                  ([key]) => !["seed", "epochs", "lr", "experiment", "device"].includes(key),
-                ),
-              )}
-              onChange={(value) => setSection("mate", { ...record(config.mate), ...record(value) })}
-            />
           </div>
-        ) : repeated.has(scope) && !selected ? (
-          <div className="empty">
-            <h3>添加{titleFor[scope]}</h3>
-            <p>每条指标或扩展组件都可以单独编辑。</p>
-          </div>
-        ) : scope === "loss" ? (
-          <ComponentBlock
-            group={groupValue}
-            scope={scope}
-            choices={choices}
-            schema={paramSchema}
-            schemaPending={schemaQuery.isPending && !selectedSchema}
-            schemaError={schemaQuery.error}
-            onChange={setGroup}
+        )}
+      </nav>
+
+      <section className="config-properties" aria-label={`${titles[focusScope] ?? focusScope}配置`}>
+        {focusScope === "mate" ? (
+          <MatePanel
+            value={isRecord(config.mate) ? config.mate : {}}
+            devices={devices}
+            devicesLoading={devicesLoading}
+            devicesError={devicesError}
+            onRefreshDevices={onRefreshDevices}
+            onChange={updateMate}
+            onExtrasChange={updateMateExtras}
+          />
+        ) : focusScope === "task" ? (
+          <TaskPanel
+            value={isRecord(config.task) ? config.task : {}}
+            components={components}
+            onChange={updateTaskType}
           />
         ) : (
-          <ComponentBlock
-            group={groupValue}
-            scope={scope}
-            choices={choices}
-            schema={paramSchema}
-            schemaPending={schemaQuery.isPending && !selectedSchema}
-            schemaError={schemaQuery.error}
-            onChange={setGroup}
-          />
-        )}
-        {selected && (
-          <div className="property-actions">
-            <Button variant="danger" leadingVisual={TrashIcon} onClick={() => removeGroup(scope, index)}>
-              删除此条目
-            </Button>
-          </div>
-        )}
-        {scope === "mate" && (
-          <div className="property-node">
-            <h3>运行参数</h3>
-            <p className="subtle">实验使用的配置会原样发送给后端校验；提交前可切换到 YAML 检查完整内容。</p>
-          </div>
-        )}
-        {repeated.has(scope) && selected && (
-          <p className="subtle property-hint">
-            指标和扩展组件支持从组件库切换类型；参数表单随所选组件同步更新。
-          </p>
+          <>
+            <div className="section-title">
+              <div>
+                <h2>{titles[focusScope] ?? focusScope}</h2>
+                {focusShape === "list" && focusEntries.length > 0 && (
+                  <p className="subtle">共 {focusEntries.length} 个条目；组件名称用于 @引用，可单独修改。</p>
+                )}
+              </div>
+              {choices.length > 0 && (
+                <div className="config-add-entry">
+                  <Select
+                    aria-label={`${titles[focusScope] ?? focusScope}组件类型`}
+                    value={selectedNewType}
+                    onChange={(event) =>
+                      setNewTypes((current) => ({ ...current, [focusScope]: event.target.value }))
+                    }
+                  >
+                    {choices.map((item) => (
+                      <Select.Option key={item.id} value={item.type}>
+                        {item.type}
+                      </Select.Option>
+                    ))}
+                  </Select>
+                  <Button leadingVisual={PlusIcon} onClick={() => addEntry(focusScope)}>
+                    {focusShape === "object" ? "添加另一项" : "添加条目"}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {focusShape === "missing" ? (
+              <div className="empty">
+                <h3>尚未添加{titles[focusScope] ?? focusScope}</h3>
+                {choices.length > 0 ? (
+                  <Button onClick={() => addEntry(focusScope)}>从组件库添加</Button>
+                ) : (
+                  <p className="subtle">组件目录不可用，暂时只能通过 YAML 编辑。</p>
+                )}
+              </div>
+            ) : focusIndex !== null ? (
+              focusEntry ? (
+                <ComponentEditor
+                  key={`${focusScope}:${focusEntry.index}`}
+                  scope={focusScope}
+                  title={titles[focusScope] ?? focusScope}
+                  index={focusEntry.index}
+                  component={focusEntry.component}
+                  components={components}
+                  names={allNames}
+                  duplicates={duplicateNames}
+                  references={references}
+                  onParam={(name, value) =>
+                    apply((document) =>
+                      setComponentParam(document, focusScope, focusEntry.index, name, value),
+                    )
+                  }
+                  onName={(next) => rename(focusScope, focusEntry.index, focusEntry.name, next)}
+                  onType={(next) => changeType(focusScope, focusEntry.index, next, focusEntry.name)}
+                  onRemove={() => removeEntry(focusScope, focusEntry.index)}
+                />
+              ) : (
+                <p className="subtle">该条目已不存在，请重新选择。</p>
+              )
+            ) : focusEntries.length === 0 ? (
+              <div className="empty">
+                <h3>添加{titles[focusScope] ?? focusScope}</h3>
+                <p className="subtle">每条组件都会独立保存名称和参数。</p>
+              </div>
+            ) : focusShape === "object" ? (
+              <ComponentEditor
+                key={`${focusScope}:object`}
+                scope={focusScope}
+                title={titles[focusScope] ?? focusScope}
+                index={null}
+                component={focusEntries[0].component}
+                components={components}
+                names={allNames}
+                duplicates={duplicateNames}
+                references={references}
+                onParam={(name, value) =>
+                  apply((document) => setComponentParam(document, focusScope, null, name, value))
+                }
+                onName={(next) => rename(focusScope, null, focusEntries[0].name, next)}
+                onType={(next) => changeType(focusScope, null, next, focusEntries[0].name)}
+                onRemove={() => removeEntry(focusScope, null)}
+              />
+            ) : (
+              <div className="component-entry-list">
+                {focusEntries.map((entry) => {
+                  const isOpen = expanded === `${focusScope}:${entry.index}`
+                  const referenceCount = references.get(entry.name) ?? 0
+                  const duplicated = duplicateNames.has(entry.name)
+                  return (
+                    <div className="component-entry" key={`${focusScope}:${entry.index}`}>
+                      <div className="component-entry-summary">
+                        <button
+                          type="button"
+                          className="component-entry-toggle"
+                          aria-expanded={isOpen}
+                          onClick={() => setExpanded(isOpen ? null : `${focusScope}:${entry.index}`)}
+                        >
+                          <span className="component-entry-name">{entry.name}</span>
+                          <code className="component-entry-type">{String(entry.component.type ?? "")}</code>
+                          <span className="component-entry-meta">
+                            {
+                              Object.keys(isRecord(entry.component.params) ? entry.component.params : {})
+                                .length
+                            }{" "}
+                            个参数
+                          </span>
+                          {referenceCount > 0 && (
+                            <span className="component-entry-meta">{referenceCount} 处引用</span>
+                          )}
+                          {duplicated && <span className="component-entry-warn">名称重复</span>}
+                        </button>
+                        <Button
+                          size="small"
+                          leadingVisual={CopyIcon}
+                          aria-label={`复制${entry.name}`}
+                          onClick={() => duplicateEntry(focusScope, entry)}
+                        >
+                          复制
+                        </Button>
+                      </div>
+                      {isOpen && (
+                        <div className="component-entry-body">
+                          <ComponentEditor
+                            scope={focusScope}
+                            title={titles[focusScope] ?? focusScope}
+                            index={entry.index}
+                            component={entry.component}
+                            components={components}
+                            names={allNames}
+                            duplicates={duplicateNames}
+                            references={references}
+                            onParam={(name, value) =>
+                              apply((document) =>
+                                setComponentParam(document, focusScope, entry.index, name, value),
+                              )
+                            }
+                            onName={(next) => rename(focusScope, entry.index, entry.name, next)}
+                            onType={(next) => changeType(focusScope, entry.index, next, entry.name)}
+                            onRemove={() => removeEntry(focusScope, entry.index)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {(duplicateNames.size > 0 || unresolved.length > 0) && (
+              <div className="config-issues">
+                {duplicateNames.size > 0 && (
+                  <p className="error-notice">
+                    组件名称重复：{[...duplicateNames].join("、")}。请修改名称后再保存。
+                  </p>
+                )}
+                {unresolved.length > 0 && (
+                  <p className="error-notice">存在未定义的 @引用：{unresolved.join("、")}。</p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>
   )
 }
 
-function ComponentBlock({
-  group,
+function ComponentEditor({
   scope,
-  choices,
-  schema,
-  schemaPending,
-  schemaError,
-  onChange,
+  title,
+  index,
+  component,
+  components,
+  names,
+  duplicates,
+  references,
+  onParam,
+  onName,
+  onType,
+  onRemove,
 }: {
-  group: ConfigComponent
   scope: string
-  choices: Component[]
-  schema: Data[]
-  schemaPending: boolean
-  schemaError: Error | null
-  onChange: (group: ConfigComponent) => void
+  title: string
+  index: number | null
+  component: ConfigComponent
+  components: Component[]
+  names: string[]
+  duplicates: Set<string>
+  references: Map<string, number>
+  onParam: (name: string, value: unknown) => void
+  onName: (name: string) => void
+  onType: (type: string) => void
+  onRemove: () => void
 }) {
-  const type = String(group.type ?? "")
-  const known = choices.some((item) => item.type === type)
-  const params = record(group.params)
-  function setType(nextType: string) {
-    const component = choices.find((item) => item.type === nextType)
-    onChange({ ...group, type: nextType, params: parameterDefaults(component) })
+  const type = typeof component.type === "string" ? component.type : ""
+  const params = isRecord(component.params) ? component.params : {}
+  const currentName = effectiveComponentName(component, scope, index !== null)
+  const explicitName = typeof component.name === "string" ? component.name : ""
+  const referenceCount = references.get(currentName) ?? 0
+  const choices = componentChoices(components, scope)
+  const knownType = choices.some((item) => item.type.toLowerCase() === type.toLowerCase())
+  const selectedEntry = choices.find((item) => item.type.toLowerCase() === type.toLowerCase())
+  const selectedType = selectedEntry?.type ?? type
+  const embeddedSchema = isRecord(selectedEntry?.schema) ? selectedEntry.schema : null
+  const embeddedParams = Array.isArray(embeddedSchema?.params)
+    ? (embeddedSchema.params as ParameterSchema[])
+    : null
+  const schemaQuery = useQuery({
+    queryKey: ["component-schema", scope, type],
+    queryFn: ({ signal }) => api.componentSchema(scope, type, signal),
+    enabled: Boolean(type) && embeddedParams === null,
+    staleTime: 300_000,
+  })
+  const schema = embeddedParams !== null ? embeddedSchema : schemaQuery.data
+  const schemaParams =
+    isRecord(schema) && Array.isArray(schema.params) ? (schema.params as ParameterSchema[]) : []
+  const visibleParams = schemaParams.filter(
+    (parameter) => parameter.configurable !== false && typeof parameter.name === "string",
+  )
+  const parameterNames = new Set(visibleParams.map((parameter) => String(parameter.name)))
+  const extras = Object.entries(params).filter(([name]) => !parameterNames.has(name))
+  const schemaLoading = embeddedParams === null && schemaQuery.isPending
+  const schemaError = schemaQuery.error
+  const [pendingType, setPendingType] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState(false)
+  const takenNames = new Set(names.filter((name) => name !== currentName))
+
+  function requestType(next: string) {
+    if (next.toLowerCase() === type.toLowerCase()) return
+    if (Object.keys(params).length > 0) {
+      setPendingType(next)
+      return
+    }
+    onType(next)
   }
+
+  function requestRemove() {
+    if (referenceCount > 0) setPendingDelete(true)
+    else onRemove()
+  }
+
   return (
     <div className="form-stack">
+      {index !== null && <h3 className="entry-title">{`${title} ${index + 1}`}</h3>}
       <div className="property-grid">
         <FormControl>
-          <FormControl.Label>组件类别</FormControl.Label>
-          <Select value={scope} disabled>
-            <Select.Option value={scope}>{categories[scope] ?? scope}</Select.Option>
-          </Select>
-        </FormControl>
-        <FormControl>
-          <FormControl.Label>组件名称</FormControl.Label>
-          <Select value={type} onChange={(event) => setType(event.target.value)}>
-            {!known && type && <Select.Option value={type}>{type}（当前配置）</Select.Option>}
+          <FormControl.Label>组件类型</FormControl.Label>
+          <Select
+            aria-label="组件类型"
+            value={selectedType}
+            onChange={(event) => requestType(event.target.value)}
+          >
+            {!knownType && type && <Select.Option value={type}>{type}（未注册，参数原样保留）</Select.Option>}
             {choices.map((item) => (
-              <Select.Option value={item.type} key={item.id}>
+              <Select.Option key={item.id} value={item.type}>
                 {item.type}
               </Select.Option>
             ))}
           </Select>
         </FormControl>
-        {group.name !== undefined && (
-          <FieldEditor
-            label="配置名称"
-            value={group.name}
-            onChange={(value) => onChange({ ...group, name: String(value) })}
-          />
+        {(index !== null || explicitName || referenceCount > 0 || duplicates.has(currentName)) && (
+          <div className="property-field">
+            <label className="property-label" htmlFor={`component-name-${scope}-${index ?? "single"}`}>
+              配置名称
+            </label>
+            <NameInput
+              id={`component-name-${scope}-${index ?? "single"}`}
+              value={explicitName || currentName}
+              required={index !== null}
+              takenNames={takenNames}
+              onCommit={onName}
+            />
+          </div>
         )}
       </div>
-      {schemaPending && (
-        <p className="subtle" role="status">
-          正在读取组件参数定义…
-        </p>
+
+      {pendingType && (
+        <div className="notice" role="status">
+          更换为 {pendingType} 会重置当前参数。
+          <Button
+            size="small"
+            onClick={() => {
+              onType(pendingType)
+              setPendingType(null)
+            }}
+          >
+            确认更换
+          </Button>
+          <Button size="small" onClick={() => setPendingType(null)}>
+            取消
+          </Button>
+        </div>
       )}
+
+      {schemaLoading && <p className="property-help">正在读取组件参数定义…</p>}
       {schemaError && (
         <p className="error-notice" role="alert">
-          无法读取组件参数：{schemaError.message}。可切换到 YAML 编辑。
+          无法读取组件参数：{schemaError.message}
+          <Button size="small" onClick={() => schemaQuery.refetch()}>
+            重试
+          </Button>
         </p>
       )}
-      {schema.length > 0 ? (
+
+      {visibleParams.length > 0 && (
         <div className="property-grid">
-          {schema
-            .filter((raw) => raw.configurable !== false)
-            .map((raw) => {
-              const name = String(raw.name ?? "")
-              if (!name) return null
-              return (
-                <FieldEditor
-                  key={name}
-                  label={`${name}${raw.required ? " · 必填" : ""}`}
-                  annotation={raw.annotation}
-                  value={Object.hasOwn(params, name) ? params[name] : raw.default}
-                  onChange={(value) => onChange({ ...group, params: { ...params, [name]: value } })}
-                />
-              )
-            })}
+          {visibleParams.map((parameter) => {
+            const name = String(parameter.name)
+            const present = Object.hasOwn(params, name)
+            return (
+              <FieldEditor
+                key={name}
+                label={`${name}${parameter.required ? " · 必填" : ""}`}
+                annotation={parameter.annotation}
+                value={present ? params[name] : undefined}
+                placeholder={defaultHint(parameter)}
+                onChange={(value) => onParam(name, value)}
+              />
+            )
+          })}
         </div>
-      ) : (
-        <p className="subtle">当前组件没有可发现的参数定义。可切换到 YAML 编辑其他配置，未知字段会保留。</p>
       )}
+
+      {extras.length > 0 && (
+        <div className="property-advanced">
+          <h3>其他参数</h3>
+          <p className="subtle">这些字段不在组件定义中，会按当前值原样保留。</p>
+          <div className="property-grid">
+            {extras.map(([name, value]) => (
+              <FieldEditor key={name} label={name} value={value} onChange={(next) => onParam(name, next)} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!schemaLoading && !schemaError && visibleParams.length === 0 && extras.length === 0 && (
+        <p className="subtle">{type ? "该组件没有可发现的参数定义。" : "请选择组件类型。"}现有字段会保留。</p>
+      )}
+      {referenceCount > 0 && (
+        <p className="property-help">当前名称被 {referenceCount} 处 @引用 使用，改名会自动同步引用。</p>
+      )}
+
+      <div className="property-actions">
+        {pendingDelete ? (
+          <div className="notice error" role="alert">
+            删除后会有 {referenceCount} 个 @引用 失效。
+            <Button size="small" onClick={onRemove}>
+              仍然删除
+            </Button>
+            <Button size="small" onClick={() => setPendingDelete(false)}>
+              取消
+            </Button>
+          </div>
+        ) : (
+          <Button variant="danger" leadingVisual={TrashIcon} onClick={requestRemove}>
+            {index === null ? "删除此配置域" : "删除此条目"}
+          </Button>
+        )}
+      </div>
     </div>
   )
+}
+
+function componentChoices(components: Component[], scope: string): Component[] {
+  return components
+    .filter((component) => component.scope === scope)
+    .sort((left, right) => left.type.localeCompare(right.type))
+}
+
+function orderScopes(scopes: string[]): string[] {
+  return [...scopes].sort((left, right) => {
+    const leftIndex = scopeOrder.indexOf(left)
+    const rightIndex = scopeOrder.indexOf(right)
+    return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex) || left.localeCompare(right)
+  })
+}
+
+function taskType(config: Data): string {
+  return isRecord(config.task) && typeof config.task.type === "string" ? config.task.type : ""
+}
+
+function defaultHint(parameter: ParameterSchema): string | undefined {
+  if (parameter.has_default === false || !Object.hasOwn(parameter, "default")) return undefined
+  const value = parameter.default
+  if (value === null || typeof value === "object") return undefined
+  return String(value)
 }

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.training.resources import BatteryFileResolver
+from batteryland.experiments.training.resources import BatteryFileResolver
 
 
 def test_resolver_deduplicates_same_name_and_chooses_stable_relative_path(tmp_path: Path):

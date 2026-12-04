@@ -24,6 +24,24 @@ import type {
 } from "./types"
 
 const root = "/api/v1"
+
+/** A failed API response, retaining the status for retry decisions. */
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+    this.name = "ApiError"
+  }
+}
+
+export function retryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount > 0) return false
+  if (!(error instanceof ApiError)) return error instanceof TypeError
+  return error.status === 408 || error.status === 429 || error.status >= 500
+}
+
 export function qs(params: Record<string, unknown>): string {
   const search = new URLSearchParams()
   for (const [key, raw] of Object.entries(params)) {
@@ -32,27 +50,39 @@ export function qs(params: Record<string, unknown>): string {
   }
   return search.size ? `?${search}` : ""
 }
+
+async function responseError(response: Response, prefix = "请求失败"): Promise<ApiError> {
+  const body = (await response.json().catch(() => null)) as {
+    message?: unknown
+    detail?: unknown
+    data?: { fields?: unknown }
+  } | null
+  const message =
+    typeof body?.message === "string"
+      ? body.message
+      : typeof body?.detail === "string"
+        ? body.detail
+        : `${prefix}（${response.status}）`
+  const fields: unknown[] = Array.isArray(body?.data?.fields) ? body.data.fields : []
+  const details = fields.flatMap((field) => {
+    const data = field as { path?: unknown; message?: unknown } | null
+    return typeof data?.path === "string" && typeof data.message === "string"
+      ? [`${data.path} ${data.message}`]
+      : []
+  })
+  return new ApiError(response.status, details.length ? `${message}：${details.join("；")}` : message)
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${root}${path}`, init)
-  const body = await response.json().catch(() => null)
-  if (!response.ok) {
-    const message = body?.message ?? body?.detail ?? `请求失败（${response.status}）`
-    const fields = body?.data?.fields as { path: string; message: string }[] | undefined
-    throw new Error(
-      fields?.length
-        ? `${message}：${fields.map((field) => `${field.path} ${field.message}`).join("；")}`
-        : message,
-    )
-  }
-  return body.data as T
+  if (!response.ok) throw await responseError(response)
+  const body = (await response.json()) as { data: T }
+  return body.data
 }
 const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
 const getText = async (path: string, signal?: AbortSignal): Promise<string> => {
   const response = await fetch(`${root}${path}`, { signal })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new Error(body?.message ?? body?.detail ?? `请求失败（${response.status}）`)
-  }
+  if (!response.ok) throw await responseError(response)
   return response.text()
 }
 const send = <T>(path: string, body?: unknown, method = "POST") =>
@@ -136,6 +166,8 @@ export const api = {
   ) => get<Page<ExperimentSummary>>(`/validated-experiments${qs({ page_size: 50, ...params })}`, signal),
   experiment: (id: string, signal?: AbortSignal) =>
     get<Experiment>(`/validated-experiments/${encodeURIComponent(id)}`, signal),
+  experimentStatus: (id: string, signal?: AbortSignal) =>
+    get<Schema["ExperimentStatus"]>(`/validated-experiments/${encodeURIComponent(id)}/status`, signal),
   validate: (config_text: string, split_id: string, split_version: number) =>
     send<Validation>("/training/validation", { config_text, split_id, split_version }),
   saveExperiment: (body: Schema["ValidatedExperimentWrite"]) =>
@@ -161,8 +193,7 @@ export const api = {
     ),
   queue: (signal?: AbortSignal) => get<Schema["Queue"]>("/scheduler/queue", signal),
   resources: (signal?: AbortSignal) => get<NodeResources[]>("/scheduler/resources", signal),
-  scheduler: (signal?: AbortSignal) =>
-    get<{ enabled: boolean; reason?: string | null }>("/scheduler/status", signal),
+  scheduler: (signal?: AbortSignal) => get<Schema["SchedulerStatus"]>("/scheduler/status", signal),
   compare: (body: Schema["ComparisonRequest"]) => send<Schema["ComparisonData"]>("/comparisons", body),
   differences: (body: Schema["DifferenceRequest"]) => send<Schema["DifferenceResult"]>("/differences", body),
   charts: (body: Schema["ChartRequest"]) => send<Schema["ChartBundle"]>("/charts", body),
@@ -215,14 +246,7 @@ export const api = {
 
 export async function download(path: string, name: string): Promise<void> {
   const response = await fetch(`${root}${path}`)
-  if (!response.ok) {
-    let message = `下载失败（${response.status}）`
-    if ((response.headers.get("content-type") ?? "").includes("application/json")) {
-      const body = (await response.json().catch(() => null)) as { message?: unknown } | null
-      if (body && typeof body.message === "string") message = body.message
-    }
-    throw new Error(message)
-  }
+  if (!response.ok) throw await responseError(response, "下载失败")
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement("a")

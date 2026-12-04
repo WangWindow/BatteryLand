@@ -40,10 +40,10 @@ def test_unsupported_upload_is_rejected_when_provider_is_unavailable(
     provider = client.app.state.container.provider
     original = provider._control
 
-    def unavailable_catalog(operation, arguments):
+    def unavailable_catalog(operation, arguments, **kwargs):
         if operation == "catalog":
             raise DomainError("provider_unavailable", "Simulated missing training dependency")
-        return original(operation, arguments)
+        return original(operation, arguments, **kwargs)
 
     monkeypatch.setattr(provider, "_control", unavailable_catalog)
     assert client.get("/api/v1/components/model/cpmlp/schema").status_code == 503

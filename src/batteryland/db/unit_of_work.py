@@ -1,17 +1,17 @@
 from sqlalchemy.orm import Session
 
-from batteryland.components.repository import SqlArtifactRepository
-from batteryland.datasets.catalog_repository import (
+from batteryland.datasets.assets.repository import SqlResourceRepository
+from batteryland.datasets.catalog.repository import (
     SqlCatalogRepository,
     SqlLogicalDatasetRepository,
 )
-from batteryland.datasets.repository import SqlResourceRepository
-from batteryland.datasets.split_repository import SqlSplitRepository
-from batteryland.documents.repository import SqlDocumentRepository
+from batteryland.datasets.splits.repository import SqlSplitRepository
+from batteryland.db.documents.repository import SqlDocumentRepository
+from batteryland.experiments.artifacts.repository import SqlArtifactRepository
 from batteryland.experiments.input_repository import SqlValidatedInputRepository
 from batteryland.experiments.repository import SqlExperimentRepository
-from batteryland.results.repository import SqlResultRepository
-from batteryland.scheduler.repository import SqlWorkerRepository
+from batteryland.experiments.results.repository import SqlResultRepository
+from batteryland.experiments.scheduler.repository import SqlWorkerRepository
 
 
 class SqlUnitOfWork:

@@ -1,6 +1,6 @@
 import pickle
 
-from batteryland.single_model.service import SingleModelService
+from batteryland.analysis.single_model.service import SingleModelService
 
 
 def test_single_model_soh_curves_read_indexed_battery(client, settings) -> None:

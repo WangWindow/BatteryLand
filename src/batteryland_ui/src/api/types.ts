@@ -14,17 +14,7 @@ export type Result = Schema["Result"]
 export type Metric = Schema["Metric"]
 export type Chart = Schema["ChartSpec"]
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number }
-export type Validation = {
-  valid: boolean
-  config: Record<string, unknown>
-  split: Record<string, unknown>
-  split_text: string
-  split_id: string
-  split_version: number
-  receipt: Record<string, unknown>
-  execution_supported: boolean
-  limitations: string[]
-}
+export type Validation = Schema["ValidationResult"]
 export type NodeResources = {
   id: string
   last_seen_at: string

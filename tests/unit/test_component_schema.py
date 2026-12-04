@@ -1,4 +1,4 @@
-from batteryland.components.service import ArtifactService
+from batteryland.experiments.artifacts.service import ArtifactService
 
 
 def test_custom_factory_schema_hides_platform_managed_split_file():

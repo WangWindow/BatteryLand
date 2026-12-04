@@ -4,12 +4,12 @@ import pytest
 from sqlalchemy import text
 
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.split_repository import SqlSplitRepository
-from batteryland.datasets.split_routes import Split
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.splits.repository import SqlSplitRepository
+from batteryland.datasets.splits.routes import Split
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.store import SQLiteDocumentStore
 
 
 def setup_split(tmp_path: Path):

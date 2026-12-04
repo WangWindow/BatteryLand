@@ -5,10 +5,10 @@ from typing import Any
 
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.store import SQLiteDocumentStore
 
 
 def register_split(

@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.scheduler.service import LocalScheduler
-from batteryland.training.runs import StartCommand
+from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.training.runs import StartCommand
 from tests.support import register_split
 
 ROOT = Path(__file__).resolve().parents[2]

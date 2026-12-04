@@ -4,21 +4,22 @@ import type { Component } from "../api/types"
 type Config = Record<string, unknown>
 
 function componentType(components: Component[], scope: string, preferred: string): string {
-  const matches = components.filter((item) => item.scope === scope)
-  return (
-    matches.find((item) => item.type.toLowerCase() === preferred.toLowerCase())?.type ??
-    matches[0]?.type ??
-    preferred
+  const match = components.find(
+    (item) => item.scope === scope && item.type.toLowerCase() === preferred.toLowerCase(),
   )
+  // Do not silently choose a different constructor when the preferred built-in
+  // is absent; the known default name is safer than an unrelated component.
+  return match?.type ?? preferred
 }
 
 export function initialConfig(components: Component[], splitName: string): string {
   const type = (scope: string, preferred: string) => componentType(components, scope, preferred)
-  const metricTypes = ["mape", "mae", "rmse"]
-    .map((name) => components.find((item) => item.scope === "metric" && item.type.toLowerCase() === name))
-    .filter((item): item is Component => Boolean(item))
+  const metricTypes = ["mape", "mae", "rmse"].map(
+    (name) =>
+      components.find((item) => item.scope === "metric" && item.type.toLowerCase() === name)?.type ?? name,
+  )
   const metricReferences = Object.fromEntries(
-    metricTypes.map((item) => [item.type.toLowerCase(), `@${item.type.toLowerCase()}`]),
+    metricTypes.map((type) => [type.toLowerCase(), `@${type.toLowerCase()}`]),
   )
   const earlyStop = components.find(
     (item) => item.scope === "others" && item.type.toLowerCase() === "earlystop",
@@ -71,26 +72,26 @@ export function initialConfig(components: Component[], splitName: string): strin
       params: { train_epochs: "@epochs", max_lr: "@lr" },
     },
     loss: { type: type("loss", "mse") },
-    metric: metricTypes.map((item) => ({ type: item.type })),
+    metric: metricTypes.map((type) => ({ type })),
     validate: {
       type: type("validate", "batteryLifeValidate"),
       params: { used_metric: metricReferences },
     },
-    others: earlyStop
-      ? [
-          {
-            type: earlyStop.type,
-            name: "early_stop",
-            params: {
-              enable: true,
-              patience: 5,
-              least_epoch: 5,
-              monitor: metricTypes[0]?.type.toLowerCase() ?? "mape",
-              which_is_better: "less",
-            },
-          },
-        ]
-      : [],
+    // BatteryLifeRun unconditionally reads context.early_stop, so the starter
+    // train draft must include it even when the component catalog is unavailable.
+    others: [
+      {
+        type: earlyStop?.type ?? "earlystop",
+        name: "early_stop",
+        params: {
+          enable: true,
+          patience: 5,
+          least_epoch: 5,
+          monitor: metricTypes[0].toLowerCase(),
+          which_is_better: "less",
+        },
+      },
+    ],
   }
   return stringify(config, { lineWidth: 100 })
 }

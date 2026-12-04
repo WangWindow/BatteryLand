@@ -5,13 +5,13 @@ import pytest
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
-from batteryland.training.runs import StartCommand, TrainingRunService
+from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.experiments.training.gateway import PROVIDER_COMMIT
+from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 
-COMMIT = "6b4c76d6e639ddaf9db9c15bf04771179a68d988"
 SECRET = "local-validation-secret"
 CONFIG = """mate:
   seed: 7
@@ -38,7 +38,7 @@ class GatewayStub:
         self.prepared_config = None
 
     def identity(self):
-        return COMMIT
+        return PROVIDER_COMMIT
 
     def validate_structure(self, config):
         return {"valid": True, "components": COMPONENTS}
@@ -90,7 +90,9 @@ def create_service(tmp_path: Path):
     database.initialize()
     resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     source = resources.create_source("Pool", "pool")
-    resources.import_batteries(source["id"], [{"file_name": name} for name in ("a.pkl", "b.pkl", "c.pkl")])
+    resources.import_batteries(
+        source["id"], [{"file_name": name} for name in ("a.pkl", "b.pkl", "c.pkl")]
+    )
     batteries = resources.list_batteries({"source_id": source["id"]}, 1, 10)["items"]
     batteries_by_name = {item["file_name"]: item["id"] for item in batteries}
     revision = resources.list_sources(1, 10)["items"][0]["revision"]
@@ -129,9 +131,7 @@ def test_custom_split_validation_signs_execution_supported_inputs(tmp_path: Path
 
 def test_custom_split_validation_accepts_empty_platform_managed_split_file(tmp_path: Path):
     service, _, split = create_service(tmp_path)
-    config = CONFIG.replace(
-        "    dataset: custom\n", "    dataset: custom\n    split_file: null\n"
-    )
+    config = CONFIG.replace("    dataset: custom\n", "    dataset: custom\n    split_file: null\n")
 
     result = service.validate(config, split["id"], split["version"])
 

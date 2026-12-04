@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -5,11 +6,11 @@ import pytest
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
-from batteryland.datasets.catalog import FixedCatalogIndexer
-from batteryland.datasets.service import ResourceService
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
-from batteryland.documents.store import SQLiteDocumentStore
+from batteryland.db.documents.store import SQLiteDocumentStore
 
 
 def test_source_file_discovery_is_scoped_searchable_and_paged(tmp_path: Path) -> None:
@@ -55,6 +56,24 @@ def test_duplicate_basenames_are_visible_but_not_importable(tmp_path: Path) -> N
     assert result["total"] == 2
     assert all(not item["importable"] for item in result["items"])
     assert {item["reason"] for item in result["items"]} == {"duplicate_file_name"}
+
+
+def test_source_fingerprints_cache_changed_files_and_skip_missing_paths(tmp_path: Path) -> None:
+    (tmp_path / "a.pkl").write_bytes(b"first")
+    (tmp_path / "b.pkl").write_bytes(b"second")
+    files = LocalSourceFiles({"demo": tmp_path}, fingerprint_cache_size=1)
+
+    first = files.fingerprint("demo", "a.pkl")
+    assert first == hashlib.sha256(b"first").hexdigest()
+    assert files.fingerprint("demo", "a.pkl") == first
+    assert len(files._fingerprints) == 1
+
+    (tmp_path / "a.pkl").write_bytes(b"changed")
+    changed = files.fingerprint("demo", "a.pkl")
+    assert changed == hashlib.sha256(b"changed").hexdigest()
+    assert changed != first
+    assert files.fingerprint("demo", "missing.pkl") is None
+    assert len(files._fingerprints) == 1
 
 
 def test_source_options_explain_configured_directories_without_paths(tmp_path: Path) -> None:

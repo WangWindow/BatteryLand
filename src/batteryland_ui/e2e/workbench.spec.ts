@@ -322,6 +322,16 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     if (request.method() === "GET" && path === `/validated-experiments/${experimentId}`) {
       return success(experiment)
     }
+    if (request.method() === "GET" && path === `/validated-experiments/${experimentId}/status`) {
+      return success({
+        id: experimentId,
+        state: submitted ? "queued" : "draft",
+        revision: 1,
+        resolved_device: null,
+        actual_device: null,
+        actual_gpu_uuid: null,
+      })
+    }
     if (request.method() === "GET" && path === `/experiments/${experimentId}/artifacts`) {
       return success([])
     }

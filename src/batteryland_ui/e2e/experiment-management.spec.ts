@@ -96,6 +96,52 @@ test("stops active experiments and deletes finished experiments from the row men
   expect(deleted).toEqual([completedId, activeId])
 })
 
+test("polls run state without reloading experiment configuration", async ({ page }) => {
+  let detailResponses = 0
+  let statusRequests = 0
+  const detailPath = `/api/v1/validated-experiments/${activeId}`
+
+  // Development StrictMode can cancel the first request during remount.
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === detailPath && response.ok()) detailResponses += 1
+  })
+
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/v1", "")
+    const state = statusRequests >= 2 ? "succeeded" : "running"
+    if (path === `/validated-experiments/${activeId}`) {
+      return route.fulfill(envelope({ ...experiment(activeId), state, resolved_device: "cuda:0" }))
+    }
+    if (path === `/validated-experiments/${activeId}/status`) {
+      statusRequests += 1
+      return route.fulfill(
+        envelope({
+          id: activeId,
+          state: statusRequests >= 2 ? "succeeded" : "running",
+          revision: statusRequests + 1,
+          resolved_device: "cuda:0",
+          actual_device: "cuda:0",
+          actual_gpu_uuid: null,
+        }),
+      )
+    }
+    if (path === `/experiments/${activeId}/logs`) {
+      return route.fulfill(envelope({ text: "", next_cursor: "0", eof: false, state }))
+    }
+    if (path === `/experiments/${activeId}/artifacts`) return route.fulfill(envelope([]))
+    if (path === `/experiments/${activeId}/results`) {
+      return route.fulfill(envelope({ available: false, reason: "暂无结果" }))
+    }
+    return route.fulfill(envelope(null, 404))
+  })
+
+  await page.goto(`/experiments/${activeId}`)
+  await expect(page.getByText("运行中", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "导出模型" })).toBeVisible()
+  expect(statusRequests).toBe(2)
+  expect(detailResponses).toBe(1)
+})
+
 test("clicking a previewable artifact opens its read-only preview while download stays separate", async ({
   page,
 }) => {

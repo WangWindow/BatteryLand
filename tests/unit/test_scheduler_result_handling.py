@@ -1,6 +1,6 @@
 from typing import Any
 
-from batteryland.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.service import LocalScheduler
 
 
 class SchedulerStateStub:

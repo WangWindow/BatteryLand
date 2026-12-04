@@ -1,6 +1,7 @@
 import json
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 
 def setup_batteries(client: TestClient) -> tuple[str, list[str]]:
@@ -139,6 +140,104 @@ def test_split_import_preview_global_match_and_manual_disambiguation(client: Tes
     assert split["origin"] == "imported"
     assert split["execution_ready"] is True
     assert split["counts"] == {"train": 1, "val": 1, "test": 1}
+
+
+def test_split_import_preview_resolves_byte_identical_duplicate_names(client: TestClient) -> None:
+    source, _ = setup_batteries(client)
+    resources = client.app.state.container.resources
+    (client.app.state.settings.source_roots["demo"] / "shared.pkl").write_bytes(b"same")
+    resources.import_batteries(source, [{"file_name": "shared.pkl"}])
+    (client.app.state.settings.source_roots["other"] / "shared.pkl").write_bytes(b"same")
+    other = resources.create_source("other pool", "other")
+    resources.import_batteries(other["id"], [{"file_name": "shared.pkl"}])
+
+    document = {
+        "dataset": "external",
+        "train": ["a.pkl"],
+        "val": ["shared.pkl"],
+        "test": ["b.pkl"],
+    }
+    upload = {
+        "file": (
+            "split.json",
+            json.dumps(document).encode(),
+            "application/json",
+        )
+    }
+    preview = client.post("/api/v1/splits/import/preview", files=upload)
+    assert preview.status_code == 200
+    preview_data = preview.json()["data"]
+    assert preview_data["execution_ready"] is True
+    assert preview_data["resolution"]["matched"] == 3
+    assert preview_data["resolution"]["ambiguous"] == 0
+    assert preview_data["resolution"]["issues"] == []
+
+    imported = client.post("/api/v1/splits/import", files=upload)
+    assert imported.status_code == 201, imported.text
+    split = imported.json()["data"]
+    assert split["execution_ready"] is True
+    assert client.get(f"/api/v1/splits/{split['id']}/export").json() == document
+
+
+def test_split_import_rejects_byte_identical_name_in_two_partitions(client: TestClient) -> None:
+    source, _ = setup_batteries(client)
+    resources = client.app.state.container.resources
+    (client.app.state.settings.source_roots["demo"] / "shared.pkl").write_bytes(b"same")
+    resources.import_batteries(source, [{"file_name": "shared.pkl"}])
+    (client.app.state.settings.source_roots["other"] / "shared.pkl").write_bytes(b"same")
+    other = resources.create_source("other pool", "other")
+    resources.import_batteries(other["id"], [{"file_name": "shared.pkl"}])
+
+    document = {
+        "dataset": "external",
+        "train": ["a.pkl"],
+        "val": ["shared.pkl"],
+        "test": ["shared.pkl"],
+    }
+    upload = {
+        "file": (
+            "split.json",
+            json.dumps(document).encode(),
+            "application/json",
+        )
+    }
+    preview = client.post("/api/v1/splits/import/preview", files=upload)
+    assert preview.status_code == 200
+    preview_data = preview.json()["data"]
+    assert preview_data["execution_ready"] is False
+    assert preview_data["resolution"]["duplicates"] == 1
+    assert preview_data["resolution"]["issues"][0]["status"] == "duplicate_member"
+    assert client.post("/api/v1/splits/import", files=upload).status_code == 422
+
+
+def test_split_list_batches_source_queries(client: TestClient) -> None:
+    source, ids = setup_batteries(client)
+    for index in range(4):
+        created = client.post(
+            "/api/v1/splits",
+            json={
+                "name": f"split-{index}",
+                "source_selections": selection(client, source, ids),
+                "method": "manual",
+                "partitions": {"train": ids[:2], "val": ids[2:3], "test": ids[3:]},
+            },
+        )
+        assert created.status_code == 201, created.text
+
+    engine = client.app.state.container.database.engine
+    statements: list[str] = []
+
+    def record(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.get("/api/v1/splits", params={"page_size": 20})
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert response.status_code == 200
+    assert len(statements) <= 4
+    assert all(item["sources"] for item in response.json()["data"]["items"])
 
 
 def test_split_import_preview_reports_missing_batteries_without_persisting(

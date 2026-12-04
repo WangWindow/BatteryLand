@@ -106,6 +106,25 @@ class SqlExperimentRepository:
             self.session.get(ResultRow, identity),
         )
 
+    def status(self, identity: str) -> Record:
+        """Read mutable run state without loading input or result documents."""
+        query = (
+            select(
+                ExperimentRow.id,
+                ExperimentRow.state,
+                ExperimentRow.revision,
+                ExecutionRow.effective_device.label("resolved_device"),
+                ExecutionRow.actual_device,
+                ExecutionRow.actual_gpu_uuid,
+            )
+            .outerjoin(ExecutionRow)
+            .where(ExperimentRow.id == identity)
+        )
+        row = self.session.execute(query).mappings().one_or_none()
+        if row is None:
+            raise DomainError("not_found", "Experiment not found")
+        return dict(row)
+
     def update(
         self,
         identity: str,

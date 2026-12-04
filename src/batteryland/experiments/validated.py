@@ -7,11 +7,11 @@ from uuid import uuid4
 
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
-from batteryland.datasets.splits import SplitService
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
-from batteryland.training.gateway import PROVIDER_COMMIT
+from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 
 
 def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
@@ -242,6 +242,10 @@ class ValidatedExperimentService:
             unit.experiments.delete(identity)
         return {"deleted": True}
 
+    def status(self, identity: str) -> Record:
+        with self.units() as unit:
+            return unit.experiments.status(identity)
+
     def list(self, filters: Record, page: int, page_size: int) -> Record:
         with self.units() as unit:
             result = unit.experiments.list_experiments(filters, page, page_size)
@@ -280,10 +284,15 @@ class ValidatedExperimentService:
             header = unit.experiments.get(identity)
             value = unit.validated_inputs.get(identity)
             if header["state"] == "draft":
+                if value["provider_commit"] != PROVIDER_COMMIT:
+                    raise DomainError(
+                        "integration_precondition_failed",
+                        "Provider revision has changed; validate and save the configuration again",
+                    )
                 if not value["receipt"]["execution_supported"]:
                     raise DomainError(
                         "unsupported_capability",
-                        "The provider cannot train with this custom split yet",
+                        "The provider cannot execute this task or dataset binding",
                     )
                 unit.experiments.enqueue(
                     identity,

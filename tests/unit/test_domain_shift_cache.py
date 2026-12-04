@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from batteryland.common.errors import DomainError
-from batteryland.domain_shift import data
-from batteryland.domain_shift.cache import (
+from batteryland.analysis.domain_shift import data
+from batteryland.analysis.domain_shift.cache import (
     CACHE_FORMAT_VERSION,
     cache_usable,
     load_frame,
     save_frame,
 )
+from batteryland.common.errors import DomainError
 
 
 def test_cache_roundtrip_preserves_strings_missing_values_and_embedding_precision(

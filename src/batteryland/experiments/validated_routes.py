@@ -9,7 +9,7 @@ from pydantic import Field
 
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.container import Container
-from batteryland.experiments.schemas import ExperimentSummary
+from batteryland.experiments.schemas import ExperimentStatus, ExperimentSummary
 from batteryland.experiments.validated import ValidatedExperimentService
 
 router = APIRouter(prefix="/api/v1/validated-experiments", tags=["validated experiments"])
@@ -108,6 +108,13 @@ def get(
     return {"data": workflow.get(str(experiment_id), version)}
 
 
+@router.get("/{experiment_id}/status", response_model=Envelope[ExperimentStatus])
+def status(
+    experiment_id: UUID, workflow: Annotated[ValidatedExperimentService, Depends(service)]
+) -> dict[str, Any]:
+    return {"data": workflow.status(str(experiment_id))}
+
+
 @router.delete("/{experiment_id}", response_model=Envelope[dict[str, bool]])
 def delete(
     experiment_id: UUID,
@@ -164,9 +171,7 @@ def submit(
     return {"data": workflow.submit(str(experiment_id))}
 
 
-@router.post(
-    "/{experiment_id}/stop", status_code=202, response_model=Envelope[ValidatedExperiment]
-)
+@router.post("/{experiment_id}/stop", status_code=202, response_model=Envelope[ValidatedExperiment])
 def stop(
     experiment_id: UUID,
     workflow: Annotated[ValidatedExperimentService, Depends(service)],

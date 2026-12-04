@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
-from batteryland.documents.types import DocumentRef
+from batteryland.db.documents.types import DocumentRef
 
 type Record = dict[str, Any]
 
@@ -211,6 +211,7 @@ class ExperimentRepository(Protocol):
         self, identity: str, value: Record, document_id: str, references: Record, query: Record
     ) -> Record: ...
     def get(self, identity: str) -> Record: ...
+    def status(self, identity: str) -> Record: ...
     def update(
         self,
         identity: str,

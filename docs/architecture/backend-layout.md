@@ -1,32 +1,52 @@
-# 后端模块布局
+# 后端目录导航
 
-后端按功能组织一级目录，目录名对应可独立理解的业务能力。各功能包按需要放置
-`routes.py`（HTTP）、`service.py`（用例）、`repository.py`（SQLite 访问）、
-`rules.py`（纯业务规则）或更准确的名称；不为了形式创建每一层。
+先按业务找目录：数据选取和划分看 `datasets/`，创建实验到导出看 `experiments/`，分析和图表看
+`analysis/`。业务目录内按需要使用 `routes.py`（HTTP）、`service.py`（用例）、
+`repository.py`（存取）或更准确的文件名，不为形式补层。项目使用 Python 命名空间包，直接从实现模块导入。
 
 ```text
 src/batteryland/
-  api/          FastAPI 应用与统一响应
-  datasets/     固定电池池、命名集合、划分及统计
-  experiments/  已校验输入、实验状态和执行记录
-  training/     DeepPlatform 适配、配置校验、子进程与回执
-  scheduler/    FIFO、GPU/CPU/内存采样、认领与停止
-  results/      指标、日志、产物和结果查询
-  analytics/    数据集与实验比较、图表数据
-  components/   组件与权重目录
-  documents/    SQLite JSON 文档版本存取
-  db/           SQLAlchemy 模型、事务、迁移和共享仓储契约
-  common/       跨功能的错误、解析与受控文件操作
-  container.py  运行时依赖装配
-  config.py     环境配置
-  main.py       CLI 与单服务启动入口
+  datasets/
+    assets/         物理数据源和电池文件索引
+    catalog/        目录同步、文件选择和逻辑数据集
+    splits/         版本化划分、导入和统计
+  experiments/      草稿、已校验输入和状态
+    scheduler/      入队后的调度、设备选择和停止
+    training/       DeepPlatform 适配、独立运行时和执行回执
+    results/        日志、指标和结果收集
+    artifacts/      组件、权重、产物下载和预览
+      export/       ONNX 打包及其独立解释器入口
+  analysis/
+    comparisons/    数据集与实验比较、图表数据
+    domain_shift/   域差异及模型特征提取
+    single_model/   单模型预测分析
+  data_layer/       旧数据浏览与索引工具，保留现有 CLI 和路由
+  api/              FastAPI 应用、公共响应和 OpenAPI 入口
+  db/               SQLite 模型、事务、Alembic 迁移、版本文档
+  common/           跨功能的错误、序列化和受控文件操作
+  container.py      依赖装配
+  config.py         部署设置
+  main.py           CLI 和服务启动入口
 ```
 
-FastAPI 路由调用用例服务；用例经仓储访问 SQLite 或经 `training/` 适配器调用
-DeepPlatform。`db/models.py` 只定义 ORM 映射，不作为 API DTO。调度器属于后端进程，
-真正训练由独立训练解释器执行。前端只调用公开 HTTP API。
+## 从哪里读起
+
+- **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
+- **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
+  `experiments/scheduler/service.py` 调度，再由 `experiments/training/runs.py` 交给独立训练解释器。
+- **模型导出和特征提取**：分别看 `experiments/artifacts/export/service.py` 和
+  `analysis/domain_shift/model_features.py`。两个子进程的 `worker.py` 都和自己的调用方放在一起。
+
+FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只定义 ORM 映射，不作为 API DTO。
+调度器属于后端进程，训练在独立解释器执行。前端只调用公开 HTTP API。
 
 训练配置与划分只通过 provider 校验后的 `validated-experiments` 流程保存和排队。
+实验详情初次读取完整输入，活跃期间使用 `GET /api/v1/validated-experiments/{id}/status`
+轮询设备和执行状态，不重复读取配置、划分或校验回执。
 调度器状态、队列和资源分别由 `/scheduler/status`、`/scheduler/queue` 与
 `/scheduler/resources` 提供。内部认领和进程事件由本地调度器直接调用服务，不暴露
 worker HTTP 协议。固定数据源只提供浏览接口，逻辑数据集划分由 `/splits` 管理。
+
+API 字段以 FastAPI 生成的 `/openapi.json` 为准。在 `src/batteryland_ui` 运行
+`bun run generate:api` 更新前端类型，或运行 `bun run generate:api --check` 检查漂移。
+生成不需要启动服务，也不依赖训练环境。
