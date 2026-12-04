@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import time
 from contextlib import contextmanager
@@ -62,7 +63,7 @@ def records(root):
 
 
 @contextmanager
-def launch(root, cwd, overrides=None):
+def launch(root, cwd, overrides=None, arguments=()):
     environment = os.environ | {
         "PATH": str(root / "tools") + os.pathsep + os.environ["PATH"],
         "LAUNCHER_RECORDS": str(root / "records"),
@@ -74,7 +75,7 @@ def launch(root, cwd, overrides=None):
     environment.pop("BATTERYLAND_TRAINING_PYTHON", None)
     environment.update(overrides or {})
     process = subprocess.Popen(
-        ["bash", str(root / "scripts/run.sh")],
+        ["bash", str(root / "scripts/run.sh"), *arguments],
         cwd=cwd,
         env=environment,
         stdout=subprocess.PIPE,
@@ -142,3 +143,47 @@ def test_a_service_failure_is_propagated_and_stops_the_other(project, tmp_path, 
         assert all(
             not running(value[key]) for value in records(project) for key in ("pid", "child")
         )
+
+
+def occupy_port():
+    """Hold a loopback port so the launcher reports it as busy."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    return listener, listener.getsockname()[1]
+
+
+def test_a_busy_port_stops_before_any_service_or_data_directory_is_created(project, tmp_path):
+    listener, port = occupy_port()
+    try:
+        with launch(project, tmp_path, {"BATTERYLAND_BACKEND_PORT": str(port)}) as process:
+            output, _ = process.communicate(timeout=5)
+    finally:
+        listener.close()
+    assert process.returncode == 2, output
+    assert f"API port {port} is already in use" in output
+    assert "--auto-port" in output and "BATTERYLAND_DATA_DIR" in output
+    assert records(project) == []
+    assert not (project / "var").exists()
+
+
+def test_auto_port_moves_a_busy_port_to_the_next_free_one(project, tmp_path):
+    listener, port = occupy_port()
+    try:
+        overrides = {"BATTERYLAND_BACKEND_PORT": str(port)}
+        with launch(project, tmp_path, overrides, ("--auto-port",)) as process:
+            deadline = time.monotonic() + 3
+            while len(records(project)) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert len(records(project)) == 2, "The backend and UI must start"
+            backend = json.loads((project / "records/backend.json").read_text())
+            frontend = json.loads((project / "records/bun.json").read_text())
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=5)
+            output = process.stdout.read()
+    finally:
+        listener.close()
+    chosen = int(backend["args"][-1])
+    assert backend["args"][-2] == "--port" and chosen > port
+    assert frontend["proxy"] == f"http://127.0.0.1:{chosen}"
+    assert f"using API port {chosen} and UI port 5123" in output

@@ -78,6 +78,10 @@ export BATTERYLAND_SOURCE_ROOTS='{"battery_life":"/绝对路径/数据目录"}'
 <http://127.0.0.1:8000/docs>。按 `Ctrl+C` 可同时停止服务。只启动后端可运行
 `./scripts/run.sh --services-only`。
 
+如果默认端口已被占用，脚本会在启动前说明是哪个进程占用的，并给出处理方式；加 `--auto-port`
+会自动改用空闲端口。同时运行第二个实例时，还要用 `BATTERYLAND_DATA_DIR` 指定另一个数据目录，
+因为一个数据目录同一时间只由一个后端管理。
+
 ## 运行文件
 
 数据库、运行状态、日志和实验产物默认保存在项目的 `var/` 目录。更多启动选项可查看

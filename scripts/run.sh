@@ -5,14 +5,16 @@ project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ui_root="$project_root/src/batteryland_ui"
 python="$project_root/.venv/bin/python"
 services_only=0
-
-if [[ $# -gt 0 ]]; then
-  if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
-    cat <<'HELP'
-Usage: scripts/run.sh [--services-only]
+auto_port=0
+for argument in "$@"; do
+  case "$argument" in
+    --help|-h)
+cat <<'HELP'
+Usage: scripts/run.sh [--services-only] [--auto-port]
 
 Start the FastAPI backend and UI. The backend coordinates training subprocesses.
 Use --services-only while verifying backend HTTP contracts.
+Use --auto-port to start on the next free ports when the configured ports are busy.
 Paths, including relative overrides, are based on the project root.
 Local settings are loaded from .env in the project root (Bash syntax).
 
@@ -27,14 +29,16 @@ Environment:
 The fixed /data/BatteryLife_Processed pool is indexed automatically when present.
 BATTERYLAND_SOURCE_ROOTS overrides the fixed root mapping if needed.
 HELP
-    exit 0
-  elif [[ $# -eq 1 && $1 == --services-only ]]; then
-    services_only=1
-  else
-    printf 'Unknown arguments. Use --help for usage.\n' >&2
-    exit 2
-  fi
-fi
+      exit 0
+      ;;
+    --services-only) services_only=1 ;;
+    --auto-port) auto_port=1 ;;
+    *)
+      printf 'Unknown argument: %s. Use --help for usage.\n' "$argument" >&2
+      exit 2
+      ;;
+  esac
+done
 
 if [[ -f "$project_root/.env" ]]; then
   set -a
@@ -43,6 +47,59 @@ if [[ -f "$project_root/.env" ]]; then
 fi
 backend_port="${BATTERYLAND_BACKEND_PORT:-8000}"
 ui_port="${BATTERYLAND_UI_PORT:-5173}"
+
+# Refuse a taken port before touching the data directory. One backend owns a data
+# directory, so a second instance needs other ports and its own BATTERYLAND_DATA_DIR.
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1; }
+port_owner() {
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -ltnp 2>/dev/null | awk -v port=":$1" '$4 ~ port"$" { print $6; exit }'
+}
+next_free_port() {
+  local port="$1"
+  while port_busy "$port"; do port=$((port + 1)); done
+  printf '%s' "$port"
+}
+busy_api=0
+busy_ui=0
+port_busy "$backend_port" && busy_api=1
+if [[ $services_only -eq 0 ]]; then
+  port_busy "$ui_port" && busy_ui=1
+fi
+if [[ $busy_api -eq 1 || $busy_ui -eq 1 ]]; then
+  if [[ $auto_port -eq 1 ]]; then
+    if [[ $busy_api -eq 1 ]]; then
+      backend_port="$(next_free_port "$((backend_port + 1))")"
+    fi
+    if [[ $busy_ui -eq 1 ]]; then
+      ui_port="$(next_free_port "$((ui_port + 1))")"
+      [[ "$ui_port" == "$backend_port" ]] && ui_port="$((ui_port + 1))"
+    fi
+    if [[ $services_only -eq 0 ]]; then
+      printf 'Configured ports are busy: using API port %s and UI port %s.\n' "$backend_port" "$ui_port"
+    else
+      printf 'Configured port is busy: using API port %s.\n' "$backend_port"
+    fi
+  else
+    if [[ $busy_api -eq 1 ]]; then
+      printf 'Cannot start: API port %s is already in use%s.\n' \
+        "$backend_port" "$(port_owner "$backend_port" | sed 's/^/ (/; s/$/)/')" >&2
+    fi
+    if [[ $busy_ui -eq 1 ]]; then
+      printf 'Cannot start: UI port %s is already in use%s.\n' \
+        "$ui_port" "$(port_owner "$ui_port" | sed 's/^/ (/; s/$/)/')" >&2
+    fi
+    cat >&2 <<'HINT'
+BatteryLand may already be running: open its UI, or stop that process first.
+To run another instance beside it:
+  ./scripts/run.sh --auto-port
+  BATTERYLAND_BACKEND_PORT=8001 BATTERYLAND_UI_PORT=5174 ./scripts/run.sh
+A second instance also needs its own data directory, for example
+BATTERYLAND_DATA_DIR=/path/to/another/var, because one backend owns a data directory.
+HINT
+    exit 2
+  fi
+fi
 
 if [[ ! -x "$python" ]]; then
   printf 'API environment missing. Run uv sync --locked in the project root.\n' >&2
