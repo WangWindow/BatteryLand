@@ -28,8 +28,16 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="/data" replace /> },
       { path: "data", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       {
+        path: "data/overview",
+        lazy: async () => ({ Component: (await import("./pages/data-overview")).default }),
+      },
+      {
         path: "battery-detail",
         lazy: async () => ({ Component: (await import("./pages/battery-detail")).default }),
+      },
+      {
+        path: "data/trends",
+        lazy: async () => ({ Component: (await import("./pages/trends")).default }),
       },
       { path: "batteries", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "splits", lazy: async () => ({ Component: (await import("./pages/data")).default }) },

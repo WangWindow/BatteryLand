@@ -150,11 +150,12 @@ const getText = async (path: string, signal?: AbortSignal): Promise<string> => {
   if (!response.ok) throw await responseError(response)
   return response.text()
 }
-const send = <T>(path: string, body?: unknown, method = "POST") =>
+const send = <T>(path: string, body?: unknown, method = "POST", signal?: AbortSignal) =>
   request<T>(path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
 const file = <T>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form })
 
@@ -324,6 +325,33 @@ export const api = {
       `/batteries/${encodeURIComponent(id)}/cycles/${cycle}/incremental-capacity`,
       signal,
     ),
+  batteryAnalysisIndex: (signal?: AbortSignal) =>
+    get<Schema["AnalysisIndexStatus"]>("/batteries/analysis", signal),
+  startBatteryAnalysisIndex: (sourceIds?: string[], signal?: AbortSignal) =>
+    send<Schema["AnalysisIndexStatus"]>(
+      "/batteries/analysis/jobs",
+      sourceIds?.length ? { source_ids: sourceIds } : {},
+      "POST",
+      signal,
+    ),
+  pauseBatteryAnalysisIndex: () => send<Schema["AnalysisIndexStatus"]>("/batteries/analysis/pause"),
+  resumeBatteryAnalysisIndex: () => send<Schema["AnalysisIndexStatus"]>("/batteries/analysis/resume"),
+  batteryClassifications: (
+    params: { cursor?: string; limit?: number; source_ids?: string[] } = {},
+    signal?: AbortSignal,
+  ) =>
+    get<Schema["ClassificationPage"]>(`/batteries/classifications${qs({ limit: 200, ...params })}`, signal),
+  batteryQuality: (signal?: AbortSignal) => get<Schema["QualityReport"]>("/batteries/quality", signal),
+  batteryIntegrity: (signal?: AbortSignal) => get<Schema["IntegrityReport"]>("/batteries/integrity", signal),
+  batteryTrajectories: (ids?: string[], limit = 50, signal?: AbortSignal) =>
+    send<Schema["TrajectoryPage"]>(
+      `/batteries/trajectories${qs({ limit })}`,
+      ids?.length ? { ids } : {},
+      "POST",
+      signal,
+    ),
+  batteryTrajectoryPage: (cursor?: string, limit = 50, signal?: AbortSignal) =>
+    get<Schema["TrajectoryPage"]>(`/batteries/trajectories${qs({ cursor, limit })}`, signal),
 }
 
 export async function download(path: string, name: string): Promise<void> {

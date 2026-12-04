@@ -31,8 +31,8 @@ const nav = [
     pages: [
       { to: "/data", name: "电池与数据集", icon: Database },
       { to: "/battery-detail", name: "电池详情", icon: BatteryMedium },
-      { to: "/data-layer/overview", name: "数据概览", icon: ChartLine },
-      { to: "/data-layer/trends", name: "多曲线对比", icon: ChartLine },
+      { to: "/data/overview", name: "数据概览", icon: ChartLine },
+      { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
     ],
   },
   {
@@ -63,7 +63,9 @@ export function Shell() {
   const isDark = colorMode === "night" || colorMode === "dark"
   const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
   const isActive = (to: string) =>
-    to === "/data" ? ["/data", "/batteries", "/splits"].some(matchesPath) : matchesPath(to)
+    to === "/data"
+      ? ["/data", "/batteries", "/splits"].some((path) => location.pathname === path)
+      : matchesPath(to)
 
   return (
     <div className="workbench grid min-h-dvh grid-cols-[218px_minmax(0,1fr)] bg-background text-foreground max-md:grid-cols-[64px_minmax(0,1fr)]">
