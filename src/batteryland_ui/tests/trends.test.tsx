@@ -1,3 +1,5 @@
+import { render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it } from "vitest"
 import type { CyclePage } from "../src/api/client"
 import type { Schema } from "../src/api/types"
@@ -6,6 +8,7 @@ import {
   absoluteToRelative,
   type CandidateFilters,
   candidateFacetOptions,
+  candidateRateOptions,
   capacityText,
   chartBounds,
   EMPTY_FILTERS,
@@ -17,6 +20,7 @@ import {
   thinSeries,
   uniqueClassifications,
 } from "../src/components/trends/model"
+import { RecordRanges } from "../src/components/trends/record-ranges"
 
 type Classification = Schema["ClassificationItem"]
 
@@ -56,6 +60,8 @@ function row(id: string, overrides: RowOverrides = {}): Classification {
     nominal_capacity_ah: 1.1,
     label_beyond_detail: false,
     categories: categories(categoryOverrides),
+    charge_rate_in_c: null,
+    discharge_rate_in_c: null,
     protocol: {
       charge: {
         stage_count: 1,
@@ -74,6 +80,7 @@ function row(id: string, overrides: RowOverrides = {}): Classification {
     },
     flags: [],
     integrity_issues: 0,
+    valid_discharge_points: 100,
     ...rest,
   }
 }
@@ -173,6 +180,34 @@ describe("candidate filtering", () => {
       "chargeStage",
     )
     expect(options).toEqual(["1 阶段", "2 阶段", "10 阶段"])
+  })
+
+  it("filters by single-stage charge and discharge rates", () => {
+    const rateRows = [
+      row("a", { charge_rate_in_c: 8, discharge_rate_in_c: 1 }),
+      row("b", { charge_rate_in_c: 0.5, discharge_rate_in_c: 0.5 }),
+      row("c", { charge_rate_in_c: null, discharge_rate_in_c: 0.75 }),
+      row("d", { charge_rate_in_c: 0, discharge_rate_in_c: Number.NaN }),
+    ]
+
+    expect(filterCandidates(rateRows, filters({ chargeRate: "8" })).map((item) => item.battery_id)).toEqual([
+      "a",
+    ])
+    expect(
+      filterCandidates(rateRows, filters({ dischargeRate: "0.5" })).map((item) => item.battery_id),
+    ).toEqual(["b"])
+    expect(filterCandidates(rateRows, filters({ chargeRate: "0.5", dischargeRate: "0.5" }))).toEqual([
+      rateRows[1],
+    ])
+    expect(candidateRateOptions(rateRows, "chargeRate")).toEqual([
+      { value: "0.5", label: "0.5 C" },
+      { value: "8", label: "8 C" },
+    ])
+    expect(candidateRateOptions(rateRows, "dischargeRate")).toEqual([
+      { value: "0.5", label: "0.5 C" },
+      { value: "0.75", label: "0.75 C" },
+      { value: "1", label: "1 C" },
+    ])
   })
 })
 
@@ -298,5 +333,29 @@ describe("series colours", () => {
     expect(seriesColor(4, base, false)).toBe("#5")
     expect(seriesColor(5, base, false)).not.toBe(seriesColor(5, base, true))
     expect(seriesColor(5, base, true)).not.toBe(seriesColor(6, base, true))
+  })
+})
+
+describe("record range table", () => {
+  it("shows valid discharge points and keeps the maximum cycle separate", () => {
+    const sample = row("range", {
+      cycle_count: 800,
+      cycle_max: 700,
+      valid_discharge_points: 612,
+    })
+    render(
+      <MemoryRouter>
+        <RecordRanges selected={[sample]} />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole("columnheader", { name: "有效容量点" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "最大 Cycle" })).toBeInTheDocument()
+    expect(screen.getByText("612")).toBeInTheDocument()
+    expect(screen.getByText("700")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /查看/ })).toHaveAttribute(
+      "href",
+      "/battery-detail?battery=range",
+    )
   })
 })

@@ -13,12 +13,15 @@ import {
   type CandidateFilters,
   type Classification,
   candidateFacetOptions,
+  candidateRateOptions,
   capacityText,
   displayName,
   EMPTY_FILTERS,
+  type FacetOption,
   filterCandidates,
   formatNumber,
   hasCandidateFilters,
+  type RateFacet,
 } from "./model"
 
 const FACETS: { facet: CandidateFacet; label: string; all: string }[] = [
@@ -35,6 +38,11 @@ const PROTOCOL_FACETS: { facet: CandidateFacet; label: string; all: string }[] =
   { facet: "soc", label: "SOC 区间类型", all: "全部类型" },
 ]
 
+const RATE_FACETS: { facet: RateFacet; label: string; all: string }[] = [
+  { facet: "chargeRate", label: "单阶段充电倍率", all: "全部倍率" },
+  { facet: "dischargeRate", label: "单阶段放电倍率", all: "全部倍率" },
+]
+
 function SelectFilter({
   label,
   value,
@@ -45,7 +53,7 @@ function SelectFilter({
   label: string
   value: string
   all: string
-  options: string[]
+  options: FacetOption[]
   onChange: (value: string) => void
 }) {
   const id = useId()
@@ -63,8 +71,8 @@ function SelectFilter({
       >
         <NativeSelectOption value="">{all}</NativeSelectOption>
         {options.map((option) => (
-          <NativeSelectOption key={option} value={option}>
-            {option}
+          <NativeSelectOption key={option.value} value={option.value}>
+            {option.label}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -101,14 +109,27 @@ export function CandidatePanel({
   const matches = useMemo(() => filterCandidates(rows, filters), [rows, filters])
   const listKey = useMemo(() => Object.values(filters).join("\u0000"), [filters])
   const facetOptions = useMemo(() => {
-    const result = {} as Record<CandidateFacet, string[]>
+    const result = {} as Record<CandidateFacet, FacetOption[]>
     for (const facet of [...FACETS, ...PROTOCOL_FACETS]) {
-      result[facet.facet] = candidateFacetOptions(rows, facet.facet)
+      result[facet.facet] = candidateFacetOptions(rows, facet.facet).map((value) => ({
+        value,
+        label: value,
+      }))
+    }
+    for (const facet of RATE_FACETS) {
+      result[facet.facet] = candidateRateOptions(rows, facet.facet)
     }
     return result
   }, [rows])
   const protocolFilters = (
-    ["chargeStage", "chargeControl", "dischargeStage", "soc"] as CandidateFacet[]
+    [
+      "chargeStage",
+      "chargeControl",
+      "dischargeStage",
+      "soc",
+      "chargeRate",
+      "dischargeRate",
+    ] as CandidateFacet[]
   ).filter((facet) => filters[facet]).length
   const filtering = hasCandidateFilters(filters)
 
@@ -207,8 +228,18 @@ export function CandidatePanel({
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <div className="grid gap-3 pt-3 pb-1 sm:grid-cols-2">
+                <div className="grid gap-3 pt-3 pb-1 sm:grid-cols-2 lg:grid-cols-3">
                   {PROTOCOL_FACETS.map((facet) => (
+                    <SelectFilter
+                      key={facet.facet}
+                      label={facet.label}
+                      all={facet.all}
+                      value={filters[facet.facet]}
+                      options={facetOptions[facet.facet]}
+                      onChange={(value) => set(facet.facet, value)}
+                    />
+                  ))}
+                  {RATE_FACETS.map((facet) => (
                     <SelectFilter
                       key={facet.facet}
                       label={facet.label}

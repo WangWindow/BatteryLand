@@ -26,7 +26,7 @@ export function RecordRanges({ selected }: { selected: Classification[] }) {
                 <TableHead>正极体系</TableHead>
                 <TableHead>电池形态</TableHead>
                 <TableHead className="text-right">标称容量</TableHead>
-                <TableHead className="text-right">详细 Cycle</TableHead>
+                <TableHead className="text-right">有效容量点</TableHead>
                 <TableHead className="text-right">首个有效容量 (Ah)</TableHead>
                 <TableHead className="text-right">最大 Cycle</TableHead>
                 <TableHead>原有寿命标签</TableHead>
@@ -45,7 +45,9 @@ export function RecordRanges({ selected }: { selected: Classification[] }) {
                   <TableCell className="text-right tabular-nums">
                     {capacityText(row.nominal_capacity_ah)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatCount(row.cycle_count)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(row.valid_discharge_points)}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {row.first_discharge_ah == null ? "未提供" : formatValue(row.first_discharge_ah, 4)}
                   </TableCell>

@@ -29,6 +29,8 @@ export type CandidateFilters = {
   chargeControl: string
   dischargeStage: string
   soc: string
+  chargeRate: string
+  dischargeRate: string
   query: string
 }
 
@@ -41,10 +43,14 @@ export const EMPTY_FILTERS: CandidateFilters = {
   chargeControl: "",
   dischargeStage: "",
   soc: "",
+  chargeRate: "",
+  dischargeRate: "",
   query: "",
 }
 
 export type CandidateFacet = Exclude<keyof CandidateFilters, "query">
+export type RateFacet = "chargeRate" | "dischargeRate"
+export type FacetOption = { value: string; label: string }
 
 export function displayName(fileName: string): string {
   return stripPkl(fileName)
@@ -84,6 +90,10 @@ export function candidateFacetValue(row: Classification, facet: CandidateFacet):
       return row.categories.discharge_protocol
     case "soc":
       return row.categories.soc
+    case "chargeRate":
+      return finiteNumber(row.charge_rate_in_c) ? String(row.charge_rate_in_c) : ""
+    case "dischargeRate":
+      return finiteNumber(row.discharge_rate_in_c) ? String(row.discharge_rate_in_c) : ""
   }
 }
 
@@ -96,6 +106,23 @@ export function candidateFacetOptions(rows: Classification[], facet: CandidateFa
   return [...values].sort((left, right) => left.localeCompare(right, "zh-CN", { numeric: true }))
 }
 
+export function candidateRate(row: Classification, facet: RateFacet): number | null {
+  const value = facet === "chargeRate" ? row.charge_rate_in_c : row.discharge_rate_in_c
+  return finiteNumber(value) && value > 0 ? value : null
+}
+
+/** Legacy single-stage rate options: distinct positive C values with a "C" label. */
+export function candidateRateOptions(rows: Classification[], facet: RateFacet): FacetOption[] {
+  const rates = new Set<number>()
+  for (const row of rows) {
+    const rate = candidateRate(row, facet)
+    if (rate !== null) rates.add(rate)
+  }
+  return [...rates]
+    .sort((left, right) => left - right)
+    .map((rate) => ({ value: String(rate), label: `${formatNumber(rate, 4)} C` }))
+}
+
 export function candidateMatches(row: Classification, filters: CandidateFilters): boolean {
   return (
     (!filters.source || row.source_name === filters.source) &&
@@ -106,6 +133,8 @@ export function candidateMatches(row: Classification, filters: CandidateFilters)
     (!filters.chargeControl || row.categories.charge_control_kind === filters.chargeControl) &&
     (!filters.dischargeStage || row.categories.discharge_protocol === filters.dischargeStage) &&
     (!filters.soc || row.categories.soc === filters.soc) &&
+    (!filters.chargeRate || String(candidateRate(row, "chargeRate")) === filters.chargeRate) &&
+    (!filters.dischargeRate || String(candidateRate(row, "dischargeRate")) === filters.dischargeRate) &&
     (!filters.query.trim() ||
       `${row.source_name} ${row.file_name}`
         .toLocaleLowerCase()
