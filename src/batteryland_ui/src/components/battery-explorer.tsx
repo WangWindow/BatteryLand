@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   ChevronRight,
   CircleAlert,
@@ -27,7 +28,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -559,6 +560,15 @@ export function BatteryExplorer({
                         >
                           <Info aria-hidden="true" />
                         </Button>
+                        <div className="flex justify-end border-t border-border/60 px-2.5 py-1">
+                          <Link
+                            to={`/battery-detail?battery=${encodeURIComponent(battery.id)}`}
+                            className="inline-flex items-center gap-1 rounded text-[11px] font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                          >
+                            查看详情
+                            <ArrowRight className="size-3" aria-hidden="true" />
+                          </Link>
+                        </div>
                       </div>
                     )
                   })}
@@ -607,9 +617,17 @@ export function BatteryExplorer({
                             {metadataValue(battery.metadata.temperature_c, "°C")}
                           </TableCell>
                           <TableCell className="px-3 py-2 text-right">
-                            <Button variant="ghost" size="sm" onClick={() => setDetail(battery.id)}>
-                              统计特征
-                            </Button>
+                            <div className="flex justify-end gap-1">
+                              <Button variant="ghost" size="sm" onClick={() => setDetail(battery.id)}>
+                                统计特征
+                              </Button>
+                              <Button variant="ghost" size="sm" asChild>
+                                <Link to={`/battery-detail?battery=${encodeURIComponent(battery.id)}`}>
+                                  查看详情
+                                  <ArrowRight aria-hidden="true" />
+                                </Link>
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}

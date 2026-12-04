@@ -79,6 +79,71 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = (await response.json()) as { data: T }
   return body.data
 }
+export type CyclePage = Schema["CyclePage"]
+
+export type PendingAnalysis = { status: "queued" | "running"; battery_id: string }
+
+/** An on-demand analysis response: 202 responses report work still in progress. */
+export type AnalysisResponse<T> =
+  | { kind: "ready"; data: T }
+  | { kind: "pending"; status: PendingAnalysis["status"] }
+
+export type CycleSamplePoint = [
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+]
+
+export type CycleSample = {
+  index: number
+  number: number | string
+  point_count: number
+  sample_indices: number[]
+  duration_min: number | null
+  time_unit: "min" | "sample"
+  points: CycleSamplePoint[]
+  features: Record<string, number | null>
+}
+
+export type IncrementalCurve = {
+  status: "ready" | "unavailable"
+  reason: string | null
+  sample_count: number
+  voltage_span_V: number | null
+  voltage_range_V: [number, number] | null
+  derivative_bins: number
+  points: [number, number][]
+}
+
+export type IncrementalCapacity = {
+  index: number
+  number: number | string
+  method: {
+    voltage_bin_V: number
+    smoothing_bins: number
+    minimum_samples: number
+    minimum_derivative_bins: number
+    current_tolerance_fraction: number
+    discharge_sign: string
+  }
+  charge: IncrementalCurve
+  discharge: IncrementalCurve
+}
+
+async function requestMaybePending<T>(path: string, signal?: AbortSignal): Promise<AnalysisResponse<T>> {
+  const response = await fetch(`${root}${path}`, { signal })
+  if (response.status === 202) {
+    const body = (await response.json()) as { data: PendingAnalysis }
+    return { kind: "pending", status: body.data.status }
+  }
+  if (!response.ok) throw await responseError(response)
+  const body = (await response.json()) as { data: T }
+  return { kind: "ready", data: body.data }
+}
+
 const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
 const getText = async (path: string, signal?: AbortSignal): Promise<string> => {
   const response = await fetch(`${root}${path}`, { signal })
@@ -242,6 +307,23 @@ export const api = {
   ) => send<DomainShiftDistribution>("/domain-shift/distribution", body),
   sohCurves: (body: { dataset_name: string; file_names: string[]; max_points?: number }) =>
     send<SohCurvesResult>("/single-model/soh-curves", body),
+  batteryAnalysis: (id: string, signal?: AbortSignal) =>
+    requestMaybePending<Schema["BatteryAnalysisSummary"]>(
+      `/batteries/${encodeURIComponent(id)}/analysis`,
+      signal,
+    ),
+  batteryCycles: (id: string, start: number, end: number | undefined, signal?: AbortSignal) =>
+    requestMaybePending<Schema["CyclePage"]>(
+      `/batteries/${encodeURIComponent(id)}/cycles${qs({ start, end })}`,
+      signal,
+    ),
+  batteryCycleSamples: (id: string, cycle: number, signal?: AbortSignal) =>
+    requestMaybePending<CycleSample>(`/batteries/${encodeURIComponent(id)}/cycles/${cycle}/samples`, signal),
+  batteryIncrementalCapacity: (id: string, cycle: number, signal?: AbortSignal) =>
+    requestMaybePending<IncrementalCapacity>(
+      `/batteries/${encodeURIComponent(id)}/cycles/${cycle}/incremental-capacity`,
+      signal,
+    ),
 }
 
 export async function download(path: string, name: string): Promise<void> {

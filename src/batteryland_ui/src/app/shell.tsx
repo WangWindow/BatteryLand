@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowUpRight,
+  BatteryMedium,
   BookOpen,
   BrainCircuit,
   ChartLine,
@@ -29,7 +30,7 @@ const nav = [
     label: "数据",
     pages: [
       { to: "/data", name: "电池与数据集", icon: Database },
-      { to: "/data-layer/", name: "电池详情", icon: Database },
+      { to: "/battery-detail", name: "电池详情", icon: BatteryMedium },
       { to: "/data-layer/overview", name: "数据概览", icon: ChartLine },
       { to: "/data-layer/trends", name: "多曲线对比", icon: ChartLine },
     ],
