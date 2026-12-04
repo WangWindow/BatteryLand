@@ -1,25 +1,46 @@
 {
-  "version": 1,
   "skills": {
+    "codestyle": {
+      "commit": "80fc459929fb96aa3a896326be55d76fd1df4db9",
+      "computedHash": "4b9b8dd90a7a8b706f4dd9579752b39035e9fb6ca8b1696a869d94a89849bb94",
+      "skillPath": "skills/codestyle/SKILL.md",
+      "source": "WangWindow/skills",
+      "sourceType": "github"
+    },
+    "dev-with-git": {
+      "commit": "80fc459929fb96aa3a896326be55d76fd1df4db9",
+      "computedHash": "c3a9f4f315aa3bc5b0cf853025adda0b5f5bd2ff440b996b47861046e5e37c16",
+      "skillPath": "skills/dev-with-git/SKILL.md",
+      "source": "WangWindow/skills",
+      "sourceType": "github"
+    },
     "fastapi": {
-      "source": "fastapi/fastapi",
+      "computedHash": "48ac2093afdd135caccebcb8db483cfd5958eb21394336d3dc6a0aee22d3e37b",
       "ref": "master",
-      "sourceType": "github",
       "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
-      "computedHash": "2f0ff30756b435168276e1a7eb78c07856118575ea174535de7ed86dc88c9be4"
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
+    },
+    "project-docs": {
+      "commit": "80fc459929fb96aa3a896326be55d76fd1df4db9",
+      "computedHash": "2029f1b44cf8a4b335c1c30b39a996e663513454581fa8acef7d09b3192c34bb",
+      "skillPath": "skills/project-docs/SKILL.md",
+      "source": "WangWindow/skills",
+      "sourceType": "github"
     },
     "react-expert": {
-      "source": "reactjs/react.dev",
+      "computedHash": "22db98ecf965199096f3c8d009b987a3c03c4607122a54cba80913939072cf96",
       "ref": "main",
-      "sourceType": "github",
       "skillPath": ".claude/skills/react-expert/SKILL.md",
-      "computedHash": "ded3cdad5994ce7afafe497f81e70052540f90ef5efdaf9631f81af13426ab38"
+      "source": "reactjs/react.dev",
+      "sourceType": "github"
     },
     "shadcn": {
-      "source": "shadcn-ui/ui",
-      "sourceType": "github",
+      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8",
       "skillPath": "skills/shadcn/SKILL.md",
-      "computedHash": "b864a958765563321f485a96f4d59c0bb6539f4286ab6d8b8b66895b7ebd302d"
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
