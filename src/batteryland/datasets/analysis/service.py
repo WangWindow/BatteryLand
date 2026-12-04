@@ -1,0 +1,834 @@
+"""On-demand battery analysis orchestration for the platform API.
+
+The API process never unpickles a cell file. It fingerprints or enqueues work and a
+single background thread runs one short-lived worker subprocess at a time, with
+on-demand requests prioritized ahead of a bulk index build.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from uuid import uuid4
+
+from batteryland.common.errors import DomainError
+from batteryland.common.file_contracts import SourceFiles
+from batteryland.datasets.analysis.labels import LabelDirectory
+from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
+from batteryland.db.contracts import Record, UnitOfWorkFactory
+
+LOGGER = logging.getLogger(__name__)
+
+ON_DEMAND = 0
+BULK = 1
+SAMPLE_PARAMS = {"max_points": MAX_SAMPLE_POINTS}
+INCREMENTAL_PARAMS = {"algorithm": 1}
+TRAJECTORY_REQUEST_LIMIT = 64
+
+
+class WorkerFailure(RuntimeError):
+    """The worker subprocess failed or exceeded its hard timeout."""
+
+
+def _stamp(path: Path) -> list[int]:
+    stat = path.stat()
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+
+
+def _params_hash(params: Record) -> str:
+    encoded = json.dumps(params, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+class WorkerRunner:
+    """Run exactly one worker subprocess per task with a process-group timeout."""
+
+    def __init__(
+        self,
+        work_dir: Path,
+        *,
+        timeout_seconds: float,
+        memory_limit_bytes: int,
+        python: str | None = None,
+    ) -> None:
+        self.work_dir = work_dir
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        self.timeout_seconds = timeout_seconds
+        self.memory_limit_bytes = memory_limit_bytes
+        self.python = python or sys.executable
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen[bytes] | None = None
+
+    def run(self, request: Record) -> Record:
+        identity = f"{threading.get_ident()}-{time.monotonic_ns()}"
+        request_path = self.work_dir / f"task-{identity}.json"
+        result_path = request_path.with_suffix(".result.json")
+        log_path = self.work_dir / f"task-{identity}.log"
+        payload = dict(request) | {
+            "result": str(result_path),
+            "memory_limit": self.memory_limit_bytes,
+        }
+        request_path.write_text(json.dumps(payload, ensure_ascii=False), "utf-8")
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(
+                [self.python, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            with self._lock:
+                self._process = process
+            try:
+                process.wait(timeout=self.timeout_seconds)
+            except subprocess.TimeoutExpired as exc:
+                self._kill_group(process)
+                request_path.unlink(missing_ok=True)
+                result_path.unlink(missing_ok=True)
+                raise WorkerFailure(
+                    f"Analysis worker exceeded {self.timeout_seconds:.0f} seconds"
+                ) from exc
+            finally:
+                with self._lock:
+                    self._process = None
+        try:
+            result = json.loads(result_path.read_text("utf-8"))
+        except (OSError, ValueError) as exc:
+            detail = log_path.read_text("utf-8", errors="replace")[-2000:]
+            raise WorkerFailure(f"Worker produced no result: {exc}; {detail}") from exc
+        finally:
+            request_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+        if process.returncode != 0:
+            error = result.get("error") if isinstance(result, dict) else None
+            raise WorkerFailure(str(error or f"Worker exited with {process.returncode}"))
+        if not isinstance(result, dict):
+            raise WorkerFailure("Worker result is not a JSON object")
+        return result
+
+    def stop(self) -> None:
+        with self._lock:
+            process = self._process
+        if process is not None:
+            self._kill_group(process)
+
+    @staticmethod
+    def _kill_group(process: subprocess.Popen[bytes]) -> None:
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        except ProcessLookupError, PermissionError:
+            pass
+
+
+@dataclass
+class AnalysisTask:
+    key: tuple
+    request: Record
+    priority: int
+    sequence: int
+    battery_id: str | None = None
+    event: threading.Event = field(default_factory=threading.Event)
+    started: bool = False
+    finished: bool = False
+    error: str | None = None
+
+
+class AnalysisService:
+    """Serve battery analyses and cycle projections from the platform identities."""
+
+    def __init__(
+        self,
+        units: UnitOfWorkFactory,
+        files: SourceFiles,
+        *,
+        source_roots: dict[str, Path],
+        provider_root: Path,
+        data_dir: Path,
+        runner: WorkerRunner | None = None,
+        wait_seconds: float = 20.0,
+        timeout_seconds: float = 900.0,
+        memory_limit_bytes: int = 8 * 1024**3,
+    ) -> None:
+        self.units = units
+        self.files = files
+        self.source_roots = source_roots
+        self.labels = LabelDirectory(provider_root / "datasets/batteryLife/Life labels")
+        self.runner = runner or WorkerRunner(
+            data_dir / "analysis" / "tasks",
+            timeout_seconds=timeout_seconds,
+            memory_limit_bytes=memory_limit_bytes,
+        )
+        self.wait_seconds = wait_seconds
+        self._lock = threading.RLock()
+        self._condition = threading.Condition(self._lock)
+        self._heap: list[tuple[int, int, AnalysisTask]] = []
+        self._pending: dict[tuple, AnalysisTask] = {}
+        self._sequence = 0
+        self._paused = False
+        self._stopped = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.current: Record | None = None
+        self._trajectory_requests: OrderedDict[str, list[str]] = OrderedDict()
+
+    # Lifecycle ---------------------------------------------------------------
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stopped.clear()
+            self._thread = threading.Thread(target=self._work, name="battery-analysis", daemon=True)
+            self._thread.start()
+
+    def close(self) -> None:
+        self._stopped.set()
+        with self._condition:
+            self._condition.notify_all()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+        self.runner.stop()
+
+    def _work(self) -> None:
+        while True:
+            task = self._take()
+            if task is None:
+                return
+            self.current = {
+                "battery_id": task.battery_id,
+                "action": task.request.get("action"),
+                "file_name": task.request.get("file_name"),
+            }
+            try:
+                result = self.runner.run(task.request)
+                self._apply(task, result)
+            except Exception as exc:
+                LOGGER.warning("Battery analysis task failed: %s", exc)
+                task.error = str(exc)
+                self._record_failure(task, str(exc))
+            finally:
+                with self._condition:
+                    task.finished = True
+                    self._pending.pop(task.key, None)
+                    self.current = None
+                    task.event.set()
+                    self._condition.notify_all()
+
+    def _take(self) -> AnalysisTask | None:
+        with self._condition:
+            while not self._stopped.is_set():
+                while self._paused and not self._stopped.is_set():
+                    self._condition.wait(0.25)
+                while self._heap:
+                    _, _, task = heapq.heappop(self._heap)
+                    if task.started or task.finished:
+                        continue
+                    if self._pending.get(task.key) is not task:
+                        continue
+                    task.started = True
+                    return task
+                self._condition.wait(0.25)
+        return None
+
+    # Queue -------------------------------------------------------------------
+
+    def _enqueue(
+        self,
+        key: tuple,
+        request: Record,
+        *,
+        priority: int,
+        battery_id: str | None = None,
+    ) -> AnalysisTask:
+        with self._condition:
+            existing = self._pending.get(key)
+            if existing is not None:
+                if priority < existing.priority and not existing.started:
+                    existing.priority = priority
+                    heapq.heappush(self._heap, (priority, existing.sequence, existing))
+                    self._condition.notify_all()
+                return existing
+            self._sequence += 1
+            task = AnalysisTask(
+                key=key,
+                request=request,
+                priority=priority,
+                sequence=self._sequence,
+                battery_id=battery_id,
+            )
+            self._pending[key] = task
+            heapq.heappush(self._heap, (priority, task.sequence, task))
+            self._condition.notify_all()
+            return task
+
+    # Status ------------------------------------------------------------------
+
+    def index_status(self) -> Record:
+        with self.units() as unit:
+            counts = unit.analysis.counts()
+        with self._lock:
+            queued = len(self._pending)
+            active = 1 if self.current is not None else 0
+            state = "paused" if self._paused else ("running" if queued else "idle")
+            current = dict(self.current) if self.current is not None else None
+        return {
+            "state": state,
+            "queued": max(0, queued - active),
+            "active": active,
+            "total": counts["total"],
+            "analyzed": counts["analyzed"],
+            "failed": counts["failed"],
+            "pending": max(0, counts["total"] - counts["analyzed"] - counts["failed"]),
+            "current": current,
+        }
+
+    def pause(self) -> Record:
+        with self._condition:
+            self._paused = True
+            self._condition.notify_all()
+        return self.index_status()
+
+    def resume(self) -> Record:
+        with self._condition:
+            self._paused = False
+            self._condition.notify_all()
+        return self.index_status()
+
+    def enqueue_index(self, source_ids: Sequence[str] | None = None) -> Record:
+        with self.units() as unit:
+            targets = unit.analysis.targets(list(source_ids) if source_ids is not None else None)
+            statuses = unit.analysis.statuses([item["battery_id"] for item in targets])
+        for target in targets:
+            battery_id = target["battery_id"]
+            root = self.source_roots.get(target["root_alias"])
+            if root is None:
+                continue
+            path = root / target["relative_key"]
+            existing = statuses.get(battery_id)
+            if not path.is_file():
+                with self.units() as unit:
+                    unit.analysis.save_status(
+                        battery_id,
+                        content_sha256=None,
+                        file_stamp=None,
+                        state="missing",
+                        error="Source file is unavailable",
+                    )
+                continue
+            stamp = _stamp(path)
+            if existing is not None and existing["file_stamp"] == stamp:
+                if existing["state"] == "ready" and existing["content_sha256"]:
+                    with self.units() as unit:
+                        analysis = unit.analysis.analysis(existing["content_sha256"])
+                    if (
+                        analysis is not None
+                        and analysis["status"] == "ready"
+                        and analysis["schema_version"] == SCHEMA_VERSION
+                    ):
+                        continue
+                if existing["state"] in {"queued", "running"}:
+                    self._enqueue_bulk(target, path, stamp)
+                    continue
+            with self.units() as unit:
+                unit.analysis.save_status(
+                    battery_id,
+                    content_sha256=(
+                        existing["content_sha256"]
+                        if existing is not None and existing["file_stamp"] == stamp
+                        else None
+                    ),
+                    file_stamp=stamp,
+                    state="queued",
+                )
+            self._enqueue_bulk(target, path, stamp)
+        return self.index_status()
+
+    def _enqueue_bulk(self, target: Record, path: Path, stamp: Sequence[int]) -> None:
+        folder = PurePosixPath(target["relative_key"]).parent.name
+        self._enqueue(
+            ("analyze", target["battery_id"]),
+            {
+                "action": "analyze",
+                "path": str(path),
+                "root": str(self.source_roots[target["root_alias"]].resolve()),
+                "source": target["root_alias"],
+                "file_name": target["file_name"],
+                "label": self.labels.label(folder, target["file_name"]),
+                "file_stamp": list(stamp),
+            },
+            priority=BULK,
+            battery_id=target["battery_id"],
+        )
+
+    # Analysis ----------------------------------------------------------------
+
+    def _target(self, battery_id: str) -> tuple[Record, Record, Path]:
+        with self.units() as unit:
+            battery = unit.resources.get_battery(battery_id)
+            source = unit.resources.get_source(battery["source_id"])
+        root = self.source_roots.get(source["root_alias"])
+        if root is None:
+            raise DomainError("provider_unavailable", "Battery source root is not configured")
+        resolved_root = root.resolve()
+        path = (resolved_root / battery["relative_key"]).resolve()
+        if not path.is_relative_to(resolved_root):
+            raise DomainError("invalid_input", "Battery path escapes its source root")
+        return battery, source, path
+
+    def _label(self, battery: Record) -> float | None:
+        folder = PurePosixPath(battery["relative_key"]).parent.name
+        return self.labels.label(folder, battery["file_name"])
+
+    def _ready_analysis(self, battery_id: str, path: Path, stamp: list[int]):
+        with self.units() as unit:
+            status = unit.analysis.status(battery_id)
+            if (
+                status is not None
+                and status["file_stamp"] == stamp
+                and status["state"] == "ready"
+                and status["content_sha256"]
+            ):
+                analysis = unit.analysis.analysis(status["content_sha256"])
+                if (
+                    analysis is not None
+                    and analysis["status"] == "ready"
+                    and analysis["schema_version"] == SCHEMA_VERSION
+                ):
+                    return analysis
+        return None
+
+    def _prepare_analysis(self, battery_id: str, *, use_fingerprint: bool) -> Record:
+        battery, source, path = self._target(battery_id)
+        label = self._label(battery)
+        base = {
+            "battery_id": battery_id,
+            "source_id": battery["source_id"],
+            "file_name": battery["file_name"],
+            "label": label,
+            "source": source,
+        }
+        if not path.is_file():
+            with self.units() as unit:
+                unit.analysis.save_status(
+                    battery_id,
+                    content_sha256=None,
+                    file_stamp=None,
+                    state="missing",
+                    error="Source file is unavailable",
+                )
+            return base | {"state": "missing", "analysis": None, "error": None}
+        stamp = _stamp(path)
+        analysis = self._ready_analysis(battery_id, path, stamp)
+        if analysis is not None:
+            return base | {"state": "ready", "analysis": analysis, "error": None}
+        with self.units() as unit:
+            status = unit.analysis.status(battery_id)
+        if status is not None and status["file_stamp"] == stamp and status["state"] == "failed":
+            return base | {"state": "failed", "analysis": None, "error": status["error"]}
+        if use_fingerprint:
+            digest = self.files.fingerprint(source["root_alias"], battery["relative_key"])
+            if digest:
+                with self.units() as unit:
+                    shared = unit.analysis.analysis(digest)
+                    if (
+                        shared is not None
+                        and shared["status"] == "ready"
+                        and shared["schema_version"] == SCHEMA_VERSION
+                    ):
+                        unit.analysis.save_status(
+                            battery_id,
+                            content_sha256=digest,
+                            file_stamp=stamp,
+                            state="ready",
+                        )
+                        return base | {"state": "ready", "analysis": shared, "error": None}
+        key = ("analyze", battery_id)
+        if key not in self._pending:
+            # Write the queued marker before the task exists so it cannot overwrite
+            # a ready result written by a fast worker in the meantime.
+            with self.units() as unit:
+                unit.analysis.save_status(
+                    battery_id,
+                    content_sha256=(
+                        status["content_sha256"]
+                        if status is not None and status["file_stamp"] == stamp
+                        else None
+                    ),
+                    file_stamp=stamp,
+                    state="queued",
+                )
+        self._enqueue(
+            key,
+            {
+                "action": "analyze",
+                "path": str(path),
+                "root": str(self.source_roots[source["root_alias"]].resolve()),
+                "source": source["root_alias"],
+                "file_name": battery["file_name"],
+                "label": label,
+                "file_stamp": stamp,
+            },
+            priority=ON_DEMAND,
+            battery_id=battery_id,
+        )
+        state = "running" if (self.current or {}).get("battery_id") == battery_id else "queued"
+        return base | {"state": state, "analysis": None, "error": None}
+
+    def _await_analysis(self, prepared: Record, deadline: float | None) -> Record:
+        if prepared["state"] not in {"queued", "running"}:
+            return prepared
+        if deadline is None:
+            remaining = self.wait_seconds
+        else:
+            remaining = max(0.0, deadline - time.monotonic())
+        key = ("analyze", prepared["battery_id"])
+        task = self._pending.get(key)
+        if task is None:
+            # A persisted queued status without a live task may survive a restart.
+            renewed = self._prepare_analysis(prepared["battery_id"], use_fingerprint=False)
+            if renewed["state"] not in {"queued", "running"}:
+                return renewed
+            task = self._pending.get(key)
+        if task is not None:
+            task.event.wait(remaining)
+        elif remaining:
+            time.sleep(min(remaining, 0.1))
+        _, _, path = self._target(prepared["battery_id"])
+        if not path.is_file():
+            return prepared | {"state": "missing", "error": None}
+        stamp = _stamp(path)
+        analysis = self._ready_analysis(prepared["battery_id"], path, stamp)
+        if analysis is not None:
+            return prepared | {"state": "ready", "analysis": analysis, "error": None}
+        with self.units() as unit:
+            status = unit.analysis.status(prepared["battery_id"])
+        if status is not None and status["file_stamp"] == stamp:
+            if status["state"] == "failed":
+                return prepared | {"state": "failed", "error": status["error"]}
+            if status["state"] in {"queued", "running"}:
+                return prepared | {"state": status["state"], "error": None}
+        error = task.error if task is not None and task.finished else None
+        return prepared | {"state": "queued", "error": error}
+
+    def _resolve_analysis(self, battery_id: str, deadline: float | None) -> Record:
+        return self._await_analysis(
+            self._prepare_analysis(battery_id, use_fingerprint=True), deadline
+        )
+
+    def _duplicate_count(self, content_sha256: str, battery_id: str) -> int:
+        """Number of other linked battery rows that share this content digest."""
+        with self.units() as unit:
+            return unit.analysis.duplicate_count(content_sha256, battery_id)
+
+    def summary(self, battery_id: str) -> Record:
+        prepared = self._resolve_analysis(battery_id, time.monotonic() + self.wait_seconds)
+        base = {
+            "battery_id": prepared["battery_id"],
+            "source_id": prepared["source_id"],
+            "file_name": prepared["file_name"],
+            "label": prepared["label"],
+        }
+        if prepared["state"] != "ready":
+            return base | {"status": prepared["state"], "error": prepared["error"]}
+        analysis = prepared["analysis"]
+        numbers = (analysis["cycles"] or {}).get("number") or []
+        return base | {
+            "status": "ready",
+            "content_sha256": analysis["content_sha256"],
+            "cycle_count": analysis["cycle_count"],
+            "cycle_min": analysis["cycle_min"]
+            if analysis.get("cycle_min") is not None
+            else (min(numbers) if numbers else None),
+            "cycle_max": analysis["cycle_max"]
+            if analysis.get("cycle_max") is not None
+            else (max(numbers) if numbers else None),
+            "first_discharge_ah": analysis["first_discharge_ah"],
+            "nominal_window_ah": analysis["nominal_window_ah"],
+            "metadata": analysis["metadata"],
+            "trajectory": analysis["trajectory"],
+            "duplicate_count": self._duplicate_count(analysis["content_sha256"], battery_id),
+            "error": None,
+        }
+
+    def cycles(self, battery_id: str, start: int, end: int | None) -> tuple[str, Record]:
+        prepared = self._resolve_analysis(battery_id, time.monotonic() + self.wait_seconds)
+        if prepared["state"] == "failed":
+            raise DomainError("conflict", prepared["error"] or "Battery analysis failed")
+        if prepared["state"] == "missing":
+            raise DomainError("not_found", "Battery source file is unavailable")
+        if prepared["state"] != "ready":
+            return "pending", {
+                "battery_id": battery_id,
+                "status": prepared["state"],
+            }
+        cycles = prepared["analysis"]["cycles"] or {}
+        total = len(cycles.get("number") or [])
+        if start < 0 or (end is not None and end < start):
+            raise DomainError("invalid_input", "Cycle range is invalid")
+        stop = total if end is None else min(end, total)
+        return "ready", {
+            "battery_id": battery_id,
+            "start": start,
+            "end": stop,
+            "total": total,
+            "number": (cycles.get("number") or [])[start:stop],
+            "discharge_ah": (cycles.get("discharge_ah") or [])[start:stop],
+            "charge_ah": (cycles.get("charge_ah") or [])[start:stop],
+        }
+
+    def _cycle_projection(
+        self,
+        battery_id: str,
+        cycle: int,
+        *,
+        kind: str,
+        params: Record,
+        request: Record,
+    ) -> tuple[str, Record]:
+        prepared = self._prepare_analysis(battery_id, use_fingerprint=True)
+        if prepared["state"] == "failed":
+            raise DomainError("conflict", prepared["error"] or "Battery analysis failed")
+        if prepared["state"] == "missing":
+            raise DomainError("not_found", "Battery source file is unavailable")
+        prepared = self._await_analysis(prepared, time.monotonic() + self.wait_seconds)
+        if prepared["state"] in {"queued", "running"}:
+            return "pending", {"battery_id": battery_id, "status": prepared["state"]}
+        if prepared["state"] != "ready":
+            raise DomainError("conflict", prepared["error"] or "Battery analysis failed")
+        analysis = prepared["analysis"]
+        content_sha256 = analysis["content_sha256"]
+        params_hash = _params_hash(params)
+        with self.units() as unit:
+            cached = unit.analysis.cycle_cache(content_sha256, kind, params_hash, cycle)
+        if cached is not None:
+            return "ready", cached["payload"]
+        battery, source, path = self._target(battery_id)
+        task = self._enqueue(
+            (kind, content_sha256, params_hash, cycle),
+            {
+                "action": request["action"],
+                "path": str(path),
+                "root": str(self.source_roots[source["root_alias"]].resolve()),
+                "index": cycle,
+            }
+            | {key: value for key, value in request.items() if key not in {"action", "index"}},
+            priority=ON_DEMAND,
+            battery_id=battery_id,
+        )
+        task.event.wait(self.wait_seconds)
+        with self.units() as unit:
+            cached = unit.analysis.cycle_cache(content_sha256, kind, params_hash, cycle)
+        if cached is not None:
+            return "ready", cached["payload"]
+        if task.error:
+            raise DomainError("conflict", task.error)
+        return "pending", {"battery_id": battery_id, "status": "queued"}
+
+    def samples(self, battery_id: str, cycle: int) -> tuple[str, Record]:
+        return self._cycle_projection(
+            battery_id,
+            cycle,
+            kind="samples",
+            params=SAMPLE_PARAMS,
+            request={"action": "samples", "index": cycle, "max_points": MAX_SAMPLE_POINTS},
+        )
+
+    def incremental_capacity(
+        self, battery_id: str, cycle: int, phase: str | None
+    ) -> tuple[str, Record]:
+        state, payload = self._cycle_projection(
+            battery_id,
+            cycle,
+            kind="incremental",
+            params=INCREMENTAL_PARAMS,
+            request={"action": "incremental", "index": cycle},
+        )
+        if state != "ready" or phase is None:
+            return state, payload
+        curve = payload.get(phase)
+        if curve is None:
+            raise DomainError("invalid_input", "Unknown incremental-capacity phase")
+        return "ready", {
+            "index": payload.get("index"),
+            "number": payload.get("number"),
+            "phase": phase,
+            "method": payload.get("method"),
+            phase: curve,
+        }
+
+    # Trajectories ------------------------------------------------------------
+
+    def create_trajectory_page(self, battery_ids: Sequence[str], limit: int) -> Record:
+        """Start a trajectory page for explicit identities or every ready analysis."""
+        if battery_ids:
+            with self.units() as unit:
+                batteries = unit.resources.get_batteries(list(battery_ids))
+            if len(batteries) != len(battery_ids):
+                raise DomainError("not_found", "Some batteries are not indexed")
+            identities = [battery["id"] for battery in batteries]
+        else:
+            with self.units() as unit:
+                identities = unit.analysis.ready_identities()
+        return self._start_trajectory_page(identities, limit)
+
+    def default_trajectory_page(self, limit: int) -> Record:
+        """Start a page over every battery with a ready analysis."""
+        with self.units() as unit:
+            identities = unit.analysis.ready_identities()
+        return self._start_trajectory_page(identities, limit)
+
+    def _start_trajectory_page(self, identities: Sequence[str], limit: int) -> Record:
+        if limit < 1 or limit > 200:
+            raise DomainError("invalid_input", "Trajectory page size must be between 1 and 200")
+        if not identities:
+            return {"items": [], "next_cursor": None}
+        token = uuid4().hex
+        with self._lock:
+            self._trajectory_requests[token] = list(identities)
+            self._trajectory_requests.move_to_end(token)
+            while len(self._trajectory_requests) > TRAJECTORY_REQUEST_LIMIT:
+                self._trajectory_requests.popitem(last=False)
+        return self._trajectory_page(token, 0, limit)
+
+    def trajectory_page(self, cursor: str, limit: int) -> Record:
+        token, separator, offset_text = cursor.partition(".")
+        if not separator or not offset_text.isdigit():
+            raise DomainError("cursor_invalid", "Trajectory cursor is invalid")
+        with self._lock:
+            identities = self._trajectory_requests.get(token)
+            if identities is None:
+                raise DomainError("cursor_invalid", "Trajectory cursor has expired")
+            self._trajectory_requests.move_to_end(token)
+        return self._trajectory_page(token, int(offset_text), limit)
+
+    def _trajectory_page(self, token: str, offset: int, limit: int) -> Record:
+        if limit < 1 or limit > 200:
+            raise DomainError("invalid_input", "Trajectory page size must be between 1 and 200")
+        with self._lock:
+            identities = self._trajectory_requests.get(token)
+            if identities is None:
+                raise DomainError("cursor_invalid", "Trajectory cursor has expired")
+        selected = identities[offset : offset + limit]
+        deadline = time.monotonic() + self.wait_seconds
+        prepared = [
+            self._prepare_analysis(battery_id, use_fingerprint=True) for battery_id in selected
+        ]
+        items = [self._trajectory_item(item, deadline) for item in prepared]
+        next_offset = offset + len(items)
+        next_cursor = f"{token}.{next_offset}" if next_offset < len(identities) else None
+        return {"items": items, "next_cursor": next_cursor}
+
+    def _trajectory_item(self, prepared: Record, deadline: float) -> Record:
+        prepared = self._await_analysis(prepared, deadline)
+        item = {
+            "battery_id": prepared["battery_id"],
+            "source_id": prepared["source_id"],
+            "file_name": prepared["file_name"],
+            "label": prepared["label"],
+            "content_sha256": None,
+            "metadata": None,
+            "points": None,
+            "status": prepared["state"],
+            "reason": prepared["error"],
+        }
+        if prepared["state"] == "ready":
+            analysis = prepared["analysis"]
+            item["content_sha256"] = analysis["content_sha256"]
+            item["metadata"] = analysis["metadata"]
+            item["points"] = analysis["trajectory"]
+        return item
+
+    # Worker results ----------------------------------------------------------
+
+    def _apply(self, task: AnalysisTask, result: Record) -> None:
+        if result.get("status") == "failed":
+            raise WorkerFailure(str(result.get("error") or "Worker reported a failure"))
+        action = task.request.get("action")
+        if action == "analyze":
+            self._store_analysis(task, result)
+        elif action in {"samples", "incremental"}:
+            self._store_cycle(task, result)
+        else:
+            raise WorkerFailure(f"Unexpected worker action: {action!r}")
+
+    def _store_analysis(self, task: AnalysisTask, result: Record) -> None:
+        battery_id = task.battery_id
+        if battery_id is None:
+            raise WorkerFailure("Analyze task has no battery identity")
+        _, _, path = self._target(battery_id)
+        stamp = _stamp(path)
+        content_sha256 = result.get("content_sha256")
+        if not isinstance(content_sha256, str) or len(content_sha256) != 64:
+            raise WorkerFailure("Worker returned no content digest")
+        if stamp != task.request.get("file_stamp"):
+            with self.units() as unit:
+                unit.analysis.save_status(
+                    battery_id,
+                    content_sha256=None,
+                    file_stamp=stamp,
+                    state="failed",
+                    error="Source file changed while it was being analyzed",
+                )
+            return
+        numbers = (result.get("cycles") or {}).get("number") or []
+        with self.units() as unit:
+            unit.analysis.save_analysis(
+                {
+                    "content_sha256": content_sha256,
+                    "schema_version": result.get("schema_version", SCHEMA_VERSION),
+                    "status": "ready",
+                    "metadata": result.get("metadata") or {},
+                    "cycles": result.get("cycles") or {},
+                    "trajectory": result.get("trajectory") or {},
+                    "details": {
+                        "protocol": result.get("protocol") or {},
+                        "flags": result.get("flags") or [],
+                        "integrity": result.get("integrity") or {},
+                    },
+                    "cycle_min": min(numbers) if numbers else None,
+                    "cycle_max": max(numbers) if numbers else None,
+                    "first_discharge_ah": result.get("first_discharge_ah"),
+                    "nominal_window_ah": result.get("nominal_window_ah"),
+                    "cycle_count": result.get("cycle_count", 0),
+                }
+            )
+            unit.analysis.save_status(
+                battery_id,
+                content_sha256=content_sha256,
+                file_stamp=stamp,
+                state="ready",
+            )
+
+    def _store_cycle(self, task: AnalysisTask, result: Record) -> None:
+        kind, content_sha256, params_hash, cycle = task.key
+        if result.get("content_sha256") != content_sha256:
+            raise WorkerFailure("Source content changed while the cycle was being read")
+        with self.units() as unit:
+            unit.analysis.save_cycle_cache(content_sha256, kind, params_hash, cycle, result)
+
+    def _record_failure(self, task: AnalysisTask, message: str) -> None:
+        if task.key[0] != "analyze" or task.battery_id is None:
+            return
+        try:
+            with self.units() as unit:
+                unit.analysis.save_status(
+                    task.battery_id,
+                    content_sha256=None,
+                    file_stamp=task.request.get("file_stamp"),
+                    state="failed",
+                    error=message,
+                )
+        except Exception:
+            LOGGER.exception("Failed to record a battery analysis failure")

@@ -22,6 +22,9 @@ class Settings:
     validation_secret: str = ""
     auto_index_catalog: bool = False
     catalog_scan_interval_seconds: int = 120
+    analysis_wait_seconds: float = 20.0
+    analysis_timeout_seconds: float = 900.0
+    analysis_memory_limit_bytes: int = 8 * 1024**3
 
     @classmethod
     def from_env(cls, data_dir: Path | None = None) -> Settings:

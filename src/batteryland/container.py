@@ -9,6 +9,8 @@ from batteryland.analysis.domain_shift.service import DomainShiftService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
+from batteryland.datasets.analysis.audit_service import AnalysisAuditService
+from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
@@ -100,8 +102,25 @@ class Container:
         self.model_exports = ModelExportService(
             settings, self.database.unit_of_work, self.artifacts
         )
+        self.battery_analysis = BatteryAnalysisService(
+            self.database.unit_of_work,
+            self.resources.files,
+            source_roots=settings.source_roots,
+            provider_root=settings.provider_root,
+            data_dir=settings.data_dir,
+            wait_seconds=settings.analysis_wait_seconds,
+            timeout_seconds=settings.analysis_timeout_seconds,
+            memory_limit_bytes=settings.analysis_memory_limit_bytes,
+        )
+        self.battery_analysis.start()
+        self.battery_audits = AnalysisAuditService(
+            self.database.unit_of_work,
+            self.battery_analysis.labels,
+            dataset_roots=sorted({path.resolve() for path in settings.source_roots.values()}),
+        )
 
     def close(self) -> None:
+        self.battery_analysis.close()
         self.model_exports.close()
         self.domain_shift.close()
         self.database.engine.dispose()

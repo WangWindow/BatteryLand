@@ -17,6 +17,8 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.data_layer.web import create_data_layer_app
+from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
+from batteryland.datasets.analysis.routes import router as battery_analysis_router
 from batteryland.datasets.assets.routes import router as resources_router
 from batteryland.datasets.catalog.logical_routes import router as logical_datasets_router
 from batteryland.datasets.catalog.selection_routes import router as selections_router
@@ -116,6 +118,9 @@ def create_app(
         responses={status: {"model": ErrorEnvelope} for _, status in ERRORS.values()},
     )
     app.state.settings = configuration
+    # Static battery analysis paths must match before /batteries/{battery_id}.
+    app.include_router(battery_analysis_router)
+    app.include_router(battery_audit_router)
     app.include_router(resources_router)
     app.include_router(catalog_status_router)
     app.include_router(logical_datasets_router)

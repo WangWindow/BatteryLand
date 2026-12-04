@@ -377,3 +377,58 @@ class QueueSequenceRow(Base):
     __tablename__ = "queue_sequence"
     id: Mapped[int] = mapped_column(primary_key=True)
     value: Mapped[int] = mapped_column(default=0)
+
+
+class BatteryAnalysisRow(Base):
+    """Content-addressed summary of one battery file, written only by the worker."""
+
+    __tablename__ = "battery_analyses"
+    content_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    schema_version: Mapped[int] = mapped_column(default=1, server_default="1")
+    status: Mapped[str] = mapped_column(default="ready", server_default="ready")
+    error: Mapped[str | None]
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSON, default=dict, server_default="{}"
+    )
+    cycles: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    trajectory: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    first_discharge_ah: Mapped[float | None]
+    nominal_window_ah: Mapped[float | None]
+    cycle_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    cycle_min: Mapped[int | None]
+    cycle_max: Mapped[int | None]
+    created_at: Mapped[str] = mapped_column(
+        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    )
+
+
+class BatteryAnalysisStatusRow(Base):
+    """Link one indexed battery identity to the content identity it was analyzed as."""
+
+    __tablename__ = "battery_analysis_status"
+    battery_id: Mapped[str] = mapped_column(
+        ForeignKey("batteries.id", ondelete="CASCADE"), primary_key=True
+    )
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    file_stamp: Mapped[list[int] | None] = mapped_column(JSON)
+    state: Mapped[str] = mapped_column(default="queued", server_default="queued")
+    error: Mapped[str | None]
+    updated_at: Mapped[str] = mapped_column(default=utc_now)
+
+
+class BatteryCycleCacheRow(Base):
+    """Rebuildable per-cycle projections keyed by content and request parameters."""
+
+    __tablename__ = "battery_cycle_caches"
+    __table_args__ = (CheckConstraint("kind IN ('samples','incremental')"),)
+    content_sha256: Mapped[str] = mapped_column(
+        ForeignKey("battery_analyses.content_sha256", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    params_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cycle: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(
+        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    )

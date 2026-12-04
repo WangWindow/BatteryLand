@@ -1,0 +1,299 @@
+"""Route-facing classifications, audits and manifest built from analysis rows."""
+
+from __future__ import annotations
+
+import hashlib
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from batteryland.common.errors import DomainError
+from batteryland.datasets.analysis import audits
+from batteryland.datasets.analysis.labels import LabelDirectory
+from batteryland.db.contracts import Record, UnitOfWorkFactory
+
+
+def _generated_at() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class AnalysisAuditService:
+    """Serve the overview, quality, integrity and manifest views of stored analyses."""
+
+    def __init__(
+        self,
+        units: UnitOfWorkFactory,
+        labels: LabelDirectory,
+        *,
+        dataset_roots: Sequence[Path] = (),
+    ) -> None:
+        self.units = units
+        self.labels = labels
+        self.dataset_roots = [path.resolve() for path in dataset_roots]
+
+    # Reads -------------------------------------------------------------------
+
+    def _rows(self, source_ids: Sequence[str] | None = None) -> list[Record]:
+        with self.units() as unit:
+            return unit.analysis.classification_rows(
+                list(source_ids) if source_ids is not None else None
+            )
+
+    def _coverage(self) -> Record:
+        with self.units() as unit:
+            counts = unit.analysis.counts()
+        pending = max(0, counts["total"] - counts["analyzed"] - counts["failed"])
+        return {
+            "analyzed": counts["analyzed"],
+            "total": counts["total"],
+            "failed": counts["failed"],
+            "pending": pending,
+        }
+
+    @staticmethod
+    def _unique(rows: Sequence[Record]) -> list[Record]:
+        """Keep the first row for each content digest; statistics count files once."""
+        seen: set[str] = set()
+        unique = []
+        for row in rows:
+            if row["content_sha256"] in seen:
+                continue
+            seen.add(row["content_sha256"])
+            unique.append(row)
+        return unique
+
+    def _label_source(self, row: Record) -> str:
+        folder = PurePosixPath(row["relative_key"]).parent.name
+        return folder or row["source_name"]
+
+    # Classifications ---------------------------------------------------------
+
+    def classifications(
+        self, cursor: str | None, limit: int, source_ids: Sequence[str] | None = None
+    ) -> Record:
+        """Page ready cells with the categories, protocol, flags and duplicate policy."""
+        if limit < 1 or limit > 200:
+            raise DomainError("invalid_input", "Classification page size is between 1 and 200")
+        offset = self._offset(cursor)
+        rows = self._rows(source_ids)
+        seen: set[str] = set()
+        items = []
+        for row in rows:
+            item = self._classification(row, duplicate=row["content_sha256"] in seen)
+            seen.add(row["content_sha256"])
+            items.append(item)
+        page = items[offset : offset + limit]
+        next_offset = offset + len(page)
+        return {
+            "items": page,
+            "next_cursor": str(next_offset) if next_offset < len(items) else None,
+        }
+
+    def _classification(self, row: Record, *, duplicate: bool) -> Record:
+        metadata = row["metadata"] or {}
+        details = row["details"] or {}
+        integrity = details.get("integrity") or {}
+        label = self.labels.label(self._label_source(row), row["file_name"])
+        cycle_max = row["cycle_max"]
+        return {
+            "battery_id": row["battery_id"],
+            "source_id": row["source_id"],
+            "source_name": row["source_name"],
+            "file_name": row["file_name"],
+            "content_sha256": row["content_sha256"],
+            "is_duplicate": duplicate,
+            "label": label,
+            "cycle_count": row["cycle_count"],
+            "cycle_max": cycle_max,
+            "first_discharge_ah": row["first_discharge_ah"],
+            "nominal_window_ah": row["nominal_window_ah"],
+            "nominal_capacity_ah": metadata.get("nominal_capacity_in_Ah"),
+            "label_beyond_detail": label is not None
+            and cycle_max is not None
+            and label > cycle_max,
+            "categories": audits.categories(metadata),
+            "protocol": details.get("protocol") or {},
+            "flags": details.get("flags") or [],
+            "integrity_issues": audits.integrity_issue_count(integrity),
+        }
+
+    @staticmethod
+    def _offset(cursor: str | None) -> int:
+        if cursor is None:
+            return 0
+        try:
+            value = int(cursor)
+        except (TypeError, ValueError) as exc:
+            raise DomainError("cursor_invalid", "Classification cursor is invalid") from exc
+        if value < 0:
+            raise DomainError("cursor_invalid", "Classification cursor is invalid")
+        return value
+
+    # Quality -----------------------------------------------------------------
+
+    def quality(self) -> Record:
+        rows = self._unique(self._rows())
+        coverage = self._coverage()
+        counts = dict(
+            Counter(flag for row in rows for flag in (row["details"] or {}).get("flags") or [])
+        )
+        grouped: dict[tuple[str, str], list[Record]] = defaultdict(list)
+        for row in rows:
+            grouped[(row["source_id"], row["source_name"])].append(row)
+        per_source = [
+            {
+                "source_id": source_id,
+                "source_name": source_name,
+                "cells": len(group),
+                "flagged": sum(bool((row["details"] or {}).get("flags")) for row in group),
+            }
+            for (source_id, source_name), group in sorted(
+                grouped.items(), key=lambda item: item[0][1]
+            )
+        ]
+        return {
+            "complete": coverage["analyzed"] == coverage["total"],
+            "coverage": coverage,
+            "generated_at": _generated_at(),
+            "unique_cells": len(rows),
+            "protocol_review_cells": sum(
+                audits.protocol_review((row["details"] or {}).get("flags") or []) for row in rows
+            ),
+            "flag_counts": counts,
+            "flag_labels": audits.FLAG_LABELS,
+            "per_source": per_source,
+        }
+
+    # Integrity ---------------------------------------------------------------
+
+    def integrity(self) -> Record:
+        rows = self._unique(self._rows())
+        cells = []
+        for row in rows:
+            integrity = (row["details"] or {}).get("integrity") or {}
+            if not integrity:
+                continue
+            cells.append({"source": row["source_name"], **integrity})
+        summary = audits.summarize_integrity(cells)
+        source_ids = {row["source_name"]: row["source_id"] for row in rows}
+        per_source = [
+            {
+                "source_id": source_ids.get(item["source"]),
+                "source_name": item["source"],
+                **{key: value for key, value in item.items() if key != "source"},
+            }
+            for item in summary["sources"]
+        ]
+        coverage = self._coverage()
+        return {
+            "complete": coverage["analyzed"] == coverage["total"],
+            "coverage": coverage,
+            "window_records": audits.WINDOW,
+            "generated_at": _generated_at(),
+            "summary": summary,
+            "per_source": per_source,
+        }
+
+    # Manifest ----------------------------------------------------------------
+
+    def manifest(self) -> tuple[dict[str, Any], str]:
+        """Build the legacy JSON manifest and its CSV; fail when coverage is incomplete."""
+        coverage = self._coverage()
+        if coverage["analyzed"] != coverage["total"]:
+            missing = max(0, coverage["total"] - coverage["analyzed"])
+            raise DomainError(
+                "conflict",
+                f"仍有 {missing} 块电池尚未完成分析，统一数据清单暂不可用。",
+            )
+        rows = self._unique(self._rows())
+        cells = [self._manifest_cell(row) for row in rows]
+        cells.sort(key=lambda cell: (cell["source"], cell["name"]))
+        generated_at = _generated_at()
+        with self.units() as unit:
+            catalog = unit.catalog.status()
+            latest_analysis = unit.analysis.latest_analysis_at()
+        # Keep the snapshot marker stable across the JSON and CSV downloads.
+        index_completed_at = catalog.get("completed_at") or latest_analysis or generated_at
+        fingerprint = audits.inventory_fingerprint(
+            [
+                {
+                    "source": row["source_name"],
+                    "name": row["file_name"],
+                    "content_sha256": row["content_sha256"],
+                }
+                for row in rows
+            ]
+        )
+        document = audits.manifest_document(
+            cells,
+            generated_at=generated_at,
+            dataset_root=self._dataset_root(),
+            inventory_fingerprint_value=fingerprint,
+            index_completed_at=index_completed_at,
+        )
+        csv_text = audits.render_manifest_csv(document)
+        document["csv_sha256"] = hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
+        return document, csv_text
+
+    def _dataset_root(self) -> str:
+        if not self.dataset_roots:
+            return ""
+        if len(self.dataset_roots) == 1:
+            return str(self.dataset_roots[0])
+        return ", ".join(str(path) for path in self.dataset_roots)
+
+    def _manifest_cell(self, row: Record) -> Record:
+        metadata = row["metadata"] or {}
+        details = row["details"] or {}
+        integrity = details.get("integrity") or {}
+        protocol = details.get("protocol") or {}
+        temperature = (integrity.get("field_totals") or {}).get("temperature_in_C") or {}
+        inspected = integrity.get("inspected_records") or 0
+        without_finite = (
+            inspected
+            - temperature.get("absent", 0)
+            - temperature.get("empty", 0)
+            - temperature.get("invalid_shape", 0)
+            - temperature.get("with_finite_values", 0)
+        )
+        label = self.labels.label(self._label_source(row), row["file_name"])
+        cycle_max = row["cycle_max"]
+        charge = protocol.get("charge") or {}
+        discharge = protocol.get("discharge") or {}
+        return {
+            "source": row["source_name"],
+            "name": row["file_name"],
+            "label_value": label,
+            "label_file": self.labels.label_file(self._label_source(row), row["file_name"]),
+            "cycle_count": row["cycle_count"],
+            "first_record_cycle": integrity.get("first_number"),
+            "min_cycle": row["cycle_min"],
+            "max_cycle": cycle_max,
+            "label_beyond_detail": label is not None
+            and cycle_max is not None
+            and label > cycle_max,
+            "nominal_capacity_ah": metadata.get("nominal_capacity_in_Ah"),
+            "cathode_raw": metadata.get("cathode_material"),
+            "anode_raw": metadata.get("anode_material"),
+            "form_factor_raw": metadata.get("form_factor"),
+            "soc_interval": metadata.get("SOC_interval"),
+            "charge_stage_count": charge.get("stage_count", 0),
+            "charge_numeric_controls": charge.get("control_kinds", []),
+            "discharge_stage_count": discharge.get("stage_count", 0),
+            "discharge_numeric_controls": discharge.get("control_kinds", []),
+            "quality_flags": details.get("flags") or [],
+            "inspected_records": inspected,
+            "first_window_is_1_to_100": inspected == 100
+            and bool(integrity.get("first_window_is_1_to_n")),
+            "number_gaps_in_first_100": integrity.get(
+                "missing_numbers_between_adjacent_records", 0
+            ),
+            "core_with_finite_records": integrity.get("core_with_finite_records", 0),
+            "core_equal_length_records": integrity.get("core_equal_length_records", 0),
+            "temperature_absent_records": temperature.get("absent", 0),
+            "temperature_no_finite_records": max(0, without_finite),
+            "size_bytes": row["file_size_bytes"],
+            "mtime_ns": row["modified_at_ns"],
+        }
