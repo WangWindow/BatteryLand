@@ -26,6 +26,8 @@ const components: Component[] = types.map(([scope, type], index) => ({
   type,
   source_hash: `hash-${index}`,
   origin: "builtin",
+  state: "enabled",
+  referenced_by: 0,
   resource_ref: null,
   schema: null,
 }))
