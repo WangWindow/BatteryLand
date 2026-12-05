@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import mimetypes
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +14,12 @@ from starlette.exceptions import HTTPException
 from batteryland.analysis.comparisons.routes import router as analysis_router
 from batteryland.analysis.domain_shift.routes import router as domain_shift_router
 from batteryland.analysis.single_model.routes import router as single_model_router
+from batteryland.api.compression import (
+    STATIC_GZIP,
+    NegotiatedGZipMiddleware,
+    accepts_gzip,
+    is_compressible_path,
+)
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
@@ -74,7 +81,33 @@ def _inside(root: Path, candidate: Path) -> bool:
     return True
 
 
-def _ui_response(ui_dist: Path, path: str) -> Response:
+def _file_response(
+    path: Path,
+    *,
+    request: Request,
+    cache_control: str,
+) -> Response:
+    """Serve a UI file, compressing compressible content once and reusing it."""
+    if accepts_gzip(request.headers.get("accept-encoding")) and is_compressible_path(path):
+        body = STATIC_GZIP.compressed(path)
+        if body is not None:
+            media_type, _ = mimetypes.guess_type(path.name)
+            return Response(
+                content=body,
+                media_type=media_type,
+                headers={
+                    "Cache-Control": cache_control,
+                    "Content-Encoding": "gzip",
+                    "Vary": "Accept-Encoding",
+                },
+            )
+    headers = {"Cache-Control": cache_control}
+    if is_compressible_path(path):
+        headers["Vary"] = "Accept-Encoding"
+    return FileResponse(path, headers=headers)
+
+
+def _ui_response(ui_dist: Path, request: Request, path: str) -> Response:
     """Serve the built UI, falling back to its entry page for client routes."""
     entry = ui_dist / "index.html"
     normalized = path.strip("/")
@@ -89,8 +122,8 @@ def _ui_response(ui_dist: Path, path: str) -> Response:
         # do not exist on disk and get the entry page below.
         if _inside(ui_dist, candidate) and candidate.is_file():
             cache = IMMUTABLE_CACHE if normalized.startswith("assets/") else NO_CACHE
-            return FileResponse(candidate, headers={"Cache-Control": cache})
-    return FileResponse(entry, headers={"Cache-Control": NO_CACHE})
+            return _file_response(candidate, request=request, cache_control=cache)
+    return _file_response(entry, request=request, cache_control=NO_CACHE)
 
 
 def create_app(
@@ -175,6 +208,7 @@ def create_app(
         lifespan=lifespan,
         responses={status: {"model": ErrorEnvelope} for _, status in ERRORS.values()},
     )
+    app.add_middleware(NegotiatedGZipMiddleware, minimum_size=500, compresslevel=4)
     app.state.settings = configuration
     # Static battery analysis paths must match before /batteries/{battery_id}.
     app.include_router(battery_analysis_router)
@@ -243,7 +277,7 @@ def create_app(
             # prefixes. Doing this in the 404 handler (instead of a catch-all route)
             # keeps later routes working and leaves the OpenAPI document unchanged.
             if first not in RESERVED_PREFIXES:
-                return _ui_response(configuration.ui_dist, request.url.path)
+                return _ui_response(configuration.ui_dist, request, request.url.path)
         symbol = "not_found" if exc.status_code == 404 else "invalid_input"
         body = ErrorEnvelope(
             code=ERRORS[symbol][0], message=str(exc.detail), data=ErrorData(error=symbol)

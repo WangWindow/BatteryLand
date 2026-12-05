@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -17,6 +18,38 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 def _generated_at() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _rounded(value: Any) -> Any:
+    """Round floats to the precision the overview UI displays (three decimals).
+
+    The catalogue table and CSV render capacities with at most three fraction
+    digits and labels with one; three decimals is therefore lossless on screen.
+    Integers stay integers, so JSON types do not change.
+    """
+    return round(value, 3) if isinstance(value, float) else value
+
+
+def _rounded_protocol(protocol: Any) -> Any:
+    """Round the SOC audit floats nested in a stored protocol description."""
+    if not isinstance(protocol, dict):
+        return protocol
+    result = {}
+    for direction, value in protocol.items():
+        if not isinstance(value, dict):
+            result[direction] = value
+            continue
+        copied = dict(value)
+        outside = copied.get("soc_outside_0_1")
+        if isinstance(outside, list):
+            copied["soc_outside_0_1"] = [
+                {**entry, "value": _rounded(entry.get("value"))}
+                if isinstance(entry, dict) and "value" in entry
+                else entry
+                for entry in outside
+            ]
+        result[direction] = copied
+    return result
 
 
 class AnalysisAuditService:
@@ -32,6 +65,11 @@ class AnalysisAuditService:
         self.units = units
         self.labels = labels
         self.dataset_roots = [path.resolve() for path in dataset_roots]
+        # A handful of indexed counters and timestamps identify the analysis
+        # state. Quality and integrity then avoid decoding every stored details
+        # document again until an analysis or its status link advances.
+        self._audit_cache: dict[str, tuple[tuple[Any, ...], Record]] = {}
+        self._audit_lock = threading.Lock()
 
     # Reads -------------------------------------------------------------------
 
@@ -41,9 +79,24 @@ class AnalysisAuditService:
                 list(source_ids) if source_ids is not None else None
             )
 
-    def _coverage(self) -> Record:
+    def _audit_state(self) -> Record:
         with self.units() as unit:
-            counts = unit.analysis.counts()
+            return unit.analysis.audit_fingerprint()
+
+    def _cached_audit(self, name: str, build: Callable[[Record], Record]) -> Record:
+        state = self._audit_state()
+        key = tuple(sorted(state.items()))
+        with self._audit_lock:
+            cached = self._audit_cache.get(name)
+        if cached is not None and cached[0] == key:
+            return dict(cached[1])
+        value = build(state)
+        with self._audit_lock:
+            self._audit_cache[name] = (key, value)
+        return dict(value)
+
+    @staticmethod
+    def _coverage_from(counts: Record) -> Record:
         pending = max(0, counts["total"] - counts["analyzed"] - counts["failed"])
         return {
             "analyzed": counts["analyzed"],
@@ -51,6 +104,11 @@ class AnalysisAuditService:
             "failed": counts["failed"],
             "pending": pending,
         }
+
+    def _coverage(self) -> Record:
+        with self.units() as unit:
+            counts = unit.analysis.counts()
+        return self._coverage_from(counts)
 
     @staticmethod
     def _unique(rows: Sequence[Record]) -> list[Record]:
@@ -116,19 +174,21 @@ class AnalysisAuditService:
             "file_name": row["file_name"],
             "content_sha256": row["content_sha256"],
             "is_duplicate": duplicate,
-            "label": label,
+            "label": _rounded(label),
             "cycle_count": row["cycle_count"],
             "cycle_max": cycle_max,
-            "first_discharge_ah": row["first_discharge_ah"],
-            "nominal_window_ah": row["nominal_window_ah"],
-            "nominal_capacity_ah": metadata.get("nominal_capacity_in_Ah"),
+            "first_discharge_ah": _rounded(row["first_discharge_ah"]),
+            "nominal_window_ah": _rounded(row["nominal_window_ah"]),
+            "nominal_capacity_ah": _rounded(metadata.get("nominal_capacity_in_Ah")),
             "label_beyond_detail": label is not None
             and cycle_max is not None
             and label > cycle_max,
             "categories": audits.categories(metadata),
-            "charge_rate_in_c": audits.single_stage_rate(metadata.get("charge_protocol")),
-            "discharge_rate_in_c": audits.single_stage_rate(metadata.get("discharge_protocol")),
-            "protocol": details.get("protocol") or {},
+            "charge_rate_in_c": _rounded(audits.single_stage_rate(metadata.get("charge_protocol"))),
+            "discharge_rate_in_c": _rounded(
+                audits.single_stage_rate(metadata.get("discharge_protocol"))
+            ),
+            "protocol": _rounded_protocol(details.get("protocol") or {}),
             "flags": details.get("flags") or [],
             "integrity_issues": audits.integrity_issue_count(integrity),
             "valid_discharge_points": row["valid_discharge_points"],
@@ -149,8 +209,21 @@ class AnalysisAuditService:
     # Quality -----------------------------------------------------------------
 
     def quality(self) -> Record:
+        value = self._cached_audit("quality", self._quality_value)
+        return {
+            "complete": value["complete"],
+            "coverage": value["coverage"],
+            "generated_at": _generated_at(),
+            "unique_cells": value["unique_cells"],
+            "protocol_review_cells": value["protocol_review_cells"],
+            "flag_counts": value["flag_counts"],
+            "flag_labels": value["flag_labels"],
+            "per_source": value["per_source"],
+        }
+
+    def _quality_value(self, state: Record) -> Record:
         rows = self._unique(self._rows())
-        coverage = self._coverage()
+        coverage = self._coverage_from(state)
         counts = dict(
             Counter(flag for row in rows for flag in (row["details"] or {}).get("flags") or [])
         )
@@ -171,7 +244,6 @@ class AnalysisAuditService:
         return {
             "complete": coverage["analyzed"] == coverage["total"],
             "coverage": coverage,
-            "generated_at": _generated_at(),
             "unique_cells": len(rows),
             "protocol_review_cells": sum(
                 audits.protocol_review((row["details"] or {}).get("flags") or []) for row in rows
@@ -184,6 +256,17 @@ class AnalysisAuditService:
     # Integrity ---------------------------------------------------------------
 
     def integrity(self) -> Record:
+        value = self._cached_audit("integrity", self._integrity_value)
+        return {
+            "complete": value["complete"],
+            "coverage": value["coverage"],
+            "window_records": value["window_records"],
+            "generated_at": _generated_at(),
+            "summary": value["summary"],
+            "per_source": value["per_source"],
+        }
+
+    def _integrity_value(self, state: Record) -> Record:
         rows = self._unique(self._rows())
         cells = []
         for row in rows:
@@ -201,12 +284,11 @@ class AnalysisAuditService:
             }
             for item in summary["sources"]
         ]
-        coverage = self._coverage()
+        coverage = self._coverage_from(state)
         return {
             "complete": coverage["analyzed"] == coverage["total"],
             "coverage": coverage,
             "window_records": audits.WINDOW,
-            "generated_at": _generated_at(),
             "summary": summary,
             "per_source": per_source,
         }

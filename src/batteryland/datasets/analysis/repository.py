@@ -286,6 +286,27 @@ class SqlAnalysisRepository:
         )
         return {"total": total, "analyzed": analyzed, "failed": failed, "queued": queued}
 
+    def audit_fingerprint(self) -> Record:
+        """Cheap identity of the analysis state behind quality and integrity.
+
+        Every analysis write is followed by ``save_status`` in the same unit of
+        work, so the newest status ``updated_at`` changes when the index or a
+        link advances. Counting the rows still catches catalogue additions and
+        removals. Source names are included because the summaries group by them.
+        """
+        latest_status = self.session.scalar(select(func.max(BatteryAnalysisStatusRow.updated_at)))
+        sources = tuple(
+            (source_id, name)
+            for source_id, name in self.session.execute(
+                select(DataSourceRow.id, DataSourceRow.name).order_by(DataSourceRow.id)
+            )
+        )
+        return {
+            **self.counts(),
+            "latest_status_at": latest_status,
+            "sources": sources,
+        }
+
     def ready_content_shas(self) -> set[str]:
         """Content digests that already have a ready analysis at the current schema."""
         rows = self.session.scalars(

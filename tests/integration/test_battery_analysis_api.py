@@ -965,3 +965,214 @@ def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
         analysis_client,
         lambda data: data["analyzed"] == 2 and data["job"]["done"] == 1,
     )
+
+
+def capacity_cycle(number: int, capacity: float) -> dict:
+    cycle = example_cycle(number)
+    cycle["discharge_capacity_in_Ah"] = [capacity]
+    return cycle
+
+
+def test_cycles_max_points_is_opt_in_and_keeps_original_values(analysis_client, settings) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(
+        root / "MICH" / "a.pkl",
+        cycles=[capacity_cycle(number, 1.0 - number * 0.01) for number in range(1, 41)],
+    )
+    install_runner(analysis_client, FakeRunner())
+    batteries = register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    battery_id = batteries["a.pkl"]
+
+    default = analysis_client.get(f"/api/v1/batteries/{battery_id}/cycles", params={"start": 0})
+    assert default.status_code == 200
+    full = default.json()["data"]
+    assert set(full) == {
+        "battery_id",
+        "start",
+        "end",
+        "total",
+        "number",
+        "discharge_ah",
+        "charge_ah",
+    }
+    assert full["total"] == 40
+    assert full["number"] == list(range(1, 41))
+
+    sampled = analysis_client.get(
+        f"/api/v1/batteries/{battery_id}/cycles",
+        params={"start": 0, "max_points": 9},
+    )
+    assert sampled.status_code == 200
+    page = sampled.json()["data"]
+    assert page["max_points"] == 9
+    assert page["downsampled"] is True
+    assert page["original_count"] == 40
+    assert page["returned_count"] == len(page["number"])
+    assert page["returned_count"] <= 9
+    assert page["start"] == 0
+    assert page["end"] == 40
+    assert page["total"] == 40
+
+    positions = [full["number"].index(number) for number in page["number"]]
+    for field in ("number", "discharge_ah", "charge_ah"):
+        assert page[field] == [full[field][index] for index in positions]
+    # The global extrema of the discharge series survive the reduction.
+    finite = [value for value in full["discharge_ah"] if value is not None]
+    sampled_values = [value for value in page["discharge_ah"] if value is not None]
+    assert min(sampled_values) == min(finite)
+    assert max(sampled_values) == max(finite)
+
+    no_op = analysis_client.get(
+        f"/api/v1/batteries/{battery_id}/cycles",
+        params={"start": 0, "max_points": 40},
+    ).json()["data"]
+    assert no_op["downsampled"] is False
+    assert no_op["original_count"] == no_op["returned_count"] == 40
+    assert no_op["number"] == full["number"]
+    assert no_op["discharge_ah"] == full["discharge_ah"]
+    assert no_op["charge_ah"] == full["charge_ah"]
+
+    for invalid in (0, 1):
+        response = analysis_client.get(
+            f"/api/v1/batteries/{battery_id}/cycles",
+            params={"max_points": invalid},
+        )
+        assert response.status_code == 422
+
+
+def test_trajectory_max_points_shares_positions_and_rounds_percentages(
+    analysis_client, settings
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(
+        root / "MICH" / "a.pkl",
+        cycles=[capacity_cycle(number, 1.0 - number * 0.007) for number in range(1, 61)],
+    )
+    install_runner(analysis_client, FakeRunner())
+    batteries = register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    battery_id = batteries["a.pkl"]
+
+    full_page = analysis_client.post(
+        "/api/v1/batteries/trajectories",
+        json={"ids": [battery_id]},
+        params={"limit": 1},
+    )
+    assert full_page.status_code == 200
+    full_item = full_page.json()["data"]["items"][0]
+    assert full_item["status"] == "ready"
+    assert "point_counts" not in full_item
+    full_points = full_item["points"]
+    assert all(
+        isinstance(value, float) and value == round(value, 3)
+        for value in full_points["relative"]
+        if value is not None
+    )
+    # The summary keeps the stored precision; the trajectory endpoint rounds it.
+    summary_points = analysis_client.get(f"/api/v1/batteries/{battery_id}/analysis").json()["data"][
+        "trajectory"
+    ]
+    assert full_points["cycle"] == summary_points["cycle"]
+    assert full_points["relative"] == [
+        round(value, 3) if isinstance(value, float) else value
+        for value in summary_points["relative"]
+    ]
+    assert any(
+        stored != rounded
+        for stored, rounded in zip(summary_points["relative"], full_points["relative"], strict=True)
+        if isinstance(stored, float)
+    )
+
+    sampled_page = analysis_client.post(
+        "/api/v1/batteries/trajectories",
+        json={"ids": [battery_id]},
+        params={"limit": 1, "max_points": 10},
+    )
+    assert sampled_page.status_code == 200
+    body = sampled_page.json()["data"]
+    assert body["max_points"] == 10
+    item = body["items"][0]
+    counts = item["point_counts"]
+    assert counts["max_points"] == 10
+    assert counts["downsampled"] is True
+    assert counts["original_count"] == 60
+    assert counts["returned_count"] == len(item["points"]["cycle"]) <= 10
+
+    lookup = {
+        cycle: relative
+        for cycle, relative in zip(full_points["cycle"], full_points["relative"], strict=True)
+    }
+    assert all(cycle in lookup for cycle in item["points"]["cycle"])
+    assert item["points"]["relative"] == [lookup[cycle] for cycle in item["points"]["cycle"]]
+    assert len(item["points"]["cycle"]) == len(item["points"]["relative"])
+
+
+def test_classification_floats_are_rounded_without_changing_types(
+    analysis_client, settings
+) -> None:
+    root = settings.source_roots["demo"]
+    cycle = example_cycle(1)
+    cycle["discharge_capacity_in_Ah"] = [1.234567891]
+    write_battery_cell(
+        root / "MICH" / "a.pkl",
+        cycles=[cycle],
+        nominal_capacity_in_Ah=2.3456789,
+        SOC_interval=[0.23456789, 0.87654321],
+    )
+    install_runner(analysis_client, FakeRunner())
+    register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    start_index(analysis_client)
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 1)
+
+    item = analysis_client.get("/api/v1/batteries/classifications", params={"limit": 1}).json()[
+        "data"
+    ]["items"][0]
+    assert item["first_discharge_ah"] == 1.235
+    assert item["nominal_window_ah"] == round(2.3456789 * (0.87654321 - 0.23456789), 3)
+    assert item["nominal_capacity_ah"] == 2.346
+    assert isinstance(item["nominal_capacity_ah"], float)
+    assert isinstance(item["nominal_window_ah"], float)
+    assert set(item["protocol"]) == {"charge", "discharge"}
+
+
+def test_quality_and_integrity_reuse_the_audit_cache_until_analysis_advances(
+    analysis_client, settings, monkeypatch
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    install_runner(analysis_client, FakeRunner())
+    register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    start_index(analysis_client)
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 1)
+
+    first_quality = analysis_client.get("/api/v1/batteries/quality").json()["data"]
+    assert first_quality["unique_cells"] == 1
+    assert analysis_client.get("/api/v1/batteries/integrity").status_code == 200
+
+    audit_service = analysis_client.app.state.container.battery_audits
+    original_rows = audit_service._rows
+
+    def fail_rows(*args, **kwargs):
+        raise AssertionError("quality/integrity must not decode rows on a cache hit")
+
+    monkeypatch.setattr(audit_service, "_rows", fail_rows)
+    cached_quality = analysis_client.get("/api/v1/batteries/quality").json()["data"]
+    cached_integrity = analysis_client.get("/api/v1/batteries/integrity")
+    assert cached_quality["unique_cells"] == 1
+    assert cached_integrity.status_code == 200
+    monkeypatch.setattr(audit_service, "_rows", original_rows)
+
+    write_battery_cell(root / "CALB" / "b.pkl", cycles=[example_cycle(2)])
+    install_runner(analysis_client, FakeRunner())
+    container = analysis_client.app.state.container
+    source = container.resources.find_source("demo", "")
+    container.resources.import_batteries(
+        source["id"], [{"file_name": "b.pkl", "relative_key": "CALB/b.pkl"}]
+    )
+    start_index(analysis_client)
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 2)
+
+    refreshed = analysis_client.get("/api/v1/batteries/quality").json()["data"]
+    assert refreshed["unique_cells"] == 2
+    assert refreshed["coverage"]["analyzed"] == 2
+    refreshed_integrity = analysis_client.get("/api/v1/batteries/integrity").json()["data"]
+    assert refreshed_integrity["coverage"]["analyzed"] == 2

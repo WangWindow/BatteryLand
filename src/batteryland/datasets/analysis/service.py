@@ -29,6 +29,7 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.datasets.analysis.audits import valid_discharge_points
+from batteryland.datasets.analysis.downsample import downsample_series
 from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
 from batteryland.datasets.descriptor import DatasetDescriptors
@@ -45,6 +46,32 @@ STORAGE_RETRIES = 3
 STORAGE_RETRY_SECONDS = 1.0
 OUTPUT_TAIL_BYTES = 16 * 1024
 OUTPUT_TAIL_CHARS = 2000
+
+
+def _rounded_relative(values: Sequence[float | int | None]) -> list[float | int | None]:
+    """Round percent capacities to three decimals; leave integers and gaps alone."""
+    return [round(value, 3) if isinstance(value, float) else value for value in values]
+
+
+def _trajectory_points(
+    points: object, max_points: int | None
+) -> tuple[object, dict[str, int | bool] | None]:
+    """Round relative capacities and optionally downsample a trajectory series."""
+    if not isinstance(points, dict):
+        return points, None
+    cycle = points.get("cycle")
+    relative = points.get("relative")
+    if not isinstance(cycle, list) or not isinstance(relative, list):
+        return points, None
+    result = dict(points)
+    rounded_relative = _rounded_relative(relative)
+    result["relative"] = rounded_relative
+    if len(cycle) != len(relative) or max_points is None:
+        return result, None
+    sampled, metadata = downsample_series([cycle, rounded_relative], max_points, primary=1)
+    result["cycle"] = sampled[0]
+    result["relative"] = sampled[1]
+    return result, metadata
 
 
 class WorkerFailure(RuntimeError):
@@ -969,7 +996,13 @@ class AnalysisService:
             "error": None,
         }
 
-    def cycles(self, battery_id: str, start: int, end: int | None) -> tuple[str, Record]:
+    def cycles(
+        self,
+        battery_id: str,
+        start: int,
+        end: int | None,
+        max_points: int | None = None,
+    ) -> tuple[str, Record]:
         prepared = self._resolve_analysis(battery_id, time.monotonic() + self.wait_seconds)
         if prepared["state"] == "failed":
             raise DomainError("conflict", prepared["error"] or "Battery analysis failed")
@@ -985,15 +1018,31 @@ class AnalysisService:
         if start < 0 or (end is not None and end < start):
             raise DomainError("invalid_input", "Cycle range is invalid")
         stop = total if end is None else min(end, total)
-        return "ready", {
+        number = (cycles.get("number") or [])[start:stop]
+        discharge = (cycles.get("discharge_ah") or [])[start:stop]
+        charge = (cycles.get("charge_ah") or [])[start:stop]
+        page: Record = {
             "battery_id": battery_id,
             "start": start,
             "end": stop,
             "total": total,
-            "number": (cycles.get("number") or [])[start:stop],
-            "discharge_ah": (cycles.get("discharge_ah") or [])[start:stop],
-            "charge_ah": (cycles.get("charge_ah") or [])[start:stop],
+            "number": number,
+            "discharge_ah": discharge,
+            "charge_ah": charge,
         }
+        if max_points is not None:
+            sampled, metadata = downsample_series(
+                [number, discharge, charge], max_points, primary=1
+            )
+            page.update(
+                {
+                    "number": sampled[0],
+                    "discharge_ah": sampled[1],
+                    "charge_ah": sampled[2],
+                    **metadata,
+                }
+            )
+        return "ready", page
 
     def _cycle_projection(
         self,
@@ -1077,7 +1126,12 @@ class AnalysisService:
 
     # Trajectories ------------------------------------------------------------
 
-    def create_trajectory_page(self, battery_ids: Sequence[str], limit: int) -> Record:
+    def create_trajectory_page(
+        self,
+        battery_ids: Sequence[str],
+        limit: int,
+        max_points: int | None = None,
+    ) -> Record:
         """Start a trajectory page for explicit identities or every ready analysis."""
         if battery_ids:
             with self.units() as unit:
@@ -1088,15 +1142,20 @@ class AnalysisService:
         else:
             with self.units() as unit:
                 identities = unit.analysis.ready_identities()
-        return self._start_trajectory_page(identities, limit)
+        return self._start_trajectory_page(identities, limit, max_points)
 
-    def default_trajectory_page(self, limit: int) -> Record:
+    def default_trajectory_page(self, limit: int, max_points: int | None = None) -> Record:
         """Start a page over every battery with a ready analysis."""
         with self.units() as unit:
             identities = unit.analysis.ready_identities()
-        return self._start_trajectory_page(identities, limit)
+        return self._start_trajectory_page(identities, limit, max_points)
 
-    def _start_trajectory_page(self, identities: Sequence[str], limit: int) -> Record:
+    def _start_trajectory_page(
+        self,
+        identities: Sequence[str],
+        limit: int,
+        max_points: int | None = None,
+    ) -> Record:
         if limit < 1 or limit > 200:
             raise DomainError("invalid_input", "Trajectory page size must be between 1 and 200")
         if not identities:
@@ -1107,9 +1166,14 @@ class AnalysisService:
             self._trajectory_requests.move_to_end(token)
             while len(self._trajectory_requests) > TRAJECTORY_REQUEST_LIMIT:
                 self._trajectory_requests.popitem(last=False)
-        return self._trajectory_page(token, 0, limit)
+        return self._trajectory_page(token, 0, limit, max_points)
 
-    def trajectory_page(self, cursor: str, limit: int) -> Record:
+    def trajectory_page(
+        self,
+        cursor: str,
+        limit: int,
+        max_points: int | None = None,
+    ) -> Record:
         token, separator, offset_text = cursor.partition(".")
         if not separator or not offset_text.isdigit():
             raise DomainError("cursor_invalid", "Trajectory cursor is invalid")
@@ -1118,9 +1182,15 @@ class AnalysisService:
             if identities is None:
                 raise DomainError("cursor_invalid", "Trajectory cursor has expired")
             self._trajectory_requests.move_to_end(token)
-        return self._trajectory_page(token, int(offset_text), limit)
+        return self._trajectory_page(token, int(offset_text), limit, max_points)
 
-    def _trajectory_page(self, token: str, offset: int, limit: int) -> Record:
+    def _trajectory_page(
+        self,
+        token: str,
+        offset: int,
+        limit: int,
+        max_points: int | None = None,
+    ) -> Record:
         if limit < 1 or limit > 200:
             raise DomainError("invalid_input", "Trajectory page size must be between 1 and 200")
         with self._lock:
@@ -1130,12 +1200,20 @@ class AnalysisService:
         selected = identities[offset : offset + limit]
         deadline = time.monotonic() + self.wait_seconds
         prepared = self._prepare_analyses(selected)
-        items = [self._trajectory_item(item, deadline) for item in prepared]
+        items = [self._trajectory_item(item, deadline, max_points) for item in prepared]
         next_offset = offset + len(items)
         next_cursor = f"{token}.{next_offset}" if next_offset < len(identities) else None
-        return {"items": items, "next_cursor": next_cursor}
+        page: Record = {"items": items, "next_cursor": next_cursor}
+        if max_points is not None:
+            page["max_points"] = max_points
+        return page
 
-    def _trajectory_item(self, prepared: Record, deadline: float) -> Record:
+    def _trajectory_item(
+        self,
+        prepared: Record,
+        deadline: float,
+        max_points: int | None = None,
+    ) -> Record:
         prepared = self._await_analysis(prepared, deadline)
         item = {
             "battery_id": prepared["battery_id"],
@@ -1152,7 +1230,9 @@ class AnalysisService:
             analysis = prepared["analysis"]
             item["content_sha256"] = analysis["content_sha256"]
             item["metadata"] = analysis["metadata"]
-            item["points"] = analysis["trajectory"]
+            item["points"], counts = _trajectory_points(analysis["trajectory"], max_points)
+            if counts is not None:
+                item["point_counts"] = counts
         return item
 
     # Worker results ----------------------------------------------------------

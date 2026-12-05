@@ -146,3 +146,43 @@ def test_health_is_reachable_at_the_site_root(client):
     assert client.get("/api/v1/health").json() == response.json()
     # The alias serves probes; the public contract stays under /api/v1.
     assert "/health" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_analysis_performance_parameters_and_metadata_are_documented(settings):
+    schema = create_app(settings).openapi()
+    cycles = schema["paths"]["/api/v1/batteries/{battery_id}/cycles"]["get"]
+    cycle_parameters = {item["name"]: item for item in cycles["parameters"]}
+    cycle_max = cycle_parameters["max_points"]
+    cycle_integer = next(
+        item for item in cycle_max["schema"]["anyOf"] if item.get("type") == "integer"
+    )
+    assert cycle_integer["minimum"] == 2
+    assert cycle_integer["maximum"] == 100000
+    assert cycle_max["required"] is False
+    cycle_page = schema["components"]["schemas"]["CyclePage"]["properties"]
+    assert {
+        "max_points",
+        "downsampled",
+        "original_count",
+        "returned_count",
+    } <= set(cycle_page)
+
+    for method in ("get", "post"):
+        operation = schema["paths"]["/api/v1/batteries/trajectories"][method]
+        parameters = {item["name"]: item for item in operation["parameters"]}
+        max_points = parameters["max_points"]
+        integer = next(
+            item for item in max_points["schema"]["anyOf"] if item.get("type") == "integer"
+        )
+        assert integer["minimum"] == 2
+        assert max_points["required"] is False
+    trajectory_item = schema["components"]["schemas"]["TrajectoryItem"]["properties"]
+    counts = schema["components"]["schemas"]["PointCounts"]["properties"]
+    assert "point_counts" in trajectory_item
+    assert {
+        "max_points",
+        "downsampled",
+        "original_count",
+        "returned_count",
+    } <= set(counts)
+    assert "max_points" in schema["components"]["schemas"]["TrajectoryPage"]["properties"]
