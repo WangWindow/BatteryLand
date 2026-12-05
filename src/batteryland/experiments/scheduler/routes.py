@@ -29,6 +29,7 @@ TRAIN_JOB_STATES = {
 }
 ANALYSIS_ACTIVE_STATES = {"starting", "running", "pausing"}
 ANALYSIS_NAME = "建立分析索引"
+REBUILD_ANALYSIS_NAME = "重建分析索引"
 
 
 class Queue(RequestModel):
@@ -56,6 +57,8 @@ class JobProgress(RequestModel):
     failed: int
     pending: int
     total: int
+    job_total: int = 0
+    job_done: int = 0
 
 
 class SchedulerJob(RequestModel):
@@ -63,6 +66,7 @@ class SchedulerJob(RequestModel):
     kind: Literal["train", "analysis_index"]
     name: str
     state: str
+    force: bool = False
     requested_device: str | None
     assigned_device: str | None
     created_at: str
@@ -75,6 +79,7 @@ class SchedulerJob(RequestModel):
 
 class AnalysisIndexRequest(RequestModel):
     source_ids: list[UUID] | None = None
+    force: bool = False
 
 
 def service(request: Request) -> ValidatedExperimentService:
@@ -86,7 +91,15 @@ def _container(request: Request) -> Container:
 
 
 def _progress(status: dict[str, Any]) -> dict[str, int]:
-    return {key: status[key] for key in ("analyzed", "failed", "pending", "total")}
+    job = status.get("job") or {}
+    return {
+        "analyzed": status["analyzed"],
+        "failed": status["failed"],
+        "pending": status["pending"],
+        "total": status["total"],
+        "job_total": job.get("total", 0),
+        "job_done": job.get("done", 0),
+    }
 
 
 def _analysis_job(row: dict[str, Any], container: Container) -> dict[str, Any]:
@@ -96,8 +109,9 @@ def _analysis_job(row: dict[str, Any], container: Container) -> dict[str, Any]:
     return {
         "id": row["id"],
         "kind": "analysis_index",
-        "name": ANALYSIS_NAME,
+        "name": REBUILD_ANALYSIS_NAME if row.get("force") else ANALYSIS_NAME,
         "state": row["state"],
+        "force": bool(row.get("force")),
         "requested_device": "cpu",
         "assigned_device": "cpu",
         "created_at": row["created_at"],
@@ -209,9 +223,12 @@ def start_analysis_index_job(
 ) -> dict[str, Any]:
     container = _container(request)
     source_ids = None
-    if body is not None and body.source_ids is not None:
-        source_ids = [str(source_id) for source_id in body.source_ids]
-    row, _ = container.scheduler_state.start_analysis_index(source_ids)
+    force = False
+    if body is not None:
+        force = body.force
+        if body.source_ids is not None:
+            source_ids = [str(source_id) for source_id in body.source_ids]
+    row, _ = container.scheduler_state.start_analysis_index(source_ids, force)
     return {"data": _analysis_job(row, container)}
 
 

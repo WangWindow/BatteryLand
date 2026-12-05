@@ -205,11 +205,15 @@ class LocalScheduler:
             return
         state = job["state"]
         if state == "queued":
+            resumed = job["started_at"] is not None
+            force = bool(job.get("force")) and not resumed
             self.scheduler_state.update_job(
                 job["id"], "starting", {"started_at": job["started_at"] or utc_now()}
             )
             try:
-                self.analysis.enqueue_index(job["requested_source_ids"])
+                self.analysis.enqueue_index(
+                    job["requested_source_ids"], force=force, job_id=job["id"]
+                )
                 self.analysis.resume()
             except Exception:
                 logger.exception("Failed to start analysis index job %s", job["id"])
@@ -224,7 +228,11 @@ class LocalScheduler:
         if state not in {"running", "starting", "pausing"}:
             return
         status = self.analysis.index_status()
-        progress = {key: status[key] for key in ("analyzed", "failed", "pending", "total")}
+        job_status = status.get("job") or {}
+        progress = {key: status[key] for key in ("analyzed", "failed", "pending", "total")} | {
+            "job_total": job_status.get("total", 0),
+            "job_done": job_status.get("done", 0),
+        }
         if status["state"] == "paused":
             self.scheduler_state.update_job(
                 job["id"],

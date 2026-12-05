@@ -25,11 +25,17 @@ BatteryLife `.pkl` 文件，在独立子进程中计算一次并写入平台 SQL
 - 打开电池详情、Cycle 采样或增量容量曲线时，API 等待自己的分析任务最多约 20 秒；未完成
   则返回 HTTP 202 `{status: queued|running, battery_id}`，前端轮询。
 - 数据概览提供“建立分析索引”：它创建一个持久化的 `analysis_index` 调度任务，批量排队
-  所有尚未就绪的电池，可暂停、继续或取消。暂停只阻止新任务开始，不会中断正在运行的文件；
+  所有尚未就绪或已失效的电池，可暂停、继续或取消。暂停只阻止新任务开始，不会中断正在运行的文件；
   取消会清空尚未开始的任务。任务写入 `jobs`，服务重启后由调度器在第一个 tick
   之前扫描：原先处于 `starting`、`running` 或 `pausing` 的任务变为 `paused` 并注明服务
   已重启，遗留的 `running` 电池状态回到 `queued`，操作员可以继续。调度器未运行
   （例如只构建 API 的测试）时，任务保持 `queued`。
+- 排队前只比较文件戳和分析版本，不读取分析内容：1,720 块已就绪的电池约 0.1 秒；首次排队
+  1,720 块的状态写入合并为批量事务，约 0.7 秒。
+- 请求体带 `force: true`（界面上的“重建索引”）时，范围内的全部电池重新分析，结果按内容
+  就地替换、不预先删除，任务名为“重建分析索引”；强制标记随任务持久化，重启后继续时只跑剩余部分。
+- 每个任务记录自己的进度：`job {total, done, up_to_date}`，`total` 是本次排队的电池数，
+  `done` 是其中已完成的（成功或失败），`up_to_date` 是因已是最新而跳过的数量。
 - 分析索引是独立的 CPU 单槽任务，不与训练实验共享 GPU 队列或全局顺序，因此可与训练
   任务同时进行。
 - 默认同时运行 4 个分析任务，可用环境变量 `BATTERYLAND_ANALYSIS_WORKERS` 调整（Settings
@@ -57,10 +63,10 @@ Worker 在读取文件时计算 SHA-256。字节完全相同的副本（例如 `
 
 | 表 | 内容 |
 | --- | --- |
-| `battery_analyses` | 按 `content_sha256` 主键保存摘要、Cycle 数组、轨迹、协议、质量标记和前 100 条完整性结果（`details` JSON） |
+| `battery_analyses` | 按 `content_sha256` 主键保存摘要、Cycle 数组、轨迹、协议、质量标记和前 100 条完整性结果（`details` JSON），以及有效放电点数 `valid_discharge_points`（迁移 0017 回填，分类接口不再读取 Cycle 数组） |
 | `battery_analysis_status` | 每块电池的内容哈希、文件戳和 `queued/running/ready/failed/missing` 状态 |
 | `battery_cycle_caches` | 按内容、参数和 Cycle 缓存的采样/增量容量结果 |
-| `jobs` | 后台调度任务（当前为 `analysis_index`）：状态、请求范围、进度、错误和时间戳；部分唯一索引保证同时最多一个活动索引任务 |
+| `jobs` | 后台调度任务（当前为 `analysis_index`）：状态、请求范围、`force`（迁移 0016）、进度、错误和时间戳；部分唯一索引保证同时最多一个活动索引任务 |
 
 ## 接口
 
@@ -68,15 +74,15 @@ Worker 在读取文件时计算 SHA-256。字节完全相同的副本（例如 `
 
 | 方法/路径 | 响应 |
 | --- | --- |
-| `GET /api/v1/batteries/analysis` | `{state: idle|running|paused, queued, active, active_files[], workers, total, analyzed, failed, pending, current, error}`；`current` 是一个代表性活动任务 |
-| `POST /api/v1/jobs/analysis-index` | 可选 `{source_ids}`；202 返回持久化任务；已有活动任务时幂等返回同一个任务 |
+| `GET /api/v1/batteries/analysis` | `{state: idle|running|paused, queued, active, active_files[], workers, total, analyzed, failed, pending, current, error, job}`；`current` 是一个代表性活动任务，`job` 为 `{total, done, up_to_date}` 或 `null` |
+| `POST /api/v1/jobs/analysis-index` | 可选 `{source_ids, force}`；202 返回持久化任务；已有活动任务时幂等返回同一个任务 |
 | `POST /api/v1/jobs/analysis-index/{id}/pause` / `resume` / `cancel` | 任务；暂停/继续映射到分析服务，取消清空分析队列 |
-| `GET /api/v1/scheduler/jobs` | 训练与索引任务合并列表，含 `progress {analyzed, failed, pending, total}` |
+| `GET /api/v1/scheduler/jobs` | 训练与索引任务合并列表，索引任务含 `force` 和 `progress {analyzed, failed, pending, total, job_total, job_done}` |
 | `GET /api/v1/batteries/{id}/analysis` | `{status, battery_id, source_id, file_name, label, content_sha256, cycle_count, cycle_min, cycle_max, first_discharge_ah, nominal_window_ah, metadata, trajectory {cycle, relative}, duplicate_count, error}`；202 `{status: queued|running, battery_id}` |
 | `GET /api/v1/batteries/{id}/cycles?start&end` | `{battery_id, start, end, total, number[], discharge_ah[], charge_ah[]}`；202 同上 |
 | `GET /api/v1/batteries/{id}/cycles/{cycle}/samples` | 旧详情页同布局的 `{index, number, point_count, sample_indices, duration_min, time_unit, points, features}`；202 |
 | `GET /api/v1/batteries/{id}/cycles/{cycle}/incremental-capacity?phase=charge|discharge` | `{index, number, method, charge, discharge}` 或单阶段；202 |
-| `GET /api/v1/batteries/classifications?cursor&limit&source_ids` | `{items[], next_cursor}`；每行含分类、协议、标记、`charge_rate_in_c`、`discharge_rate_in_c`、`valid_discharge_points`、`is_duplicate` |
+| `GET /api/v1/batteries/classifications?cursor&limit&source_ids` | `{items[], next_cursor}`，`limit` 最大 1000；顺序和重复标记来自只含电池标识与内容哈希的轻量查询，完整行只读取当前页。每行含分类、协议、标记、`charge_rate_in_c`、`discharge_rate_in_c`、`valid_discharge_points`、`is_duplicate` |
 | `GET /api/v1/batteries/quality` | `{complete, coverage {analyzed,total,failed,pending}, generated_at, unique_cells, protocol_review_cells, flag_counts, flag_labels, per_source}` |
 | `GET /api/v1/batteries/integrity` | `{complete, coverage, window_records: 100, generated_at, summary, per_source}` |
 | `GET /api/v1/batteries/delivery-manifest.json` / `.csv` | 覆盖完整时下载旧版列结构的清单；否则 409 并给出仍缺少的电池数量 |

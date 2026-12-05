@@ -108,16 +108,17 @@ def service(request: Request) -> AnalysisAuditService:
 def classifications(
     audits: Annotated[AnalysisAuditService, Depends(service)],
     cursor: str | None = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=1000),
     source_ids: Annotated[list[UUID] | None, Query()] = None,
-) -> dict[str, Any]:
-    return {
-        "data": audits.classifications(
-            cursor,
-            limit,
-            [str(source_id) for source_id in source_ids] if source_ids is not None else None,
-        )
-    }
+) -> JSONResponse:
+    data = audits.classifications(
+        cursor,
+        limit,
+        [str(source_id) for source_id in source_ids] if source_ids is not None else None,
+    )
+    # A thousand rich rows are cheaper to encode once than to validate through
+    # pydantic again; returning a Response keeps the documented response model.
+    return JSONResponse(content={"data": data})
 
 
 @router.get("/batteries/quality", response_model=Envelope[QualityReport])

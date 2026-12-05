@@ -98,8 +98,9 @@ class AnalysisStub:
         self.enqueued: list[list[str] | None] = []
         self.paused = False
 
-    def enqueue_index(self, source_ids=None) -> dict:
+    def enqueue_index(self, source_ids=None, *, force=False, job_id=None) -> dict:
         self.enqueued.append(source_ids)
+        self.force = force
         return self.index_status()
 
     def resume(self) -> dict:
@@ -126,6 +127,7 @@ class AnalysisStub:
             "pending": 2,
             "current": None,
             "error": None,
+            "job": {"total": 2, "done": 1, "up_to_date": 0},
         }
 
 
@@ -275,6 +277,12 @@ def test_an_index_job_is_admitted_alongside_a_training_job(settings):
         assert {item["kind"] for item in listed} == {"train", "analysis_index"}
         index_job = next(item for item in listed if item["kind"] == "analysis_index")
         assert index_job["state"] == "running"
+        assert index_job["force"] is False
+        assert index_job["name"] == "建立分析索引"
+        assert {"job_total", "job_done"} <= set(index_job["progress"])
+        persisted = client.app.state.container.scheduler_state.job(index_job["id"])
+        assert persisted["progress"]["job_total"] == 2
+        assert persisted["progress"]["job_done"] == 1
 
 
 def test_starting_the_same_index_job_twice_returns_the_live_job(settings):
@@ -328,6 +336,25 @@ def test_startup_sweep_pauses_a_stale_running_job(settings):
         assert "restart" in (paused["error"] or "").lower()
         with client.app.state.container.database.unit_of_work() as unit:
             assert unit.analysis.status(battery["id"])["state"] == "queued"
+
+
+def test_a_forced_job_is_named_rebuild_and_keeps_its_flag_after_a_restart(settings):
+    configured = replace(settings, auto_index_catalog=False)
+    with TestClient(create_app(configured)) as client:
+        created = client.post("/api/v1/jobs/analysis-index", json={"force": True})
+        assert created.status_code == 202
+        job = created.json()["data"]
+        assert job["force"] is True
+        assert job["name"] == "重建分析索引"
+        container = client.app.state.container
+        container.scheduler_state.update_job(job["id"], "running", {"started_at": "2026-01-01"})
+
+    with TestClient(create_app(configured)) as client:
+        jobs = client.get("/api/v1/scheduler/jobs").json()["data"]
+        paused = next(item for item in jobs if item["id"] == job["id"])
+        assert paused["state"] == "paused"
+        assert paused["force"] is True
+        assert paused["name"] == "重建分析索引"
 
 
 def test_the_scheduler_stays_idle_without_the_monitor(settings):

@@ -33,6 +33,7 @@ def analysis_value(row: BatteryAnalysisRow) -> Record:
         "cycle_count": row.cycle_count,
         "cycle_min": row.cycle_min,
         "cycle_max": row.cycle_max,
+        "valid_discharge_points": row.valid_discharge_points,
         "details": row.details,
         "created_at": row.created_at,
     }
@@ -85,6 +86,7 @@ class SqlAnalysisRepository:
             "first_discharge_ah": value.get("first_discharge_ah"),
             "nominal_window_ah": value.get("nominal_window_ah"),
             "cycle_count": value.get("cycle_count", 0),
+            "valid_discharge_points": value.get("valid_discharge_points", 0),
         }
         statement = sqlite_insert(BatteryAnalysisRow).values(**arguments)
         statement = statement.on_conflict_do_update(
@@ -136,6 +138,34 @@ class SqlAnalysisRepository:
         row = self.session.get(BatteryAnalysisStatusRow, battery_id)
         return status_value(row) if row is not None else arguments
 
+    def save_statuses(self, entries: Sequence[Record]) -> None:
+        """Upsert many per-battery statuses in a handful of statements."""
+        if not entries:
+            return
+        updated_at = utc_now()
+        columns = ("battery_id", "content_sha256", "file_stamp", "state", "error", "updated_at")
+        for offset in range(0, len(entries), 400):
+            arguments = [
+                {
+                    "battery_id": entry["battery_id"],
+                    "content_sha256": entry.get("content_sha256"),
+                    "file_stamp": (
+                        list(entry["file_stamp"]) if entry.get("file_stamp") is not None else None
+                    ),
+                    "state": entry["state"],
+                    "error": entry.get("error"),
+                    "updated_at": updated_at,
+                }
+                for entry in entries[offset : offset + 400]
+            ]
+            statement = sqlite_insert(BatteryAnalysisStatusRow).values(arguments)
+            statement = statement.on_conflict_do_update(
+                index_elements=[BatteryAnalysisStatusRow.battery_id],
+                set_={name: statement.excluded[name] for name in columns if name != "battery_id"},
+            )
+            self.session.execute(statement)
+        self.session.flush()
+
     def counts(self) -> Record:
         total = self.session.scalar(select(func.count()).select_from(BatteryRow)) or 0
         analyzed = (
@@ -163,6 +193,16 @@ class SqlAnalysisRepository:
             or 0
         )
         return {"total": total, "analyzed": analyzed, "failed": failed}
+
+    def ready_content_shas(self) -> set[str]:
+        """Content digests that already have a ready analysis at the current schema."""
+        rows = self.session.scalars(
+            select(BatteryAnalysisRow.content_sha256).where(
+                BatteryAnalysisRow.status == "ready",
+                BatteryAnalysisRow.schema_version == SCHEMA_VERSION,
+            )
+        )
+        return set(rows)
 
     def targets(self, source_ids: Sequence[str] | None = None) -> list[Record]:
         statement = (
@@ -211,6 +251,32 @@ class SqlAnalysisRepository:
             )
             or 0
         )
+
+    def trajectory_analyses(self, content_shas: Sequence[str]) -> dict[str, Record]:
+        """Load only the metadata and trajectory columns a trajectory page needs."""
+        unique = list(dict.fromkeys(content_shas))
+        if not unique:
+            return {}
+        values: dict[str, Record] = {}
+        for offset in range(0, len(unique), 500):
+            rows = self.session.execute(
+                select(
+                    BatteryAnalysisRow.content_sha256,
+                    BatteryAnalysisRow.status,
+                    BatteryAnalysisRow.schema_version,
+                    BatteryAnalysisRow.metadata_json,
+                    BatteryAnalysisRow.trajectory,
+                ).where(BatteryAnalysisRow.content_sha256.in_(unique[offset : offset + 500]))
+            )
+            for content_sha256, status, schema_version, metadata, trajectory in rows:
+                values[content_sha256] = {
+                    "content_sha256": content_sha256,
+                    "status": status,
+                    "schema_version": schema_version,
+                    "metadata": metadata,
+                    "trajectory": trajectory,
+                }
+        return values
 
     def ready_identities(self) -> list[str]:
         """Battery ids with a ready analysis, ordered by source name then relative key."""
@@ -268,9 +334,9 @@ class SqlAnalysisRepository:
     def latest_analysis_at(self) -> str | None:
         return self.session.scalar(select(func.max(BatteryAnalysisRow.created_at)))
 
-    def classification_rows(self, source_ids: Sequence[str] | None = None) -> list[Record]:
-        """Return ready analyses with the identity and audit fields the UI needs."""
-        statement = (
+    @staticmethod
+    def _classification_select():
+        return (
             select(
                 BatteryRow.id,
                 BatteryRow.source_id,
@@ -285,6 +351,7 @@ class SqlAnalysisRepository:
                 BatteryAnalysisRow.cycle_max,
                 BatteryAnalysisRow.first_discharge_ah,
                 BatteryAnalysisRow.nominal_window_ah,
+                BatteryAnalysisRow.valid_discharge_points,
                 BatteryAnalysisRow.metadata_json,
                 BatteryAnalysisRow.details,
             )
@@ -304,46 +371,96 @@ class SqlAnalysisRepository:
             )
             .order_by(DataSourceRow.name, BatteryRow.relative_key, BatteryRow.id)
         )
+
+    @staticmethod
+    def _classification_value(row) -> Record:
+        (
+            battery_id,
+            source_id,
+            source_name,
+            file_name,
+            relative_key,
+            file_size_bytes,
+            modified_at_ns,
+            content_sha256,
+            cycle_count,
+            cycle_min,
+            cycle_max,
+            first_discharge_ah,
+            nominal_window_ah,
+            valid_discharge_points,
+            metadata,
+            details,
+        ) = row
+        return {
+            "battery_id": battery_id,
+            "source_id": source_id,
+            "source_name": source_name,
+            "file_name": file_name,
+            "relative_key": relative_key,
+            "file_size_bytes": file_size_bytes,
+            "modified_at_ns": modified_at_ns,
+            "content_sha256": content_sha256,
+            "cycle_count": cycle_count,
+            "cycle_min": cycle_min,
+            "cycle_max": cycle_max,
+            "first_discharge_ah": first_discharge_ah,
+            "nominal_window_ah": nominal_window_ah,
+            "valid_discharge_points": valid_discharge_points,
+            "metadata": metadata,
+            "details": details,
+        }
+
+    def classification_rows(self, source_ids: Sequence[str] | None = None) -> list[Record]:
+        """Return ready analyses with the identity and audit fields the UI needs."""
+        if source_ids is not None and not source_ids:
+            return []
+        statement = self._classification_select()
         if source_ids is not None:
-            if not source_ids:
-                return []
+            statement = statement.where(BatteryRow.source_id.in_(list(source_ids)))
+        return [self._classification_value(row) for row in self.session.execute(statement)]
+
+    def classification_keys(self, source_ids: Sequence[str] | None = None) -> list[Record]:
+        """Ordered battery ids and content digests without decoding any JSON column."""
+        if source_ids is not None and not source_ids:
+            return []
+        statement = (
+            select(BatteryRow.id, BatteryAnalysisRow.content_sha256)
+            .join(DataSourceRow, DataSourceRow.id == BatteryRow.source_id)
+            .join(
+                BatteryAnalysisStatusRow,
+                BatteryAnalysisStatusRow.battery_id == BatteryRow.id,
+            )
+            .join(
+                BatteryAnalysisRow,
+                BatteryAnalysisRow.content_sha256 == BatteryAnalysisStatusRow.content_sha256,
+            )
+            .where(
+                BatteryAnalysisStatusRow.state == "ready",
+                BatteryAnalysisRow.status == "ready",
+                BatteryAnalysisRow.schema_version == SCHEMA_VERSION,
+            )
+            .order_by(DataSourceRow.name, BatteryRow.relative_key, BatteryRow.id)
+        )
+        if source_ids is not None:
             statement = statement.where(BatteryRow.source_id.in_(list(source_ids)))
         return [
-            {
-                "battery_id": battery_id,
-                "source_id": source_id,
-                "source_name": source_name,
-                "file_name": file_name,
-                "relative_key": relative_key,
-                "file_size_bytes": file_size_bytes,
-                "modified_at_ns": modified_at_ns,
-                "content_sha256": content_sha256,
-                "cycle_count": cycle_count,
-                "cycle_min": cycle_min,
-                "cycle_max": cycle_max,
-                "first_discharge_ah": first_discharge_ah,
-                "nominal_window_ah": nominal_window_ah,
-                "metadata": metadata,
-                "details": details,
-            }
-            for (
-                battery_id,
-                source_id,
-                source_name,
-                file_name,
-                relative_key,
-                file_size_bytes,
-                modified_at_ns,
-                content_sha256,
-                cycle_count,
-                cycle_min,
-                cycle_max,
-                first_discharge_ah,
-                nominal_window_ah,
-                metadata,
-                details,
-            ) in self.session.execute(statement)
+            {"battery_id": battery_id, "content_sha256": content_sha256}
+            for battery_id, content_sha256 in self.session.execute(statement)
         ]
+
+    def classification_rows_for(self, battery_ids: Sequence[str]) -> dict[str, Record]:
+        """Load the full classification rows for one page of battery identities."""
+        unique = list(dict.fromkeys(battery_ids))
+        if not unique:
+            return {}
+        rows = []
+        for offset in range(0, len(unique), 500):
+            statement = self._classification_select().where(
+                BatteryRow.id.in_(unique[offset : offset + 500])
+            )
+            rows.extend(self.session.execute(statement))
+        return {row[0]: self._classification_value(row) for row in rows}
 
     def cycles_for(self, content_shas: Sequence[str]) -> dict[str, Record]:
         """Load only the stored cycle arrays needed for the current page."""

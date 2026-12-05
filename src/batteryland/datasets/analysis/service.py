@@ -27,6 +27,7 @@ from uuid import uuid4
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
+from batteryland.datasets.analysis.audits import valid_discharge_points
 from batteryland.datasets.analysis.labels import LabelDirectory
 from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
 from batteryland.db.contracts import Record, UnitOfWorkFactory
@@ -191,6 +192,7 @@ class AnalysisTask:
     priority: int
     sequence: int
     battery_id: str | None = None
+    job_id: str | None = None
     event: threading.Event = field(default_factory=threading.Event)
     started: bool = False
     finished: bool = False
@@ -236,6 +238,12 @@ class AnalysisService:
         self._threads: list[threading.Thread] = []
         self._active: dict[int, Record] = {}
         self._trajectory_requests: OrderedDict[str, list[str]] = OrderedDict()
+        # Progress of the current or most recent index job. ``None`` means no job
+        # has run since this process started.
+        self._job_key: str | None = None
+        self._job_batteries: set[str] = set()
+        self._job_finished: set[str] = set()
+        self._job_skipped: set[str] = set()
 
     # Lifecycle ---------------------------------------------------------------
 
@@ -292,6 +300,12 @@ class AnalysisService:
                     task.finished = True
                     self._pending.pop(task.key, None)
                     self._active.pop(worker_id, None)
+                    if (
+                        task.job_id is not None
+                        and task.job_id == self._job_key
+                        and task.battery_id is not None
+                    ):
+                        self._job_finished.add(task.battery_id)
                     task.event.set()
                     self._condition.notify_all()
 
@@ -368,10 +382,15 @@ class AnalysisService:
         *,
         priority: int,
         battery_id: str | None = None,
+        job_id: str | None = None,
     ) -> AnalysisTask:
         with self._condition:
             existing = self._pending.get(key)
             if existing is not None:
+                if job_id is not None:
+                    existing.job_id = job_id
+                    if battery_id is not None:
+                        self._job_batteries.add(battery_id)
                 if priority < existing.priority and not existing.started:
                     existing.priority = priority
                     heapq.heappush(self._heap, (priority, existing.sequence, existing))
@@ -384,8 +403,11 @@ class AnalysisService:
                 priority=priority,
                 sequence=self._sequence,
                 battery_id=battery_id,
+                job_id=job_id,
             )
             self._pending[key] = task
+            if job_id is not None and battery_id is not None:
+                self._job_batteries.add(battery_id)
             heapq.heappush(self._heap, (priority, task.sequence, task))
             self._condition.notify_all()
             return task
@@ -406,6 +428,15 @@ class AnalysisService:
             ]
             error = self._storage_error
             workers = self.workers
+            job = (
+                {
+                    "total": len(self._job_batteries),
+                    "done": len(self._job_finished & self._job_batteries),
+                    "up_to_date": len(self._job_skipped),
+                }
+                if self._job_key is not None
+                else None
+            )
         return {
             "state": state,
             "queued": max(0, queued - active),
@@ -418,6 +449,7 @@ class AnalysisService:
             "pending": max(0, counts["total"] - counts["analyzed"] - counts["failed"]),
             "current": current,
             "error": error,
+            "job": job,
         }
 
     def pause(self) -> Record:
@@ -434,63 +466,152 @@ class AnalysisService:
         return self.index_status()
 
     def cancel_index(self) -> Record:
-        """Drop every queued index task; already-running workers finish normally."""
+        """Drop every queued index task; already-running workers finish normally.
+
+        Queued status markers left behind by the cancelled job are settled so a
+        later normal recheck does not rebuild batteries that are already current.
+        """
         with self._condition:
             self._heap.clear()
             self._pending.clear()
             self._condition.notify_all()
+        with self._lock:
+            unfinished = set(self._job_batteries) - set(self._job_finished)
+        for attempt in range(STORAGE_RETRIES + 1):
+            try:
+                self._settle_cancelled(unfinished)
+                break
+            except DomainError as exc:
+                if exc.symbol != "storage_busy" or attempt == STORAGE_RETRIES:
+                    LOGGER.warning("Could not settle cancelled analysis statuses: %s", exc)
+                    break
+                time.sleep(STORAGE_RETRY_SECONDS * (attempt + 1))
+        with self._lock:
+            self._job_key = None
+            self._job_batteries = set()
+            self._job_finished = set()
+            self._job_skipped = set()
         return self.index_status()
 
-    def enqueue_index(self, source_ids: Sequence[str] | None = None) -> Record:
+    def _settle_cancelled(self, battery_ids: set[str]) -> None:
+        """Restore or drop queued markers that no task will ever finish."""
+        if not battery_ids:
+            return
+        with self.units() as unit:
+            statuses = unit.analysis.statuses(sorted(battery_ids))
+            queued = [status for status in statuses.values() if status["state"] == "queued"]
+            if not queued:
+                return
+            ready = unit.analysis.ready_content_shas()
+            restore: list[Record] = []
+            drop: list[str] = []
+            for status in queued:
+                digest = status["content_sha256"]
+                if digest and digest in ready:
+                    restore.append(
+                        {
+                            "battery_id": status["battery_id"],
+                            "content_sha256": digest,
+                            "file_stamp": status["file_stamp"],
+                            "state": "ready",
+                            "error": None,
+                        }
+                    )
+                else:
+                    drop.append(status["battery_id"])
+            unit.analysis.save_statuses(restore)
+            unit.analysis.delete_for_batteries(drop)
+
+    def _begin_job(self, job_id: str | None) -> None:
+        """Start a new job scope, keeping counters when the same job is resumed."""
+        with self._lock:
+            if job_id is not None and job_id == self._job_key:
+                return
+            self._job_key = job_id if job_id is not None else "__direct__"
+            self._job_batteries = set()
+            self._job_finished = set()
+            self._job_skipped = set()
+
+    def enqueue_index(
+        self,
+        source_ids: Sequence[str] | None = None,
+        *,
+        force: bool = False,
+        job_id: str | None = None,
+    ) -> Record:
+        """Queue every in-scope battery that is missing, stale, changed.
+
+        With ``force`` every battery whose file exists is queued and given a task,
+        even when its stored analysis is current. Analysis rows are never loaded
+        here: one light query yields the content digests that are ready at the
+        current schema version.
+        """
+        self._begin_job(job_id)
         with self.units() as unit:
             targets = unit.analysis.targets(list(source_ids) if source_ids is not None else None)
             statuses = unit.analysis.statuses([item["battery_id"] for item in targets])
+            ready = set() if force else unit.analysis.ready_content_shas()
+        writes: list[Record] = []
+        queued: list[tuple[Record, Path, list[int]]] = []
+        skipped: list[str] = []
         for target in targets:
             battery_id = target["battery_id"]
             root = self.source_roots.get(target["root_alias"])
             if root is None:
                 continue
             path = root / target["relative_key"]
-            existing = statuses.get(battery_id)
-            if not path.is_file():
-                with self.units() as unit:
-                    unit.analysis.save_status(
-                        battery_id,
-                        content_sha256=None,
-                        file_stamp=None,
-                        state="missing",
-                        error="Source file is unavailable",
-                    )
-                continue
-            stamp = _stamp(path)
-            if existing is not None and existing["file_stamp"] == stamp:
-                if existing["state"] == "ready" and existing["content_sha256"]:
-                    with self.units() as unit:
-                        analysis = unit.analysis.analysis(existing["content_sha256"])
-                    if (
-                        analysis is not None
-                        and analysis["status"] == "ready"
-                        and analysis["schema_version"] == SCHEMA_VERSION
-                    ):
-                        continue
-                if existing["state"] in {"queued", "running"}:
-                    self._enqueue_bulk(target, path, stamp)
-                    continue
-            with self.units() as unit:
-                unit.analysis.save_status(
-                    battery_id,
-                    content_sha256=(
-                        existing["content_sha256"]
-                        if existing is not None and existing["file_stamp"] == stamp
-                        else None
-                    ),
-                    file_stamp=stamp,
-                    state="queued",
+            try:
+                stamp = _stamp(path)
+            except OSError:
+                writes.append(
+                    {
+                        "battery_id": battery_id,
+                        "content_sha256": None,
+                        "file_stamp": None,
+                        "state": "missing",
+                        "error": "Source file is unavailable",
+                    }
                 )
-            self._enqueue_bulk(target, path, stamp)
+                continue
+            existing = statuses.get(battery_id)
+            unchanged = existing is not None and existing["file_stamp"] == stamp
+            if not force and unchanged:
+                if existing["state"] == "ready" and existing["content_sha256"] in ready:
+                    skipped.append(battery_id)
+                    continue
+                if existing["state"] in {"queued", "running"}:
+                    queued.append((target, path, stamp))
+                    continue
+            writes.append(
+                {
+                    "battery_id": battery_id,
+                    "content_sha256": existing["content_sha256"] if unchanged else None,
+                    "file_stamp": stamp,
+                    "state": "queued",
+                    "error": None,
+                }
+            )
+            queued.append((target, path, stamp))
+        if writes:
+            with self.units() as unit:
+                unit.analysis.save_statuses(writes)
+        with self._lock:
+            new_skips = [
+                battery_id for battery_id in skipped if battery_id not in self._job_batteries
+            ]
+            self._job_skipped.update(new_skips)
+        for target, path, stamp in queued:
+            self._enqueue_bulk(target, path, stamp, job_id=self._job_key)
         return self.index_status()
 
-    def _enqueue_bulk(self, target: Record, path: Path, stamp: Sequence[int]) -> None:
+    def _enqueue_bulk(
+        self,
+        target: Record,
+        path: Path,
+        stamp: Sequence[int],
+        *,
+        job_id: str | None = None,
+    ) -> None:
         folder = PurePosixPath(target["relative_key"]).parent.name
         self._enqueue(
             ("analyze", target["battery_id"]),
@@ -505,6 +626,7 @@ class AnalysisService:
             },
             priority=BULK,
             battery_id=target["battery_id"],
+            job_id=job_id,
         )
 
     # Analysis ----------------------------------------------------------------
@@ -623,6 +745,78 @@ class AnalysisService:
                 record.get("battery_id") == battery_id for record in self._active.values()
             )
         return base | {"state": "running" if running else "queued", "analysis": None, "error": None}
+
+    def _prepare_analyses(self, battery_ids: Sequence[str]) -> list[Record]:
+        """Prepare a batch of battery pages with a few bulk reads.
+
+        The ready path never issues a query per battery: batteries, sources,
+        statuses and the stored analyses of the candidates are loaded in bulk.
+        Batteries that are not ready fall back to the single-battery path so they
+        are queued exactly as before.
+        """
+        identities = list(battery_ids)
+        with self.units() as unit:
+            batteries = unit.resources.get_batteries(identities)
+            statuses = unit.analysis.statuses(identities)
+            sources = unit.resources.get_sources([battery["source_id"] for battery in batteries])
+        by_id = {battery["id"]: battery for battery in batteries}
+        stamps: dict[str, list[int]] = {}
+        for battery_id, battery in by_id.items():
+            source = sources.get(battery["source_id"]) or {}
+            root = self.source_roots.get(source.get("root_alias", ""))
+            if root is None:
+                continue
+            try:
+                stamps[battery_id] = _stamp(root / battery["relative_key"])
+            except OSError:
+                continue
+        digests: list[str] = []
+        for battery_id, stamp in stamps.items():
+            status = statuses.get(battery_id)
+            if (
+                status is not None
+                and status["file_stamp"] == stamp
+                and status["state"] == "ready"
+                and status["content_sha256"]
+            ):
+                digests.append(status["content_sha256"])
+        with self.units() as unit:
+            analyses = unit.analysis.trajectory_analyses(digests)
+        prepared: list[Record] = []
+        for battery_id in identities:
+            battery = by_id.get(battery_id)
+            if battery is None:
+                continue
+            source = sources.get(battery["source_id"]) or {
+                "id": battery["source_id"],
+                "root_alias": "",
+            }
+            base = {
+                "battery_id": battery_id,
+                "source_id": battery["source_id"],
+                "file_name": battery["file_name"],
+                "label": self._label(battery),
+                "source": source,
+            }
+            stamp = stamps.get(battery_id)
+            status = statuses.get(battery_id)
+            if stamp is not None and status is not None and status["file_stamp"] == stamp:
+                digest = status["content_sha256"]
+                analysis = analyses.get(digest) if digest else None
+                if (
+                    analysis is not None
+                    and analysis["status"] == "ready"
+                    and analysis["schema_version"] == SCHEMA_VERSION
+                ):
+                    prepared.append(base | {"state": "ready", "analysis": analysis, "error": None})
+                    continue
+                if status["state"] == "failed":
+                    prepared.append(
+                        base | {"state": "failed", "analysis": None, "error": status["error"]}
+                    )
+                    continue
+            prepared.append(self._prepare_analysis(battery_id, use_fingerprint=True))
+        return prepared
 
     def _await_analysis(self, prepared: Record, deadline: float | None) -> Record:
         if prepared["state"] not in {"queued", "running"}:
@@ -860,9 +1054,7 @@ class AnalysisService:
                 raise DomainError("cursor_invalid", "Trajectory cursor has expired")
         selected = identities[offset : offset + limit]
         deadline = time.monotonic() + self.wait_seconds
-        prepared = [
-            self._prepare_analysis(battery_id, use_fingerprint=True) for battery_id in selected
-        ]
+        prepared = self._prepare_analyses(selected)
         items = [self._trajectory_item(item, deadline) for item in prepared]
         next_offset = offset + len(items)
         next_cursor = f"{token}.{next_offset}" if next_offset < len(identities) else None
@@ -940,6 +1132,7 @@ class AnalysisService:
                     "first_discharge_ah": result.get("first_discharge_ah"),
                     "nominal_window_ah": result.get("nominal_window_ah"),
                     "cycle_count": result.get("cycle_count", 0),
+                    "valid_discharge_points": valid_discharge_points(result.get("cycles") or {}),
                 }
             )
             unit.analysis.save_status(

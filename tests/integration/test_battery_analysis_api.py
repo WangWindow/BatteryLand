@@ -19,6 +19,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.analysis import audits, rules
 from batteryland.datasets.analysis import service as analysis_service
+from batteryland.datasets.analysis.repository import SqlAnalysisRepository
 from tests.analysis_support import example_cycle, write_battery_cell
 
 
@@ -724,3 +725,243 @@ def test_locked_storage_is_retried_before_a_battery_is_marked_failed(
     assert complete["failed"] == 0
     assert complete["error"] is None
     assert attempts == ["a.pkl", "a.pkl", "a.pkl"]
+
+
+def test_recheck_skips_current_batteries_without_loading_analysis_rows(
+    analysis_client, settings, monkeypatch
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    runner = FakeRunner()
+    install_runner(analysis_client, runner)
+    register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+    service.enqueue_index()
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 1 and data["active"] == 0)
+
+    calls: list[str] = []
+    real_analysis = SqlAnalysisRepository.analysis
+
+    def spy(self, content_sha256: str):
+        calls.append(content_sha256)
+        return real_analysis(self, content_sha256)
+
+    monkeypatch.setattr(SqlAnalysisRepository, "analysis", spy)
+
+    status = service.enqueue_index()
+    assert calls == []
+    assert status["job"] == {"total": 0, "done": 0, "up_to_date": 1}
+    assert len(runner.analyzed) == 1
+    assert status["queued"] == 0
+
+
+def test_enqueue_writes_statuses_in_batches(analysis_client, settings, monkeypatch) -> None:
+    root = settings.source_roots["demo"]
+    names = {"a.pkl": "MICH/a.pkl", "b.pkl": "MICH/b.pkl", "c.pkl": "CALB/c.pkl"}
+    for relative_key in names.values():
+        write_battery_cell(root / relative_key)
+    gate = threading.Event()
+    install_runner(analysis_client, FakeRunner(gate))
+    register(analysis_client, names)
+    service = analysis_client.app.state.container.battery_analysis
+
+    batches: list[int] = []
+    real_save_statuses = SqlAnalysisRepository.save_statuses
+
+    def spy_save_statuses(self, entries):
+        batches.append(len(entries))
+        return real_save_statuses(self, entries)
+
+    def forbidden_save_status(self, *args, **kwargs):
+        raise AssertionError("enqueue must batch its status writes")
+
+    monkeypatch.setattr(SqlAnalysisRepository, "save_statuses", spy_save_statuses)
+    monkeypatch.setattr(SqlAnalysisRepository, "save_status", forbidden_save_status)
+
+    service.enqueue_index()
+    assert batches == [3]
+    monkeypatch.undo()
+    gate.set()
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 3)
+    service.cancel_index()
+
+
+def test_job_counters_follow_enqueue_pause_resume_and_cancel(analysis_client, settings) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    write_battery_cell(root / "CALB" / "b.pkl")
+    gate = threading.Event()
+    install_runner(analysis_client, FakeRunner(gate))
+    register(analysis_client, {"a.pkl": "MICH/a.pkl", "b.pkl": "CALB/b.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+
+    enqueued = service.enqueue_index(job_id="job-1")
+    assert enqueued["job"] == {"total": 2, "done": 0, "up_to_date": 0}
+    assert service.pause()["job"] == {"total": 2, "done": 0, "up_to_date": 0}
+
+    # Resuming the same job must not forget or double-count its batches.
+    assert service.enqueue_index(job_id="job-1")["job"] == {
+        "total": 2,
+        "done": 0,
+        "up_to_date": 0,
+    }
+    assert service.resume()["job"] == {"total": 2, "done": 0, "up_to_date": 0}
+
+    gate.set()
+    complete = wait_for_index(
+        analysis_client, lambda data: data["job"] is not None and data["job"]["done"] == 2
+    )
+    assert complete["job"] == {"total": 2, "done": 2, "up_to_date": 0}
+
+    cancelled = service.cancel_index()
+    assert cancelled["job"] is None
+
+
+def test_forced_enqueue_requeues_current_batteries_while_normal_skips_them(
+    analysis_client, settings
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    runner = FakeRunner()
+    install_runner(analysis_client, runner)
+    register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+
+    service.enqueue_index(job_id="normal")
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 1)
+    assert len(runner.analyzed) == 1
+
+    skipped = service.enqueue_index(job_id="normal-recheck")
+    assert skipped["job"] == {"total": 0, "done": 0, "up_to_date": 1}
+    assert len(runner.analyzed) == 1
+
+    gate = threading.Event()
+    gated = FakeRunner(gate)
+    install_runner(analysis_client, gated)
+    forced = service.enqueue_index(force=True, job_id="forced")
+    assert forced["job"] == {"total": 1, "done": 0, "up_to_date": 0}
+    gate.set()
+    complete = wait_for_index(
+        analysis_client,
+        lambda data: data["job"] is not None and data["job"]["done"] == 1,
+    )
+    assert complete["job"] == {"total": 1, "done": 1, "up_to_date": 0}
+    assert len(gated.analyzed) == 1
+    assert complete["analyzed"] == 1
+
+
+def test_cancelling_a_forced_job_leaves_no_queued_statuses(analysis_client, settings) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    install_runner(analysis_client, FakeRunner())
+    batteries = register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+    service.enqueue_index(job_id="initial")
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 1)
+
+    gate = threading.Event()
+    install_runner(analysis_client, FakeRunner(gate))
+    service.enqueue_index(force=True, job_id="forced")
+    service.cancel_index()
+
+    container = analysis_client.app.state.container
+    with container.database.unit_of_work() as unit:
+        status = unit.analysis.status(batteries["a.pkl"])
+    assert status["state"] == "ready"
+    gate.set()
+
+
+def test_classification_pages_split_duplicates_and_allow_a_thousand_rows(
+    analysis_client, settings
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "CALB" / "a.pkl", cycles=[example_cycle(1)])
+    duplicate = root / "MICH" / "a.pkl"
+    duplicate.parent.mkdir(parents=True, exist_ok=True)
+    duplicate.write_bytes((root / "CALB" / "a.pkl").read_bytes())
+    install_runner(analysis_client, FakeRunner())
+    register_grouped(
+        analysis_client,
+        {"CALB/a.pkl": "CALB/a.pkl", "MICH/a.pkl": "MICH/a.pkl"},
+    )
+    start_index(analysis_client)
+    wait_for_index(analysis_client, lambda data: data["analyzed"] == 2)
+
+    first = analysis_client.get("/api/v1/batteries/classifications", params={"limit": 1})
+    page = first.json()["data"]
+    assert [row["source_name"] for row in page["items"]] == ["CALB"]
+    assert page["items"][0]["is_duplicate"] is False
+    assert page["next_cursor"] == "1"
+
+    second = analysis_client.get(
+        "/api/v1/batteries/classifications",
+        params={"cursor": page["next_cursor"], "limit": 1},
+    )
+    next_page = second.json()["data"]
+    assert [row["source_name"] for row in next_page["items"]] == ["MICH"]
+    assert next_page["items"][0]["is_duplicate"] is True
+    assert next_page["items"][0]["content_sha256"] == page["items"][0]["content_sha256"]
+    assert next_page["next_cursor"] is None
+
+    whole_page = analysis_client.get("/api/v1/batteries/classifications", params={"limit": 1000})
+    assert whole_page.status_code == 200
+    assert len(whole_page.json()["data"]["items"]) == 2
+    assert whole_page.json()["data"]["next_cursor"] is None
+
+    too_large = analysis_client.get("/api/v1/batteries/classifications", params={"limit": 1001})
+    assert too_large.status_code == 422
+
+
+def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
+    analysis_client, settings
+) -> None:
+    from batteryland.experiments.scheduler.service import LocalScheduler
+
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    write_battery_cell(root / "CALB" / "b.pkl")
+    install_runner(analysis_client, FakeRunner())
+    batteries = register(analysis_client, {"a.pkl": "MICH/a.pkl", "b.pkl": "CALB/b.pkl"})
+    container = analysis_client.app.state.container
+    service = container.battery_analysis
+
+    first = analysis_client.get(f"/api/v1/batteries/{batteries['a.pkl']}/analysis")
+    assert first.status_code == 200
+
+    job = analysis_client.post("/api/v1/jobs/analysis-index", json={"force": True}).json()["data"]
+    # The startup sweep pauses a running forced job; started_at proves it already ran.
+    container.scheduler_state.update_job(
+        job["id"],
+        "paused",
+        {"started_at": "2026-01-01T00:00:00Z", "error": "The analysis service restarted"},
+    )
+    assert (
+        analysis_client.post(f"/api/v1/jobs/analysis-index/{job['id']}/resume").status_code == 200
+    )
+
+    gate = threading.Event()
+    gated = FakeRunner(gate)
+    install_runner(analysis_client, gated)
+    scheduler = LocalScheduler(
+        container.scheduler_state,
+        container.validated_experiments,
+        container.training_runs,
+        container.results,
+        container.artifacts,
+        settings.data_dir,
+        analysis=service,
+    )
+    scheduler._tick_analysis_index()
+
+    status = service.index_status()
+    assert status["job"] == {"total": 1, "done": 0, "up_to_date": 1}
+    row = container.scheduler_state.job(job["id"])
+    assert row["state"] == "running"
+    assert row["force"] is True
+    assert row["progress"]["job_total"] == 1
+
+    gate.set()
+    wait_for_index(
+        analysis_client,
+        lambda data: data["analyzed"] == 2 and data["job"]["done"] == 1,
+    )

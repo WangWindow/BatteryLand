@@ -58,10 +58,12 @@ class SchedulerStateService:
 
     # Persisted background jobs ------------------------------------------------
 
-    def start_analysis_index(self, source_ids: Sequence[str] | None) -> tuple[Record, bool]:
+    def start_analysis_index(
+        self, source_ids: Sequence[str] | None, force: bool = False
+    ) -> tuple[Record, bool]:
         with self.units() as unit:
             return unit.workers.start_analysis_index(
-                list(source_ids) if source_ids is not None else None
+                list(source_ids) if source_ids is not None else None, force
             )
 
     def jobs(self) -> list[Record]:

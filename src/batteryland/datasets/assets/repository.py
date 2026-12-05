@@ -90,6 +90,18 @@ class SqlResourceRepository:
         )
         return result
 
+    def get_sources(self, identities: Sequence[str]) -> dict[str, Record]:
+        """Load source identity and root alias in bulk without the per-source counts."""
+        unique = list(dict.fromkeys(identities))
+        if not unique:
+            return {}
+        rows = self.session.execute(
+            select(DataSourceRow.id, DataSourceRow.root_alias).where(DataSourceRow.id.in_(unique))
+        )
+        return {
+            identity: {"id": identity, "root_alias": root_alias} for identity, root_alias in rows
+        }
+
     def find_source(self, root_alias: str, group_prefix: str) -> Record | None:
         row = self.session.scalar(
             select(DataSourceRow).where(

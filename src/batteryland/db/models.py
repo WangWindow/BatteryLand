@@ -301,6 +301,7 @@ class SchedulerJobRow(Identity, Base):
     )
     kind: Mapped[str]
     state: Mapped[str] = mapped_column(default="queued", server_default="queued")
+    force: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
     requested_source_ids: Mapped[list[str] | None] = mapped_column(JSON)
     progress: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     error: Mapped[str | None]
@@ -425,6 +426,7 @@ class BatteryAnalysisRow(Base):
     cycle_count: Mapped[int] = mapped_column(default=0, server_default="0")
     cycle_min: Mapped[int | None]
     cycle_max: Mapped[int | None]
+    valid_discharge_points: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[str] = mapped_column(
         default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
     )

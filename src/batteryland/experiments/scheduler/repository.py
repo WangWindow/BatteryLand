@@ -31,6 +31,7 @@ def job_value(row: SchedulerJobRow) -> Record:
         "id": row.id,
         "kind": row.kind,
         "state": row.state,
+        "force": bool(row.force),
         "requested_source_ids": row.requested_source_ids,
         "progress": row.progress,
         "error": row.error,
@@ -318,7 +319,9 @@ class SqlWorkerRepository:
             .values(value=QueueSequenceRow.value)
         )
 
-    def start_analysis_index(self, source_ids: list[str] | None) -> tuple[Record, bool]:
+    def start_analysis_index(
+        self, source_ids: list[str] | None, force: bool = False
+    ) -> tuple[Record, bool]:
         """Create an index job, or return the live one that already exists."""
         self._serialize_job_writer()
         live = self.live_analysis_index()
@@ -327,6 +330,7 @@ class SqlWorkerRepository:
         row = SchedulerJobRow(
             kind="analysis_index",
             state="queued",
+            force=force,
             requested_source_ids=source_ids,
         )
         self.session.add(row)

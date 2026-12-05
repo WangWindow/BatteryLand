@@ -14,6 +14,12 @@ from batteryland.datasets.analysis.service import AnalysisService
 router = APIRouter(prefix="/api/v1", tags=["battery-analysis"])
 
 
+class JobCounters(RequestModel):
+    total: int
+    done: int
+    up_to_date: int
+
+
 class AnalysisIndexStatus(RequestModel):
     state: Literal["idle", "running", "paused"]
     queued: int
@@ -27,6 +33,8 @@ class AnalysisIndexStatus(RequestModel):
     current: dict[str, Any] | None
     # Set when the index paused itself because result storage failed; cleared on resume.
     error: str | None = None
+    # Counters for the current or most recent index job; null before any job ran.
+    job: JobCounters | None = None
 
 
 class AnalysisPending(RequestModel):
@@ -182,10 +190,11 @@ def create_trajectories(
     analysis: Annotated[AnalysisService, Depends(service)],
     body: TrajectoryWrite | None = None,
     limit: int = Query(default=50, ge=1, le=200),
-) -> dict[str, Any]:
+) -> JSONResponse:
     """Start paging explicit batteries, or every ready analysis when ids are absent."""
     identities = [] if body is None else [str(battery_id) for battery_id in body.ids]
-    return {"data": analysis.create_trajectory_page(identities, limit)}
+    # Skip a second pydantic pass over the full trajectory payload.
+    return JSONResponse(content={"data": analysis.create_trajectory_page(identities, limit)})
 
 
 @router.get("/batteries/trajectories", response_model=Envelope[TrajectoryPage])
@@ -193,8 +202,8 @@ def trajectories(
     analysis: Annotated[AnalysisService, Depends(service)],
     cursor: str | None = Query(default=None, min_length=1),
     limit: int = Query(default=50, ge=1, le=200),
-) -> dict[str, Any]:
+) -> JSONResponse:
     """Continue a trajectory page, or start over every ready analysis without a cursor."""
     if cursor is None:
-        return {"data": analysis.default_trajectory_page(limit)}
-    return {"data": analysis.trajectory_page(cursor, limit)}
+        return JSONResponse(content={"data": analysis.default_trajectory_page(limit)})
+    return JSONResponse(content={"data": analysis.trajectory_page(cursor, limit)})

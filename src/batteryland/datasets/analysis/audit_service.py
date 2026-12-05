@@ -74,25 +74,28 @@ class AnalysisAuditService:
         self, cursor: str | None, limit: int, source_ids: Sequence[str] | None = None
     ) -> Record:
         """Page ready cells with the categories, protocol, flags and duplicate policy."""
-        if limit < 1 or limit > 200:
-            raise DomainError("invalid_input", "Classification page size is between 1 and 200")
+        if limit < 1 or limit > 1000:
+            raise DomainError("invalid_input", "Classification page size is between 1 and 1000")
         offset = self._offset(cursor)
-        rows = self._rows(source_ids)
-        seen: set[str] = set()
-        indexed: list[tuple[Record, bool]] = []
-        for row in rows:
-            indexed.append((row, row["content_sha256"] in seen))
-            seen.add(row["content_sha256"])
-        page_rows = indexed[offset : offset + limit]
         with self.units() as unit:
-            cycles = unit.analysis.cycles_for([row["content_sha256"] for row, _ in page_rows])
+            keys = unit.analysis.classification_keys(
+                list(source_ids) if source_ids is not None else None
+            )
+            seen: set[str] = set()
+            indexed: list[tuple[Record, bool]] = []
+            for key in keys:
+                indexed.append((key, key["content_sha256"] in seen))
+                seen.add(key["content_sha256"])
+            page_keys = indexed[offset : offset + limit]
+            rows = unit.analysis.classification_rows_for(
+                [key["battery_id"] for key, _ in page_keys]
+            )
         items = [
             self._classification(
-                row,
+                rows[key["battery_id"]],
                 duplicate=duplicate,
-                cycles=cycles.get(row["content_sha256"]) or {},
             )
-            for row, duplicate in page_rows
+            for key, duplicate in page_keys
         ]
         next_offset = offset + len(items)
         return {
@@ -100,7 +103,7 @@ class AnalysisAuditService:
             "next_cursor": str(next_offset) if next_offset < len(indexed) else None,
         }
 
-    def _classification(self, row: Record, *, duplicate: bool, cycles: Record) -> Record:
+    def _classification(self, row: Record, *, duplicate: bool) -> Record:
         metadata = row["metadata"] or {}
         details = row["details"] or {}
         integrity = details.get("integrity") or {}
@@ -128,7 +131,7 @@ class AnalysisAuditService:
             "protocol": details.get("protocol") or {},
             "flags": details.get("flags") or [],
             "integrity_issues": audits.integrity_issue_count(integrity),
-            "valid_discharge_points": audits.valid_discharge_points(cycles),
+            "valid_discharge_points": row["valid_discharge_points"],
         }
 
     @staticmethod
