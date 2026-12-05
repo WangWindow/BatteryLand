@@ -139,6 +139,17 @@ def create_app(
     def health() -> dict[str, object]:
         return {"data": {"service": "data", "status": "ready"}}
 
+    # Probes and port forwarders conventionally look for the health endpoint at the
+    # site root; keep it out of the public API contract.
+    @app.get(
+        "/health",
+        response_model=Envelope[dict[str, str]],
+        tags=["service"],
+        include_in_schema=False,
+    )
+    def root_health() -> dict[str, object]:
+        return {"data": {"service": "data", "status": "ready"}}
+
     @app.exception_handler(DomainError)
     async def business_error(request: Request, exc: DomainError) -> JSONResponse:
         code, status = ERRORS.get(exc.symbol, (1010, 500))

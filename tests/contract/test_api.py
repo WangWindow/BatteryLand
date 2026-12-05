@@ -80,3 +80,16 @@ def test_data_source_list_exposes_registered_battery_count(settings):
     assert "sources" in schema["components"]["schemas"]["Split"]["properties"]
     assert "post" in schema["paths"]["/api/v1/splits/preview"]
     assert "statistics" in schema["components"]["schemas"]["Split"]["properties"]
+
+
+def test_health_is_reachable_at_the_site_root(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "code": 0,
+        "message": "ok",
+        "data": {"service": "data", "status": "ready"},
+    }
+    assert client.get("/api/v1/health").json() == response.json()
+    # The alias serves probes; the public contract stays under /api/v1.
+    assert "/health" not in client.get("/openapi.json").json()["paths"]
