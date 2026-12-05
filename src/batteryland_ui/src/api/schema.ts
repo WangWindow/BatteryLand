@@ -2053,6 +2053,14 @@ export interface components {
             discharge_ah: (number | null)[];
             /** Charge Ah */
             charge_ah: (number | null)[];
+            /** Max Points */
+            max_points?: number | null;
+            /** Downsampled */
+            downsampled?: boolean | null;
+            /** Original Count */
+            original_count?: number | null;
+            /** Returned Count */
+            returned_count?: number | null;
         };
         /** DataSource */
         DataSource: {
@@ -3541,6 +3549,17 @@ export interface components {
             /** Battery Id */
             battery_id?: string | null;
         };
+        /** PointCounts */
+        PointCounts: {
+            /** Max Points */
+            max_points: number;
+            /** Downsampled */
+            downsampled: boolean;
+            /** Original Count */
+            original_count: number;
+            /** Returned Count */
+            returned_count: number;
+        };
         /** Prediction */
         Prediction: {
             /** Battery Id */
@@ -4049,6 +4068,7 @@ export interface components {
             status: string;
             /** Reason */
             reason: string | null;
+            point_counts?: components["schemas"]["PointCounts"] | null;
         };
         /** TrajectoryPage */
         TrajectoryPage: {
@@ -4056,6 +4076,8 @@ export interface components {
             items: components["schemas"]["TrajectoryItem"][];
             /** Next Cursor */
             next_cursor: string | null;
+            /** Max Points */
+            max_points?: number | null;
         };
         /** TrajectorySeries */
         TrajectorySeries: {
@@ -4411,6 +4433,7 @@ export interface operations {
             query?: {
                 start?: number;
                 end?: number | null;
+                max_points?: number | null;
             };
             header?: never;
             path: {
@@ -4700,6 +4723,7 @@ export interface operations {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                max_points?: number | null;
             };
             header?: never;
             path?: never;
@@ -4785,6 +4809,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                max_points?: number | null;
             };
             header?: never;
             path?: never;
