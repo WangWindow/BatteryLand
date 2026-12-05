@@ -20,7 +20,7 @@ BATTERY_FACTORIES = frozenset({BUILTIN_BATTERY_FACTORY, CUSTOM_BATTERY_FACTORY, 
 
 CUSTOM_SPLIT_REQUIRES_ADAPTER = "custom_split_requires_batterylife_adapter"
 EMPTY_TRAINING_PARTITION = "empty_training_partition"
-XQ_REQUIRES_BUILTIN_SPLIT = "xq_dataset_factory_requires_builtin_split"
+MANAGED_SPLIT_FACTORIES = frozenset({CUSTOM_BATTERY_FACTORY, XQ_BATTERY_FACTORY})
 PARTITIONS = ("train", "val", "test")
 
 
@@ -86,12 +86,6 @@ class Decision:
 
     def rejection(self) -> DomainError:
         """Return the execution-time error for an unsupported decision."""
-        if XQ_REQUIRES_BUILTIN_SPLIT in self.limitations:
-            return DomainError(
-                "unsupported_capability",
-                "BatteryLifeXQDateset does not yet support BatteryLand custom splits; "
-                "select a provider built-in split instead",
-            )
         if CUSTOM_SPLIT_REQUIRES_ADAPTER in self.limitations:
             message = (
                 "Custom splits require BatteryLandBatteryLifeDatasetFactory"
@@ -161,10 +155,8 @@ def evaluate(config: Record, split: Record, facts: SplitFacts) -> Decision:
     split_file = parameters.get("split_file")
     empty = any(not split.get(partition) for partition in PARTITIONS)
 
-    if factory_type == XQ_BATTERY_FACTORY and split_file is not None:
-        raise DomainError("invalid_input", "BatteryLifeXQDateset does not support split_file")
     if (
-        factory_type == CUSTOM_BATTERY_FACTORY
+        factory_type in MANAGED_SPLIT_FACTORIES
         and facts.managed_split_path is None
         and split_file is not None
     ):
@@ -172,7 +164,7 @@ def evaluate(config: Record, split: Record, facts: SplitFacts) -> Decision:
             "invalid_input", "split_file is assigned by the platform during execution"
         )
 
-    if factory_type == CUSTOM_BATTERY_FACTORY:
+    if factory_type in MANAGED_SPLIT_FACTORIES:
         return _decision(
             supported=not empty,
             limitations=(EMPTY_TRAINING_PARTITION,) if empty else (),
@@ -180,33 +172,6 @@ def evaluate(config: Record, split: Record, facts: SplitFacts) -> Decision:
             builtin=builtin,
             platform_managed=True,
             empty=empty,
-        )
-    if factory_type == XQ_BATTERY_FACTORY:
-        if empty:
-            return _decision(
-                supported=False,
-                limitations=(EMPTY_TRAINING_PARTITION,),
-                factory_type=factory_type,
-                builtin=builtin,
-                platform_managed=False,
-                empty=True,
-            )
-        if not builtin:
-            return _decision(
-                supported=False,
-                limitations=(XQ_REQUIRES_BUILTIN_SPLIT,),
-                factory_type=factory_type,
-                builtin=False,
-                platform_managed=False,
-                empty=False,
-            )
-        return _decision(
-            supported=True,
-            limitations=(),
-            factory_type=factory_type,
-            builtin=True,
-            platform_managed=False,
-            empty=False,
         )
 
     if not builtin:

@@ -24,8 +24,7 @@ from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.provider.policy import (
-    CUSTOM_BATTERY_FACTORY,
-    XQ_REQUIRES_BUILTIN_SPLIT,
+    MANAGED_SPLIT_FACTORIES,
     SplitFacts,
     battery_factory,
     evaluate,
@@ -320,14 +319,7 @@ class TrainingRunService:
             SplitFacts(builtin=is_builtin_split(self.gateway.runtime, split)),
         )
         supported = decision.supported
-        limitations = list(decision.limitations)
         if not claims["execution_supported"] or not supported:
-            if XQ_REQUIRES_BUILTIN_SPLIT in limitations:
-                raise DomainError(
-                    "unsupported_capability",
-                    "BatteryLifeXQDateset does not yet support BatteryLand custom splits; "
-                    "select a provider built-in split instead",
-                )
             raise DomainError(
                 "unsupported_capability", "Training components cannot execute this split"
             )
@@ -378,7 +370,7 @@ class TrainingRunService:
             factory = battery_factory(derived)
             if (
                 factory is not None
-                and str(factory.get("type", "")).casefold() == CUSTOM_BATTERY_FACTORY
+                and str(factory.get("type", "")).casefold() in MANAGED_SPLIT_FACTORIES
             ):
                 factory.setdefault("params", {})["split_file"] = str(
                     (directory / "split.json").resolve()

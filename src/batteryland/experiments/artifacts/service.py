@@ -9,7 +9,7 @@ from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.contracts import ComponentGateway
-from batteryland.experiments.training.provider.policy import CUSTOM_BATTERY_FACTORY
+from batteryland.experiments.training.provider.policy import MANAGED_SPLIT_FACTORIES
 
 TEXT_PREVIEW_LIMIT = 1024 * 1024
 TEXT_PREVIEW_SUFFIXES = frozenset(
@@ -103,7 +103,7 @@ class ArtifactService:
 
     @staticmethod
     def _schema_for_editor(scope: str, name: str, schema: Record) -> Record:
-        if scope.casefold() != "datafactory" or name.casefold() != CUSTOM_BATTERY_FACTORY:
+        if scope.casefold() != "datafactory" or name.casefold() not in MANAGED_SPLIT_FACTORIES:
             return schema
 
         parameters = schema.get("params")

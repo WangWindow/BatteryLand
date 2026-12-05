@@ -121,3 +121,104 @@ def test_custom_batterylife_split_runs_in_isolated_provider(
         input_directory / "split.json"
     )
     assert json.loads((input_directory / "split.json").read_text()) == split
+
+
+@pytest.mark.training
+def test_xq_custom_split_runs_in_isolated_provider(tmp_path: Path, request: pytest.FixtureRequest):
+    if not SOURCE.is_dir() or not DEFAULT_TRAINING_PYTHON.is_file():
+        pytest.skip(
+            "Custom XQ split acceptance requires the configured BatteryLife data and runtime"
+        )
+
+    settings = Settings(
+        data_dir=tmp_path / "backend",
+        source_roots={"battery-life": SOURCE},
+        provider_root=PROVIDER,
+        training_python=Path(os.path.abspath(DEFAULT_TRAINING_PYTHON)),
+    )
+    gateway = DeeplatformGateway(settings)
+    request.addfinalizer(gateway.close)
+
+    builtin = json.loads((PROVIDER / "datasets/batteryLife/data_split/MIX_large.json").read_text())
+    split = {
+        "dataset": "XQ_custom",
+        "train": builtin["train"][:3],
+        "val": builtin["val"][:1],
+        "test": builtin["test"][:1],
+    }
+    config = yaml.safe_load((PROVIDER / "configs/thcbattery_v26.yaml").read_text(encoding="utf-8"))
+    config["mate"].update(device="cpu", epochs=1, experiment="xq-custom-split-acceptance")
+    config["datafactory"]["params"].update(dataset="XQ_custom", batch_size=2, num_workers=0)
+    assert gateway.validate_structure(config).get("valid")
+
+    experiment_id = "xq-custom-split-acceptance"
+    experiment_root = settings.data_dir / "experiments" / experiment_id
+    input_directory = experiment_root / "inputs"
+    config["datafactory"]["params"]["split_file"] = str((input_directory / "split.json").resolve())
+    members = [name for partition in ("train", "val", "test") for name in split[partition]]
+    resolved = BatteryFileResolver(settings.source_roots).resolve(members)
+    alias = resolved["source"]["root_alias"]
+    source_root = settings.source_roots[alias]
+    batteries = [
+        {
+            "battery_id": battery["file_name"],
+            "source_id": alias,
+            "root_alias": alias,
+            "file_name": battery["file_name"],
+            "relative_key": battery["relative_key"],
+            "source_path": str((source_root / battery["relative_key"]).resolve()),
+        }
+        for battery in resolved["batteries"]
+    ]
+    data_pool = experiment_root / "data-pool"
+    data_pool.mkdir(parents=True, exist_ok=True)
+    for battery in batteries:
+        link = data_pool / battery["file_name"]
+        if not link.exists():
+            link.symlink_to(battery["source_path"])
+    resources = {
+        "kind": "train",
+        "splits": {
+            "split": {
+                "ref": {"id": "provider", "version": 1},
+                "provider_split": split,
+                "source_roots": [alias],
+                "batteries": batteries,
+                "data_pool": str(data_pool),
+            }
+        },
+    }
+    snapshot = {
+        "native_config": config,
+        "resources": resources,
+        "provider_commit": gateway.identity(),
+        "components": gateway.components(),
+        "requested_device": "cpu",
+    }
+    materializer = ExecutionMaterializer(settings.data_dir / "experiments", settings.data_dir)
+    materialized = materializer.materialize(
+        experiment_id, "xq-custom-split-acceptance-intent", snapshot
+    )
+    process = gateway.spawn(gateway.prepare(materialized))
+
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        observation = gateway.observe(process)
+        if not observation["alive"]:
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError("XQ custom split training did not finish within four minutes")
+
+    run_directory = Path(process["directory"])
+    status = json.loads((run_directory / "status.json").read_text())
+    log = (run_directory / "console.log").read_text(errors="replace")[-8000:]
+    assert status.get("status") == "completed", log
+    assert "3 train, 1 validation, 1 test samples" in log, log
+    saved_config = yaml.safe_load((run_directory / "config.yaml").read_text())
+    assert saved_config["mate"]["device"] == "cpu"
+    assert saved_config["datafactory"]["type"] == "BatteryLifeXQDateset"
+    assert saved_config["datafactory"]["params"]["split_file"] == str(
+        input_directory / "split.json"
+    )
+    assert json.loads((input_directory / "split.json").read_text()) == split

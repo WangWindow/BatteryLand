@@ -55,9 +55,8 @@ class GatewayStub:
         self.prepared_config = materialized["snapshot"]["native_config"]
         path = Path(materialized["splits"]["split"]["path"])
         assert self.prepared_config["datafactory"]["params"]["split_file"] == str(path)
-        assert path.read_text(encoding="utf-8") == (
-            '{"dataset": "custom", "train": ["a.pkl"], "val": ["b.pkl"], "test": ["c.pkl"]}'
-        )
+        provider_split = materialized["snapshot"]["resources"]["splits"]["split"]["provider_split"]
+        assert json.loads(path.read_text(encoding="utf-8")) == provider_split
         checkpoint = materialized["snapshot"]["resources"].get("checkpoint")
         if checkpoint is not None:
             assert self.prepared_config["mate"]["pretrain_path"] == checkpoint["directory"]
@@ -194,39 +193,60 @@ def test_custom_split_requires_matching_config_dataset(tmp_path: Path):
     assert error.value.symbol == "invalid_input"
 
 
-def test_xq_factory_refuses_a_custom_split_for_validation_and_submission(tmp_path: Path):
-    service, _, split = create_service(tmp_path)
+def test_xq_factory_accepts_a_custom_split_and_submission_assigns_the_split_file(
+    tmp_path: Path,
+):
+    service, gateway, split = create_service(tmp_path)
 
     result = service.validate(XQ_CONFIG, split["id"], split["version"])
 
-    assert result["execution_supported"] is False
-    assert result["limitations"] == ["xq_dataset_factory_requires_builtin_split"]
-    assert result["receipt"]["execution_supported"] is False
-    with pytest.raises(DomainError) as error:
-        service.start(
-            StartCommand(
-                experiment_id="experiment-1",
-                intent_id="intent-1",
-                resolved_device="cuda:0",
-                config_text=XQ_CONFIG,
-                split_text=result["split_text"],
-                split_id=split["id"],
-                split_version=split["version"],
-                receipt=result["receipt"],
-            )
+    assert result["execution_supported"] is True
+    assert result["limitations"] == []
+    submitted = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=XQ_CONFIG,
+            split_text=result["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=result["receipt"],
         )
-    assert error.value.symbol == "unsupported_capability"
-    assert "BatteryLand custom splits" in error.value.message
+    )
+
+    split_path = service.experiment_root / "experiment-1/inputs/split.json"
+    assert gateway.prepared_config is not None
+    assert gateway.prepared_config["datafactory"]["params"]["split_file"] == str(split_path)
+    assert split_path.stat().st_mode & 0o222 == 0
+    assert submitted == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
 
 
 def test_xq_factory_accepts_the_exact_builtin_split(tmp_path: Path):
-    service, _, split = create_service(tmp_path, dataset="demo", builtin=True)
+    service, gateway, split = create_service(tmp_path, dataset="demo", builtin=True)
     config = XQ_CONFIG.replace("dataset: custom", "dataset: demo")
 
     result = service.validate(config, split["id"], split["version"])
 
     assert result["execution_supported"] is True
     assert result["limitations"] == []
+    submitted = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=config,
+            split_text=result["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=result["receipt"],
+        )
+    )
+
+    split_path = service.experiment_root / "experiment-1/inputs/split.json"
+    assert gateway.prepared_config is not None
+    assert gateway.prepared_config["datafactory"]["params"]["split_file"] == str(split_path)
+    assert submitted == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
 
 
 def test_start_materializes_the_custom_split_path_for_one_experiment(tmp_path: Path):

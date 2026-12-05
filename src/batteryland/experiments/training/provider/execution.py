@@ -379,18 +379,18 @@ class ExecutionCoordinator:
             )
         split_info = materialized.get("splits", {}).get("split")
         selected_factory = policy.battery_factory(snapshot["native_config"])
-        local_adapter = (
+        managed_split = (
             selected_factory is not None
-            and str(selected_factory.get("type", "")).casefold() == policy.CUSTOM_BATTERY_FACTORY
+            and str(selected_factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
         )
-        if local_adapter and not split_info:
+        if managed_split and not split_info:
             raise DomainError(
                 "integration_precondition_failed", "BatteryLand training split was not materialized"
             )
         self.preflight(
             snapshot["native_config"],
             snapshot["resources"],
-            expected_split_path=Path(split_info["path"]) if local_adapter else None,
+            expected_split_path=Path(split_info["path"]) if managed_split else None,
             expected_experiment_id=materialized["experiment_id"],
         )
         current = {(item["scope"], item["type"]): item["source_hash"] for item in self.components()}

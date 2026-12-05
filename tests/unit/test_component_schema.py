@@ -1,7 +1,13 @@
+import pytest
+
 from batteryland.experiments.artifacts.service import ArtifactService
 
 
-def test_custom_factory_schema_hides_platform_managed_split_file():
+@pytest.mark.parametrize(
+    "factory_type",
+    ["BatteryLandBatteryLifeDatasetFactory", "BatteryLifeXQDateset"],
+)
+def test_managed_factory_schema_hides_platform_managed_split_file(factory_type: str):
     source_schema = {
         "params": [
             {"name": "dataset", "configurable": True},
@@ -20,7 +26,7 @@ def test_custom_factory_schema_hides_platform_managed_split_file():
     component = ArtifactService._component_for_editor(
         {
             "scope": "datafactory",
-            "type": "BatteryLandBatteryLifeDatasetFactory",
+            "type": factory_type,
             "schema": source_schema,
         }
     )

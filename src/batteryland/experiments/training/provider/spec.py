@@ -70,10 +70,10 @@ LOCAL_SEEDS = (
     LocalSeed(
         source=Path("components/datafactory/batteryland_xq_raw_root.py"),
         destination=Path("components/datafactory/batteryland_xq_raw_root.py"),
-        replaces="components/datafactory/BatteryLifeXQDateset.py (RAW_ROOT and cache key)",
+        replaces="components/datafactory/BatteryLifeXQDateset.py (RAW_ROOT, cache key and split)",
         reason=(
-            "points the XQ factory at the per-experiment raw pool and keeps cache "
-            "keys stable across per-experiment workspaces"
+            "points the XQ factory at the per-experiment raw pool and split file and "
+            "keeps cache keys stable across per-experiment workspaces"
         ),
     ),
     LocalSeed(
