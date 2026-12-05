@@ -1,8 +1,10 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
+import { Maximize2 } from "lucide-react"
 import { useMemo } from "react"
 import type { CycleSample } from "@/api/client"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { multiCycleColor, tooltipStyle, useChartPalette, useEChart } from "./echarts"
+import { multiCycleColor, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import type { CycleSignal } from "./model"
 import { finiteNumber, formatValue, hasMinuteData, samplePoints } from "./model"
 
@@ -59,6 +61,7 @@ function CycleLineChart({
   nonnegative = false,
   accent,
   className,
+  zoomKey,
 }: {
   title: string
   unit: string
@@ -70,6 +73,7 @@ function CycleLineChart({
   nonnegative?: boolean
   accent?: string
   className?: string
+  zoomKey: string
 }) {
   const palette = useChartPalette()
   const option = useMemo(() => {
@@ -139,6 +143,7 @@ function CycleLineChart({
         symbol: "circle",
         symbolSize: 4,
         connectNulls: false,
+        sampling: item.points.length > 2000 ? "lttb" : undefined,
         lineStyle: {
           color: item.color,
           width: item.width ?? 1.5,
@@ -152,7 +157,7 @@ function CycleLineChart({
       })),
     } as EChartsOption
   }, [digits, nonnegative, palette, series, tooltipMode, unit, xUnit, zeroLine])
-  const host = useEChart(option)
+  const chart = useZoomableEChart(option, { resetKey: zoomKey })
   const empty = series.every((item) => item.points.length < 2)
   return (
     <div className={cn("min-w-0 rounded-lg border border-border bg-card", className)}>
@@ -164,13 +169,30 @@ function CycleLineChart({
         />
         <span>{title}</span>
         <span className="font-normal text-muted-foreground">{unit}</span>
+        {chart.zoomed && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="ml-auto"
+            onClick={chart.reset}
+            title="双击图表或按 0 也可以恢复全程"
+            aria-label={`恢复${title}曲线全程`}
+          >
+            <Maximize2 aria-hidden="true" />
+          </Button>
+        )}
       </div>
       {empty ? (
         <div className="flex h-[210px] items-center justify-center px-4 text-center text-xs text-muted-foreground">
           暂无曲线数据
         </div>
       ) : (
-        <div ref={host} className="h-[220px] w-full" role="img" aria-label={`${title}曲线`} />
+        <div
+          ref={chart.host}
+          className="h-[220px] w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          role="img"
+          aria-label={`${title}曲线；滚轮或加减号缩放，拖动或方向键平移，双击或按 0 恢复全程`}
+        />
       )}
     </div>
   )
@@ -238,6 +260,7 @@ export function CycleCharts({
           tooltipMode="item"
           digits={3}
           accent={palette.primary}
+          zoomKey={`multi|voltage|${signal}|${records.length}`}
         />
         <CycleLineChart
           title="电流"
@@ -248,6 +271,7 @@ export function CycleCharts({
           digits={3}
           zeroLine
           accent={palette.comparison}
+          zoomKey={`multi|current|${signal}|${records.length}`}
         />
         <CycleLineChart
           title={capacityLabel}
@@ -258,6 +282,7 @@ export function CycleCharts({
           digits={4}
           nonnegative
           accent={palette.purple}
+          zoomKey={`multi|capacity|${signal}|${records.length}|${capacityField}`}
         />
       </div>
     )
@@ -294,6 +319,7 @@ export function CycleCharts({
         tooltipMode="axis"
         digits={3}
         accent={palette.primary}
+        zoomKey={`single|voltage|${current?.number}|${reference?.number}|${xUnit}`}
       />
       <CycleLineChart
         title="电流"
@@ -304,6 +330,7 @@ export function CycleCharts({
         digits={3}
         zeroLine
         accent={palette.comparison}
+        zoomKey={`single|current|${current?.number}|${reference?.number}|${xUnit}`}
       />
       <CycleLineChart
         title="充放电容量"
@@ -314,6 +341,7 @@ export function CycleCharts({
         digits={4}
         nonnegative
         accent={palette.purple}
+        zoomKey={`single|capacity|${current?.number}|${reference?.number}|${xUnit}`}
       />
       <p className="text-xs text-muted-foreground lg:col-span-3">
         {referencePending && (
@@ -322,7 +350,7 @@ export function CycleCharts({
             正在读取对照 Cycle…
           </span>
         )}
-        容量图中紫色为充电、绿色为放电；虚线为对照 Cycle。
+        容量图中紫色为充电、绿色为放电；虚线为对照 Cycle。图表支持滚轮缩放横轴、拖动平移、双击恢复全程。
       </p>
     </div>
   )

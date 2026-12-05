@@ -5,6 +5,7 @@ import { api } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { useInView } from "@/lib/use-in-view"
 import { CycleCharts, type MultiCycleRecord } from "./cycle-charts"
 import type { CycleRow, CycleSignal } from "./model"
 import {
@@ -65,6 +66,26 @@ function useMultiCycleSamples(
     setDone(0)
     setRunning(true)
     let next = 0
+    let frame: number | null = null
+
+    // Twelve samples arrive at slightly different times. Commit them once per
+    // animation frame so the three ECharts options are not rebuilt per sample.
+    const pending: { position: number; record: MultiCycleRecord }[] = []
+    function queue(position: number, record: MultiCycleRecord) {
+      pending.push({ position, record })
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(() => {
+        frame = null
+        const batch = pending.splice(0, pending.length)
+        if (!batch.length || controller.signal.aborted || token !== tokenRef.current) return
+        setRecords((current) => {
+          const nextRecords = [...current]
+          for (const item of batch) nextRecords[item.position] = item.record
+          return nextRecords
+        })
+        setDone((value) => value + batch.length)
+      })
+    }
 
     async function worker() {
       while (!controller.signal.aborted) {
@@ -87,12 +108,7 @@ function useMultiCycleSamples(
           failure = error instanceof Error ? error.message : "读取失败"
         }
         if (controller.signal.aborted || token !== tokenRef.current) return
-        setRecords((current) => {
-          const nextRecords = [...current]
-          nextRecords[position] = { ...nextRecords[position], sample, error: failure }
-          return nextRecords
-        })
-        setDone((value) => value + 1)
+        queue(position, { number: item.number, index: item.index, sample, error: failure })
       }
     }
 
@@ -100,7 +116,10 @@ function useMultiCycleSamples(
     void Promise.allSettled(workers).then(() => {
       if (token === tokenRef.current && !controller.signal.aborted) setRunning(false)
     })
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      if (frame !== null) window.cancelAnimationFrame(frame)
+    }
   }, [batteryId, enabled, selection])
 
   return { records, done, running }
@@ -178,6 +197,7 @@ export function CycleSampling({
         }
       : null
   }, [rows])
+  const [chartAreaRef, inView] = useInView<HTMLDivElement>("0px", true, pending ? "pending" : "ready")
   const [rangeInputs, setRangeInputs] = useState({ start: "", end: "" })
   const [appliedRange, setAppliedRange] = useState<Range | null>(null)
   const [limit, setLimit] = useState<number>(MULTI_SERIES_DEFAULT)
@@ -200,7 +220,9 @@ export function CycleSampling({
     [rows, appliedRange],
   )
   const selection = useMemo(() => selectEvenly(available, limit), [available, limit])
-  const multi = useMultiCycleSamples(batteryId, selection, mode === "multi" && !pending)
+  // The overlay is twelve worker-backed sample requests; only start it when the
+  // section approaches the viewport.
+  const multi = useMultiCycleSamples(batteryId, selection, mode === "multi" && !pending && inView)
   const drawable = multi.records.filter((record) => record.sample && hasMinuteData(record.sample))
   const failed = multi.records.filter((record) => record.error)
   const missingMinute = multi.records
@@ -469,7 +491,7 @@ export function CycleSampling({
             </p>
           )}
           {selection.length > 0 && <CycleColorbar records={multi.records} />}
-          <div className="p-3">
+          <div ref={chartAreaRef} className="p-3">
             {selection.length === 0 ? (
               <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
                 {available.length === 0 ? "所选范围没有详细记录，请调整范围。" : "选择范围后显示曲线。"}

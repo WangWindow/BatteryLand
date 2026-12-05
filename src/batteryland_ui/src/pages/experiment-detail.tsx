@@ -385,7 +385,7 @@ export default function ExperimentDetailPage() {
                           <Table>
                             <TableHeader>
                               <TableRow className="hover:bg-transparent">
-                                {["阶段", "指标", "轮次", "值", "单位"].map((head) => (
+                                {["阶段", "指标", "轮次", "值"].map((head) => (
                                   <TableHead
                                     key={head}
                                     className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground"
@@ -406,7 +406,6 @@ export default function ExperimentDetailPage() {
                                   <TableCell className="px-3 py-2 font-mono text-[12px]">
                                     {metric.value ?? "—"}
                                   </TableCell>
-                                  <TableCell className="px-3 py-2">{metric.unit || "—"}</TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>

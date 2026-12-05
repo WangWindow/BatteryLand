@@ -29,6 +29,7 @@ const states = [
   ["stopped", "已停止"],
   ["needs_reconciliation", "需检查"],
 ]
+const liveStates = new Set(["queued", "starting", "running", "stopping"])
 const deletableStates = new Set(["draft", "succeeded", "failed", "cancelled", "stopped"])
 const stoppableStates = new Set(["queued", "starting", "running"])
 const deleteBlockedReason = (state: string) =>
@@ -46,7 +47,10 @@ export default function ExperimentsPage() {
     queryFn: ({ signal }) =>
       api.experiments({ q: search || undefined, state: state || undefined, page, page_size: 30 }, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: 5000,
+    // Keep the list fresh only while something can still change; drafts and
+    // finished runs do not need a request every few seconds.
+    refetchInterval: (candidate) =>
+      candidate.state.data?.items.some((item) => liveStates.has(item.state)) ? 10_000 : false,
   })
   const stop = useMutation({
     mutationFn: (id: string) => api.stop(id),

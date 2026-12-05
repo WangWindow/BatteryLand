@@ -3,6 +3,7 @@ import { Loader2, RotateCw } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Schema } from "@/api/types"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
+import { SectionHeader } from "@/components/battery-detail/panel"
 import { ErrorNotice, PageHeader } from "@/components/common"
 import { DataAudits } from "@/components/data-overview/audits"
 import { BatteryCatalog } from "@/components/data-overview/catalog"
@@ -35,6 +36,7 @@ import {
   useTrajectoryMap,
 } from "@/components/data-overview/use-overview-data"
 import { Button } from "@/components/ui/button"
+import { useInView } from "@/lib/use-in-view"
 
 export default function DataOverviewPage() {
   const client = useQueryClient()
@@ -52,7 +54,14 @@ export default function DataOverviewPage() {
   const filtered = useMemo(() => filterCells(allRows, filters), [allRows, filters])
   const classificationsReady =
     !classifications.isPending && !classifications.hasNextPage && !classifications.isError
-  const trajectories = useSampledTrajectories(filtered, classificationsReady)
+  const [trajectoryRef, trajectoryInView] = useInView<HTMLDivElement>(
+    "-200px",
+    true,
+    classificationsReady ? "ready" : "loading",
+  )
+  // The sampled trajectories are a large response and a canvas chart far below
+  // the fold; defer both until the reader approaches that section.
+  const trajectories = useSampledTrajectories(filtered, classificationsReady, trajectoryInView)
   const trajectoryMap = useTrajectoryMap(trajectories.items)
   const counts = useMemo(() => summarizeCells(filtered), [filtered])
   const coverage =
@@ -69,6 +78,18 @@ export default function DataOverviewPage() {
   const invalidateOverview = useCallback(async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["data-overview"] }),
+      client.invalidateQueries({ queryKey: ["battery-analysis-index"] }),
+    ])
+  }, [client])
+
+  // The manual refresh keeps the 2 MB classification catalogue; that data only
+  // changes when the analysis index advances, which the effect below already
+  // detects. Re-reading it on every click was the slowest part of the button.
+  const refreshOverview = useCallback(async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["data-overview", "quality"] }),
+      client.invalidateQueries({ queryKey: ["data-overview", "integrity"] }),
+      client.invalidateQueries({ queryKey: ["data-overview", "trajectories"] }),
       client.invalidateQueries({ queryKey: ["battery-analysis-index"] }),
     ])
   }, [client])
@@ -107,7 +128,7 @@ export default function DataOverviewPage() {
   async function refreshAll() {
     setRefreshing(true)
     try {
-      await invalidateOverview()
+      await refreshOverview()
     } finally {
       setRefreshing(false)
     }
@@ -190,19 +211,34 @@ export default function DataOverviewPage() {
         onClear={clearFilters}
       />
 
-      <RelativeTrajectory
-        cells={filtered}
-        sampledCells={trajectories.sampled}
-        allCells={allRows}
-        trajectories={trajectoryMap}
-        drawableTotal={trajectories.total}
-        capped={trajectories.capped}
-        loading={trajectories.loading}
-        cellsLoading={classifications.isPending}
-        cellsError={classifications.error}
-        error={trajectories.error}
-        onRetry={() => void trajectories.refetch()}
-      />
+      <div ref={trajectoryRef}>
+        {trajectoryInView ? (
+          <RelativeTrajectory
+            cells={filtered}
+            sampledCells={trajectories.sampled}
+            allCells={allRows}
+            trajectories={trajectoryMap}
+            drawableTotal={trajectories.total}
+            capped={trajectories.capped}
+            loading={trajectories.loading}
+            cellsLoading={classifications.isPending}
+            cellsError={classifications.error}
+            error={trajectories.error}
+            onRetry={() => void trajectories.refetch()}
+          />
+        ) : (
+          <section className="mt-8" aria-labelledby="trajectory-loading-title">
+            <SectionHeader
+              id="trajectory-loading-title"
+              title="相对容量退化轨迹"
+              description="每圈最大有效放电容量除以本电池首个有效放电容量；横轴为实际 Cycle 编号。"
+            />
+            <div className="mt-3 flex h-[420px] items-center justify-center rounded-lg border border-border bg-card px-6 text-center text-sm text-muted-foreground sm:h-[480px]">
+              滚动到此处后加载曲线。
+            </div>
+          </section>
+        )}
+      </div>
 
       <BatteryCatalog
         cells={filtered}

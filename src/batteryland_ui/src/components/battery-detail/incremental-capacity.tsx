@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
-import { RotateCw } from "lucide-react"
+import { Maximize2, RotateCw } from "lucide-react"
 import { useMemo } from "react"
 import { api, type IncrementalCapacity } from "@/api/client"
 import { Button } from "@/components/ui/button"
-import { tooltipStyle, useChartPalette, useEChart } from "./echarts"
+import { useInView } from "@/lib/use-in-view"
+import { tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import { formatCount, formatValue, incrementalPoints } from "./model"
 import { PendingBlock, SectionHeader, Segmented } from "./panel"
 
@@ -66,6 +67,7 @@ function DerivativeChart({
         type: "line",
         data: currentPoints,
         showSymbol: false,
+        sampling: currentPoints.length > 2000 ? "lttb" : undefined,
         lineStyle: { color: palette.primary, width: 2 },
         itemStyle: { color: palette.primary },
         emphasis: { focus: "series" },
@@ -77,6 +79,7 @@ function DerivativeChart({
               type: "line",
               data: referencePoints,
               showSymbol: false,
+              sampling: referencePoints.length > 2000 ? "lttb" : undefined,
               lineStyle: { color: palette.comparison, width: 1.8, type: "dashed" },
               itemStyle: { color: palette.comparison },
               emphasis: { focus: "series" },
@@ -147,8 +150,32 @@ function DerivativeChart({
       series,
     } as EChartsOption
   }, [current.number, currentPoints, palette, reference, referencePoints])
-  const host = useEChart(option)
-  return <div ref={host} className="h-[300px] w-full" role="img" aria-label="增量容量曲线" />
+  const chart = useZoomableEChart(option, {
+    resetKey: `${current.number}|${reference?.number ?? "none"}|${phase}`,
+  })
+  return (
+    <div className="relative">
+      <div
+        ref={chart.host}
+        className="h-[300px] w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        role="img"
+        aria-label="增量容量曲线；滚轮或加减号缩放，拖动或方向键平移，双击或按 0 恢复全程"
+      />
+      {chart.zoomed && (
+        <Button
+          variant="outline"
+          size="xs"
+          className="absolute top-2 right-2"
+          onClick={chart.reset}
+          title="双击图表或按 0 也可以恢复全程"
+          aria-label="恢复增量容量曲线全程"
+        >
+          <Maximize2 aria-hidden="true" />
+          恢复全程
+        </Button>
+      )}
+    </div>
+  )
 }
 
 export function IncrementalCapacityPanel({
@@ -176,8 +203,9 @@ export function IncrementalCapacityPanel({
   error?: unknown
   onRetry: () => void
 }) {
-  const current = useIncrementalCapacity(batteryId, currentIndex, active)
-  const reference = useIncrementalCapacity(batteryId, referenceIndex, active)
+  const [sectionRef, inView] = useInView<HTMLElement>("0px", true, active ? "single" : "multi")
+  const current = useIncrementalCapacity(batteryId, currentIndex, active && inView)
+  const reference = useIncrementalCapacity(batteryId, referenceIndex, active && inView)
   const currentData = current.data?.kind === "ready" ? current.data.data : null
   const referenceData = reference.data?.kind === "ready" ? reference.data.data : null
   const currentPending = current.isPending || current.data?.kind === "pending"
@@ -188,7 +216,7 @@ export function IncrementalCapacityPanel({
   const hasCurve = currentSeries.length > 0 || referenceSeries.length > 0
 
   return (
-    <section className="mt-8" aria-labelledby="incremental-capacity-title">
+    <section ref={sectionRef} className="mt-8" aria-labelledby="incremental-capacity-title">
       <SectionHeader
         id="incremental-capacity-title"
         title="增量容量 dQ/dV"
@@ -280,6 +308,7 @@ export function IncrementalCapacityPanel({
                   {reference.error instanceof Error ? reference.error.message : "未知错误"}
                 </p>
               )}
+              <p className="mt-1">曲线支持滚轮缩放横轴、拖动平移、双击恢复全程。</p>
             </div>
           </>
         )}

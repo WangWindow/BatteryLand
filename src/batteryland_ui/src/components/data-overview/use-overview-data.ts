@@ -35,7 +35,7 @@ export function useClassifications() {
  * Load exactly the sampled trajectories in parallel chunks. The response is
  * keyed by the sampled ids, so a filter change only fetches the new sample.
  */
-export function useSampledTrajectories(cells: ClassificationRow[], ready = true) {
+export function useSampledTrajectories(cells: ClassificationRow[], ready = true, enabled = true) {
   const sampled = useMemo(() => trajectorySampleCells(cells), [cells])
   const total = useMemo(() => cells.filter((cell) => cell.valid_discharge_points > 0).length, [cells])
   const ids = useMemo(() => sampled.map((cell) => cell.battery_id), [sampled])
@@ -51,7 +51,7 @@ export function useSampledTrajectories(cells: ClassificationRow[], ready = true)
       )
       return pages.flatMap((page) => page.items)
     },
-    enabled: ready && ids.length > 0,
+    enabled: ready && enabled && ids.length > 0,
     staleTime: 60_000,
   })
   const items = useMemo(() => query.data ?? [], [query.data])

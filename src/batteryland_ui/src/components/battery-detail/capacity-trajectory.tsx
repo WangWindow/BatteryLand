@@ -1,8 +1,8 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
-import { GitCompareArrows, Loader2, RotateCw, X } from "lucide-react"
-import { useMemo } from "react"
+import { GitCompareArrows, Loader2, Maximize2, RotateCw, X } from "lucide-react"
+import { useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
-import { axisUnit, tooltipStyle, useChartPalette, useEChart } from "./echarts"
+import { axisUnit, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import type { CapacityUnit, CycleRow, TrajectoryWindow } from "./model"
 import {
   capacityPoints,
@@ -75,18 +75,24 @@ export function CapacityTrajectory({
 }) {
   const palette = useChartPalette()
   const rows = battery?.rows ?? []
+  const comparisonRows = comparison?.rows ?? []
+  const baseline = battery?.baseline ?? null
+  const comparisonBaseline = comparison?.baseline ?? null
+  const batteryName = battery?.name ?? null
+  const batterySource = battery?.sourceName ?? null
+  const comparisonName = comparison?.name ?? null
+  const comparisonSource = comparison?.sourceName ?? null
+  const comparisonLabel = comparison?.label ?? null
   const currentRange = useMemo(() => capacityRange(rows), [rows])
-  const comparisonRange = useMemo(() => capacityRange(comparison?.rows ?? []), [comparison?.rows])
+  const comparisonRange = useMemo(() => capacityRange(comparisonRows), [comparisonRows])
   const label = battery?.label ?? null
   const currentLabel = finiteNumber(label) && label > 0 ? label : null
   const compareLabel =
-    comparison?.label != null && finiteNumber(comparison.label) && comparison.label > 0
-      ? comparison.label
-      : null
-  const points = useMemo(() => capacityPoints(rows, unit, battery?.baseline ?? null), [rows, unit, battery])
+    comparisonLabel != null && finiteNumber(comparisonLabel) && comparisonLabel > 0 ? comparisonLabel : null
+  const points = useMemo(() => capacityPoints(rows, unit, baseline), [rows, unit, baseline])
   const comparisonPoints = useMemo(
-    () => capacityPoints(comparison?.rows ?? [], unit, comparison?.baseline ?? null),
-    [comparison, unit],
+    () => capacityPoints(comparisonRows, unit, comparisonBaseline),
+    [comparisonRows, unit, comparisonBaseline],
   )
   const domain = useMemo(
     () =>
@@ -95,28 +101,29 @@ export function CapacityTrajectory({
         last: currentRange.last,
         label,
         compareLast: comparisonRange.last,
-        compareLabel: comparison?.label ?? null,
+        compareLabel: comparisonLabel,
       }),
-    [comparison?.label, comparisonRange.last, currentRange.last, label, window],
+    [comparisonLabel, comparisonRange.last, currentRange.last, label, window],
   )
 
   const option = useMemo(() => {
     const series: Record<string, unknown>[] = [
       {
-        name: battery ? `${battery.sourceName} / ${stripPkl(battery.name)}` : "当前电池",
+        name: batteryName ? `${batterySource} / ${stripPkl(batteryName)}` : "当前电池",
         type: "line",
         data: points,
         showSymbol: false,
         symbol: "circle",
         symbolSize: 6,
         connectNulls: false,
+        sampling: points.length > 2000 ? "lttb" : undefined,
         lineStyle: { width: 2, color: palette.primary },
         itemStyle: { color: palette.primary },
         emphasis: { focus: "series", scale: 1.8 },
         z: 3,
         markLine: (() => {
           const currentLabel = label != null && label > 0 ? label : null
-          const compareLabel = comparison?.label != null && comparison.label > 0 ? comparison.label : null
+          const compareLabel = comparisonLabel != null && comparisonLabel > 0 ? comparisonLabel : null
           if (currentLabel == null && compareLabel == null) return undefined
           if (currentLabel != null && compareLabel != null && currentLabel === compareLabel) {
             return {
@@ -150,39 +157,33 @@ export function CapacityTrajectory({
         })(),
       },
     ]
-    if (comparison && comparisonPoints.length) {
+    if (comparisonPoints.length) {
       series.push({
-        name: `${comparison.sourceName} / ${stripPkl(comparison.name)}`,
+        name: `${comparisonSource} / ${stripPkl(comparisonName ?? "")}`,
         type: "line",
         data: comparisonPoints,
         showSymbol: false,
         symbol: "circle",
         symbolSize: 5,
         connectNulls: false,
+        sampling: comparisonPoints.length > 2000 ? "lttb" : undefined,
         lineStyle: { width: 1.7, color: palette.comparison, type: "dashed" },
         itemStyle: { color: palette.comparison },
         emphasis: { focus: "series", scale: 1.8 },
         z: 2,
       })
     }
-    if (selectedNumber != null && battery) {
-      const row = battery.rows.find((item) => item.number === selectedNumber)
-      const value = row ? capacityValue(row.discharge, unit, battery.baseline) : null
-      if (value !== null) {
-        series.push({
-          name: "当前 Cycle",
-          type: "scatter",
-          data: [[selectedNumber, value]],
-          symbolSize: 10,
-          itemStyle: { color: palette.primary, borderColor: palette.surface, borderWidth: 2 },
-          z: 10,
-          tooltip: { show: false },
-        })
-      }
-    }
-    const seriesNames = series
-      .map((item) => item.name)
-      .filter((name): name is string => typeof name === "string" && name !== "当前 Cycle")
+    series.push({
+      id: "selected-cycle",
+      name: "当前 Cycle",
+      type: "scatter",
+      data: [],
+      symbolSize: 10,
+      itemStyle: { color: palette.primary, borderColor: palette.surface, borderWidth: 2 },
+      z: 10,
+      tooltip: { show: false },
+    })
+    const seriesNames = series.map((item) => item.name).filter((name) => name !== "当前 Cycle")
 
     return {
       animation: false,
@@ -264,7 +265,19 @@ export function CapacityTrajectory({
       },
       series,
     } as EChartsOption
-  }, [battery, comparison, comparisonPoints, domain, label, palette, points, selectedNumber, unit])
+  }, [
+    batteryName,
+    batterySource,
+    comparisonLabel,
+    comparisonName,
+    comparisonPoints,
+    comparisonSource,
+    domain,
+    label,
+    palette,
+    points,
+    unit,
+  ])
 
   const onClick = (params: { componentType?: string; value?: unknown }) => {
     if (params.componentType === "markLine") return
@@ -272,11 +285,26 @@ export function CapacityTrajectory({
     if (!Array.isArray(value) || !finiteNumber(value[0])) return
     onSelectCycle(value[0])
   }
-  const host = useEChart(option, onClick)
+  const chart = useZoomableEChart(option, {
+    onClick,
+    resetKey: `${unit}|${window}|${batterySource}/${batteryName}|${comparisonSource}/${comparisonName}|${label}|${comparisonLabel}`,
+  })
+  const selectedValue = useMemo(() => {
+    if (selectedNumber == null) return null
+    const row = rows.find((item) => item.number === selectedNumber)
+    return row ? capacityValue(row.discharge, unit, baseline) : null
+  }, [rows, selectedNumber, unit, baseline])
+  const setSeriesData = chart.setSeriesData
+  useEffect(() => {
+    setSeriesData(
+      "selected-cycle",
+      selectedNumber != null && selectedValue != null ? [[selectedNumber, selectedValue]] : [],
+    )
+  }, [selectedNumber, selectedValue, setSeriesData])
 
   const hasData = points.length > 0 || comparisonPoints.length > 0
   const emptyMessage =
-    unit === "relative" && !(finiteNumber(battery?.baseline) && battery.baseline > 0)
+    unit === "relative" && !(finiteNumber(baseline) && baseline > 0)
       ? "当前电池没有有效放电容量，无法计算相对容量。"
       : "此范围没有详细容量记录。"
 
@@ -286,15 +314,15 @@ export function CapacityTrajectory({
       `当前电池详细曲线到 Cycle ${formatCount(currentRange.last)}；EOL 标签位于 Cycle ${formatCount(label)}，其间没有容量记录。`,
     )
   }
-  if (comparison?.label != null && comparisonRange.last != null && comparison.label > comparisonRange.last) {
+  if (comparisonLabel != null && comparisonRange.last != null && comparisonLabel > comparisonRange.last) {
     note.push(
-      `对照电池详细曲线到 Cycle ${formatCount(comparisonRange.last)}；对照 EOL 位于 Cycle ${formatCount(comparison.label)}。`,
+      `对照电池详细曲线到 Cycle ${formatCount(comparisonRange.last)}；对照 EOL 位于 Cycle ${formatCount(comparisonLabel)}。`,
     )
   }
-  if (comparison && comparison.sourceName !== battery?.sourceName && unit === "relative") {
+  if (comparisonSource != null && comparisonSource !== batterySource && unit === "relative") {
     note.push("跨来源对比按各自首个有效放电容量归一化，测试条件可能不同。")
   }
-  if (battery?.sourceName === "CALB" && currentLabel != null) {
+  if (batterySource === "CALB" && currentLabel != null) {
     note.push("CALB 标签使用另一份容量记录与 90% SOH 提取；现有标签文件未记录逐电池生成方式。")
   }
 
@@ -303,7 +331,7 @@ export function CapacityTrajectory({
       <SectionHeader
         id="capacity-trajectory-title"
         title="容量轨迹"
-        description="每个点为该 cycle 记录的最大放电容量；点击曲线上的点查看该循环采样。"
+        description="每个点为该 cycle 记录的最大放电容量；点击曲线上的点查看该循环采样。滚轮缩放横轴，拖动平移，双击恢复全程。"
         actions={
           <Segmented
             label="容量单位"
@@ -333,6 +361,18 @@ export function CapacityTrajectory({
             ]}
             disabledValues={currentLabel == null ? ["eol"] : []}
           />
+          {chart.zoomed && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={chart.reset}
+              title="也可以双击图表或按 0"
+              aria-label="恢复容量轨迹全程"
+            >
+              <Maximize2 aria-hidden="true" />
+              恢复全程
+            </Button>
+          )}
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
             <Button
               variant={comparison ? "secondary" : "outline"}
@@ -415,7 +455,12 @@ export function CapacityTrajectory({
         ) : !hasData ? (
           <ChartEmpty message={emptyMessage} />
         ) : (
-          <div ref={host} className="h-[360px] w-full sm:h-[400px]" role="img" aria-label="容量轨迹图" />
+          <div
+            ref={chart.host}
+            className="h-[360px] w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:h-[400px]"
+            role="img"
+            aria-label="容量轨迹图；滚轮或加减号缩放，拖动或方向键平移，双击或按 0 恢复全程"
+          />
         )}
         {comparisonError ? (
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-destructive">

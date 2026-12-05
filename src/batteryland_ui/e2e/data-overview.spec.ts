@@ -219,6 +219,8 @@ test("loads only the sampled trajectories and explains the cap", async ({ page }
   const mock = await mockApi(page, { analysis: completeAnalysis, cells })
 
   await page.goto("/data/overview")
+  // The trajectory section is loaded only when it approaches the viewport.
+  await page.locator("#trajectory-loading-title").scrollIntoViewIfNeeded()
   await expect(
     page.getByText("绘制 300 / 305 块（按目录顺序等间隔抽取，缩小筛选范围可查看其余电池）", {
       exact: true,
@@ -245,6 +247,7 @@ test("keeps the trajectory error and retries the sampled request", async ({ page
   })
 
   await page.goto("/data/overview")
+  await page.locator("#trajectory-loading-title").scrollIntoViewIfNeeded()
   await expect(page.getByText(/轨迹读取失败：轨迹服务暂时不可用/)).toBeVisible()
   await page.getByRole("button", { name: "重试", exact: true }).click()
   await expect(page.getByText("绘制 1 / 1 块电池", { exact: true })).toBeVisible()

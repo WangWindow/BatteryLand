@@ -11,7 +11,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Result } from "../api/types"
-import { Empty, ErrorNotice, Loading, PageHeader, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, PageHeader, Pager, StateTag } from "../components/common"
 import {
   absoluteError,
   type Prediction,
@@ -24,6 +24,7 @@ import { SohCurveGrid } from "../features/single-model/soh-curve-grid"
 import { cn } from "../lib/utils"
 
 type RowFilter = "all" | "failed" | "missing"
+const PREDICTION_PAGE_SIZE = 100
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -97,6 +98,7 @@ export default function SingleModelPage() {
   const [experimentId, setExperimentId] = useState("")
   const [query, setQuery] = useState("")
   const [rowFilter, setRowFilter] = useState<RowFilter>("all")
+  const [tablePage, setTablePage] = useState(1)
 
   const experiments = useQuery({
     queryKey: ["experiments", "single-model", "succeeded"],
@@ -158,7 +160,13 @@ export default function SingleModelPage() {
   function resetRows() {
     setQuery("")
     setRowFilter("all")
+    setTablePage(1)
   }
+
+  const tableRows = filteredRows.slice(
+    (tablePage - 1) * PREDICTION_PAGE_SIZE,
+    tablePage * PREDICTION_PAGE_SIZE,
+  )
 
   return (
     <div className="ui-root">
@@ -348,7 +356,10 @@ export default function SingleModelPage() {
                   id="sp-search"
                   value={query}
                   placeholder="电池编号或文件名"
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setQuery(event.target.value)
+                    setTablePage(1)
+                  }}
                 />
               </Field>
               <Field className="w-full sm:w-52">
@@ -386,7 +397,7 @@ export default function SingleModelPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRows.map((row) => {
+                  {tableRows.map((row) => {
                     const relative = relativeError(row)
                     const failed = relative !== null && relative > 0.15 + 1e-12
                     return (
@@ -422,8 +433,15 @@ export default function SingleModelPage() {
                 </TableBody>
               </Table>
             </div>
-            {!filteredRows.length && (
+            {!filteredRows.length ? (
               <p className="py-6 text-center text-sm text-muted-foreground">没有符合当前筛选条件的记录。</p>
+            ) : (
+              <Pager
+                page={tablePage}
+                size={PREDICTION_PAGE_SIZE}
+                total={filteredRows.length}
+                onChange={setTablePage}
+              />
             )}
           </section>
 

@@ -159,4 +159,34 @@ describe("single model page", () => {
     expect(api.experiment).not.toHaveBeenCalled()
     expect(api.results).not.toHaveBeenCalled()
   })
+
+  it("pages long prediction tables in batches of one hundred", async () => {
+    vi.mocked(api.results).mockResolvedValue({
+      available: true,
+      version: 1,
+      best_epoch: 3,
+      reason: null,
+      metrics: [],
+      sources: [],
+      warnings: [],
+      predictions: Array.from({ length: 150 }, (_, index) => ({
+        battery_id: `unresolved:experiment-a:cell-${index + 1}.pkl`,
+        file_name: `cell-${index + 1}.pkl`,
+        prediction: 100 + index,
+        target: 100 + index,
+        granularity: "mean_by_battery",
+      })),
+    })
+    vi.mocked(api.sohCurves).mockResolvedValue({ source_name: "MATR", items: [], warnings: [] })
+    renderPage()
+
+    expect(await screen.findByText("当前显示 150 / 150 条")).toBeInTheDocument()
+    expect(screen.getByRole("rowheader", { name: "cell-1.pkl" })).toBeInTheDocument()
+    expect(screen.queryByRole("rowheader", { name: "cell-101.pkl" })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /下一页/ }))
+    expect(screen.getByRole("rowheader", { name: "cell-101.pkl" })).toBeInTheDocument()
+    expect(screen.queryByRole("rowheader", { name: "cell-1.pkl" })).not.toBeInTheDocument()
+    expect(screen.getByRole("rowheader", { name: "cell-150.pkl" })).toBeInTheDocument()
+  })
 })

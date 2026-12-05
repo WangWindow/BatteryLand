@@ -1,10 +1,27 @@
 import { LineChart, ScatterChart } from "echarts/charts"
-import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from "echarts/components"
+import {
+  DataZoomInsideComponent,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from "echarts/components"
 import { type ECElementEvent, type ECharts, type EChartsCoreOption, init, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTheme } from "@/app/theme"
 import type { CapacityUnit } from "./model"
+import {
+  FULL_ZOOM,
+  isZoomed,
+  KEY_PAN_FRACTION,
+  KEY_ZOOM_FACTOR,
+  normalizeZoom,
+  panZoom,
+  resetZoom,
+  type ZoomRange,
+  zoomRange,
+} from "./zoom"
 
 use([
   LineChart,
@@ -13,6 +30,7 @@ use([
   LegendComponent,
   TooltipComponent,
   MarkLineComponent,
+  DataZoomInsideComponent,
   CanvasRenderer,
 ])
 
@@ -130,10 +148,29 @@ export function tooltipStyle(palette: ChartPalette) {
   }
 }
 
-export function useEChart(
-  option: EChartsCoreOption,
-  onClick?: (params: ECElementEvent) => void,
-): (element: HTMLDivElement | null) => void {
+/** Wheel/drag zoom on the horizontal axis, without touching the value axis. */
+export const dataZoomInside = [
+  {
+    type: "inside" as const,
+    xAxisIndex: 0,
+    filterMode: "none" as const,
+    zoomOnMouseWheel: true,
+    moveOnMouseMove: true,
+    moveOnMouseWheel: false,
+    throttle: 50,
+  },
+]
+
+export type ChartZoomController = {
+  host: (element: HTMLDivElement | null) => void
+  zoomed: boolean
+  reset: () => void
+  zoomIn: () => void
+  zoomOut: () => void
+  setSeriesData: (id: string, data: unknown) => void
+}
+
+function useChartHost(onClick?: (params: ECElementEvent) => void) {
   const [host, setHost] = useState<HTMLDivElement | null>(null)
   const instance = useRef<ECharts | null>(null)
   const clickRef = useRef(onClick)
@@ -159,10 +196,135 @@ export function useEChart(
     }
   }, [host])
 
+  return { host, setHost, instance }
+}
+
+export function useEChart(
+  option: EChartsCoreOption,
+  onClick?: (params: ECElementEvent) => void,
+): (element: HTMLDivElement | null) => void {
+  const { host, setHost, instance } = useChartHost(onClick)
   useEffect(() => {
     if (!host) return
-    instance.current?.setOption(option, true)
-  }, [host, option])
-
+    // Replace only the series; axes, legend and tooltip stay stable between
+    // option rebuilds. This is cheaper than a full notMerge update.
+    instance.current?.setOption(option, { replaceMerge: ["series"] })
+  }, [host, instance, option])
   return setHost
+}
+
+/**
+ * Like `useEChart`, but the horizontal axis supports wheel zoom, drag panning,
+ * double-click reset and keyboard control. The zoom itself is owned by ECharts,
+ * so a gesture does not rebuild the React option. `resetKey` starts a new full
+ * range when the underlying series changes (unit, window, cycle).
+ */
+export function useZoomableEChart(
+  option: EChartsCoreOption,
+  { onClick, resetKey }: { onClick?: (params: ECElementEvent) => void; resetKey?: string } = {},
+): ChartZoomController {
+  const { host, setHost, instance } = useChartHost(onClick)
+  const effectiveOption = useMemo<EChartsCoreOption>(
+    () => ({ ...option, dataZoom: dataZoomInside }),
+    [option],
+  )
+  const [zoomed, setZoomed] = useState(false)
+  const rangeRef = useRef<ZoomRange>({ ...FULL_ZOOM })
+  const resetKeyRef = useRef(resetKey)
+
+  const apply = useCallback(
+    (range: ZoomRange) => {
+      const normalized = normalizeZoom(range)
+      rangeRef.current = normalized
+      setZoomed(isZoomed(normalized))
+      instance.current?.dispatchAction({
+        type: "dataZoom",
+        start: normalized.start,
+        end: normalized.end,
+      })
+    },
+    [instance],
+  )
+
+  const reset = useCallback(() => apply(resetZoom()), [apply])
+  const zoomIn = useCallback(() => apply(zoomRange(rangeRef.current, KEY_ZOOM_FACTOR)), [apply])
+  const zoomOut = useCallback(() => apply(zoomRange(rangeRef.current, 1 / KEY_ZOOM_FACTOR)), [apply])
+  const setSeriesData = useCallback(
+    (id: string, data: unknown) => {
+      instance.current?.setOption({ series: [{ id, data }] })
+    },
+    [instance],
+  )
+
+  // Apply the option and carry the current window across option rebuilds.
+  useEffect(() => {
+    if (!host) return
+    const chart = instance.current
+    if (!chart) return
+    const range = rangeRef.current
+    chart.setOption(effectiveOption, { replaceMerge: ["series"] })
+    if (isZoomed(range)) {
+      chart.dispatchAction({ type: "dataZoom", start: range.start, end: range.end })
+    }
+  }, [host, instance, effectiveOption])
+
+  // A new series starts at the full range instead of inheriting an old window.
+  useEffect(() => {
+    if (resetKeyRef.current === resetKey) return
+    resetKeyRef.current = resetKey
+    rangeRef.current = { ...FULL_ZOOM }
+    setZoomed(false)
+    instance.current?.dispatchAction({ type: "dataZoom", start: 0, end: 100 })
+  }, [instance, resetKey])
+
+  useEffect(() => {
+    const chart = instance.current
+    const element = host
+    if (!chart || !element) return
+    const sync = () => {
+      const current = chart.getOption() as {
+        dataZoom?: { start?: number; end?: number }[]
+      }
+      const zoom = current.dataZoom?.[0]
+      const range = normalizeZoom({
+        start: typeof zoom?.start === "number" ? zoom.start : 0,
+        end: typeof zoom?.end === "number" ? zoom.end : 100,
+      })
+      rangeRef.current = range
+      const next = isZoomed(range)
+      setZoomed((previous) => (previous === next ? previous : next))
+    }
+    const zr = chart.getZr()
+    const handleDoubleClick = () => reset()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "+" || event.key === "=") {
+        event.preventDefault()
+        zoomIn()
+      } else if (event.key === "-" || event.key === "_") {
+        event.preventDefault()
+        zoomOut()
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault()
+        apply(panZoom(rangeRef.current, -KEY_PAN_FRACTION))
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault()
+        apply(panZoom(rangeRef.current, KEY_PAN_FRACTION))
+      } else if (event.key === "0" || event.key === "Home") {
+        event.preventDefault()
+        reset()
+      }
+    }
+    element.tabIndex = 0
+    element.setAttribute("aria-keyshortcuts", "+ - ArrowLeft ArrowRight 0 Home")
+    element.addEventListener("keydown", handleKeyDown)
+    chart.on("dataZoom", sync)
+    zr.on("dblclick", handleDoubleClick)
+    return () => {
+      element.removeEventListener("keydown", handleKeyDown)
+      chart.off("dataZoom", sync)
+      zr.off("dblclick", handleDoubleClick)
+    }
+  }, [apply, host, instance, reset, zoomIn, zoomOut])
+
+  return { host: setHost, zoomed, reset, zoomIn, zoomOut, setSeriesData }
 }

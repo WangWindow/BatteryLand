@@ -192,15 +192,19 @@ export function BatteryExplorer({
   const pendingDragClick = useRef(false)
   const lastCompletedCatalog = useRef<string | null>(null)
 
-  const sourceQuery = useQuery({
-    queryKey: ["sources"],
-    queryFn: ({ signal }) => api.sources(signal),
-    refetchInterval: 20_000,
-  })
   const scanQuery = useQuery({
     queryKey: ["catalog-status"],
     queryFn: ({ signal }) => api.catalogStatus(signal),
-    refetchInterval: (query) => (query.state.data?.state === "running" ? 1_500 : 20_000),
+    // Poll while a scan runs; when idle, re-check on window focus instead of
+    // spending a request every twenty seconds.
+    refetchInterval: (query) => (query.state.data?.state === "running" ? 1_500 : false),
+    refetchOnWindowFocus: true,
+  })
+  const catalogRunning = scanQuery.data?.state === "running"
+  const sourceQuery = useQuery({
+    queryKey: ["sources"],
+    queryFn: ({ signal }) => api.sources(signal),
+    refetchInterval: catalogRunning ? 5_000 : false,
   })
   const sources = sourceQuery.data?.items ?? []
   const openSource = sources.find((source) => source.id === openSourceId) ?? null
@@ -230,14 +234,14 @@ export function BatteryExplorer({
         signal,
       ),
     placeholderData: keepPreviousData,
-    refetchInterval: 20_000,
+    refetchInterval: catalogRunning ? 5_000 : false,
   })
   const batteries = batteryQuery.data?.items ?? []
   const logicalQuery = useQuery({
     queryKey: ["logical-datasets"],
     queryFn: ({ signal }) => api.logicalDatasets(1, signal),
     enabled: mode === "logical",
-    refetchInterval: 20_000,
+    refetchInterval: catalogRunning ? 5_000 : false,
   })
   useEffect(() => {
     const status = scanQuery.data

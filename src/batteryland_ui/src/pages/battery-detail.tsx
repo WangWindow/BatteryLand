@@ -185,7 +185,10 @@ function BatteryDetailView({
 
   const currentNumber = currentIndex != null ? (rows[currentIndex]?.number ?? null) : null
   const referenceNumber = referenceIndex != null ? (rows[referenceIndex]?.number ?? null) : null
-  const sample = useSample(batteryId, currentIndex, mode === "single" && Boolean(summary))
+  // Keep one sample warm so switching to single-cycle mode is instant; the
+  // multi-cycle overlay itself starts only when its section approaches view.
+  const previewIndex = mode === "single" ? currentIndex : rows.length ? 0 : null
+  const sample = useSample(batteryId, previewIndex, Boolean(summary))
   const referenceSample = useSample(batteryId, referenceIndex, mode === "single" && Boolean(summary))
   const currentSample = sample.data?.kind === "ready" ? sample.data.data : null
   const referenceData = referenceSample.data?.kind === "ready" ? referenceSample.data.data : null
