@@ -1,5 +1,6 @@
-import { stringify } from "yaml"
+import { parseDocument, stringify } from "yaml"
 import type { Component } from "../api/types"
+import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "./config-document"
 
 type Config = Record<string, unknown>
 export type DraftShape = "train" | "finetune" | "evaluate"
@@ -32,6 +33,84 @@ export function initialConfig(
   options: InitialConfigOptions = {},
 ): string {
   const shape = options.shape ?? "train"
+  const taskType = options.taskType ?? componentType(components, "task", defaultTaskType(shape))
+  return defaultConfig(components, splitName, shape, taskType)
+}
+
+/**
+ * Rebuild an edited draft for another task shape without throwing away the
+ * values both shapes understand. Task-level params and fields that only belong
+ * to the previous capability are replaced by the target draft.
+ */
+export function convertConfigShape(
+  text: string,
+  components: Component[],
+  splitName: string | undefined,
+  options: InitialConfigOptions & { shape: DraftShape },
+): string {
+  const source = parseYamlDocument(text)
+  const target = parseYamlDocument(initialConfig(components, splitName ?? "", options))
+  if (source.error || target.error || !isRecord(source.value) || !isRecord(target.value)) {
+    return initialConfig(components, splitName ?? "", options)
+  }
+  const result: Config = {}
+  for (const [key, value] of Object.entries(target.value)) {
+    if (key === "mate") {
+      result.mate = mergeMate(source.value.mate, value, options.shape)
+    } else if (key === "task") {
+      result.task = { type: target.value.task && isRecord(target.value.task) ? target.value.task.type : "" }
+    } else if (taskScopes.has(key) || Object.hasOwn(source.value, key)) {
+      // Optimizer/scheduler/loss/early-stop sections belong to the training
+      // shape. Keep the user's values when the target shape has them, and use
+      // the generated defaults when the previous shape had no such section.
+      result[key] = Object.hasOwn(source.value, key) ? source.value[key] : value
+    } else {
+      result[key] = value
+    }
+  }
+  for (const [key, value] of Object.entries(source.value)) {
+    if (Object.hasOwn(result, key) || key === "mate" || key === "task") continue
+    if (options.shape === "evaluate" && taskScopes.has(key)) continue
+    result[key] = value
+  }
+  const document = parseDocument(stringify(result, { lineWidth: 100 }))
+  if (splitName) {
+    const factory = components.find(
+      (item) =>
+        item.scope === "datafactory" && item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
+    )
+    setDatasetInDocument(document, splitName, factory?.type)
+  }
+  return serializeYaml(document)
+}
+
+const taskScopes = new Set(["optimizers", "schedulers", "loss", "others"])
+
+function defaultTaskType(shape: DraftShape): string {
+  if (shape === "finetune") return "BatteryLifeFinetune"
+  if (shape === "evaluate") return "BatteryLifeEvaluate"
+  return "BatteryLifeRun"
+}
+
+function mergeMate(sourceMate: unknown, targetMate: unknown, shape: DraftShape): Config {
+  const merged: Config = isRecord(targetMate) ? { ...targetMate } : {}
+  if (!isRecord(sourceMate)) return merged
+  for (const [key, value] of Object.entries(sourceMate)) {
+    // Evaluate does not train, so epochs and lr are not part of its shape.
+    if (shape === "evaluate" && (key === "epochs" || key === "lr")) continue
+    // Only checkpoint-based tasks read a pretrained weight path.
+    if (shape === "train" && key === "pretrain_path") continue
+    merged[key] = value
+  }
+  return merged
+}
+
+function defaultConfig(
+  components: Component[],
+  splitName: string,
+  shape: DraftShape,
+  taskType: string,
+): string {
   const type = (scope: string, preferred: string) => componentType(components, scope, preferred)
   const metricTypes = ["mape", "mae", "rmse"].map(
     (name) =>
@@ -45,13 +124,6 @@ export function initialConfig(
   )
   const modelType = type("model", "CPMLP")
   const datafactoryType = type("datafactory", "BatteryLandBatteryLifeDatasetFactory")
-  const defaultTaskType =
-    shape === "finetune"
-      ? "BatteryLifeFinetune"
-      : shape === "evaluate"
-        ? "BatteryLifeEvaluate"
-        : "BatteryLifeRun"
-  const taskType = options.taskType ?? type("task", defaultTaskType)
   const baseMate =
     shape === "evaluate"
       ? { seed: 42, device: "auto", experiment: "BatteryLand" }

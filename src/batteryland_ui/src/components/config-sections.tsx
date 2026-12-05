@@ -1,13 +1,7 @@
-import { AlertCircle } from "lucide-react"
 import { useEffect, useId, useState } from "react"
-import type { Component } from "../api/types"
 import { type Data, isRecord } from "../lib/config-document"
 import { configMateFields, configTitles } from "../lib/config-metadata"
-import { taskCapability } from "../lib/task-support"
-import { cn } from "../lib/utils"
 import { CodeEditor } from "./code-editor"
-import { Alert, AlertDescription } from "./ui/alert"
-import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import { Checkbox } from "./ui/checkbox"
 import { Field, FieldLabel } from "./ui/field"
@@ -117,62 +111,6 @@ export function MatePanel({
             />
           </div>
         </details>
-      )}
-    </>
-  )
-}
-
-export function TaskPanel({
-  value,
-  components,
-  onChange,
-}: {
-  value: Data
-  components: Component[]
-  onChange: (type: string) => void
-}) {
-  const type = typeof value.type === "string" ? value.type : ""
-  const capability = taskCapability(type)
-  const choices = components
-    .filter((item) => item.scope === "task")
-    .sort((left, right) => left.type.localeCompare(right.type))
-  const known = choices.some((item) => item.type.toLowerCase() === type.toLowerCase())
-  const selectedType = choices.find((item) => item.type.toLowerCase() === type.toLowerCase())?.type ?? type
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold">{configTitles.task}</h2>
-          <p className="mt-1 text-xs text-muted-foreground">任务决定平台如何执行这份配置。</p>
-        </div>
-        <Badge
-          variant="outline"
-          className={cn(capability.note && "border-warning/30 bg-warning/10 text-warning")}
-        >
-          {capability.badge}
-        </Badge>
-      </div>
-      <Field>
-        <FieldLabel htmlFor="config-task-type">任务类型</FieldLabel>
-        <NativeSelect
-          id="config-task-type"
-          aria-label="任务类型"
-          value={selectedType}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {!known && type && <NativeSelectOption value={type}>{type}（当前配置）</NativeSelectOption>}
-          {choices.map((item) => (
-            <NativeSelectOption key={item.id} value={item.type}>
-              {taskCapability(item.type).label} · {item.type}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-      {capability.note && (
-        <Alert className="mt-4 border-warning/30 bg-warning/10 text-warning">
-          <AlertCircle aria-hidden="true" />
-          <AlertDescription className="text-current">{capability.note}</AlertDescription>
-        </Alert>
       )}
     </>
   )

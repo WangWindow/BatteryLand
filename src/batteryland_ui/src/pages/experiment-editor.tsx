@@ -1,20 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  ArrowLeft,
-  BrainCircuit,
-  CheckCircle2,
-  FileCode2,
-  FileUp,
-  Gauge,
-  Loader2,
-  SlidersHorizontal,
-  TriangleAlert,
-  Upload,
-} from "lucide-react"
+import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
-import type { Experiment, Schema, Split, Validation } from "../api/types"
+import type { Component, Experiment, Schema, Split, Validation } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
 import { ConfigEditor } from "../components/config-editor"
@@ -24,8 +13,8 @@ import { Button } from "../components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field"
 import { Input } from "../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select"
-import { parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
-import { type DraftShape, initialConfig } from "../lib/initial-config"
+import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
+import { convertConfigShape, type DraftShape, initialConfig } from "../lib/initial-config"
 import { taskCapability } from "../lib/task-support"
 import { cn } from "../lib/utils"
 import { currentValidation, type ValidationState, validationFingerprint } from "../lib/validation"
@@ -33,6 +22,7 @@ import { currentValidation, type ValidationState, validationFingerprint } from "
 type ImportPreview = {
   name: string
   text: string
+  taskType: string
 }
 
 type ValidationRequest = {
@@ -42,15 +32,14 @@ type ValidationRequest = {
   fingerprint: string
 }
 
-type TaskChoice =
-  | { kind: "train" }
-  | { kind: "finetune" }
-  | { kind: "evaluate" }
-  | { kind: "import" }
-  | { kind: "custom"; taskType: string }
+type TaskOption = {
+  token: string
+  label: string
+  type: string
+}
 
 const limitationLabels: Record<string, string> = {
-  checkpoint_task_not_supported: "微调/评估任务暂不可提交，可保存草稿；等待权重绑定。",
+  checkpoint_task_not_supported: "当前任务暂不可提交，可保存草稿；等待权重绑定。",
   custom_split_requires_batterylife_adapter: "当前数据集需要 BatteryLife 自定义数据工厂。",
   empty_training_partition: "训练、验证或测试分组不能为空。",
   source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
@@ -59,35 +48,65 @@ const limitationLabels: Record<string, string> = {
 
 const knownTaskTypes = new Set(["batteryliferun", "batterylifefinetune", "batterylifeevaluate"])
 
-function choiceKey(choice: TaskChoice): string {
-  return choice.kind === "custom" ? `custom:${choice.taskType}` : choice.kind
-}
+const standardTaskSpecs = [
+  { token: "run", label: "训练", type: "BatteryLifeRun" },
+  { token: "finetune", label: "微调", type: "BatteryLifeFinetune" },
+  { token: "evaluate", label: "评估", type: "BatteryLifeEvaluate" },
+]
 
-function choiceShape(choice: TaskChoice): DraftShape {
-  if (choice.kind === "finetune") return "finetune"
-  if (choice.kind === "evaluate") return "evaluate"
+function shapeForTaskType(type: string): DraftShape {
+  const key = type.toLowerCase()
+  if (key === "batterylifefinetune") return "finetune"
+  if (key === "batterylifeevaluate") return "evaluate"
   return "train"
 }
 
-function draftText(
-  choice: TaskChoice,
-  components: Parameters<typeof initialConfig>[0],
-  splitName: string,
-): string {
-  if (choice.kind === "import") return ""
-  return initialConfig(components, splitName, {
-    shape: choiceShape(choice),
-    taskType: choice.kind === "custom" ? choice.taskType : undefined,
-  })
+function catalogTaskType(components: Component[], preferred: string): string {
+  return (
+    components.find((item) => item.scope === "task" && item.type.toLowerCase() === preferred.toLowerCase())
+      ?.type ?? preferred
+  )
+}
+
+function taskTypeFromConfig(value: unknown): string {
+  if (!isRecord(value) || !isRecord(value.task)) return ""
+  return typeof value.task.type === "string" ? value.task.type.trim() : ""
+}
+
+function taskOptions(components: Component[], currentType: string): TaskOption[] {
+  const standard = standardTaskSpecs.map((spec) => ({
+    token: spec.token,
+    label: spec.label,
+    type: catalogTaskType(components, spec.type),
+  }))
+  const custom = components
+    .filter((item) => item.scope === "task" && !knownTaskTypes.has(item.type.toLowerCase()))
+    .sort((left, right) => left.type.localeCompare(right.type))
+    .map((item) => ({ token: `task:${item.type}`, label: item.type, type: item.type }))
+  const options = [...standard, ...custom]
+  const known = new Set(options.map((option) => option.type.toLowerCase()))
+  if (currentType && !known.has(currentType.toLowerCase())) {
+    options.push({
+      token: `task:${currentType}`,
+      label: `${currentType}（当前配置）`,
+      type: currentType,
+    })
+  }
+  return options
+}
+
+function switchDescription(type: string): string {
+  if (shapeForTaskType(type) === "evaluate") {
+    return "会保留名称、数据集、种子、设备、模型与数据工厂参数；评估不使用的优化器、调度、损失和早停会被移除。"
+  }
+  return "会保留名称、数据集、种子、设备、模型与数据工厂参数；任务类型与任务级参数会重置。"
 }
 
 export default function ExperimentEditorPage() {
   const [params] = useSearchParams()
   const editId = params.get("edit")
-  const location = useLocation()
   const navigate = useNavigate()
   const client = useQueryClient()
-  const routeState = location.state as { splitId?: string } | null
 
   const componentsQuery = useQuery({
     queryKey: ["components"],
@@ -110,17 +129,20 @@ export default function ExperimentEditorPage() {
     enabled: Boolean(editId),
   })
 
-  const [taskChoice, setTaskChoice] = useState<TaskChoice | null>(null)
+  const [taskType, setTaskType] = useState("BatteryLifeRun")
   const [name, setName] = useState("")
-  const [splitId, setSplitId] = useState(routeState?.splitId ?? params.get("split") ?? "")
+  const [splitId, setSplitId] = useState(params.get("split") ?? "")
   const [configText, setConfigText] = useState("")
+  const [draftBaseline, setDraftBaseline] = useState("")
   const [showYaml, setShowYaml] = useState(false)
   const [validationState, setValidationState] = useState<ValidationState | null>(null)
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importError, setImportError] = useState<unknown>(null)
-  const [changeTaskOpen, setChangeTaskOpen] = useState(false)
+  const [pendingTask, setPendingTask] = useState<TaskOption | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const initialized = useRef<string | null>(null)
+  const generatedFor = useRef<string | null>(null)
+  const savedDraft = useRef<Experiment | null>(null)
 
   const components = componentsQuery.data ?? []
   const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
@@ -147,6 +169,24 @@ export default function ExperimentEditorPage() {
     [resourcesQuery.data],
   )
 
+  const currentTaskType = taskTypeFromConfig(parsedConfig.value) || taskType
+  const options = useMemo(() => taskOptions(components, currentTaskType), [components, currentTaskType])
+  const selectedTaskToken =
+    options.find((option) => option.type.toLowerCase() === currentTaskType.toLowerCase())?.token ??
+    options[0]?.token ??
+    ""
+  const capability = taskCapability(currentTaskType, {
+    registered: components.some(
+      (item) => item.scope === "task" && item.type.toLowerCase() === currentTaskType.toLowerCase(),
+    ),
+  })
+  const capabilityClass =
+    capability.tone === "success"
+      ? "border-success/30 bg-success/10 text-success"
+      : capability.tone === "warning"
+        ? "border-warning/30 bg-warning/10 text-warning"
+        : undefined
+
   useEffect(() => {
     if (!editId || !existingQuery.data) return
     const key = `edit:${editId}`
@@ -154,21 +194,32 @@ export default function ExperimentEditorPage() {
     setName(existingQuery.data.name)
     setSplitId(existingQuery.data.split_id ?? "")
     setConfigText(existingQuery.data.config_text)
+    setDraftBaseline(existingQuery.data.config_text)
+    setTaskType(
+      taskTypeFromConfig(parseYamlDocument(existingQuery.data.config_text).value) || "BatteryLifeRun",
+    )
     initialized.current = key
   }, [editId, existingQuery.data])
 
   useEffect(() => {
-    if (editId || !taskChoice || !selectedSplit) return
+    if (editId || !selectedSplit) return
     setName((current) => current || `${selectedSplit.name} 实验`)
-  }, [editId, selectedSplit, taskChoice])
+  }, [editId, selectedSplit])
 
   useEffect(() => {
-    if (editId || !taskChoice || taskChoice.kind === "import" || !selectedSplit) return
-    const key = `new:${choiceKey(taskChoice)}:${selectedSplit.id}:${selectedSplit.version}`
-    if (initialized.current === key) return
-    setConfigText((current) => current || draftText(taskChoice, components, selectedSplit.name))
-    initialized.current = key
-  }, [components, editId, selectedSplit, taskChoice])
+    if (editId || !selectedSplit || componentsQuery.isPending) return
+    if (configText.trim()) return
+    const key = `new:${currentTaskType.toLowerCase()}:${selectedSplit.id}:${selectedSplit.version}`
+    if (generatedFor.current === key) return
+    generatedFor.current = key
+    const text = initialConfig(components, selectedSplit.name, {
+      shape: shapeForTaskType(currentTaskType),
+      taskType: currentTaskType,
+    })
+    setConfigText(text)
+    setDraftBaseline(text)
+    setValidationState(null)
+  }, [components, componentsQuery.isPending, configText, currentTaskType, editId, selectedSplit])
 
   const fingerprint = validationFingerprint(configText, splitId, selectedSplit?.version ?? 0)
   const fingerprintRef = useRef(fingerprint)
@@ -183,61 +234,41 @@ export default function ExperimentEditorPage() {
       setValidationState({ validation: result, fingerprint: request.fingerprint })
     },
   })
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!validation || !splitId || !name.trim()) {
-        throw new Error("请先完成校验并填写实验名称")
-      }
-      const body: Schema["ValidatedExperimentWrite"] = {
-        name: name.trim(),
-        config_text: configText,
-        split_text: validation.split_text,
-        split_id: splitId,
-        split_version: validation.split_version,
-        receipt: validation.receipt,
-      }
-      if (editId && existingQuery.data) {
-        return api.updateExperiment(editId, {
-          ...body,
-          expected_revision: existingQuery.data.revision,
-        })
-      }
-      return api.saveExperiment(body)
-    },
-    onSuccess: (experiment: Experiment) => {
-      client.invalidateQueries({ queryKey: ["experiments"] })
-      navigate(`/experiments/${experiment.id}`)
-    },
-  })
 
   function updateConfig(text: string) {
     setConfigText(text)
     setValidationState(null)
   }
 
-  function chooseTask(choice: TaskChoice) {
-    setTaskChoice(choice)
-    setValidationState(null)
-    setShowYaml(false)
-    setConfigText("")
-    setImportPreview(null)
-    setImportError(null)
-    initialized.current = null
-    setChangeTaskOpen(false)
+  function requestTaskType(token: string) {
+    const option = options.find((item) => item.token === token)
+    if (!option || option.type.toLowerCase() === currentTaskType.toLowerCase()) return
+    if (!configText.trim()) {
+      setTaskType(option.type)
+      setValidationState(null)
+      return
+    }
+    if (configText !== draftBaseline) {
+      setPendingTask(option)
+      return
+    }
+    applyTaskType(option)
   }
 
-  function confirmChangeTask() {
-    setTaskChoice(null)
-    setChangeTaskOpen(false)
+  function applyTaskType(option: TaskOption) {
+    const text = convertConfigShape(configText, components, selectedSplit?.name, {
+      shape: shapeForTaskType(option.type),
+      taskType: option.type,
+    })
+    setTaskType(option.type)
+    setConfigText(text)
+    setDraftBaseline(text)
     setValidationState(null)
-    setShowYaml(false)
-    setConfigText("")
-    setImportPreview(null)
-    setImportError(null)
-    initialized.current = null
+    setPendingTask(null)
   }
 
   function changeSplit(id: string) {
+    const wasPristine = configText === draftBaseline
     setSplitId(id)
     setValidationState(null)
     const splitToUse =
@@ -252,16 +283,19 @@ export default function ExperimentEditorPage() {
     )
     const document = parsed.document.clone()
     setDatasetInDocument(document, splitToUse.name, custom?.type)
-    updateConfig(serializeYaml(document))
+    const next = serializeYaml(document)
+    setConfigText(next)
+    if (wasPristine) setDraftBaseline(next)
   }
 
   async function chooseImport(file: File) {
     setImportError(null)
+    setImportPreview(null)
     try {
       const text = await file.text()
       const parsed = parseYamlDocument(text)
       if (parsed.error) throw parsed.error
-      setImportPreview({ name: file.name, text })
+      setImportPreview({ name: file.name, text, taskType: taskTypeFromConfig(parsed.value) })
     } catch (error) {
       setImportError(error instanceof Error ? error : new Error(String(error)))
     }
@@ -270,17 +304,95 @@ export default function ExperimentEditorPage() {
   function applyImport() {
     if (!importPreview) return
     updateConfig(importPreview.text)
+    if (importPreview.taskType) setTaskType(importPreview.taskType)
     setShowYaml(false)
     setImportPreview(null)
   }
 
-  const validationTitle = !validation
-    ? ""
-    : validation.execution_supported
-      ? "配置已通过校验"
-      : "配置格式有效，但当前无法运行"
-  const validationLimited = Boolean(validation && !validation.execution_supported)
-  const validationHint = validation ? "已校验" : validationState ? "配置已变更，请重新校验" : "保存前需要校验"
+  function bodyFor(result: Validation): Schema["ValidatedExperimentWrite"] {
+    return {
+      name: name.trim(),
+      config_text: configText,
+      split_text: result.split_text,
+      split_id: splitId,
+      split_version: result.split_version,
+      receipt: result.receipt,
+    }
+  }
+
+  async function writeDraft(result: Validation): Promise<Experiment> {
+    if (!splitId || !name.trim()) throw new Error("请先填写实验名称并选择数据集")
+    if (!result.valid) throw new Error("请先通过配置校验")
+    const body = bodyFor(result)
+    const saved = savedDraft.current
+    if (saved) {
+      return api.updateExperiment(saved.id, {
+        ...body,
+        expected_revision: saved.revision,
+      })
+    }
+    if (editId && existingQuery.data) {
+      return api.updateExperiment(editId, {
+        ...body,
+        expected_revision: existingQuery.data.revision,
+      })
+    }
+    return api.saveExperiment(body)
+  }
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!validation) throw new Error("请先校验配置")
+      const experiment = await writeDraft(validation)
+      savedDraft.current = experiment
+      return experiment
+    },
+    onSuccess: (experiment: Experiment) => {
+      client.invalidateQueries({ queryKey: ["experiments"] })
+      navigate(`/experiments/${experiment.id}`)
+    },
+  })
+  const saveAndSubmit = useMutation({
+    mutationFn: async () => {
+      if (!validation) throw new Error("请先校验配置")
+      if (!validation.valid || !validation.execution_supported) {
+        throw new Error("当前配置不能提交运行，可保存为草稿")
+      }
+      const experiment = await writeDraft(validation)
+      savedDraft.current = experiment
+      return api.submit(experiment.id)
+    },
+    onSuccess: (experiment: Experiment) => {
+      client.invalidateQueries({ queryKey: ["experiments"] })
+      client.setQueryData(["experiment", experiment.id], experiment)
+      navigate(`/experiments/${experiment.id}`)
+    },
+  })
+
+  const validationLimited = Boolean(validation && (!validation.valid || !validation.execution_supported))
+  const validationTitle = validation
+    ? !validation.valid
+      ? "配置未通过校验"
+      : validation.execution_supported
+        ? "配置已通过校验"
+        : "配置有效，暂不可运行"
+    : null
+  const validationSeen = Boolean(validationState || validate.data)
+  const validationDetail = validation
+    ? !validation.valid
+      ? validation.limitations.length
+        ? validation.limitations.map((item) => limitationLabels[item] ?? item.replaceAll("_", " ")).join("；")
+        : "请修正配置后重新校验。"
+      : validation.execution_supported
+        ? "可以保存并提交。"
+        : validation.limitations.length
+          ? validation.limitations
+              .map((item) => limitationLabels[item] ?? item.replaceAll("_", " "))
+              .join("；")
+          : "可保存为草稿，等待后端支持后再提交。"
+    : validationSeen
+      ? "配置已变更，请重新校验。"
+      : "保存前需要校验配置。"
   const validateBlocked = !name.trim()
     ? "请填写实验名称"
     : !splitId
@@ -296,31 +408,31 @@ export default function ExperimentEditorPage() {
               : undefined
   const saveBlocked = !name.trim()
     ? "请填写实验名称"
-    : !validation?.valid
-      ? validationState
+    : !validation
+      ? validationSeen
         ? "配置已变更，请重新校验"
         : "请先校验配置"
-      : undefined
-  const choices = components
-    .filter((item) => item.scope === "task" && !knownTaskTypes.has(item.type.toLowerCase()))
-    .sort((left, right) => left.type.localeCompare(right.type))
-  const choiceCapability = taskChoice
-    ? taskChoice.kind === "import"
-      ? { label: "导入 YAML", summary: "从已有配置文件开始，保留 YAML 原文。", note: null }
-      : taskCapability(taskTypeOf(taskChoice))
-    : null
+      : !validation.valid
+        ? "配置未通过校验"
+        : undefined
+  const submitBlocked = !name.trim()
+    ? "请填写实验名称"
+    : !validation
+      ? validationSeen
+        ? "配置已变更，请重新校验"
+        : "请先校验配置"
+      : !validation.valid
+        ? "配置未通过校验"
+        : !validation.execution_supported
+          ? "当前任务暂不可提交，可保存草稿"
+          : undefined
+  const busy = validate.isPending || save.isPending || saveAndSubmit.isPending
 
   return (
     <div className="ui-root">
       <PageHeader
         title={editId ? "编辑实验配置" : "新建实验"}
-        description={
-          editId
-            ? "修改配置并重新校验后保存。"
-            : taskChoice
-              ? "配置经 DeepPlatform 校验后保存为草稿。"
-              : "先选择任务类型，再填写数据集与组件。"
-        }
+        description={editId ? "修改后重新校验，再保存或提交。" : "名称、任务类型与数据集在同一页完成。"}
         actions={
           <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft aria-hidden="true" />
@@ -331,28 +443,12 @@ export default function ExperimentEditorPage() {
       <ErrorNotice error={existingQuery.error} />
       {editId && existingQuery.isPending ? (
         <Loading />
-      ) : !editId && !taskChoice ? (
-        <TaskChooser
-          components={choices}
-          loading={componentsQuery.isPending}
-          error={componentsQuery.error}
-          onRetry={() => componentsQuery.refetch()}
-          onChoose={chooseTask}
-        />
-      ) : (
+      ) : editId && existingQuery.isError ? null : (
         <div className="flex flex-col gap-6">
-          {!editId && taskChoice && choiceCapability && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-              <Badge variant="outline">{choiceCapability.label}</Badge>
-              <span className="text-sm text-muted-foreground">{choiceCapability.summary}</span>
-              {choiceCapability.note && <span className="text-xs text-warning">{choiceCapability.note}</span>}
-              <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setChangeTaskOpen(true)}>
-                更换任务
-              </Button>
-            </div>
-          )}
-
-          <section className="grid gap-4 rounded-lg border border-border p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+          <section
+            aria-label="实验基本信息"
+            className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-2 xl:grid-cols-3"
+          >
             <Field>
               <FieldLabel htmlFor="experiment-name">实验名称</FieldLabel>
               <Input
@@ -366,11 +462,28 @@ export default function ExperimentEditorPage() {
               />
             </Field>
             <Field>
+              <FieldLabel htmlFor="experiment-task">任务类型</FieldLabel>
+              <NativeSelect
+                id="experiment-task"
+                aria-label="任务类型"
+                className="w-full"
+                value={selectedTaskToken}
+                onChange={(event) => requestTaskType(event.target.value)}
+              >
+                {options.map((option) => (
+                  <NativeSelectOption key={option.token} value={option.token}>
+                    {option.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field className="sm:col-span-2 xl:col-span-1">
               <FieldLabel htmlFor="experiment-split">数据集</FieldLabel>
               <NativeSelect
                 id="experiment-split"
                 aria-label="数据集"
                 aria-required="true"
+                className="w-full"
                 disabled={splitsQuery.isPending}
                 value={splitId}
                 onChange={(event) => changeSplit(event.target.value)}
@@ -396,7 +509,7 @@ export default function ExperimentEditorPage() {
               </FieldDescription>
             </Field>
             {splitsQuery.error && (
-              <Alert variant="destructive" className="md:col-span-2">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>数据集列表加载失败。</span>
@@ -407,7 +520,7 @@ export default function ExperimentEditorPage() {
               </Alert>
             )}
             {splitFallback.error && (
-              <Alert variant="destructive" className="md:col-span-2">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>当前数据集读取失败。</span>
@@ -418,13 +531,13 @@ export default function ExperimentEditorPage() {
               </Alert>
             )}
             {selectedSplit && selectedSplit.execution_ready === false && (
-              <Alert variant="destructive" className="md:col-span-2">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription>该数据集尚未就绪，不能用于新实验。请先修正数据集划分。</AlertDescription>
               </Alert>
             )}
             {!runnableSplits.length && splitsQuery.isSuccess && (
-              <Alert className="md:col-span-2">
+              <Alert className="sm:col-span-2 xl:col-span-3">
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>需要先保存一个可运行的数据集。</span>
                   <Button asChild variant="outline" size="sm">
@@ -435,14 +548,16 @@ export default function ExperimentEditorPage() {
             )}
           </section>
 
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold">任务配置</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                配置按当前 YAML 结构展示；未展示字段会原样保留。
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 className="text-base font-semibold">任务配置</h2>
+            <Badge variant="outline" className={capabilityClass}>
+              {capability.badge}
+            </Badge>
+            <p className="min-w-0 text-xs text-muted-foreground">
+              {capability.summary}
+              {capability.note && ` · ${capability.note}`}
+            </p>
+            <div className="ml-auto flex flex-wrap gap-2">
               <input
                 ref={fileRef}
                 className="sr-only"
@@ -489,7 +604,8 @@ export default function ExperimentEditorPage() {
           {importPreview && (
             <Alert>
               <AlertDescription>
-                导入 {importPreview.name}？将保留 YAML 原文。
+                导入 {importPreview.name}？将替换当前配置并保留 YAML 原文。
+                {importPreview.taskType && `任务类型设为 ${importPreview.taskType}。`}
                 <span className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" onClick={applyImport}>
                     应用
@@ -525,11 +641,7 @@ export default function ExperimentEditorPage() {
           ) : (
             <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-12 text-center">
               <FileCode2 className="size-6 text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm text-muted-foreground">
-                {taskChoice?.kind === "import"
-                  ? "导入 YAML 文件后开始配置。"
-                  : "选择数据集后生成配置；也可以导入 YAML。"}
-              </p>
+              <p className="text-sm text-muted-foreground">选择数据集后生成配置；也可以导入 YAML。</p>
               <Button variant="outline" onClick={() => fileRef.current?.click()}>
                 <Upload aria-hidden="true" />
                 选择 YAML 文件
@@ -537,47 +649,29 @@ export default function ExperimentEditorPage() {
             </div>
           )}
           {yamlError && <ErrorNotice error={yamlError} />}
-          {validation && (
+
+          <footer className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div
               className={cn(
-                "rounded-lg border p-4",
-                validationLimited ? "border-warning/30 bg-warning/10" : "border-success/30 bg-success/10",
+                "flex min-w-0 flex-wrap items-center gap-2 text-sm",
+                validationLimited ? "text-warning" : validation ? "text-success" : "text-muted-foreground",
               )}
+              role="status"
+              aria-live="polite"
             >
-              <div
-                className={cn(
-                  "flex items-center gap-2 text-sm font-semibold",
-                  validationLimited ? "text-warning" : "text-success",
-                )}
-              >
-                {validationLimited ? (
-                  <TriangleAlert className="size-4" aria-hidden="true" />
+              {validation &&
+                (validationLimited ? (
+                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <CheckCircle2 className="size-4" aria-hidden="true" />
-                )}
-                <strong>{validationTitle}</strong>
-              </div>
-              {validation.limitations.length > 0 ? (
-                <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-xs text-muted-foreground">
-                  {validation.limitations.map((item) => (
-                    <li key={item}>{limitationLabels[item] ?? item.replaceAll("_", " ")}</li>
-                  ))}
-                </ul>
-              ) : (
-                validationLimited && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    当前任务或数据集尚不可运行，可保存为草稿。
-                  </p>
-                )
-              )}
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                ))}
+              <span className={cn(validation && "font-medium")}>{validationTitle ?? validationDetail}</span>
+              {validationTitle && <span className="text-xs text-muted-foreground">{validationDetail}</span>}
             </div>
-          )}
-          <footer className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-muted-foreground">{validationHint}</span>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                disabled={Boolean(validateBlocked) || validate.isPending || save.isPending}
+                disabled={Boolean(validateBlocked) || busy}
                 title={validateBlocked}
                 onClick={() =>
                   validate.mutate({
@@ -592,173 +686,45 @@ export default function ExperimentEditorPage() {
                 校验配置
               </Button>
               <Button
-                disabled={Boolean(saveBlocked) || save.isPending}
+                variant="outline"
+                disabled={Boolean(saveBlocked) || busy}
                 title={saveBlocked}
                 onClick={() => save.mutate()}
               >
                 {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {editId ? "保存修改" : "保存实验"}
+                保存草稿
+              </Button>
+              <Button
+                disabled={Boolean(submitBlocked) || busy}
+                title={submitBlocked}
+                onClick={() => saveAndSubmit.mutate()}
+              >
+                {saveAndSubmit.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                保存并提交
               </Button>
             </div>
           </footer>
-          <ErrorNotice error={validate.error ?? save.error} />
+          <ErrorNotice error={validate.error ?? save.error ?? saveAndSubmit.error} />
         </div>
       )}
-      {changeTaskOpen && (
+      {pendingTask && (
         <Modal
-          title="更换任务"
-          onClose={() => setChangeTaskOpen(false)}
+          title="切换任务类型"
+          onClose={() => setPendingTask(null)}
           footer={
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={() => setChangeTaskOpen(false)}>
+              <Button variant="outline" onClick={() => setPendingTask(null)}>
                 取消
               </Button>
-              <Button variant="destructive" onClick={confirmChangeTask}>
-                更换任务
+              <Button variant="destructive" onClick={() => applyTaskType(pendingTask)}>
+                切换为{pendingTask.label}
               </Button>
             </div>
           }
         >
-          <p>更换任务会清空当前配置；已保存的草稿不受影响。</p>
+          <p>当前配置有尚未保存的修改。{switchDescription(pendingTask.type)}</p>
         </Modal>
       )}
-    </div>
-  )
-}
-
-function taskTypeOf(choice: TaskChoice): string {
-  if (choice.kind === "finetune") return "batterylifefinetune"
-  if (choice.kind === "evaluate") return "batterylifeevaluate"
-  if (choice.kind === "custom") return choice.taskType
-  if (choice.kind === "import") return ""
-  return "batteryliferun"
-}
-
-const taskCards = [
-  {
-    kind: "train" as const,
-    title: "训练",
-    description: "从零训练 BatteryLife 模型，包含优化器、调度与早停。",
-    icon: BrainCircuit,
-    badge: null,
-  },
-  {
-    kind: "finetune" as const,
-    title: "微调",
-    description: "在已有权重上继续训练；权重路径稍后在 YAML 中补充。",
-    icon: SlidersHorizontal,
-    badge: "可存草稿",
-  },
-  {
-    kind: "evaluate" as const,
-    title: "评估",
-    description: "加载已有权重，在测试集上评估指标。",
-    icon: Gauge,
-    badge: "可存草稿",
-  },
-  {
-    kind: "import" as const,
-    title: "导入 YAML",
-    description: "从已有配置文件开始，保留 YAML 原文。",
-    icon: FileUp,
-    badge: null,
-  },
-]
-
-function TaskChooser({
-  components,
-  loading,
-  error,
-  onRetry,
-  onChoose,
-}: {
-  components: { id: string; type: string }[]
-  loading: boolean
-  error: unknown
-  onRetry: () => void
-  onChoose: (choice: TaskChoice) => void
-}) {
-  const [customType, setCustomType] = useState("")
-  const selectedType =
-    customType && components.some((item) => item.type === customType)
-      ? customType
-      : (components[0]?.type ?? "")
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="grid gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-        {taskCards.map((card) => {
-          const Icon = card.icon
-          return (
-            <button
-              key={card.kind}
-              type="button"
-              onClick={() => onChoose({ kind: card.kind })}
-              className="group flex flex-col gap-2 rounded-lg border border-border p-4 text-left transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              <span className="flex items-center gap-2">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground group-hover:text-primary">
-                  <Icon className="size-4" aria-hidden="true" />
-                </span>
-                <span className="text-base font-semibold">{card.title}</span>
-                {card.badge && (
-                  <Badge variant="outline" className="ml-auto text-[10px]">
-                    {card.badge}
-                  </Badge>
-                )}
-              </span>
-              <span className="text-sm text-muted-foreground">{card.description}</span>
-            </button>
-          )
-        })}
-      </div>
-      <details className="rounded-lg border border-border">
-        <summary className="cursor-pointer px-4 py-3 text-base font-semibold">
-          其他任务
-          <span className="ml-2 text-xs font-normal text-muted-foreground">组件库中注册的任务类型</span>
-        </summary>
-        <div className="border-t border-border px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            微调与评估可保存草稿，提交运行需等待后端接入权重绑定。
-          </p>
-          {loading ? (
-            <p className="mt-3 text-sm text-muted-foreground">正在读取任务类型…</p>
-          ) : error ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              组件目录暂不可用。
-              <Button variant="outline" size="sm" onClick={onRetry}>
-                重试
-              </Button>
-            </div>
-          ) : components.length ? (
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <Field className="min-w-52 max-w-md flex-1">
-                <FieldLabel htmlFor="custom-task-type">任务类型</FieldLabel>
-                <NativeSelect
-                  id="custom-task-type"
-                  aria-label="其他任务类型"
-                  value={selectedType}
-                  onChange={(event) => setCustomType(event.target.value)}
-                >
-                  {components.map((item) => (
-                    <NativeSelectOption key={item.id} value={item.type}>
-                      {taskCapability(item.type).label} · {item.type}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Button
-                variant="outline"
-                disabled={!selectedType}
-                onClick={() => onChoose({ kind: "custom", taskType: selectedType })}
-              >
-                继续
-              </Button>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-muted-foreground">组件库中没有其他任务类型。</p>
-          )}
-        </div>
-      </details>
     </div>
   )
 }

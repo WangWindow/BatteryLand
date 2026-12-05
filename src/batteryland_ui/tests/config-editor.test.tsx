@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { parse } from "yaml"
@@ -95,6 +95,16 @@ const components: Component[] = [
     resource_ref: null,
     schema: { params: [] },
   },
+  {
+    id: "earlystop",
+    provider_commit: "pinned",
+    scope: "others",
+    type: "earlystop",
+    source_hash: "g",
+    origin: "builtin",
+    resource_ref: null,
+    schema: { params: [] },
+  },
 ]
 
 function EditorHarness({ initialText = "mate:\n  device: auto\nmetric:\n  - type: mape\n" }) {
@@ -161,39 +171,41 @@ describe("visual training config editor", () => {
     expect(screen.queryByRole("textbox", { name: "split_file" })).not.toBeInTheDocument()
   })
 
-  it("marks fine-tune as editable but not runnable", () => {
-    render(<EditorHarness initialText={"mate:\n  device: auto\ntask:\n  type: batterylifefinetune\n"} />)
-    fireEvent.click(screen.getByRole("button", { name: /任务/ }))
+  it("returns from a child entry to its parent section", async () => {
+    render(<EditorHarness />)
+    fireEvent.click(screen.getByRole("button", { name: /评估指标/ }))
+    fireEvent.click(screen.getByRole("button", { name: "添加条目" }))
 
-    expect(screen.getByText("需权重")).toBeInTheDocument()
-    expect(screen.getByText(/保存草稿不受影响/)).toBeInTheDocument()
+    const location = screen.getByRole("navigation", { name: "配置位置" })
+    expect(within(location).getByRole("button", { name: "任务配置" })).toBeInTheDocument()
+    expect(within(location).getByRole("button", { name: "评估指标" })).toBeInTheDocument()
+    expect(within(location).getByText("第 2 项")).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("heading", { name: "评估指标 2" })).toBeInTheDocument()
+
+    fireEvent.click(within(location).getByRole("button", { name: "返回评估指标" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("navigation", { name: "配置位置" })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole("button", { name: /评估指标/ })).toHaveFocus()
   })
 
-  it("does not mark a registered MyTask as unavailable before validation", () => {
-    render(<EditorHarness initialText={"mate:\n  device: auto\ntask:\n  type: mytask\n"} />)
-    fireEvent.click(screen.getByRole("button", { name: /任务/ }))
-
-    expect(screen.getByText("已注册")).toBeInTheDocument()
-    expect(screen.queryByText(/未声明该任务能力/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/保存草稿不受影响/)).not.toBeInTheDocument()
-  })
-
-  it("preserves task params when the task type changes", () => {
+  it("returns from a promoted second item in any repeated scope", async () => {
     render(
       <EditorHarness
-        initialText={"mate:\n  device: auto\ntask:\n  type: batterylifefinetune\n  params:\n    seed: 7\n"}
+        initialText={"mate:\n  device: auto\nothers:\n  type: earlystop\n  name: early_stop\n  params: {}\n"}
       />,
     )
-    fireEvent.click(screen.getByRole("button", { name: /任务/ }))
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "batteryliferun" },
-    })
+    fireEvent.click(screen.getByRole("button", { name: "扩展组件" }))
+    fireEvent.click(screen.getByRole("button", { name: "添加另一项" }))
 
-    const config = parse(screen.getByTestId("serialized-config").textContent ?? "") as {
-      task: { type: string; params?: { seed?: number } }
-    }
-    expect(config.task.type).toBe("batteryliferun")
-    expect(config.task.params?.seed).toBe(7)
+    const location = screen.getByRole("navigation", { name: "配置位置" })
+    expect(within(location).getByRole("button", { name: "扩展组件" })).toBeInTheDocument()
+    expect(within(location).getByText("第 2 项")).toHaveAttribute("aria-current", "page")
+    fireEvent.click(within(location).getByRole("button", { name: "返回扩展组件" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("navigation", { name: "配置位置" })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole("button", { name: /扩展组件/ })).toHaveFocus()
   })
 
   it("keeps unknown components visible when the catalog and schema are offline", async () => {

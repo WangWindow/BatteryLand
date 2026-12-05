@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircle, ChevronRight, Copy, Plus, Trash2 } from "lucide-react"
-import { useEffect, useId, useMemo, useState } from "react"
+import { AlertCircle, ArrowLeft, ChevronRight, Copy, Plus, Trash2 } from "lucide-react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { api } from "../api/client"
 import type { Component } from "../api/types"
 import {
@@ -28,9 +28,8 @@ import {
   unresolvedReferences,
 } from "../lib/config-document"
 import { configTitles as titles } from "../lib/config-metadata"
-import { taskCapability } from "../lib/task-support"
 import { cn } from "../lib/utils"
-import { FieldEditor, MatePanel, NameInput, TaskPanel } from "./config-sections"
+import { FieldEditor, MatePanel, NameInput } from "./config-sections"
 import { Alert, AlertDescription } from "./ui/alert"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
@@ -38,7 +37,6 @@ import { Field, FieldLabel } from "./ui/field"
 import { NativeSelect, NativeSelectOption } from "./ui/native-select"
 
 const scopeOrder = [
-  "task",
   "model",
   "datafactory",
   "optimizers",
@@ -53,6 +51,9 @@ const scopeOrder = [
 
 const outlineItem =
   "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=true]:bg-accent aria-[current=true]:font-medium aria-[current=true]:text-accent-foreground"
+
+const breadcrumbButton =
+  "rounded-sm px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
 
 type ParameterSchema = {
   name?: unknown
@@ -90,6 +91,8 @@ export function ConfigEditor({
   const [expanded, setExpanded] = useState<string | null>(null)
   const [newTypes, setNewTypes] = useState<Record<string, string>>({})
   const [newScope, setNewScope] = useState("")
+  const [focusRequest, setFocusRequest] = useState<string | null>(null)
+  const outlineRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
   const allNames = useMemo(() => collectComponentNames(config), [config])
   const duplicateNames = useMemo(() => duplicateComponentNames(config), [config])
@@ -107,8 +110,14 @@ export function ConfigEditor({
   const scopeToAdd = newScope && availableScopes.includes(newScope) ? newScope : (availableScopes[0] ?? "")
 
   useEffect(() => {
-    if (focus !== "mate" && focus !== "task" && !componentScopes.includes(focus)) setFocus("mate")
+    if (focus !== "mate" && !componentScopes.includes(focus)) setFocus("mate")
   }, [componentScopes, focus])
+
+  useEffect(() => {
+    if (!focusRequest) return
+    outlineRefs.current[focusRequest]?.focus()
+    setFocusRequest(null)
+  }, [focusRequest])
 
   if (parsed.error) {
     return <p className="text-sm text-destructive">{parsed.error.message}</p>
@@ -127,6 +136,12 @@ export function ConfigEditor({
     setExpanded(null)
   }
 
+  function returnToScope(scope: string) {
+    setFocus(scope)
+    setExpanded(null)
+    setFocusRequest(scope)
+  }
+
   function updateMate(key: string, value: unknown) {
     apply((document) => {
       if (value === undefined) document.deleteIn(["mate", key])
@@ -138,13 +153,6 @@ export function ConfigEditor({
     apply((document) => {
       const mate = isRecord(config.mate) ? config.mate : {}
       document.setIn(["mate"], { ...mate, ...extra })
-    })
-  }
-
-  function updateTaskType(type: string) {
-    apply((document) => {
-      if (!isRecord(config.task)) document.setIn(["task"], { type })
-      else document.setIn(["task", "type"], type)
     })
   }
 
@@ -226,21 +234,13 @@ export function ConfigEditor({
         <button
           type="button"
           aria-current={focus === "mate" ? true : undefined}
+          ref={(node) => {
+            outlineRefs.current.mate = node
+          }}
           onClick={() => selectScope("mate")}
           className={outlineItem}
         >
           {titles.mate}
-        </button>
-        <button
-          type="button"
-          aria-current={focus === "task" ? true : undefined}
-          onClick={() => selectScope("task")}
-          className={outlineItem}
-        >
-          <span>{titles.task}</span>
-          <span className="shrink-0 text-[11px] text-muted-foreground">
-            {taskCapability(taskType(config)).label}
-          </span>
         </button>
         {componentScopes.map((scope) => {
           const entries = listComponentEntries(config, scope)
@@ -250,6 +250,9 @@ export function ConfigEditor({
               key={scope}
               type="button"
               aria-current={focus === scope ? true : undefined}
+              ref={(node) => {
+                outlineRefs.current[scope] = node
+              }}
               onClick={() => selectScope(scope)}
               className={outlineItem}
             >
@@ -303,12 +306,6 @@ export function ConfigEditor({
             onChange={updateMate}
             onExtrasChange={updateMateExtras}
           />
-        ) : focusScope === "task" ? (
-          <TaskPanel
-            value={isRecord(config.task) ? config.task : {}}
-            components={components}
-            onChange={updateTaskType}
-          />
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -355,25 +352,53 @@ export function ConfigEditor({
               </div>
             ) : focusIndex !== null ? (
               focusEntry ? (
-                <ComponentEditor
-                  key={`${focusScope}:${focusEntry.index}`}
-                  scope={focusScope}
-                  title={titles[focusScope] ?? focusScope}
-                  index={focusEntry.index}
-                  component={focusEntry.component}
-                  components={components}
-                  names={allNames}
-                  duplicates={duplicateNames}
-                  references={references}
-                  onParam={(name, value) =>
-                    apply((document) =>
-                      setComponentParam(document, focusScope, focusEntry.index, name, value),
-                    )
-                  }
-                  onName={(next) => rename(focusScope, focusEntry.index, focusEntry.name, next)}
-                  onType={(next) => changeType(focusScope, focusEntry.index, next, focusEntry.name)}
-                  onRemove={() => removeEntry(focusScope, focusEntry.index)}
-                />
+                <>
+                  <nav aria-label="配置位置" className="mb-3 flex flex-wrap items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`返回${titles[focusScope] ?? focusScope}`}
+                      onClick={() => returnToScope(focusScope)}
+                    >
+                      <ArrowLeft aria-hidden="true" />
+                    </Button>
+                    <button type="button" className={breadcrumbButton} onClick={() => returnToScope("mate")}>
+                      任务配置
+                    </button>
+                    <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className={breadcrumbButton}
+                      onClick={() => returnToScope(focusScope)}
+                    >
+                      {titles[focusScope] ?? focusScope}
+                    </button>
+                    <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+                    <span aria-current="page" className="px-1 text-xs font-medium text-foreground">
+                      第 {focusIndex + 1} 项
+                    </span>
+                  </nav>
+                  <ComponentEditor
+                    key={`${focusScope}:${focusEntry.index}`}
+                    scope={focusScope}
+                    title={titles[focusScope] ?? focusScope}
+                    index={focusEntry.index}
+                    component={focusEntry.component}
+                    components={components}
+                    names={allNames}
+                    duplicates={duplicateNames}
+                    references={references}
+                    onParam={(name, value) =>
+                      apply((document) =>
+                        setComponentParam(document, focusScope, focusEntry.index, name, value),
+                      )
+                    }
+                    onName={(next) => rename(focusScope, focusEntry.index, focusEntry.name, next)}
+                    onType={(next) => changeType(focusScope, focusEntry.index, next, focusEntry.name)}
+                    onRemove={() => removeEntry(focusScope, focusEntry.index)}
+                  />
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground">该条目已不存在，请重新选择。</p>
               )
@@ -721,10 +746,6 @@ function orderScopes(scopes: string[]): string[] {
     const rightIndex = scopeOrder.indexOf(right)
     return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex) || left.localeCompare(right)
   })
-}
-
-function taskType(config: Data): string {
-  return isRecord(config.task) && typeof config.task.type === "string" ? config.task.type : ""
 }
 
 function defaultHint(parameter: ParameterSchema): string | undefined {

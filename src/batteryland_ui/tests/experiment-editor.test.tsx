@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { Validation } from "../src/api/types"
@@ -16,6 +16,7 @@ vi.mock("../src/api/client", () => ({
     validate: vi.fn(),
     saveExperiment: vi.fn(),
     updateExperiment: vi.fn(),
+    submit: vi.fn(),
   },
 }))
 
@@ -27,12 +28,29 @@ const split = {
   execution_ready: true,
 }
 
+function validation(executionSupported = true): Validation {
+  return {
+    valid: true,
+    config: {},
+    split: {},
+    split_text: "{}",
+    split_id: "split-a",
+    split_version: 3,
+    receipt: {},
+    execution_supported: executionSupported,
+    limitations: executionSupported ? [] : ["checkpoint_task_not_supported"],
+  }
+}
+
 function renderPage(entry = "/experiments/new?split=split-a") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <QueryClientProvider client={client}>
-        <ExperimentEditorPage />
+        <Routes>
+          <Route path="/experiments/new" element={<ExperimentEditorPage />} />
+          <Route path="/experiments/:id" element={<p>实验详情页</p>} />
+        </Routes>
       </QueryClientProvider>
     </MemoryRouter>,
   )
@@ -48,64 +66,143 @@ describe("experiment editor", () => {
       page_size: 100,
     } as never)
     vi.mocked(api.resources).mockResolvedValue([])
+    vi.mocked(api.validate).mockResolvedValue(validation())
+    vi.mocked(api.saveExperiment).mockResolvedValue({
+      id: "exp-new",
+      name: "Three batteries 实验",
+      state: "draft",
+      revision: 1,
+    } as never)
+    vi.mocked(api.submit).mockResolvedValue({
+      id: "exp-new",
+      name: "Three batteries 实验",
+      state: "queued",
+      revision: 2,
+    } as never)
   })
 
-  it("starts with the task chooser and drafts the train task after choosing it", async () => {
+  it("opens on one screen and drafts the train task", async () => {
     renderPage()
 
-    expect(await screen.findByRole("button", { name: /^训练/ })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^微调/ })).toBeInTheDocument()
-    expect(screen.queryByRole("combobox", { name: "数据集" })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: /^训练/ }))
-
+    expect(await screen.findByRole("heading", { name: "新建实验" })).toBeInTheDocument()
     expect(await screen.findByDisplayValue("Three batteries 实验")).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
     expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
-    expect(screen.getByRole("button", { name: "保存实验" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "校验配置" })).toBeInTheDocument()
-    expect(screen.getByText(/组件目录暂不可用/)).toBeInTheDocument()
+    expect(screen.getByText("校验通过后可保存并提交运行。")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "运行设置" })).toBeInTheDocument()
+    expect(screen.getByText(/组件目录暂不可用/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^训练/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "校验配置" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
 
-  it("generates a fine-tune draft with training components and no checkpoint path", async () => {
+  it("lists every registered task type and treats a custom task as runnable", async () => {
+    vi.mocked(api.components).mockResolvedValue([
+      { id: "task-run", scope: "task", type: "BatteryLifeRun" },
+      { id: "task-custom", scope: "task", type: "MyTask" },
+    ] as never)
     renderPage()
-    fireEvent.click(await screen.findByRole("button", { name: /^微调/ }))
-
     await screen.findByDisplayValue("Three batteries 实验")
-    fireEvent.click(screen.getByRole("button", { name: /^任务/ }))
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("BatteryLifeFinetune")
-    expect(screen.getByText("需权重")).toBeInTheDocument()
-    expect(screen.getAllByText(/保存草稿不受影响/).length).toBeGreaterThan(0)
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "task:MyTask" },
+    })
+
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("task:MyTask")
+    expect(screen.getByText("已注册")).toBeInTheDocument()
+    expect(screen.getByText("已注册任务；校验通过后可提交运行。")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "学习率调度" })).toBeInTheDocument()
   })
 
-  it("generates an evaluate draft without optimizer, scheduler or loss", async () => {
+  it("switches task type without asking when the draft is untouched", async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole("button", { name: /^评估/ }))
-
     await screen.findByDisplayValue("Three batteries 实验")
-    fireEvent.click(screen.getByRole("button", { name: /^任务/ }))
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("BatteryLifeEvaluate")
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "finetune" },
+    })
+
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("finetune")
+    expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
+    expect(screen.getByText("仅草稿")).toBeInTheDocument()
+    expect(screen.getByText(/当前只能保存草稿/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  })
+
+  it("asks before replacing an edited config and keeps shared values", async () => {
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    fireEvent.change(screen.getByRole("spinbutton", { name: "随机种子" }), { target: { value: "43" } })
+    expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "evaluate" },
+    })
+
+    expect(screen.getByRole("heading", { name: "切换任务类型" })).toBeInTheDocument()
+    expect(screen.getByText(/会保留名称、数据集、种子、设备、模型与数据工厂参数/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "取消" }))
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
+    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(43)
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "evaluate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "切换为评估" }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("evaluate")
+    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(43)
     expect(screen.queryByRole("button", { name: "优化器" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "学习率调度" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "损失函数" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: /评估指标/ })).toBeInTheDocument()
   })
 
-  it("loads an existing config directly without the task chooser", async () => {
+  it("imports YAML and takes its task type", async () => {
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    const text = [
+      "mate:",
+      "  seed: 9",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeEvaluate",
+      "datafactory:",
+      "  type: BatteryLandBatteryLifeDatasetFactory",
+      "  params:",
+      "    dataset: Three batteries",
+      "",
+    ].join("\n")
+
+    fireEvent.change(screen.getByLabelText("导入 YAML 配置"), {
+      target: { files: [new File([text], "evaluate.yaml", { type: "application/yaml" })] },
+    })
+
+    expect(await screen.findByText(/导入 evaluate.yaml/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "应用" }))
+
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("evaluate")
+    expect(screen.getByText("仅草稿")).toBeInTheDocument()
+    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(9)
+  })
+
+  it("loads an existing config directly in the same screen", async () => {
     vi.mocked(api.experiment).mockResolvedValue({
       id: "exp-existing",
       name: "已有实验",
       state: "draft",
       revision: 1,
-      config_text: "mate:\n  seed: 7\n",
+      config_text: "mate:\n  seed: 7\n  device: auto\n",
       split_id: "split-a",
     } as never)
     renderPage("/experiments/new?edit=exp-existing")
 
     expect(await screen.findByRole("heading", { name: "编辑实验配置" })).toBeInTheDocument()
     expect(await screen.findByDisplayValue("已有实验")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^训练/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
+    expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
     expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(7)
   })
 
@@ -117,26 +214,66 @@ describe("experiment editor", () => {
       }),
     )
     renderPage()
-    fireEvent.click(await screen.findByRole("button", { name: /^训练/ }))
     await screen.findByDisplayValue("Three batteries 实验")
 
     fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
     await waitFor(() => expect(api.validate).toHaveBeenCalled())
     fireEvent.change(screen.getByRole("spinbutton", { name: "随机种子" }), { target: { value: "43" } })
-    resolveValidation({
-      valid: true,
-      config: {},
-      split: {},
-      split_text: "{}",
-      split_id: "split-a",
-      split_version: 3,
-      receipt: {},
-      execution_supported: true,
-      limitations: [],
-    })
+    resolveValidation(validation())
     await waitFor(() => {
       expect(screen.queryByText("配置已通过校验")).not.toBeInTheDocument()
     })
-    expect(screen.getByRole("button", { name: "保存实验" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(await screen.findByText("配置已变更，请重新校验。")).toBeInTheDocument()
+  })
+
+  it("enables save and submit only after a runnable validation and submits the saved draft", async () => {
+    const order: string[] = []
+    vi.mocked(api.saveExperiment).mockImplementation(async (body) => {
+      order.push("save")
+      return {
+        id: "exp-new",
+        name: body.name,
+        state: "draft",
+        revision: 1,
+      } as never
+    })
+    vi.mocked(api.submit).mockImplementation(async (id) => {
+      order.push("submit")
+      return { id, name: "Three batteries 实验", state: "queued", revision: 2 } as never
+    })
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
+    const submit = screen.getByRole("button", { name: "保存并提交" })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+
+    expect(await screen.findByText("实验详情页")).toBeInTheDocument()
+    expect(order).toEqual(["save", "submit"])
+    expect(api.saveExperiment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Three batteries 实验",
+        split_id: "split-a",
+        config_text: expect.stringContaining("BatteryLifeRun"),
+      }),
+    )
+    expect(api.submit).toHaveBeenCalledWith("exp-new")
+  })
+
+  it("keeps save and submit disabled when validation says the config cannot run", async () => {
+    vi.mocked(api.validate).mockResolvedValue(validation(false))
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+
+    expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
 })

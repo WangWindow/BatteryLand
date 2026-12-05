@@ -399,9 +399,7 @@ function SplitDetails({
             <Button
               disabled={!split.data?.execution_ready}
               title={split.data?.execution_ready ? undefined : "数据集未就绪，不能用于训练"}
-              onClick={() =>
-                navigate("/experiments/new", { state: { splitId: id, splitVersion: split.data?.version } })
-              }
+              onClick={() => navigate(`/experiments/new?split=${encodeURIComponent(id)}`)}
             >
               用于新实验
             </Button>

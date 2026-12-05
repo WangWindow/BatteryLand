@@ -2,7 +2,13 @@ export type TaskCapability = {
   label: string
   summary: string
   badge: string
+  tone: "success" | "warning" | "neutral"
   note: string | null
+}
+
+type CapabilityLookup = {
+  /** The component catalog lists this task, but it has no built-in description. */
+  registered?: boolean
 }
 
 // Capability is still decided by the server validation receipt. This metadata
@@ -10,37 +16,51 @@ export type TaskCapability = {
 const knownTasks: Record<string, TaskCapability> = {
   batteryliferun: {
     label: "训练",
-    summary: "使用所选数据集训练 BatteryLife 模型。",
-    badge: "训练",
+    summary: "校验通过后可保存并提交运行。",
+    badge: "可运行",
+    tone: "success",
     note: null,
   },
   batterylifefinetune: {
     label: "微调",
-    summary: "在预训练权重上继续训练。",
-    badge: "需权重",
-    note: "需在 YAML 中补充 mate.pretrain_path；暂不可提交运行，保存草稿不受影响。",
+    summary: "当前只能保存草稿；后端支持权重绑定后才能提交。",
+    badge: "仅草稿",
+    tone: "warning",
+    note: "可在 YAML 中补充 mate.pretrain_path。",
   },
   batterylifeevaluate: {
     label: "评估",
-    summary: "加载已有权重评估。",
-    badge: "需权重",
-    note: "需在 YAML 中补充 mate.pretrain_path；暂不可提交运行，保存草稿不受影响。",
+    summary: "当前只能保存草稿；后端支持权重绑定后才能提交。",
+    badge: "仅草稿",
+    tone: "warning",
+    note: "可在 YAML 中补充 mate.pretrain_path。",
   },
   mytask: {
     label: "示例任务",
-    summary: "注册在 DeepPlatform 中的示例任务。",
+    summary: "已注册任务；校验通过后可提交运行。",
     badge: "已注册",
+    tone: "success",
     note: null,
   },
 }
 
-export function taskCapability(type: unknown): TaskCapability {
+export function taskCapability(type: unknown, options: CapabilityLookup = {}): TaskCapability {
   const key = typeof type === "string" ? type.toLowerCase() : ""
   if (key && knownTasks[key]) return knownTasks[key]
+  if (options.registered) {
+    return {
+      label: typeof type === "string" && type.trim() ? type : "未选择任务",
+      summary: "已注册任务；校验通过后可提交运行。",
+      badge: "已注册",
+      tone: "success",
+      note: null,
+    }
+  }
   return {
     label: typeof type === "string" && type.trim() ? type : "未选择任务",
-    summary: "当前元数据未声明该任务能力。",
+    summary: "校验后由服务端确认是否可运行。",
     badge: "待校验",
-    note: "请先校验，以服务端回执确认是否可运行。",
+    tone: "neutral",
+    note: null,
   }
 }

@@ -404,12 +404,14 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "用于新实验" }).click()
 
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  await page.getByRole("button", { name: /^训练/ }).click()
+  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
+  await expect(page.getByRole("combobox", { name: "数据集" })).toHaveValue(splitId)
+  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect(page.getByText("配置已通过校验")).toBeVisible()
-  await page.getByRole("button", { name: "保存实验" }).click()
+  await expect(page.getByRole("button", { name: "保存并提交" })).toBeEnabled()
+  await page.getByRole("button", { name: "保存并提交" }).click()
   await expect(page.getByRole("heading", { name: "实验数据集 实验" })).toBeVisible()
-  await page.getByRole("button", { name: "提交训练" }).click()
   await expect(page.getByText("排队中")).toBeVisible()
 
   expect(previewRequest.logical_dataset_id).toBeUndefined()
@@ -463,4 +465,105 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("tab", { name: /评估指标/ }).click()
   await expect(page.locator(".component-item")).toHaveCount(2)
   await expect(page.getByRole("tab", { name: /评估指标/ })).toHaveAttribute("aria-selected", "true")
+})
+
+test("switches task types and imports YAML on the single creation screen", async ({ page }) => {
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname.replace("/api/v1", "")
+    const success = (data: unknown, status = 200) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 0, message: "ok", data }),
+      })
+    if (request.method() === "GET" && path === "/components") return success(components)
+    if (request.method() === "GET" && path === "/scheduler/resources") return success([])
+    if (request.method() === "GET" && path === "/splits") {
+      return success({
+        items: [
+          {
+            id: splitId,
+            name: "Three batteries",
+            sources: [{ source_id: sourceId, source_revision: 1, root_alias: "battery_life" }],
+            origin: "created",
+            source_ref: null,
+            read_only: false,
+            execution_ready: true,
+            resolution: { matched: 5, missing: 0, ambiguous: 0, duplicates: 0, issues: [] },
+            revision: 1,
+            head_version: 1,
+            version: 3,
+            counts: { train: 3, val: 1, test: 1 },
+            payload: null,
+            statistics: null,
+            created_at: now,
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      })
+    }
+    return route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: `Unmocked ${request.method()} ${path}` }),
+    })
+  })
+
+  await page.goto(`/experiments/new?split=${splitId}`)
+  await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
+  const taskType = page.getByRole("combobox", { name: "任务类型" })
+  const seed = page.getByRole("spinbutton", { name: "随机种子" })
+  await expect(taskType).toHaveValue("run")
+
+  await taskType.selectOption({ label: "微调" })
+  await expect(taskType).toHaveValue("finetune")
+  await expect(page.getByText("仅草稿")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "切换任务类型" })).toHaveCount(0)
+
+  await taskType.selectOption({ label: "训练" })
+  await expect(taskType).toHaveValue("run")
+  await expect(seed).toHaveValue("42")
+  await seed.fill("43")
+
+  await taskType.selectOption({ label: "评估" })
+  await expect(page.getByRole("heading", { name: "切换任务类型" })).toBeVisible()
+  await expect(page.getByText(/会保留名称、数据集、种子、设备、模型与数据工厂参数/)).toBeVisible()
+  await page.getByRole("button", { name: "取消" }).click()
+  await expect(taskType).toHaveValue("run")
+  await expect(seed).toHaveValue("43")
+
+  await taskType.selectOption({ label: "评估" })
+  await page.getByRole("button", { name: "切换为评估" }).click()
+  await expect(taskType).toHaveValue("evaluate")
+  await expect(seed).toHaveValue("43")
+  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+
+  await page.getByLabel("导入 YAML 配置").setInputFiles({
+    name: "evaluate.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(
+      [
+        "mate:",
+        "  seed: 9",
+        "  device: auto",
+        "task:",
+        "  type: BatteryLifeFinetune",
+        "datafactory:",
+        "  type: BatteryLandBatteryLifeDatasetFactory",
+        "  params:",
+        "    dataset: Three batteries",
+        "",
+      ].join("\n"),
+    ),
+  })
+  await expect(page.getByText(/导入 evaluate.yaml/)).toBeVisible()
+  await page.getByRole("button", { name: "应用" }).click()
+  await expect(taskType).toHaveValue("finetune")
+  await expect(seed).toHaveValue("9")
+  await expect(page.getByText("仅草稿")).toBeVisible()
+  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { parse } from "yaml"
+import { parse, stringify } from "yaml"
 import type { Component } from "../src/api/types"
-import { initialConfig } from "../src/lib/initial-config"
+import { convertConfigShape, initialConfig } from "../src/lib/initial-config"
 
 const types: Array<[string, string]> = [
   ["task", "batteryliferun"],
@@ -164,5 +164,93 @@ describe("new experiment default config", () => {
     > & { task: { type: string } }
 
     expect(config.task.type).toBe("mytask")
+  })
+})
+
+describe("task shape conversion", () => {
+  it("keeps shared values when an edited training draft becomes an evaluation draft", () => {
+    const source = parse(initialConfig(components, "Three batteries")) as DefaultConfig & {
+      mate: Record<string, unknown>
+      task: { type: string }
+      metric: { type: string }[]
+    }
+    source.mate = { ...source.mate, seed: 7, device: "cuda:0", epochs: 33, lr: 0.5 }
+    source.datafactory.params.batch_size = 4
+    source.model.params.d_model = 64
+
+    const config = parse(
+      convertConfigShape(stringify(source), components, "Three batteries", {
+        shape: "evaluate",
+        taskType: "BatteryLifeEvaluate",
+      }),
+    ) as DefaultConfig & {
+      mate: Record<string, unknown>
+      task: { type: string }
+      optimizers?: unknown
+      schedulers?: unknown
+      loss?: unknown
+      others?: unknown
+    }
+
+    expect(config.task.type).toBe("BatteryLifeEvaluate")
+    expect(config.mate).toMatchObject({ seed: 7, device: "cuda:0" })
+    expect(config.mate).not.toHaveProperty("epochs")
+    expect(config.mate).not.toHaveProperty("lr")
+    expect(config.datafactory.params).toMatchObject({ dataset: "Three batteries", batch_size: 4 })
+    expect(config.model.params).toMatchObject({ d_model: 64 })
+    expect(config).not.toHaveProperty("optimizers")
+    expect(config).not.toHaveProperty("schedulers")
+    expect(config).not.toHaveProperty("loss")
+    expect(config).not.toHaveProperty("others")
+  })
+
+  it("adds the training sections back when an evaluation draft becomes fine-tune", () => {
+    const evaluate = initialConfig(components, "Three batteries", { shape: "evaluate" })
+
+    const config = parse(
+      convertConfigShape(evaluate, components, "Three batteries", {
+        shape: "finetune",
+        taskType: "BatteryLifeFinetune",
+      }),
+    ) as DefaultConfig & {
+      mate: Record<string, unknown>
+      task: { type: string }
+      loss: { type: string }
+      others: { type: string }[]
+    }
+
+    expect(config.task.type).toBe("BatteryLifeFinetune")
+    expect(config.mate).toMatchObject({ seed: 42, epochs: 100, lr: 0.0001 })
+    expect(config.optimizers.params).toEqual({ model: "@model", lr: "@lr" })
+    expect(config.schedulers.params).toEqual({ train_epochs: "@epochs", max_lr: "@lr" })
+    expect(config.loss.type).toBe("mse")
+    expect(config.others).toHaveLength(1)
+  })
+
+  it("keeps user optimizer values when switching between training and fine-tune", () => {
+    const source = parse(initialConfig(components, "Three batteries")) as DefaultConfig
+    source.optimizers.params.lr = 0.2
+
+    const config = parse(
+      convertConfigShape(stringify(source), components, "Three batteries", {
+        shape: "finetune",
+        taskType: "BatteryLifeFinetune",
+      }),
+    ) as DefaultConfig & { task: { type: string } }
+
+    expect(config.task.type).toBe("BatteryLifeFinetune")
+    expect(config.optimizers.params).toMatchObject({ model: "@model", lr: 0.2 })
+  })
+
+  it("sets an explicitly registered task type while keeping the training shape", () => {
+    const config = parse(
+      convertConfigShape(initialConfig(components, "Three batteries"), components, "Three batteries", {
+        shape: "train",
+        taskType: "mytask",
+      }),
+    ) as Record<string, unknown> & { task: { type: string }; optimizers?: unknown }
+
+    expect(config.task.type).toBe("mytask")
+    expect(config.optimizers).toBeDefined()
   })
 })
