@@ -50,15 +50,72 @@ UV_PROJECT_ENVIRONMENT=.venv-training uv sync --python 3.14 \
 
 ## 数据准备
 
-数据文件不随仓库克隆。BatteryLife 数据默认从 `/data/BatteryLife_Processed` 读取；若实际目录不同，在启动服务前设置：
+数据文件不随仓库克隆。BatteryLife 数据默认从 `/data/BatteryLife_Processed` 读取；若实际目录不同，在 `.env` 中修改：
 
-```bash
-export BATTERYLAND_SOURCE_ROOTS='{"battery_life":"/绝对路径/数据目录"}'
+```dotenv
+BATTERYLAND_DATASET_ROOTS=/绝对路径/数据目录
+```
+
+多个目录用英文逗号分隔，别名取每个文件夹名。需要显式别名时仍可使用高级形式：
+
+```dotenv
+BATTERYLAND_SOURCE_ROOTS={"battery_life":"/绝对路径/数据目录"}
 ```
 
 电池详情、数据概览和多曲线对比使用平台的分析服务按需读取数据，不再需要 `prepare` 命令。首次打开某块电池时通常几秒内完成；仍未就绪时页面会轮询结果。在“数据概览”点击“建立分析索引”会创建一个持久化的调度任务，由任务调度器在后台批量分析全部电池，并可暂停、继续或取消；服务重启后任务保留为暂停状态，操作员可以继续。分析结果保存在平台 SQLite，内容完全相同的副本只分析一次；原始数据目录只读。
 
+## 部署配置（.env）
+
+所有位置和限制都来自项目根目录的 `.env`。首次运行 `./scripts/run.sh` 时会自动从
+`.env.example` 创建 `.env`；也可以手动执行：
+
+```bash
+cp .env.example .env
+# 编辑 BATTERYLAND_DATASET_ROOTS 指向本机数据目录
+./scripts/run.sh
+```
+
+优先级为：真实环境变量 > `.env` > 内置默认值。`.env` 只支持每行一个 `KEY=VALUE`，
+`#` 开头的行为注释，值可以用单引号或双引号包围；不做变量展开，也不会被当作 shell 代码执行。
+启动脚本每次启动前都会打印实际使用的位置；配置有问题时会停下并指出要修改的行。
+
+使用 `--doctor` 检查机器而不启动服务（每一项同时标出来自环境变量、`.env` 还是默认值）：
+
+```bash
+./scripts/run.sh --doctor
+# 或
+.venv/bin/python -m batteryland.main doctor
+```
+
+| 设置 | 环境变量 | 默认值 |
+| --- | --- | --- |
+| 数据目录 | `BATTERYLAND_DATA_DIR` | `var` |
+| 数据集位置（逗号分隔，别名取文件夹名） | `BATTERYLAND_DATASET_ROOTS` | `/data/BatteryLife_Processed` |
+| 数据集别名映射（高级，JSON） | `BATTERYLAND_SOURCE_ROOTS` | 未设置 |
+| DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
+| 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
+| BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
+| API 监听地址 | `BATTERYLAND_BACKEND_HOST` | `127.0.0.1` |
+| API 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
+| UI 监听地址 | `BATTERYLAND_UI_HOST` | `0.0.0.0` |
+| UI 端口 | `BATTERYLAND_UI_PORT` | `5173` |
+| 分析并发进程数 | `BATTERYLAND_ANALYSIS_WORKERS` | `4`（1–16） |
+| 每块 GPU 并发训练数 | `BATTERYLAND_MAX_JOBS_PER_GPU` | `1` |
+| 训练任务最小空闲显存（字节） | `BATTERYLAND_MIN_FREE_GPU_BYTES` | `2147483648` |
+| 分析等待时间（秒） | `BATTERYLAND_ANALYSIS_WAIT_SECONDS` | `20` |
+| 分析硬超时（秒） | `BATTERYLAND_ANALYSIS_TIMEOUT_SECONDS` | `900` |
+| 单个分析进程内存上限（字节） | `BATTERYLAND_ANALYSIS_MEMORY_LIMIT_BYTES` | `8589934592` |
+| 组件上传上限（字节） | `BATTERYLAND_COMPONENT_LIMIT` | `1048576` |
+| 检查点上限（字节） | `BATTERYLAND_CHECKPOINT_LIMIT` | `1073741824` |
+| 目录扫描间隔（秒） | `BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS` | `120`（≥15） |
+| 启动时自动扫描目录 | `BATTERYLAND_AUTO_INDEX_CATALOG` | `1` |
+| 校验回执签名密钥 | `BATTERYLAND_VALIDATION_SECRET` | 空；启动脚本会在数据目录生成 |
+| 使用其他 `.env` 文件 | `BATTERYLAND_ENV_FILE` | 项目根目录 `.env` |
+
+任何变量的值无效时，启动会失败并指出变量名以及期望的类型或范围，不会再静默回退。
+
 调度器按队列顺序为实验分配 GPU 槽位，默认每块 GPU 同时运行 1 个训练任务，并要求至少 2 GiB 空闲显存；可用 `BATTERYLAND_MAX_JOBS_PER_GPU` 和 `BATTERYLAND_MIN_FREE_GPU_BYTES` 调整。分析索引是独立的 CPU 单槽任务，可与训练任务同时运行。
+
 
 数据质量核验、前 100 条 Cycle 完整性核验和统一数据清单都从同一份分析结果生成。统一清单只有在全部电池分析完成后才能下载。分析并发数默认 4，可用 `BATTERYLAND_ANALYSIS_WORKERS` 调整（1–16）；每个任务独立进程，默认内存上限 8 GiB。计算口径、接口和存储说明见[电池分析服务](docs/integrations/battery-analysis.md)。
 

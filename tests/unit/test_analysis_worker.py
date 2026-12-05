@@ -169,3 +169,20 @@ def test_load_cell_with_digest_hashes_the_same_bytes(tmp_path: Path) -> None:
     compressed_data, compressed_digest = rules.load_cell_with_digest(compressed)
     assert compressed_digest == rules.file_sha256(compressed)
     assert len(compressed_data["cycle_data"]) == 3
+
+
+def test_worker_reports_missing_resource_limits_clearly(tmp_path: Path) -> None:
+    script = (
+        "import batteryland.datasets.analysis.worker as worker\n"
+        "worker.resource = None\n"
+        "try:\n"
+        "    worker._restrict_resources({})\n"
+        "except worker.WorkerError as exc:\n"
+        "    assert 'RLIMIT_AS' in str(exc)\n"
+        "else:\n"
+        "    raise SystemExit('expected WorkerError')\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60
+    )
+    assert completed.returncode == 0, completed.stderr

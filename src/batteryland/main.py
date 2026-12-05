@@ -9,6 +9,7 @@ import typer
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
+from batteryland.db.migrations.integrity import MigrationIntegrityError
 
 app = typer.Typer(
     name="batteryland",
@@ -35,11 +36,13 @@ def _execute(
             return
         container = Container(settings)
         try:
+            for problem in settings.problems():
+                typer.echo(f"warning: {problem}", err=True)
             result = {"initialized": True, "data_dir": str(settings.data_dir)}
             typer.echo(json.dumps(result, ensure_ascii=False))
         finally:
             container.close()
-    except (DomainError, ValueError, OSError) as exc:
+    except (DomainError, MigrationIntegrityError, ValueError, OSError) as exc:
         typer.echo(
             json.dumps(
                 {
@@ -70,6 +73,53 @@ def serve(
 ) -> None:
     """Run the FastAPI backend."""
     _execute("serve", data_dir, host=host, port=port)
+
+
+@app.command()
+def doctor(
+    data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
+) -> None:
+    """Print resolved settings and deployment checks."""
+    from batteryland.doctor import run_doctor
+
+    try:
+        settings = Settings.from_env(data_dir)
+    except (DomainError, ValueError, OSError) as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    raise typer.Exit(code=run_doctor(settings))
+
+
+@app.command(hidden=True)
+def preflight(
+    data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
+) -> None:
+    """Print effective locations and refuse a missing dataset root or data directory."""
+    from batteryland.env_file import env_file_path
+
+    try:
+        settings = Settings.from_env(data_dir)
+    except (DomainError, ValueError, OSError) as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    roots = ", ".join(f"{alias}={path}" for alias, path in sorted(settings.source_roots.items()))
+    typer.echo(f"Data directory: {settings.data_dir}")
+    typer.echo(f"Dataset roots: {roots or '(none)'}")
+    typer.echo(f"Provider checkout: {settings.provider_root}")
+    typer.echo(f"API: http://{settings.backend_host}:{settings.backend_port}")
+    typer.echo(f"UI: http://{settings.ui_host}:{settings.ui_port}")
+    problems = settings.fatal_problems()
+    if not problems:
+        return
+    typer.echo("Cannot start: the deployment configuration needs attention.", err=True)
+    for problem in problems:
+        typer.echo(f"  - {problem}", err=True)
+    typer.echo(
+        f"Edit {env_file_path()} or set the corresponding BATTERYLAND_* variable, "
+        "then start again.",
+        err=True,
+    )
+    raise typer.Exit(code=1)
 
 
 def main() -> None:

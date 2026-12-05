@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,6 +18,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="Enable acceptance tests that launch real CUDA training (also requires --run-training)",
     )
+
+
+@pytest.fixture(autouse=True)
+def isolated_env_file(tmp_path: Path, monkeypatch) -> None:
+    """Keep the developer's real .env and BATTERYLAND_* variables out of every test."""
+    for key in list(os.environ):
+        if key.startswith("BATTERYLAND_"):
+            monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("BATTERYLAND_ENV_FILE", str(tmp_path / "absent.env"))
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

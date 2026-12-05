@@ -8,6 +8,7 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
+from batteryland.common.capabilities import require_process_groups
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
 
@@ -47,9 +48,22 @@ def process_identity(pid: int) -> Record | None:
 
 class ProcessSupervisor:
     def __init__(self) -> None:
-        self.boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        # Reading /proc is deferred until a training process is actually launched so a
+        # data-only deployment can start on a host without Linux process inspection.
+        self.boot_id: str | None = None
         self.processes: dict[int, subprocess.Popen[bytes]] = {}
         self.receipts: dict[str, Record] = {}
+
+    def _ensure_boot_id(self) -> str:
+        if self.boot_id is None:
+            try:
+                self.boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            except OSError as exc:
+                raise DomainError(
+                    "unsupported_capability",
+                    "Training process supervision requires a Linux /proc filesystem",
+                ) from exc
+        return self.boot_id
 
     def start(
         self,
@@ -60,6 +74,8 @@ class ProcessSupervisor:
         cwd: Path | None = None,
         environment: dict[str, str] | None = None,
     ) -> Record:
+        require_process_groups()
+        boot_id = self._ensure_boot_id()
         directory.mkdir(parents=True, exist_ok=True)
         env = os.environ | (environment or {}) | {"BATTERYLAND_EXECUTION_ID": experiment_id}
         with (directory / "console.log").open("ab") as output:
@@ -79,7 +95,7 @@ class ProcessSupervisor:
                 "needs_reconciliation", "Started process identity cannot be confirmed"
             )
         receipt = identity | {
-            "boot_id": self.boot_id,
+            "boot_id": boot_id,
             "experiment_id": experiment_id,
             "directory": str(directory),
             "started_at": datetime.now(UTC).isoformat(),
@@ -153,6 +169,7 @@ class ProcessSupervisor:
         }
 
     def signal(self, receipt: Record, stage: str) -> Record:
+        require_process_groups()
         observed = self.observe(receipt)
         if not observed["identity_matches"]:
             raise DomainError("needs_reconciliation", "Process ownership cannot be verified")

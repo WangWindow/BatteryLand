@@ -50,3 +50,13 @@ def test_source_listing_counts_are_scoped_and_paged(tmp_path: Path) -> None:
     assert len(page["items"]) == 1
     assert page["items"][0]["battery_count"] == 1
     database.engine.dispose()
+
+
+def test_missing_nvml_package_degrades_to_no_gpu(monkeypatch) -> None:
+    from batteryland.experiments.scheduler import resources
+
+    monkeypatch.setattr(resources, "pynvml", None)
+    snapshot = resources.ResourceSampler().sample()
+
+    assert snapshot["gpus"] == []
+    assert snapshot["reason"] == resources.NVML_UNAVAILABLE

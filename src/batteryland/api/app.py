@@ -62,6 +62,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        logger = logging.getLogger(__name__)
+        for problem in configuration.problems():
+            logger.warning("Configuration problem: %s", problem)
         container = Container(configuration)
         app.state.container = container
         app.state.scheduler = None

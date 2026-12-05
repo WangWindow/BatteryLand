@@ -4,13 +4,13 @@ from pathlib import Path
 from typing import Any
 
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import UnitOfWork
+from batteryland.db.migrations.integrity import migration_config, verify_migrations
 from batteryland.db.unit_of_work import SqlUnitOfWork
 
 
@@ -42,11 +42,13 @@ class Database:
         finally:
             dbapi.autocommit = previous
             raw.close()
-        config = Config()
-        config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
+        config = migration_config()
         with self.engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
+            # Alembic compares revision ids only; verify the applied files before
+            # the process is allowed to serve a request.
+            verify_migrations(config, connection)
 
     @contextmanager
     def unit_of_work(self) -> Generator[UnitOfWork]:

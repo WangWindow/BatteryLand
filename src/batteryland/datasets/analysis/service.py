@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO
 from uuid import uuid4
 
+from batteryland.common.capabilities import require_process_groups, require_resource_limits
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
@@ -112,6 +113,8 @@ class WorkerRunner:
         self._stopping = threading.Event()
 
     def run(self, request: Record) -> Record:
+        require_process_groups()
+        require_resource_limits()
         identity = uuid4().hex
         request_path = self.work_dir / f"task-{identity}.json"
         result_path = request_path.with_suffix(".result.json")

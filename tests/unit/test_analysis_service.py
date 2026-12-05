@@ -290,19 +290,26 @@ def test_runner_times_out_a_hung_worker_and_reports_its_last_output(tmp_path: Pa
     assert list(tasks.iterdir()) == []
 
 
-def test_analysis_worker_setting_is_clamped(tmp_path: Path, monkeypatch) -> None:
+def test_analysis_worker_setting_is_validated_instead_of_clamped(
+    tmp_path: Path, monkeypatch
+) -> None:
     assert clamp_analysis_workers(-5) == 1
     assert clamp_analysis_workers(0) == 1
     assert clamp_analysis_workers(4) == 4
     assert clamp_analysis_workers(99) == 16
-    assert Settings(data_dir=tmp_path, analysis_workers=0).analysis_workers == 1
-    assert Settings(data_dir=tmp_path, analysis_workers=99).analysis_workers == 16
+    with pytest.raises(ValueError, match="analysis_workers"):
+        Settings(data_dir=tmp_path, analysis_workers=0)
+    with pytest.raises(ValueError, match="analysis_workers"):
+        Settings(data_dir=tmp_path, analysis_workers=99)
 
-    monkeypatch.setenv("BATTERYLAND_ANALYSIS_WORKERS", "0")
-    assert Settings.from_env(tmp_path).analysis_workers == 1
     monkeypatch.setenv("BATTERYLAND_ANALYSIS_WORKERS", "8")
     assert Settings.from_env(tmp_path).analysis_workers == 8
+    monkeypatch.setenv("BATTERYLAND_ANALYSIS_WORKERS", "0")
+    with pytest.raises(ValueError, match="BATTERYLAND_ANALYSIS_WORKERS"):
+        Settings.from_env(tmp_path)
     monkeypatch.setenv("BATTERYLAND_ANALYSIS_WORKERS", "99")
-    assert Settings.from_env(tmp_path).analysis_workers == 16
+    with pytest.raises(ValueError, match="BATTERYLAND_ANALYSIS_WORKERS"):
+        Settings.from_env(tmp_path)
     monkeypatch.setenv("BATTERYLAND_ANALYSIS_WORKERS", "not-a-number")
-    assert Settings.from_env(tmp_path).analysis_workers == 4
+    with pytest.raises(ValueError, match="BATTERYLAND_ANALYSIS_WORKERS"):
+        Settings.from_env(tmp_path)

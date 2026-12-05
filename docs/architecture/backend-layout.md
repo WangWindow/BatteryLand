@@ -28,6 +28,8 @@ src/batteryland/
   common/           跨功能的错误、序列化和受控文件操作
   container.py      依赖装配
   config.py         部署设置
+  env_file.py       .env 解析、优先级和首次创建
+  doctor.py         部署自检（位置、provider、训练环境、GPU、数据库、端口）
   main.py           CLI 和服务启动入口
 ```
 
@@ -49,6 +51,11 @@ src/batteryland/
 
 FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只定义 ORM 映射，不作为 API DTO。
 调度器属于后端进程，训练在独立解释器执行。前端只调用公开 HTTP API。
+
+数据库启动时由 `db/database.py` 迁移到 Alembic head，然后由 `db/migrations/integrity.py`
+校验迁移文件的 SHA-256。Alembic 只比较 revision id，无法发现已应用迁移文件被改写；
+校验表 `migration_checksums` 由数据库初始化器在 Alembic 链之外创建，首次启动记录基线，
+之后发现差异会在服务接收请求前拒绝启动并同时给出 revision 与两个哈希值。
 
 训练配置与划分只通过 provider 校验后的 `validated-experiments` 流程保存和排队。
 实验详情初次读取完整输入，活跃期间使用 `GET /api/v1/validated-experiments/{id}/status`

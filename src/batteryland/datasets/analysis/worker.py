@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import json
 import os
-import resource
 import sys
 from pathlib import Path
 from typing import Any
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - non-POSIX hosts
+    resource = None
 
 from batteryland.datasets.analysis import audits, rules
 
@@ -41,6 +45,14 @@ def _result_path(request_path: Path, request: dict[str, Any]) -> Path:
 
 
 def _restrict_resources(request: dict[str, Any]) -> None:
+    if resource is None or not hasattr(resource, "RLIMIT_AS"):
+        raise WorkerError(
+            "This host cannot apply the analysis memory limit (RLIMIT_AS is unavailable)"
+        )
+    if not hasattr(os, "nice"):
+        raise WorkerError(
+            "This host cannot lower the analysis worker priority (os.nice is unavailable)"
+        )
     try:
         os.nice(NICE_INCREMENT)
     except OSError:

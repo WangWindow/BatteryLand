@@ -4,7 +4,13 @@ import os
 from typing import Any
 
 import psutil
-import pynvml
+
+try:
+    import pynvml
+except ImportError:  # NVIDIA tools are optional for data-only deployments.
+    pynvml = None
+
+NVML_UNAVAILABLE = "NVIDIA management library (pynvml) is not installed"
 
 
 def choose_device(requested: str, snapshot: dict[str, Any]) -> str | None:
@@ -30,13 +36,17 @@ class ResourceSampler:
             "gpus": [],
             "reason": None,
         }
+        library = pynvml
+        if library is None:
+            snapshot["reason"] = NVML_UNAVAILABLE
+            return snapshot
         try:
-            pynvml.nvmlInit()
-            count = pynvml.nvmlDeviceGetCount()
+            library.nvmlInit()
+            count = library.nvmlDeviceGetCount()
             devices = []
             for physical_index in range(count):
-                handle = pynvml.nvmlDeviceGetHandleByIndex(physical_index)
-                uuid = pynvml.nvmlDeviceGetUUID(handle)
+                handle = library.nvmlDeviceGetHandleByIndex(physical_index)
+                uuid = library.nvmlDeviceGetUUID(handle)
                 uuid = uuid.decode() if isinstance(uuid, bytes) else uuid
                 devices.append((physical_index, uuid, handle))
             visible = os.environ.get("CUDA_VISIBLE_DEVICES")
@@ -56,14 +66,14 @@ class ResourceSampler:
                 if len({item[1] for item in mapped}) != len(mapped):
                     raise ValueError("CUDA_VISIBLE_DEVICES contains duplicate GPUs")
             for logical_index, (_, uuid, handle) in enumerate(mapped):
-                mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                utilization = pynvml.nvmlDeviceGetUtilizationRates(handle)
+                mem = library.nvmlDeviceGetMemoryInfo(handle)
+                utilization = library.nvmlDeviceGetUtilizationRates(handle)
                 try:
                     process_pids = [
                         int(process.pid)
-                        for process in pynvml.nvmlDeviceGetComputeRunningProcesses(handle)
+                        for process in library.nvmlDeviceGetComputeRunningProcesses(handle)
                     ]
-                except pynvml.NVMLError:
+                except library.NVMLError:
                     process_pids = None
                 snapshot["gpus"].append(
                     {
@@ -77,12 +87,12 @@ class ResourceSampler:
                         "reason": None,
                     }
                 )
-        except (pynvml.NVMLError, ValueError) as exc:
+        except (library.NVMLError, ValueError) as exc:
             snapshot["gpus"] = []
             snapshot["reason"] = str(exc)
         finally:
             try:
-                pynvml.nvmlShutdown()
-            except pynvml.NVMLError:
+                library.nvmlShutdown()
+            except library.NVMLError:
                 pass
         return snapshot

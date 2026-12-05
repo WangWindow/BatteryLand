@@ -1,0 +1,242 @@
+"""Human-readable deployment checks for the BatteryLand backend."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from batteryland.common.errors import DomainError
+from batteryland.config import Settings
+from batteryland.db.database import Database
+from batteryland.db.migrations.integrity import (
+    MigrationIntegrityError,
+    migration_config,
+    verify_migrations,
+)
+
+OK = "ok"
+WARNING = "warning"
+FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Check:
+    status: str
+    name: str
+    detail: str
+
+
+def _setting_lines(settings: Settings) -> list[str]:
+    origins = settings.origins
+
+    def source(field_name: str) -> str:
+        return f" [{origins.get(field_name, 'default')}]"
+
+    roots = ", ".join(f"{alias}={path}" for alias, path in sorted(settings.source_roots.items()))
+    lines = [
+        "Resolved settings",
+        f"  data directory: {settings.data_dir}{source('data_dir')}",
+        f"  dataset roots: {roots or '(none)'}{source('source_roots')}",
+        f"  provider checkout: {settings.provider_root}{source('provider_root')}",
+        f"  training interpreter: {settings.training_python}{source('training_python')}",
+        f"  BatteryLife root: {settings.batterylife_root or '(not configured)'}"
+        f"{source('batterylife_root')}",
+        f"  analysis workers: {settings.analysis_workers}{source('analysis_workers')}",
+        f"  analysis wait seconds: {settings.analysis_wait_seconds}"
+        f"{source('analysis_wait_seconds')}",
+        f"  analysis timeout seconds: {settings.analysis_timeout_seconds}"
+        f"{source('analysis_timeout_seconds')}",
+        f"  analysis memory limit bytes: {settings.analysis_memory_limit_bytes}"
+        f"{source('analysis_memory_limit_bytes')}",
+        f"  component limit bytes: {settings.component_limit}{source('component_limit')}",
+        f"  checkpoint limit bytes: {settings.checkpoint_limit}{source('checkpoint_limit')}",
+        f"  catalog scan interval seconds: {settings.catalog_scan_interval_seconds}"
+        f"{source('catalog_scan_interval_seconds')}",
+        f"  auto index catalog: {settings.auto_index_catalog}{source('auto_index_catalog')}",
+        f"  max jobs per GPU: {settings.max_jobs_per_gpu}{source('max_jobs_per_gpu')}",
+        f"  min free GPU bytes: {settings.min_free_gpu_bytes}{source('min_free_gpu_bytes')}",
+        f"  API address: {settings.backend_host}:{settings.backend_port}"
+        f" [host {origins.get('backend_host', 'default')};"
+        f" port {origins.get('backend_port', 'default')}]",
+        f"  UI address: {settings.ui_host}:{settings.ui_port}"
+        f" [host {origins.get('ui_host', 'default')};"
+        f" port {origins.get('ui_port', 'default')}]",
+        f"  validation secret: {'set' if settings.validation_secret else '(empty)'}"
+        f"{source('validation_secret')}",
+    ]
+    return lines
+
+
+def _dataset_checks(settings: Settings) -> list[Check]:
+    if not settings.source_roots:
+        return [Check(FAILED, "dataset roots", "no dataset root configured")]
+    checks = []
+    for alias, root in sorted(settings.source_roots.items()):
+        name = f"dataset root {alias!r}"
+        if not root.exists():
+            checks.append(Check(FAILED, name, f"{root} does not exist"))
+        elif not root.is_dir():
+            checks.append(Check(FAILED, name, f"{root} is not a directory"))
+        elif not os.access(root, os.R_OK | os.X_OK):
+            checks.append(Check(FAILED, name, f"{root} is not readable"))
+        else:
+            checks.append(Check(OK, name, str(root)))
+    return checks
+
+
+def _provider_check(settings: Settings) -> Check:
+    root = settings.provider_root
+    if not root.exists():
+        return Check(WARNING, "provider checkout", f"{root} does not exist")
+    if not root.is_dir():
+        return Check(WARNING, "provider checkout", f"{root} is not a directory")
+    from batteryland.experiments.training.gateway import DeeplatformGateway
+
+    try:
+        identity = DeeplatformGateway(settings).identity()
+    except (DomainError, OSError) as exc:
+        message = exc.message if isinstance(exc, DomainError) else str(exc)
+        return Check(FAILED, "provider identity", f"{root}: {message}")
+    return Check(OK, "provider identity", f"{root} at {identity}")
+
+
+_PROBE = (
+    "import json\n"
+    "try:\n"
+    "    import torch\n"
+    "except Exception as exc:\n"
+    "    print(json.dumps({'torch': False, 'error': str(exc)}))\n"
+    "else:\n"
+    "    print(json.dumps({'torch': True, 'version': torch.__version__,"
+    " 'cuda': bool(torch.cuda.is_available())}))\n"
+)
+
+
+def _training_check(settings: Settings) -> Check:
+    python = settings.training_python
+    if not python.exists():
+        return Check(
+            WARNING,
+            "training interpreter",
+            f"{python} does not exist; training features are unavailable",
+        )
+    if not os.access(python, os.X_OK):
+        return Check(
+            WARNING,
+            "training interpreter",
+            f"{python} is not executable; training features are unavailable",
+        )
+    try:
+        completed = subprocess.run(
+            [str(python), "-c", _PROBE],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"},
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Check(WARNING, "training interpreter", f"{python}: {exc}")
+    try:
+        payload: dict[str, Any] = json.loads(completed.stdout.strip().splitlines()[-1])
+    except ValueError, IndexError:
+        return Check(
+            WARNING,
+            "training interpreter",
+            f"{python} could not report its torch/CUDA state",
+        )
+    if not payload.get("torch"):
+        return Check(
+            WARNING,
+            "training interpreter",
+            f"{python} exists but cannot import torch: {payload.get('error', 'unknown error')}",
+        )
+    if not payload.get("cuda"):
+        return Check(
+            WARNING,
+            "training interpreter",
+            f"torch {payload.get('version')} is installed but CUDA is not visible",
+        )
+    return Check(
+        OK,
+        "training interpreter",
+        f"torch {payload.get('version')} with CUDA visible",
+    )
+
+
+def _gpu_check() -> Check:
+    from batteryland.experiments.scheduler.resources import ResourceSampler
+
+    snapshot = ResourceSampler().sample()
+    gpus = snapshot.get("gpus") or []
+    if gpus:
+        return Check(OK, "GPU", f"{len(gpus)} GPU(s) visible")
+    reason = snapshot.get("reason") or "no NVIDIA GPU is visible"
+    return Check(WARNING, "GPU", str(reason))
+
+
+def _database_check(settings: Settings) -> Check:
+    path = settings.data_dir / "platform.sqlite"
+    try:
+        database = Database(path)
+        database.initialize()
+    except (MigrationIntegrityError, OSError, ValueError) as exc:
+        return Check(FAILED, "database", f"{path}: {exc}")
+    except Exception as exc:  # noqa: BLE001 - diagnostic must report any failure
+        return Check(FAILED, "database", f"{path}: {type(exc).__name__}: {exc}")
+    try:
+        config = migration_config()
+        with database.engine.begin() as connection:
+            summary = verify_migrations(config, connection)
+    finally:
+        database.engine.dispose()
+    return Check(
+        OK,
+        "database",
+        f"{path} at {summary['head']}; {summary['verified']} migration checksum(s) verified",
+    )
+
+
+def _port_check(name: str, host: str, port: int) -> Check:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((host, port))
+    except OSError as exc:
+        return Check(FAILED, name, f"{host}:{port} is not free ({exc.strerror or exc})")
+    return Check(OK, name, f"{host}:{port} is free")
+
+
+def collect_checks(settings: Settings) -> list[Check]:
+    return [
+        *_dataset_checks(settings),
+        _provider_check(settings),
+        _training_check(settings),
+        _gpu_check(),
+        _database_check(settings),
+        _port_check("API port", settings.backend_host, settings.backend_port),
+        _port_check("UI port", settings.ui_host, settings.ui_port),
+    ]
+
+
+def run_doctor(
+    settings: Settings,
+    *,
+    echo: Callable[[str], Any] = print,
+) -> int:
+    """Print resolved settings and checks; return the process exit status."""
+    for line in _setting_lines(settings):
+        echo(line)
+    echo("")
+    checks = collect_checks(settings)
+    for check in checks:
+        echo(f"  {check.status:<7} {check.name}: {check.detail}")
+    failed = sum(check.status == FAILED for check in checks)
+    warnings = sum(check.status == WARNING for check in checks)
+    echo("")
+    echo(f"{len(checks) - failed - warnings} ok, {warnings} warning(s), {failed} failed")
+    return 1 if failed else 0
