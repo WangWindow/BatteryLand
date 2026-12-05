@@ -1,7 +1,9 @@
 # BatteryLand 自定义划分训练接入
 
-BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。默认组件首次使用时复制到
+BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。当前固定提交为
+`12fb1951e015a3ee279b4e61778d2e916e762d35`。默认组件首次使用时复制到
 `<data_dir>/training/plugins/<provider_commit>/`。运行时清单记录来源提交和文件哈希。
+修订号变化会建立新的运行时目录，旧运行时和其中上传的组件不会被改写。
 
 ## 配置与划分
 
@@ -53,6 +55,56 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
 校验请求串行执行并带超时；组件上传、provider 版本变化、进程崩溃或超时都会杀掉旧进程并在下次校验时重启，
 空闲 10 分钟后自动关闭，下一次校验再按需启动。训练环境缺失时后端仍能正常启动，校验会返回与之前相同的
 `provider_unavailable` 提示。
+
+## 任务类型与配置 Schema 接口
+
+后端只维护一张任务语义表（`experiments/training/constants.py`），任务的校验、提交、回执和产物登记都由它决定：
+
+| 任务 | `kind` | `requires_checkpoint` | `evaluation_only` |
+| --- | --- | --- | --- |
+| `BatteryLifeRun` | `train` | 否 | 否 |
+| `BatteryLifeFinetune` | `finetune` | 是 | 否 |
+| `LPFT` | `finetune` | 是 | 否 |
+| `BatteryLifeEvaluate` | `evaluate` | 是 | 是 |
+| 其他已注册任务 | `train`（中立回退） | 否 | 否 |
+
+`GET /api/v1/training/tasks` 返回 provider 运行时中实际注册的每个 `task` 组件（`type` 与组件目录一样使用小写注册名）：
+
+```json
+{"type": "lpft", "kind": "finetune", "requires_checkpoint": true,
+ "evaluation_only": false,
+ "schema": {"scope": "task", "type": "lpft", "module": "task.LPFT",
+            "params": [{"name": "lp_epochs", "default": 10, "required": false},
+                       {"name": "ft_epochs", "default": 100, "required": false}],
+            "required": [], "defaults": {"lp_epochs": 10, "ft_epochs": 100}}}
+```
+
+`schema` 是该任务构造函数在 provider 注册目录中的描述（参数、默认值和必填项），不是 JSON Schema。
+未知任务默认按普通训练任务处理；如果新增的 provider 任务会读取 `context.pretrain_path`，必须加入任务表。
+`tests/unit/test_task_kinds.py` 会扫描 provider 的 `task/` 源码阻止遗漏。
+
+`GET /api/v1/training/config-schema` 返回 provider 的 Draft 7 JSON Schema（`core.config.json_schema.get_json_schema()`），
+由当前训练运行时的注册目录生成，因此包含已上传组件，而不是读取 provider 仓库里的静态文件。结果按 provider 提交和训练
+解释器身份缓存；上传、更新或删除组件后缓存失效。它适合前端 YAML 编辑器的补全和约束提示，最终仍以运行时结构校验为准。
+
+## 微调变体与预训练权重
+
+`BatteryLifeFinetune` 和 `LPFT` 都通过 `checkpoint_id` 绑定权重 bundle。提交时后端把 bundle 物化到
+`inputs/pretrain/`，注入 `mate.pretrain_path`，并在执行回执中记录 bundle id 和每个文件的哈希。
+`BatteryLifeEvaluate` 还会要求 `label_scaler` 与 `life_class_scaler`；微调任务只要求 `model.safetensors`。
+
+- **LPFT**：任务参数为 `lp_epochs` 和 `ft_epochs`。它先严格加载 `inputs/pretrain/model.safetensors`，用
+  `optimizer_LP`、`scheduler_LP`、`early_stop_LP` 做线性探测，再用 `optimizer_FT`、`scheduler_FT`、`early_stop_FT`
+  做完整微调，并在运行目录写入自己的 `label_scaler` 与 `life_class_scaler`。缺失任一命名组件或 `lp_epochs`
+  未产生最佳权重时任务会失败，因此草稿必须包含这六个组件。
+- **知识蒸馏**：`hook.teacher_capture` 把同一份预训练权重加载为教师，`loss.KDRegularization` 比较教师与学生的
+  中间特征。配置示例见 provider 的 `configs/finetune_KD.yaml`；`teacher_capture.params.pretrain_path` 写
+  `"@pretrain_path"`，由平台绑定注入。它通常配合 `BatteryLifeFinetune` 使用。
+- **L2SP**：`loss.L2SP` 在构造时从 `pretrain_path/model.safetensors` 读取参考权重，并在每次前向中惩罚可训练参数
+  相对参考权重的偏移。`lambda_sp` 控制强度，`model` 绑定学生模型。
+
+provider 的优化器 builder 现在支持 `used_parameters` 为层名列表、字符串 `ALL` 或省略；省略时沿用原来的
+“只训练 `requires_grad` 参数”行为，`ALL` 表示把全部参数设为可训练。
 
 ## 运行边界
 

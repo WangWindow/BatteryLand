@@ -16,7 +16,7 @@ from batteryland.experiments.checkpoints.files import (
     CheckpointFiles,
     weights_name,
 )
-from batteryland.experiments.training.constants import task_type
+from batteryland.experiments.training.constants import evaluation_only
 
 SAFETENSORS_HEADER_LIMIT = 100 * 1024 * 1024
 
@@ -321,7 +321,7 @@ class CheckpointService:
         with self.units() as unit:
             experiment = unit.experiments.get(experiment_id)
             original = unit.validated_inputs.get(experiment_id)
-            if task_type(original["config"]) == "batterylifeevaluate":
+            if evaluation_only(original["config"]):
                 # Evaluation reads its bound bundle and produces no new weights.
                 return None
             artifacts = unit.artifacts.for_experiment(experiment_id)

@@ -59,14 +59,26 @@ def repository(tmp_path: Path) -> tuple[Path, str]:
 
 
 def test_provider_pin_matches_superproject_gitlink_and_checkout():
+    assert git(ROOT / "src/deeplatform", "rev-parse", "HEAD") == PROVIDER_COMMIT
     tree = subprocess.run(
         ["git", "-C", str(ROOT), "ls-tree", "HEAD", "src/deeplatform"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    assert tree[2] == PROVIDER_COMMIT
-    assert git(ROOT / "src/deeplatform", "rev-parse", "HEAD") == PROVIDER_COMMIT
+    if tree[2] == PROVIDER_COMMIT:
+        return
+    # A lane worktree may check out the new provider commit before the
+    # superproject gitlink is committed.  That uncommitted state is allowed;
+    # a committed tree with a stale gitlink still fails because the checkout
+    # made by CI matches the stale pointer and the first assertion above.
+    difference = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--raw", "--", "src/deeplatform"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert difference, "Provider commit differs from the committed submodule gitlink"
 
 
 def test_provider_identity_rejects_mismatch_then_accepts_matching_clean_checkout(

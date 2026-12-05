@@ -291,6 +291,9 @@ def dispatch(request: dict[str, Any]) -> Any:
         return _state_differences(request["config"], Path(request["weights_path"]))
     if operation == "write_pretrain":
         return _write_pretrain(Path(request["source"]), Path(request["target"]))
+    if operation == "config_schema":
+        module = importlib.import_module("core.config.json_schema")
+        return module.get_json_schema()
     frame_module = importlib.import_module("frame.frame")
     if operation == "validate":
         frame = frame_module.Frame()

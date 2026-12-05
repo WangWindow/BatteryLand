@@ -17,7 +17,7 @@ from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
-from batteryland.experiments.training.constants import requires_checkpoint, task_type
+from batteryland.experiments.training.constants import evaluation_only, requires_checkpoint
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 
 
@@ -368,7 +368,7 @@ class ValidatedExperimentService:
                             "conflict",
                             "The bound checkpoint changed after validation; validate again",
                         )
-                    if task_type(value["config"]) == "batterylifeevaluate":
+                    if evaluation_only(value["config"]):
                         missing = self.checkpoints.missing_scalers(bundle_id)
                         if missing:
                             raise DomainError(

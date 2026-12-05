@@ -265,6 +265,30 @@ def test_validation_outcomes_for_bound_checkpoints(settings):
         assert evaluated["limitations"] == []
 
 
+def test_lpft_uses_the_same_checkpoint_binding_as_finetune(settings):
+    configured, split = configure(settings)
+    lpft = config_for("LPFT")
+    with TestClient(create_app(configured, start_monitor=False)) as client:
+        stub_gateway(client)
+        component_id = model_component(client)
+        bundle = upload(client, component_id, tag=21, scalers=True)
+
+        required = validate(client, lpft, split, None)
+        assert required["execution_supported"] is False
+        assert required["limitations"] == ["checkpoint_required"]
+        assert required["checkpoint"] is None
+
+        supported = validate(client, lpft, split, bundle["id"])
+        assert supported["execution_supported"] is True
+        assert supported["limitations"] == []
+        assert supported["checkpoint"] == {
+            "id": bundle["id"],
+            "matches": True,
+            "differences": [],
+            "missing_scalers": [],
+        }
+
+
 def test_delete_is_blocked_while_queued_and_drafts_keep_a_dangling_reference(settings):
     configured, split = configure(settings)
     finetune = config_for("BatteryLifeFinetune")

@@ -14,7 +14,12 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.training.constants import CHECKPOINT_TASKS, task_type
+from batteryland.experiments.training.constants import (
+    evaluation_only,
+    requires_checkpoint,
+    task_kind,
+    with_pretrain_placeholder,
+)
 from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
@@ -25,11 +30,6 @@ from batteryland.experiments.training.split_support import (
     execution_support,
 )
 from batteryland.experiments.validated import parse_inputs
-
-
-def requires_checkpoint_binding(config: dict[str, Any]) -> bool:
-    """Identify tasks that cannot run without a platform-managed checkpoint."""
-    return task_type(config) in CHECKPOINT_TASKS
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,28 @@ class TrainingRunService:
         self.files = LocalResultFiles(self.storage_root)
         self.file_resolver = BatteryFileResolver(settings.source_roots)
 
+    def tasks(self) -> list[dict[str, Any]]:
+        """Describe every registered task and the platform semantics it gets."""
+        described = []
+        for schema in self.gateway.tasks():
+            name = schema.get("type")
+            if not isinstance(name, str) or not name:
+                continue
+            kind = task_kind(name)
+            described.append(
+                {
+                    "type": name,
+                    "kind": kind.kind,
+                    "requires_checkpoint": kind.requires_checkpoint,
+                    "evaluation_only": kind.evaluation_only,
+                    "schema": schema,
+                }
+            )
+        return described
+
+    def config_schema(self) -> dict[str, Any]:
+        return self.gateway.config_schema()
+
     def validate(
         self,
         config_text: str,
@@ -83,7 +105,7 @@ class TrainingRunService:
         )
         commit = self.gateway.identity()
         try:
-            provider = self.gateway.validate_structure(config)
+            provider = self.gateway.validate_structure(with_pretrain_placeholder(config))
         except DomainError as error:
             if not component_details or error.symbol != "invalid_input":
                 raise
@@ -107,7 +129,7 @@ class TrainingRunService:
             supported = False
         checkpoint_ref: dict[str, Any] | None = None
         checkpoint_detail: dict[str, Any] | None = None
-        if requires_checkpoint_binding(config):
+        if requires_checkpoint(config):
             checkpoint_supported = True
             if checkpoint_id is None:
                 limitations.append("checkpoint_required")
@@ -136,7 +158,7 @@ class TrainingRunService:
                     )
                     missing_scalers = (
                         self.checkpoints.missing_scalers(checkpoint_id)
-                        if task_type(config) == "batterylifeevaluate"
+                        if evaluation_only(config)
                         else []
                     )
                     if missing_scalers:
@@ -260,7 +282,7 @@ class TrainingRunService:
                     },
                 )
         checkpoint_ref: dict[str, Any] | None = None
-        if requires_checkpoint_binding(config):
+        if requires_checkpoint(config):
             if body.checkpoint_id is None or self.checkpoints is None:
                 raise DomainError("unsupported_capability", "This task requires a bound checkpoint")
             try:
@@ -348,7 +370,7 @@ class TrainingRunService:
                     (directory / "split.json").resolve()
                 )
             checkpoint_info: dict[str, Any] | None = None
-            if requires_checkpoint_binding(derived):
+            if requires_checkpoint(derived):
                 if body.checkpoint_id is None or self.checkpoints is None:
                     raise DomainError(
                         "unsupported_capability", "This task requires a bound checkpoint"

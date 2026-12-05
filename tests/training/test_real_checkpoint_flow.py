@@ -1,5 +1,6 @@
 """Opt-in real GPU acceptance for managed checkpoint binding."""
 
+import os
 from copy import deepcopy
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from tests.training.test_real_training import (
 
 pytestmark = [pytest.mark.training, pytest.mark.gpu]
 
-DEVICE = "cuda:3"
+DEVICE = os.environ.get("BATTERYLAND_TEST_DEVICE", "cuda:0")
 
 
 def training_settings(tmp_path, monkeypatch):

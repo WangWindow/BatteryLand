@@ -64,6 +64,15 @@ export BATTERYLAND_SOURCE_ROOTS='{"battery_life":"/绝对路径/数据目录"}'
 
 平台原有的电池目录会在启动后自动扫描数据文件；这项扫描只读取文件清单，不解析电池内容。未配置 BatteryLife 数据时，平台的其他功能仍可启动。
 
+## DeepPlatform 训练集成
+
+训练 provider 固定在子模块提交 `12fb1951e015a3ee279b4e61778d2e916e762d35`；升级后使用独立的运行时目录，
+已上传组件会迁移，旧实验记录不改写。任务语义集中在后端一张任务表：普通训练、微调和评估由
+`GET /api/v1/training/tasks` 暴露（含 `kind`、`requires_checkpoint`、`evaluation_only` 和构造参数描述）。
+`GET /api/v1/training/config-schema` 返回由当前训练运行时生成的 YAML JSON Schema，包含上传组件。
+微调、LPFT、知识蒸馏和 L2SP 都使用受管 checkpoint bundle；详见
+[自定义划分训练接入](docs/integrations/deeplatform-custom-split.md)。
+
 ## 启动
 
 在项目根目录运行：

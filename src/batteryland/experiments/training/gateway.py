@@ -36,7 +36,7 @@ from batteryland.experiments.training.split_support import (
 )
 from batteryland.experiments.training.validation_worker import ValidationWorker
 
-PROVIDER_COMMIT = "62d375a855f9c708719bb5591fb4571b779333f8"
+PROVIDER_COMMIT = "12fb1951e015a3ee279b4e61778d2e916e762d35"
 _COPIED_PATHS = ("components/", "task/", "utils/", "tools/", "datasets/batteryLife/")
 _IMPORTED_PATHS = ("core/", "frame/")
 _STATIC_OPERATIONS = frozenset({"inspect", "upload", "update"})
@@ -67,6 +67,10 @@ class DeeplatformGateway:
         self._component_snapshot: tuple[str, list[Record]] | None = None
         self._catalog_lock = threading.Lock()
         self._catalog_snapshot: tuple[str, dict[tuple[str, str], Record]] | None = None
+        self._config_schema_lock = threading.Lock()
+        self._config_schema_snapshot: (
+            tuple[tuple[str, str, tuple[tuple[str, str], ...]], Record] | None
+        ) = None
         self._runtime_lock = threading.Lock()
         self._runtime_initialized = False
         self._lifecycle_lock = threading.Lock()
@@ -330,6 +334,63 @@ class DeeplatformGateway:
             "needs_reconciliation", "Component sources changed while catalog was built"
         )
 
+    @staticmethod
+    def _config_schema_key(
+        commit: str, fingerprint: str, runtime: dict[str, str]
+    ) -> tuple[str, str, tuple[tuple[str, str], ...]]:
+        return (commit, fingerprint, tuple(sorted(runtime.items())))
+
+    def config_schema(self) -> Record:
+        """Generate the provider configuration JSON Schema in the warm runtime.
+
+        The schema is generated from the runtime's registered components, so it
+        includes uploaded components.  It is cached per provider commit and
+        training runtime, and invalidated whenever an uploaded source changes.
+        """
+        self._ensure_runtime()
+        commit = self.identity()
+        expected_runtime = self.worker.identity()
+        key = self._config_schema_key(commit, self._component_fingerprint(), expected_runtime)
+        with self._config_schema_lock:
+            cached = self._config_schema_snapshot
+            if cached is not None and cached[0] == key:
+                return deepcopy(cached[1])
+        request = {
+            "schema_version": 1,
+            "operation": "config_schema",
+            "provider_root": str(self.settings.provider_root.resolve()),
+            "runtime_root": str(self.runtime),
+        }
+        response = self._validation().request(request, provider_commit=commit)
+        if not isinstance(response, dict) or response.get("runtime") != expected_runtime:
+            raise DomainError(
+                "provider_unavailable",
+                "Worker environment does not match the selected environment",
+            )
+        if not response.get("ok"):
+            error = response.get("error", {})
+            raise DomainError(
+                error.get("symbol", "provider_unavailable"),
+                error.get("message", "Training control failed"),
+            )
+        data = response["data"]
+        if not isinstance(data, dict) or data.get("$schema") != (
+            "http://json-schema.org/draft-07/schema#"
+        ):
+            raise DomainError("provider_unavailable", "Provider configuration schema is invalid")
+        with self._config_schema_lock:
+            self._config_schema_snapshot = (key, data)
+        return deepcopy(data)
+
+    def tasks(self) -> list[Record]:
+        """Return the constructor schema of every registered task component."""
+        catalog = self._catalog()
+        return [
+            deepcopy(value)
+            for (scope, _type), value in sorted(catalog.items(), key=lambda item: item[0][1])
+            if scope == "task"
+        ]
+
     def components(self, scope: str | None = None) -> list[Record]:
         with self._component_lock:
             self._ensure_runtime()
@@ -372,6 +433,7 @@ class DeeplatformGateway:
             )
             self._component_snapshot = None
             self._catalog_snapshot = None
+            self._config_schema_snapshot = None
         self._restart_validation()
         return result
 
@@ -390,6 +452,7 @@ class DeeplatformGateway:
                     target.unlink(missing_ok=True)
             self._component_snapshot = None
             self._catalog_snapshot = None
+            self._config_schema_snapshot = None
         self._restart_validation()
 
     def _uploaded_source(self, relative_path: str) -> Path:
@@ -432,6 +495,7 @@ class DeeplatformGateway:
             )
             self._component_snapshot = None
             self._catalog_snapshot = None
+            self._config_schema_snapshot = None
         self._restart_validation()
         return result
 
