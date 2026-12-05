@@ -21,6 +21,7 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import IO
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
@@ -39,6 +40,8 @@ INCREMENTAL_PARAMS = {"algorithm": 1}
 TRAJECTORY_REQUEST_LIMIT = 64
 STORAGE_RETRIES = 3
 STORAGE_RETRY_SECONDS = 1.0
+OUTPUT_TAIL_BYTES = 16 * 1024
+OUTPUT_TAIL_CHARS = 2000
 
 
 class WorkerFailure(RuntimeError):
@@ -50,6 +53,29 @@ def _stamp(path: Path) -> list[int]:
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
 
 
+def _drain(stream: IO[bytes] | None, output: bytearray) -> None:
+    """Keep only the end of a worker's output so a chatty worker never blocks."""
+    if stream is None:
+        return
+    try:
+        while chunk := stream.read(16 * 1024):
+            output.extend(chunk)
+            if len(output) > OUTPUT_TAIL_BYTES:
+                del output[:-OUTPUT_TAIL_BYTES]
+    except OSError, ValueError:
+        pass
+    finally:
+        stream.close()
+
+
+def _output_tail(reader: threading.Thread, output: bytearray) -> str:
+    """Return the end of the worker's output once its pipe has closed."""
+    reader.join(timeout=2.0)
+    if reader.is_alive():
+        return ""
+    return bytes(output).decode("utf-8", errors="replace")[-OUTPUT_TAIL_CHARS:]
+
+
 def _params_hash(params: Record) -> str:
     encoded = json.dumps(params, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()[:16]
@@ -59,7 +85,9 @@ class WorkerRunner:
     """Run one worker subprocess per task with a process-group timeout.
 
     ``run`` is safe to call from several threads: temp files are per call and all
-    live processes are tracked so ``stop`` can terminate every process group.
+    live processes are tracked so ``stop`` can terminate every process group. The
+    worker's output is kept in memory and returned with a failure, so a task
+    leaves no file behind.
     """
 
     def __init__(
@@ -72,6 +100,9 @@ class WorkerRunner:
     ) -> None:
         self.work_dir = work_dir
         self.work_dir.mkdir(parents=True, exist_ok=True)
+        # Earlier releases left one log file per task behind.
+        for stale in self.work_dir.glob("task-*.log"):
+            stale.unlink(missing_ok=True)
         self.timeout_seconds = timeout_seconds
         self.memory_limit_bytes = memory_limit_bytes
         self.python = python or sys.executable
@@ -83,47 +114,53 @@ class WorkerRunner:
         identity = uuid4().hex
         request_path = self.work_dir / f"task-{identity}.json"
         result_path = request_path.with_suffix(".result.json")
-        log_path = self.work_dir / f"task-{identity}.log"
         payload = dict(request) | {
             "result": str(result_path),
             "memory_limit": self.memory_limit_bytes,
         }
         request_path.write_text(json.dumps(payload, ensure_ascii=False), "utf-8")
-        with log_path.open("wb") as log:
-            process = subprocess.Popen(
-                [self.python, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+        output = bytearray()
+        process = subprocess.Popen(
+            [self.python, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        reader = threading.Thread(target=_drain, args=(process.stdout, output), daemon=True)
+        reader.start()
+        with self._lock:
+            self._processes.add(process)
+        if self._stopping.is_set():
+            self._kill_group(process)
+        try:
+            process.wait(timeout=self.timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            self._kill_group(process)
+            tail = _output_tail(reader, output)
+            request_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+            raise WorkerFailure(
+                f"Analysis worker exceeded {self.timeout_seconds:.0f} seconds"
+                + (f"; {tail}" if tail else "")
+            ) from exc
+        finally:
             with self._lock:
-                self._processes.add(process)
-            if self._stopping.is_set():
-                self._kill_group(process)
-            try:
-                process.wait(timeout=self.timeout_seconds)
-            except subprocess.TimeoutExpired as exc:
-                self._kill_group(process)
-                request_path.unlink(missing_ok=True)
-                result_path.unlink(missing_ok=True)
-                raise WorkerFailure(
-                    f"Analysis worker exceeded {self.timeout_seconds:.0f} seconds"
-                ) from exc
-            finally:
-                with self._lock:
-                    self._processes.discard(process)
+                self._processes.discard(process)
+        tail = _output_tail(reader, output)
         try:
             result = json.loads(result_path.read_text("utf-8"))
         except (OSError, ValueError) as exc:
-            detail = log_path.read_text("utf-8", errors="replace")[-2000:]
-            raise WorkerFailure(f"Worker produced no result: {exc}; {detail}") from exc
+            raise WorkerFailure(
+                f"Worker produced no result: {exc}" + (f"; {tail}" if tail else "")
+            ) from exc
         finally:
             request_path.unlink(missing_ok=True)
             result_path.unlink(missing_ok=True)
         if process.returncode != 0:
             error = result.get("error") if isinstance(result, dict) else None
-            raise WorkerFailure(str(error or f"Worker exited with {process.returncode}"))
+            message = str(error or f"Worker exited with {process.returncode}")
+            raise WorkerFailure(message + (f"; {tail}" if tail else ""))
         if not isinstance(result, dict):
             raise WorkerFailure("Worker result is not a JSON object")
         return result

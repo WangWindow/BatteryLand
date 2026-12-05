@@ -6,14 +6,18 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from batteryland.config import Settings, clamp_analysis_workers
 from batteryland.datasets.analysis import service as service_module
 from batteryland.datasets.analysis.service import (
     BULK,
     ON_DEMAND,
     AnalysisService,
+    WorkerFailure,
     WorkerRunner,
 )
+from tests.analysis_support import example_cycle, write_battery_cell
 
 
 class NoopAnalysis:
@@ -189,6 +193,7 @@ def test_runner_stop_kills_every_running_process(tmp_path: Path, monkeypatch) ->
         def __init__(self, command, **kwargs) -> None:
             self.pid = 1000 + len(instances)
             self.returncode = None
+            self.stdout = None
             self.release = threading.Event()
             instances.append(self)
 
@@ -226,6 +231,63 @@ def test_runner_stop_kills_every_running_process(tmp_path: Path, monkeypatch) ->
         thread.join(timeout=5)
     assert sorted(killed) == sorted(process.pid for process in instances)
     assert len(failures) == 2
+
+
+def test_runner_returns_the_worker_result_and_leaves_no_files(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    cell = write_battery_cell(root / "MATR" / "cell.pkl", cycles=[example_cycle(1)])
+    tasks = tmp_path / "tasks"
+    runner = WorkerRunner(tasks, timeout_seconds=60.0, memory_limit_bytes=1024**3)
+
+    result = runner.run({"action": "analyze", "root": str(root), "path": str(cell)})
+
+    assert result["content_sha256"]
+    assert list(tasks.iterdir()) == []
+
+
+def test_runner_keeps_crash_output_in_the_error_instead_of_a_file(tmp_path: Path) -> None:
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tasks / "task-old.log").touch()
+    noisy = tmp_path / "noisy-python"
+    noisy.write_text(
+        "#!/bin/sh\n"
+        "echo 'first line'\n"
+        "head -c 300000 /dev/zero | tr '\\0' x\n"
+        "echo 'last line'\n"
+        "exit 3\n"
+    )
+    noisy.chmod(0o755)
+    runner = WorkerRunner(
+        tasks, timeout_seconds=30.0, memory_limit_bytes=1024**3, python=str(noisy)
+    )
+    # Logs left behind by earlier releases are removed when the runner starts.
+    assert list(tasks.iterdir()) == []
+
+    with pytest.raises(WorkerFailure) as failure:
+        runner.run({"action": "analyze"})
+
+    message = str(failure.value)
+    assert message.startswith("Worker produced no result")
+    assert message.rstrip().endswith("last line")
+    assert "first line" not in message
+    assert len(message) < 2200
+    assert list(tasks.iterdir()) == []
+
+
+def test_runner_times_out_a_hung_worker_and_reports_its_last_output(tmp_path: Path) -> None:
+    hung = tmp_path / "hung-python"
+    hung.write_text("#!/bin/sh\necho 'still running'\nsleep 30\n")
+    hung.chmod(0o755)
+    tasks = tmp_path / "tasks"
+    runner = WorkerRunner(tasks, timeout_seconds=1.0, memory_limit_bytes=1024**3, python=str(hung))
+    started = time.monotonic()
+
+    with pytest.raises(WorkerFailure, match=r"exceeded 1 seconds; still running"):
+        runner.run({"action": "analyze"})
+
+    assert time.monotonic() - started < 10
+    assert list(tasks.iterdir()) == []
 
 
 def test_analysis_worker_setting_is_clamped(tmp_path: Path, monkeypatch) -> None:
