@@ -490,9 +490,16 @@ class BatteryAnalysisRow(Base):
 
 
 class BatteryAnalysisStatusRow(Base):
-    """Link one indexed battery identity to the content identity it was analyzed as."""
+    """Link one indexed battery identity to the content identity it was analyzed as.
+
+    ``job_id`` and ``job_outcome`` record which analysis index job claimed this
+    battery and how it fared (``pending``, ``done`` or ``skipped``). Storing the
+    membership beside the status row means a finished task updates both in the
+    same upsert, and a restart can rebuild the job counters without memory.
+    """
 
     __tablename__ = "battery_analysis_status"
+    __table_args__ = (Index("ix_battery_analysis_status_job", "job_id", "job_outcome"),)
     battery_id: Mapped[str] = mapped_column(
         ForeignKey("batteries.id", ondelete="CASCADE"), primary_key=True
     )
@@ -500,7 +507,20 @@ class BatteryAnalysisStatusRow(Base):
     file_stamp: Mapped[list[int] | None] = mapped_column(JSON)
     state: Mapped[str] = mapped_column(default="queued", server_default="queued")
     error: Mapped[str | None]
+    job_id: Mapped[str | None] = mapped_column(String(64))
+    job_outcome: Mapped[str | None]
     updated_at: Mapped[str] = mapped_column(default=utc_now)
+
+
+class AnalysisJobScopeRow(Base):
+    """Single-row pointer to the analysis index job whose counters are current."""
+
+    __tablename__ = "analysis_job_scope"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[str | None] = mapped_column(String(64))
+    updated_at: Mapped[str] = mapped_column(
+        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    )
 
 
 class BatteryCycleCacheRow(Base):

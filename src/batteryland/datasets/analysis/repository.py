@@ -3,13 +3,14 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from batteryland.datasets.analysis.rules import SCHEMA_VERSION
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
+    AnalysisJobScopeRow,
     BatteryAnalysisRow,
     BatteryAnalysisStatusRow,
     BatteryCycleCacheRow,
@@ -46,6 +47,8 @@ def status_value(row: BatteryAnalysisStatusRow) -> Record:
         "file_stamp": row.file_stamp,
         "state": row.state,
         "error": row.error,
+        "job_id": row.job_id,
+        "job_outcome": row.job_outcome,
         "updated_at": row.updated_at,
     }
 
@@ -119,6 +122,7 @@ class SqlAnalysisRepository:
         file_stamp: Sequence[int] | None,
         state: str,
         error: str | None = None,
+        job: tuple[str | None, str | None] | None = None,
     ) -> Record:
         arguments: dict[str, Any] = {
             "battery_id": battery_id,
@@ -128,6 +132,8 @@ class SqlAnalysisRepository:
             "error": error,
             "updated_at": utc_now(),
         }
+        if job is not None:
+            arguments["job_id"], arguments["job_outcome"] = job
         statement = sqlite_insert(BatteryAnalysisStatusRow).values(**arguments)
         statement = statement.on_conflict_do_update(
             index_elements=[BatteryAnalysisStatusRow.battery_id],
@@ -139,32 +145,108 @@ class SqlAnalysisRepository:
         return status_value(row) if row is not None else arguments
 
     def save_statuses(self, entries: Sequence[Record]) -> None:
-        """Upsert many per-battery statuses in a handful of statements."""
+        """Upsert many per-battery statuses in a handful of statements.
+
+        Entries that carry ``job_id``/``job_outcome`` update the membership in the
+        same statement; entries without them leave an existing membership alone.
+        Mixed batches are split so every multi-row insert has one column shape.
+        """
         if not entries:
             return
         updated_at = utc_now()
-        columns = ("battery_id", "content_sha256", "file_stamp", "state", "error", "updated_at")
-        for offset in range(0, len(entries), 400):
-            arguments = [
-                {
-                    "battery_id": entry["battery_id"],
-                    "content_sha256": entry.get("content_sha256"),
-                    "file_stamp": (
-                        list(entry["file_stamp"]) if entry.get("file_stamp") is not None else None
-                    ),
-                    "state": entry["state"],
-                    "error": entry.get("error"),
-                    "updated_at": updated_at,
-                }
-                for entry in entries[offset : offset + 400]
-            ]
-            statement = sqlite_insert(BatteryAnalysisStatusRow).values(arguments)
-            statement = statement.on_conflict_do_update(
-                index_elements=[BatteryAnalysisStatusRow.battery_id],
-                set_={name: statement.excluded[name] for name in columns if name != "battery_id"},
-            )
-            self.session.execute(statement)
+        base_columns = ("battery_id", "content_sha256", "file_stamp", "state", "error")
+        groups: dict[bool, list[Record]] = {False: [], True: []}
+        for entry in entries:
+            groups["job_id" in entry or "job_outcome" in entry].append(entry)
+        for with_job, group in groups.items():
+            if not group:
+                continue
+            columns = (*base_columns, "job_id", "job_outcome") if with_job else base_columns
+            for offset in range(0, len(group), 400):
+                arguments = []
+                for entry in group[offset : offset + 400]:
+                    item: Record = {
+                        "battery_id": entry["battery_id"],
+                        "content_sha256": entry.get("content_sha256"),
+                        "file_stamp": (
+                            list(entry["file_stamp"])
+                            if entry.get("file_stamp") is not None
+                            else None
+                        ),
+                        "state": entry["state"],
+                        "error": entry.get("error"),
+                    }
+                    if with_job:
+                        item["job_id"] = entry.get("job_id")
+                        item["job_outcome"] = entry.get("job_outcome")
+                    item["updated_at"] = updated_at
+                    arguments.append(item)
+                statement = sqlite_insert(BatteryAnalysisStatusRow).values(arguments)
+                statement = statement.on_conflict_do_update(
+                    index_elements=[BatteryAnalysisStatusRow.battery_id],
+                    set_={
+                        name: statement.excluded[name]
+                        for name in (*columns, "updated_at")
+                        if name != "battery_id"
+                    },
+                )
+                self.session.execute(statement)
         self.session.flush()
+
+    def job_progress(self, job_id: str) -> Record:
+        """Count a job's members from stored rows in one indexed aggregate."""
+        totals = self.session.execute(
+            select(
+                func.sum(
+                    case(
+                        (
+                            BatteryAnalysisStatusRow.job_outcome.in_(("pending", "done")),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                func.sum(case((BatteryAnalysisStatusRow.job_outcome == "done", 1), else_=0)),
+                func.sum(case((BatteryAnalysisStatusRow.job_outcome == "skipped", 1), else_=0)),
+            ).where(BatteryAnalysisStatusRow.job_id == job_id)
+        ).one()
+        return {
+            "total": int(totals[0] or 0),
+            "done": int(totals[1] or 0),
+            "up_to_date": int(totals[2] or 0),
+        }
+
+    def current_job_id(self) -> str | None:
+        row = self.session.get(AnalysisJobScopeRow, 1)
+        return row.job_id if row is not None else None
+
+    def set_current_job(self, job_id: str | None) -> None:
+        statement = sqlite_insert(AnalysisJobScopeRow).values(
+            id=1, job_id=job_id, updated_at=utc_now()
+        )
+        statement = statement.on_conflict_do_update(
+            index_elements=[AnalysisJobScopeRow.id],
+            set_={"job_id": statement.excluded.job_id, "updated_at": statement.excluded.updated_at},
+        )
+        self.session.execute(statement)
+        self.session.flush()
+
+    def pending_members(self, job_id: str) -> list[str]:
+        rows = self.session.scalars(
+            select(BatteryAnalysisStatusRow.battery_id).where(
+                BatteryAnalysisStatusRow.job_id == job_id,
+                BatteryAnalysisStatusRow.job_outcome == "pending",
+            )
+        )
+        return list(rows)
+
+    def clear_job(self, job_id: str) -> None:
+        """Drop one job's membership so a cancel leaves no stale counters."""
+        self.session.execute(
+            update(BatteryAnalysisStatusRow)
+            .where(BatteryAnalysisStatusRow.job_id == job_id)
+            .values(job_id=None, job_outcome=None)
+        )
 
     def counts(self) -> Record:
         total = self.session.scalar(select(func.count()).select_from(BatteryRow)) or 0
@@ -192,7 +274,17 @@ class SqlAnalysisRepository:
             )
             or 0
         )
-        return {"total": total, "analyzed": analyzed, "failed": failed}
+        # Queued work is a stored fact too, so the API never has to compare a
+        # stored pending count with an in-memory heap length that lags it.
+        queued = (
+            self.session.scalar(
+                select(func.count())
+                .select_from(BatteryAnalysisStatusRow)
+                .where(BatteryAnalysisStatusRow.state.in_(("queued", "running")))
+            )
+            or 0
+        )
+        return {"total": total, "analyzed": analyzed, "failed": failed, "queued": queued}
 
     def ready_content_shas(self) -> set[str]:
         """Content digests that already have a ready analysis at the current schema."""

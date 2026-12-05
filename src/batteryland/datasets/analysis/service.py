@@ -241,12 +241,9 @@ class AnalysisService:
         self._threads: list[threading.Thread] = []
         self._active: dict[int, Record] = {}
         self._trajectory_requests: OrderedDict[str, list[str]] = OrderedDict()
-        # Progress of the current or most recent index job. ``None`` means no job
-        # has run since this process started.
+        # Scope of the current or most recent index job. ``None`` means this
+        # process has not started one; membership and totals live in storage.
         self._job_key: str | None = None
-        self._job_batteries: set[str] = set()
-        self._job_finished: set[str] = set()
-        self._job_skipped: set[str] = set()
 
     # Lifecycle ---------------------------------------------------------------
 
@@ -303,12 +300,6 @@ class AnalysisService:
                     task.finished = True
                     self._pending.pop(task.key, None)
                     self._active.pop(worker_id, None)
-                    if (
-                        task.job_id is not None
-                        and task.job_id == self._job_key
-                        and task.battery_id is not None
-                    ):
-                        self._job_finished.add(task.battery_id)
                     task.event.set()
                     self._condition.notify_all()
 
@@ -392,8 +383,6 @@ class AnalysisService:
             if existing is not None:
                 if job_id is not None:
                     existing.job_id = job_id
-                    if battery_id is not None:
-                        self._job_batteries.add(battery_id)
                 if priority < existing.priority and not existing.started:
                     existing.priority = priority
                     heapq.heappush(self._heap, (priority, existing.sequence, existing))
@@ -409,8 +398,6 @@ class AnalysisService:
                 job_id=job_id,
             )
             self._pending[key] = task
-            if job_id is not None and battery_id is not None:
-                self._job_batteries.add(battery_id)
             heapq.heappush(self._heap, (priority, task.sequence, task))
             self._condition.notify_all()
             return task
@@ -418,31 +405,57 @@ class AnalysisService:
     # Status ------------------------------------------------------------------
 
     def index_status(self) -> Record:
-        with self.units() as unit:
-            counts = unit.analysis.counts()
+        # Snapshot memory first, then read storage. A worker commits its result
+        # before it drops out of ``_active``, so when the snapshot sees no active
+        # task the following read cannot miss a just-finished one.
         with self._lock:
-            queued = len(self._pending)
+            live_pending = len(self._pending)
             active_records = list(self._active.values())
             active = len(active_records)
-            state = "paused" if self._paused else ("running" if queued else "idle")
-            current = dict(active_records[0]) if active_records else None
-            active_files = [
-                str(record["file_name"]) for record in active_records if record.get("file_name")
-            ]
-            error = self._storage_error
+            paused = self._paused
+            storage_error = self._storage_error
             workers = self.workers
-            job = (
-                {
-                    "total": len(self._job_batteries),
-                    "done": len(self._job_finished & self._job_batteries),
-                    "up_to_date": len(self._job_skipped),
-                }
-                if self._job_key is not None
-                else None
+            job_key = self._job_key
+            active_analyze = sum(
+                1 for record in active_records if record.get("action") == "analyze"
             )
+            memory_waiting = sum(
+                1
+                for task in self._pending.values()
+                if not task.started
+                and not task.finished
+                and task.request.get("action") != "analyze"
+            )
+        with self.units() as unit:
+            counts = unit.analysis.counts()
+            scope = job_key
+            if scope is None:
+                # A restart loses the in-memory scope; the persisted pointer keeps
+                # the paused job's real counters visible to the API.
+                resolve = getattr(unit.analysis, "current_job_id", None)
+                scope = resolve() if resolve is not None else None
+            job = None
+            if scope is not None:
+                progress = unit.analysis.job_progress(scope)
+                job = {
+                    "total": progress["total"],
+                    "done": progress["done"],
+                    "up_to_date": progress["up_to_date"],
+                }
+        state = "paused" if paused else ("running" if live_pending else "idle")
+        # Analyze tasks always have a stored status row, so the queue length comes
+        # from storage and is stable mid-enqueue and after a restart. Only live
+        # cycle projections (which have no status row) are added from memory, and
+        # running analyze tasks are removed from the wait.
+        queued = max(0, int(counts.get("queued", 0)) - active_analyze) + memory_waiting
+        current = dict(active_records[0]) if active_records else None
+        active_files = [
+            str(record["file_name"]) for record in active_records if record.get("file_name")
+        ]
+        error = storage_error
         return {
             "state": state,
-            "queued": max(0, queued - active),
+            "queued": queued,
             "active": active,
             "active_files": active_files,
             "workers": workers,
@@ -473,16 +486,25 @@ class AnalysisService:
 
         Queued status markers left behind by the cancelled job are settled so a
         later normal recheck does not rebuild batteries that are already current.
+        The job's membership and the current-job pointer are cleared in the same
+        transaction, so a restart can never resurrect their counters.
         """
         with self._condition:
             self._heap.clear()
             self._pending.clear()
             self._condition.notify_all()
         with self._lock:
-            unfinished = set(self._job_batteries) - set(self._job_finished)
+            scope = self._job_key
         for attempt in range(STORAGE_RETRIES + 1):
             try:
-                self._settle_cancelled(unfinished)
+                with self.units() as unit:
+                    if scope is None:
+                        scope = unit.analysis.current_job_id()
+                    if scope is not None:
+                        pending = unit.analysis.pending_members(scope)
+                        self._settle_cancelled(unit, set(pending))
+                        unit.analysis.clear_job(scope)
+                        unit.analysis.set_current_job(None)
                 break
             except DomainError as exc:
                 if exc.symbol != "storage_busy" or attempt == STORAGE_RETRIES:
@@ -491,49 +513,50 @@ class AnalysisService:
                 time.sleep(STORAGE_RETRY_SECONDS * (attempt + 1))
         with self._lock:
             self._job_key = None
-            self._job_batteries = set()
-            self._job_finished = set()
-            self._job_skipped = set()
         return self.index_status()
 
-    def _settle_cancelled(self, battery_ids: set[str]) -> None:
+    @staticmethod
+    def _settle_cancelled(unit, battery_ids: set[str]) -> None:
         """Restore or drop queued markers that no task will ever finish."""
         if not battery_ids:
             return
-        with self.units() as unit:
-            statuses = unit.analysis.statuses(sorted(battery_ids))
-            queued = [status for status in statuses.values() if status["state"] == "queued"]
-            if not queued:
-                return
-            ready = unit.analysis.ready_content_shas()
-            restore: list[Record] = []
-            drop: list[str] = []
-            for status in queued:
-                digest = status["content_sha256"]
-                if digest and digest in ready:
-                    restore.append(
-                        {
-                            "battery_id": status["battery_id"],
-                            "content_sha256": digest,
-                            "file_stamp": status["file_stamp"],
-                            "state": "ready",
-                            "error": None,
-                        }
-                    )
-                else:
-                    drop.append(status["battery_id"])
-            unit.analysis.save_statuses(restore)
-            unit.analysis.delete_for_batteries(drop)
+        statuses = unit.analysis.statuses(sorted(battery_ids))
+        queued = [status for status in statuses.values() if status["state"] == "queued"]
+        if not queued:
+            return
+        ready = unit.analysis.ready_content_shas()
+        restore: list[Record] = []
+        drop: list[str] = []
+        for status in queued:
+            digest = status["content_sha256"]
+            if digest and digest in ready:
+                restore.append(
+                    {
+                        "battery_id": status["battery_id"],
+                        "content_sha256": digest,
+                        "file_stamp": status["file_stamp"],
+                        "state": "ready",
+                        "error": None,
+                    }
+                )
+            else:
+                drop.append(status["battery_id"])
+        unit.analysis.save_statuses(restore)
+        unit.analysis.delete_for_batteries(drop)
 
-    def _begin_job(self, job_id: str | None) -> None:
-        """Start a new job scope, keeping counters when the same job is resumed."""
+    def _begin_job(self, job_id: str | None) -> tuple[str, bool]:
+        """Return the job scope to record, and whether the pointer changed.
+
+        A caller-supplied job id is stable across a resume, so its stored
+        membership is kept. A direct enqueue always starts a fresh scope, which
+        keeps a recheck from inheriting an earlier run's finished members.
+        """
         with self._lock:
             if job_id is not None and job_id == self._job_key:
-                return
-            self._job_key = job_id if job_id is not None else "__direct__"
-            self._job_batteries = set()
-            self._job_finished = set()
-            self._job_skipped = set()
+                return job_id, False
+            scope = job_id if job_id is not None else f"direct:{uuid4()}"
+            self._job_key = scope
+            return scope, True
 
     def enqueue_index(
         self,
@@ -549,20 +572,23 @@ class AnalysisService:
         here: one light query yields the content digests that are ready at the
         current schema version.
         """
-        self._begin_job(job_id)
+        scope, switched = self._begin_job(job_id)
         with self.units() as unit:
+            if switched:
+                unit.analysis.set_current_job(scope)
             targets = unit.analysis.targets(list(source_ids) if source_ids is not None else None)
             statuses = unit.analysis.statuses([item["battery_id"] for item in targets])
             ready = set() if force else unit.analysis.ready_content_shas()
         writes: list[Record] = []
         queued: list[tuple[Record, Path, list[int]]] = []
-        skipped: list[str] = []
         for target in targets:
             battery_id = target["battery_id"]
             root = self.source_roots.get(target["root_alias"])
             if root is None:
                 continue
             path = root / target["relative_key"]
+            existing = statuses.get(battery_id)
+            member = existing is not None and existing.get("job_id") == scope
             try:
                 stamp = _stamp(path)
             except OSError:
@@ -573,16 +599,58 @@ class AnalysisService:
                         "file_stamp": None,
                         "state": "missing",
                         "error": "Source file is unavailable",
+                        # A battery that was already a member keeps its place so a
+                        # restart does not silently shrink the job's true total.
+                        "job_id": existing.get("job_id") if member and existing else None,
+                        "job_outcome": existing.get("job_outcome") if member and existing else None,
                     }
                 )
                 continue
-            existing = statuses.get(battery_id)
             unchanged = existing is not None and existing["file_stamp"] == stamp
             if not force and unchanged:
                 if existing["state"] == "ready" and existing["content_sha256"] in ready:
-                    skipped.append(battery_id)
+                    if member:
+                        # Already settled by this job. A pending marker whose
+                        # analysis finished but whose outcome write was lost is
+                        # repaired instead of being counted as up to date.
+                        if existing.get("job_outcome") not in {"done", "skipped"}:
+                            writes.append(
+                                {
+                                    "battery_id": battery_id,
+                                    "content_sha256": existing["content_sha256"],
+                                    "file_stamp": stamp,
+                                    "state": "ready",
+                                    "error": None,
+                                    "job_id": scope,
+                                    "job_outcome": "done",
+                                }
+                            )
+                        continue
+                    writes.append(
+                        {
+                            "battery_id": battery_id,
+                            "content_sha256": existing["content_sha256"],
+                            "file_stamp": stamp,
+                            "state": "ready",
+                            "error": None,
+                            "job_id": scope,
+                            "job_outcome": "skipped",
+                        }
+                    )
                     continue
                 if existing["state"] in {"queued", "running"}:
+                    if not member:
+                        writes.append(
+                            {
+                                "battery_id": battery_id,
+                                "content_sha256": existing["content_sha256"],
+                                "file_stamp": stamp,
+                                "state": existing["state"],
+                                "error": None,
+                                "job_id": scope,
+                                "job_outcome": "pending",
+                            }
+                        )
                     queued.append((target, path, stamp))
                     continue
             writes.append(
@@ -592,19 +660,16 @@ class AnalysisService:
                     "file_stamp": stamp,
                     "state": "queued",
                     "error": None,
+                    "job_id": scope,
+                    "job_outcome": "pending",
                 }
             )
             queued.append((target, path, stamp))
         if writes:
             with self.units() as unit:
                 unit.analysis.save_statuses(writes)
-        with self._lock:
-            new_skips = [
-                battery_id for battery_id in skipped if battery_id not in self._job_batteries
-            ]
-            self._job_skipped.update(new_skips)
         for target, path, stamp in queued:
-            self._enqueue_bulk(target, path, stamp, job_id=self._job_key)
+            self._enqueue_bulk(target, path, stamp, job_id=scope)
         return self.index_status()
 
     def _enqueue_bulk(
@@ -1096,6 +1161,16 @@ class AnalysisService:
         else:
             raise WorkerFailure(f"Unexpected worker action: {action!r}")
 
+    def _task_job(self, task: AnalysisTask) -> tuple[str, str] | None:
+        """Membership to record when this task finishes.
+
+        A task that outlived a cancel or a replacement job no longer belongs to
+        the current scope, so it must not resurrect that scope's counters.
+        """
+        if task.job_id is None or task.job_id != self._job_key:
+            return None
+        return task.job_id, "done"
+
     def _store_analysis(self, task: AnalysisTask, result: Record) -> None:
         battery_id = task.battery_id
         if battery_id is None:
@@ -1105,6 +1180,7 @@ class AnalysisService:
         content_sha256 = result.get("content_sha256")
         if not isinstance(content_sha256, str) or len(content_sha256) != 64:
             raise WorkerFailure("Worker returned no content digest")
+        job = self._task_job(task)
         if stamp != task.request.get("file_stamp"):
             with self.units() as unit:
                 unit.analysis.save_status(
@@ -1113,6 +1189,7 @@ class AnalysisService:
                     file_stamp=stamp,
                     state="failed",
                     error="Source file changed while it was being analyzed",
+                    job=job,
                 )
             return
         numbers = (result.get("cycles") or {}).get("number") or []
@@ -1143,6 +1220,7 @@ class AnalysisService:
                 content_sha256=content_sha256,
                 file_stamp=stamp,
                 state="ready",
+                job=job,
             )
 
     def _store_cycle(self, task: AnalysisTask, result: Record) -> None:
@@ -1163,6 +1241,7 @@ class AnalysisService:
                     file_stamp=task.request.get("file_stamp"),
                     state="failed",
                     error=message,
+                    job=self._task_job(task),
                 )
         except Exception:
             LOGGER.exception("Failed to record a battery analysis failure")
