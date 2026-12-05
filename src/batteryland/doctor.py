@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -208,6 +209,35 @@ def _database_check(settings: Settings) -> Check:
     )
 
 
+def _catalogue_root_check(settings: Settings) -> Check | None:
+    """Warn when registered datasets belong to a root alias that is not configured."""
+    path = settings.data_dir / "platform.sqlite"
+    if not path.is_file():
+        return None
+    try:
+        raw = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = raw.execute(
+                "SELECT root_alias, COUNT(*) FROM data_sources GROUP BY root_alias"
+            ).fetchall()
+        finally:
+            raw.close()
+    except sqlite3.Error:
+        return None
+    stray = sorted(
+        (str(alias), int(count)) for alias, count in rows if alias not in settings.source_roots
+    )
+    if not stray:
+        return None
+    listed = ", ".join(f"'{alias}' ({count})" for alias, count in stray)
+    return Check(
+        WARNING,
+        "catalogue roots",
+        f"{listed}: registered datasets use a root alias that is not configured; "
+        "they stay unavailable until BATTERYLAND_SOURCE_ROOTS maps that alias to their folder",
+    )
+
+
 def _log_directory_check(settings: Settings) -> Check:
     path = settings.log_directory
     if path.exists():
@@ -266,6 +296,7 @@ def collect_checks(settings: Settings) -> list[Check]:
         _training_check(settings),
         _gpu_check(),
         _database_check(settings),
+        *([check] if (check := _catalogue_root_check(settings)) is not None else []),
         _log_directory_check(settings),
         _ui_build_check(settings),
         _port_check("API port", settings.backend_host, settings.backend_port),

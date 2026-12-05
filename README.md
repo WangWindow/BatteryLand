@@ -108,7 +108,7 @@ cp .env.example .env
 | 设置 | 环境变量 | 默认值 |
 | --- | --- | --- |
 | 数据目录 | `BATTERYLAND_DATA_DIR` | `var` |
-| 数据集位置（逗号分隔，别名取文件夹名） | `BATTERYLAND_DATASET_ROOTS` | `/data/BatteryLife_Processed` |
+| 数据集位置（逗号分隔；别名取文件夹名，默认目录的别名固定为 `battery_life`） | `BATTERYLAND_DATASET_ROOTS` | `/data/BatteryLife_Processed` |
 | 数据集别名映射（高级，JSON） | `BATTERYLAND_SOURCE_ROOTS` | 未设置 |
 | DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
 | 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |

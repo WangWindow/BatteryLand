@@ -180,7 +180,10 @@ def _parse_dataset_roots(raw: str, name: str, *, base: Path) -> dict[str, Path]:
         if not candidate:
             continue
         path = _absolute(Path(candidate), base=base)
-        alias = path.name or "dataset"
+        # The documented default root keeps its historical alias, so a catalogue
+        # registered before this variable existed stays linked when the root is
+        # listed by path.
+        alias = DEFAULT_SOURCE_ALIAS if path == DEFAULT_SOURCE_ROOT else (path.name or "dataset")
         if alias in roots and roots[alias] != path:
             index = 2
             while f"{alias}_{index}" in roots:

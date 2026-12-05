@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
+from batteryland.db.database import Database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -204,3 +205,41 @@ def test_startup_logs_every_configuration_problem(tmp_path: Path, caplog) -> Non
     )
     assert any(str(settings.provider_root) in message for message in messages)
     assert any(str(settings.training_python) in message for message in messages)
+
+
+def test_doctor_warns_about_registered_datasets_under_an_unconfigured_root(
+    tmp_path: Path,
+) -> None:
+    provider = clone_provider(tmp_path)
+    api_port, ui_port = free_ports(2)
+    root = tmp_path / "renamed-pool"
+    root.mkdir()
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"BATTERYLAND_DATA_DIR={tmp_path / 'data'}",
+                f"BATTERYLAND_DATASET_ROOTS={root}",
+                f"BATTERYLAND_PROVIDER_ROOT={provider}",
+                f"BATTERYLAND_TRAINING_PYTHON={tmp_path / 'missing/python'}",
+                f"BATTERYLAND_BACKEND_PORT={api_port}",
+                f"BATTERYLAND_UI_PORT={ui_port}",
+            ]
+        )
+    )
+    # A catalogue registered under an alias that the configuration no longer has.
+    database = Database(tmp_path / "data" / "platform.sqlite")
+    database.initialize()
+    with database.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO data_sources (id, name, root_alias, group_prefix, revision, "
+            "availability, created_at) VALUES ('source-1', 'MATR', 'battery_life', 'MATR', "
+            "1, 'available', '2026-12-06T00:00:00.000000+00:00')"
+        )
+    database.engine.dispose()
+
+    result = run_doctor(tmp_path, env_file, {})
+
+    assert "warning catalogue roots" in result.stdout
+    assert "'battery_life' (1)" in result.stdout
+    assert "BATTERYLAND_SOURCE_ROOTS" in result.stdout

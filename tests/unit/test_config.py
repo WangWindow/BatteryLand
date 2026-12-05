@@ -256,3 +256,15 @@ def test_env_file_relative_paths_resolve_from_the_env_file(tmp_path: Path, monke
     assert settings.data_dir == (config_dir / "state").resolve()
     assert settings.source_roots == {"cells": (config_dir / "cells").resolve()}
     assert settings.training_python == (config_dir / "training/bin/python").resolve()
+
+
+def test_the_documented_default_root_keeps_its_historical_alias(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # A catalogue registered before BATTERYLAND_DATASET_ROOTS existed is keyed by
+    # this alias; listing the same folder by path must not orphan it.
+    monkeypatch.setenv("BATTERYLAND_DATASET_ROOTS", str(DEFAULT_SOURCE_ROOT))
+
+    settings = Settings.from_env(tmp_path)
+
+    assert settings.source_roots == {DEFAULT_SOURCE_ALIAS: DEFAULT_SOURCE_ROOT}
