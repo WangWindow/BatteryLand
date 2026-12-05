@@ -1,6 +1,6 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
 import { GitCompareArrows, Loader2, Maximize2, RotateCw, X } from "lucide-react"
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { axisUnit, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import type { CapacityUnit, CycleRow, TrajectoryWindow } from "./model"
@@ -17,6 +17,8 @@ import {
   trajectoryDomain,
 } from "./model"
 import { SectionHeader, Segmented } from "./panel"
+import { type CycleWindow, ZOOM_SETTLE_MS } from "./use-cycle-window"
+import { isZoomed, type ZoomRange } from "./zoom"
 
 export type TrajectoryBattery = {
   name: string
@@ -47,9 +49,12 @@ export function CapacityTrajectory({
   error,
   unit,
   window,
+  plotRows,
+  comparisonPlotRows,
   selectedNumber,
   onUnitChange,
   onWindowChange,
+  onZoomWindow,
   onSelectCycle,
   onPickComparison,
   onClearComparison,
@@ -64,9 +69,13 @@ export function CapacityTrajectory({
   error?: unknown
   unit: CapacityUnit
   window: TrajectoryWindow
+  /** Exact zoom-window rows replacing the decimated overview while zoomed. */
+  plotRows?: CycleRow[] | null
+  comparisonPlotRows?: CycleRow[] | null
   selectedNumber?: number | null
   onUnitChange: (unit: CapacityUnit) => void
   onWindowChange: (window: TrajectoryWindow) => void
+  onZoomWindow?: (window: CycleWindow | null) => void
   onSelectCycle: (number: number) => void
   onPickComparison: () => void
   onClearComparison: () => void
@@ -76,6 +85,8 @@ export function CapacityTrajectory({
   const palette = useChartPalette()
   const rows = battery?.rows ?? []
   const comparisonRows = comparison?.rows ?? []
+  const currentPlot = plotRows?.length ? plotRows : rows
+  const comparisonPlot = comparisonPlotRows?.length ? comparisonPlotRows : comparisonRows
   const baseline = battery?.baseline ?? null
   const comparisonBaseline = comparison?.baseline ?? null
   const batteryName = battery?.name ?? null
@@ -89,10 +100,10 @@ export function CapacityTrajectory({
   const currentLabel = finiteNumber(label) && label > 0 ? label : null
   const compareLabel =
     comparisonLabel != null && finiteNumber(comparisonLabel) && comparisonLabel > 0 ? comparisonLabel : null
-  const points = useMemo(() => capacityPoints(rows, unit, baseline), [rows, unit, baseline])
+  const points = useMemo(() => capacityPoints(currentPlot, unit, baseline), [currentPlot, unit, baseline])
   const comparisonPoints = useMemo(
-    () => capacityPoints(comparisonRows, unit, comparisonBaseline),
-    [comparisonRows, unit, comparisonBaseline],
+    () => capacityPoints(comparisonPlot, unit, comparisonBaseline),
+    [comparisonPlot, unit, comparisonBaseline],
   )
   const domain = useMemo(
     () =>
@@ -285,15 +296,59 @@ export function CapacityTrajectory({
     if (!Array.isArray(value) || !finiteNumber(value[0])) return
     onSelectCycle(value[0])
   }
+
+  // Translate settled zoom gestures into cycle windows so the page can refetch
+  // exact points; reporting is debounced and deduplicated per window.
+  const zoomWindowRef = useRef<CycleWindow | null>(null)
+  const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (zoomTimerRef.current != null) clearTimeout(zoomTimerRef.current)
+    },
+    [],
+  )
+  const handleZoomRange = useCallback(
+    (range: ZoomRange) => {
+      if (!onZoomWindow) return
+      let next: CycleWindow | null = null
+      if (isZoomed(range)) {
+        const [domainStart, domainEnd] = domain
+        const span = domainEnd - domainStart
+        if (span > 0) {
+          const start = Math.max(domainStart, Math.floor(domainStart + (span * range.start) / 100))
+          const end = Math.min(domainEnd, Math.ceil(domainStart + (span * range.end) / 100))
+          if (end > start) next = { start, end }
+        }
+      }
+      const previous = zoomWindowRef.current
+      if (
+        previous === next ||
+        (previous !== null && next !== null && previous.start === next.start && previous.end === next.end)
+      ) {
+        return
+      }
+      zoomWindowRef.current = next
+      if (zoomTimerRef.current != null) clearTimeout(zoomTimerRef.current)
+      zoomTimerRef.current = setTimeout(() => {
+        zoomTimerRef.current = null
+        onZoomWindow(next)
+      }, ZOOM_SETTLE_MS)
+    },
+    [domain, onZoomWindow],
+  )
+
   const chart = useZoomableEChart(option, {
     onClick,
+    onZoomRange: handleZoomRange,
     resetKey: `${unit}|${window}|${batterySource}/${batteryName}|${comparisonSource}/${comparisonName}|${label}|${comparisonLabel}`,
   })
   const selectedValue = useMemo(() => {
     if (selectedNumber == null) return null
-    const row = rows.find((item) => item.number === selectedNumber)
+    const row =
+      currentPlot.find((item) => item.number === selectedNumber) ??
+      rows.find((item) => item.number === selectedNumber)
     return row ? capacityValue(row.discharge, unit, baseline) : null
-  }, [rows, selectedNumber, unit, baseline])
+  }, [currentPlot, rows, selectedNumber, unit, baseline])
   const setSeriesData = chart.setSeriesData
   useEffect(() => {
     setSeriesData(

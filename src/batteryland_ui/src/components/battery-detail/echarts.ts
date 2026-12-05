@@ -221,7 +221,15 @@ export function useEChart(
  */
 export function useZoomableEChart(
   option: EChartsCoreOption,
-  { onClick, resetKey }: { onClick?: (params: ECElementEvent) => void; resetKey?: string } = {},
+  {
+    onClick,
+    onZoomRange,
+    resetKey,
+  }: {
+    onClick?: (params: ECElementEvent) => void
+    onZoomRange?: (range: ZoomRange) => void
+    resetKey?: string
+  } = {},
 ): ChartZoomController {
   const { host, setHost, instance } = useChartHost(onClick)
   const effectiveOption = useMemo<EChartsCoreOption>(
@@ -231,19 +239,26 @@ export function useZoomableEChart(
   const [zoomed, setZoomed] = useState(false)
   const rangeRef = useRef<ZoomRange>({ ...FULL_ZOOM })
   const resetKeyRef = useRef(resetKey)
+  const zoomRangeRef = useRef(onZoomRange)
+  zoomRangeRef.current = onZoomRange
+
+  const publish = useCallback((next: ZoomRange) => {
+    rangeRef.current = next
+    setZoomed(isZoomed(next))
+    zoomRangeRef.current?.(next)
+  }, [])
 
   const apply = useCallback(
     (range: ZoomRange) => {
       const normalized = normalizeZoom(range)
-      rangeRef.current = normalized
-      setZoomed(isZoomed(normalized))
+      publish(normalized)
       instance.current?.dispatchAction({
         type: "dataZoom",
         start: normalized.start,
         end: normalized.end,
       })
     },
-    [instance],
+    [instance, publish],
   )
 
   const reset = useCallback(() => apply(resetZoom()), [apply])
@@ -274,6 +289,7 @@ export function useZoomableEChart(
     resetKeyRef.current = resetKey
     rangeRef.current = { ...FULL_ZOOM }
     setZoomed(false)
+    zoomRangeRef.current?.({ ...FULL_ZOOM })
     instance.current?.dispatchAction({ type: "dataZoom", start: 0, end: 100 })
   }, [instance, resetKey])
 
@@ -290,9 +306,7 @@ export function useZoomableEChart(
         start: typeof zoom?.start === "number" ? zoom.start : 0,
         end: typeof zoom?.end === "number" ? zoom.end : 100,
       })
-      rangeRef.current = range
-      const next = isZoomed(range)
-      setZoomed((previous) => (previous === next ? previous : next))
+      publish(range)
     }
     const zr = chart.getZr()
     const handleDoubleClick = () => reset()
@@ -324,7 +338,7 @@ export function useZoomableEChart(
       chart.off("dataZoom", sync)
       zr.off("dblclick", handleDoubleClick)
     }
-  }, [apply, host, instance, reset, zoomIn, zoomOut])
+  }, [apply, host, instance, publish, reset, zoomIn, zoomOut])
 
   return { host: setHost, zoomed, reset, zoomIn, zoomOut, setSeriesData }
 }

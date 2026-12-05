@@ -4,6 +4,7 @@ import { api } from "@/api/client"
 import { useTheme } from "@/app/theme"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
 import { useChartPalette } from "@/components/battery-detail/echarts"
+import { isDecimatedCycles } from "@/components/battery-detail/use-cycle-window"
 import { PageHeader } from "@/components/common"
 import { CandidatePanel } from "@/components/trends/candidate-panel"
 import { ConditionsPanel } from "@/components/trends/conditions-panel"
@@ -24,7 +25,7 @@ import {
 import { RecordRanges } from "@/components/trends/record-ranges"
 import { SelectedPanel } from "@/components/trends/selected-panel"
 import { TrajectoryChart } from "@/components/trends/trajectory-chart"
-import { useAbsoluteCycles } from "@/components/trends/use-absolute-cycles"
+import { useAbsoluteCycles, useAbsoluteCycleWindows } from "@/components/trends/use-absolute-cycles"
 import { useTrajectoryDraw } from "@/components/trends/use-trajectory-draw"
 
 async function fetchClassifications(signal: AbortSignal): Promise<Classification[]> {
@@ -87,6 +88,15 @@ export default function TrendsPage() {
   )
   const readyIds = useMemo(() => (readyKey ? readyKey.split("|") : []), [readyKey])
   const absolute = useAbsoluteCycles(readyIds, unit === "absolute")
+  // Exact per-window series for batteries whose full-range fetch was decimated.
+  const decimatedIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const [id, page] of Object.entries(absolute.series)) {
+      if (isDecimatedCycles(page)) set.add(id)
+    }
+    return set
+  }, [absolute.series])
+  const windows = useAbsoluteCycleWindows(readyIds, maxCycle, decimatedIds, unit === "absolute")
 
   const chartSeries = useMemo<ChartSeries[]>(() => {
     const result: ChartSeries[] = []
@@ -96,7 +106,7 @@ export default function TrendsPage() {
       const points =
         unit === "relative"
           ? relativePoints(item.points, maxCycle)
-          : absolutePoints(absolute.series[row.battery_id], maxCycle)
+          : absolutePoints(windows.series[row.battery_id] ?? absolute.series[row.battery_id], maxCycle)
       if (!points.length) continue
       result.push({
         id: row.battery_id,
@@ -106,7 +116,7 @@ export default function TrendsPage() {
       })
     }
     return result
-  }, [selected, drawnById, unit, maxCycle, absolute.series, colorOf])
+  }, [selected, drawnById, unit, maxCycle, absolute.series, windows.series, colorOf])
 
   const unavailable = useMemo(() => {
     let count = 0
@@ -116,11 +126,11 @@ export default function TrendsPage() {
       const points =
         unit === "relative"
           ? relativePoints(item.points, maxCycle)
-          : absolutePoints(absolute.series[row.battery_id], maxCycle)
+          : absolutePoints(windows.series[row.battery_id] ?? absolute.series[row.battery_id], maxCycle)
       if (!points.length) count += 1
     }
     return count
-  }, [selected, drawnById, unit, maxCycle, absolute.series])
+  }, [selected, drawnById, unit, maxCycle, absolute.series, windows.series])
 
   const statuses = useMemo(() => {
     const map: Record<string, TrajectoryItem> = { ...drawnById }

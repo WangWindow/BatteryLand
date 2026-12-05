@@ -54,6 +54,11 @@ export function qs(params: Record<string, unknown>): string {
   return search.size ? `?${search}` : ""
 }
 
+/** Per-battery cycle budget for chart series; windows refetch the same budget. */
+export const CYCLE_CHART_MAX_POINTS = 4000
+/** Per-series budget for multi-battery trajectory requests. */
+export const TRAJECTORY_SERIES_MAX_POINTS = 400
+
 async function responseError(response: Response, prefix = "请求失败"): Promise<ApiError> {
   const body = (await response.json().catch(() => null)) as {
     message?: unknown
@@ -377,9 +382,15 @@ export const api = {
       `/batteries/${encodeURIComponent(id)}/analysis`,
       signal,
     ),
-  batteryCycles: (id: string, start: number, end: number | undefined, signal?: AbortSignal) =>
+  batteryCycles: (
+    id: string,
+    start: number,
+    end: number | undefined,
+    maxPoints?: number,
+    signal?: AbortSignal,
+  ) =>
     requestMaybePending<Schema["CyclePage"]>(
-      `/batteries/${encodeURIComponent(id)}/cycles${qs({ start, end })}`,
+      `/batteries/${encodeURIComponent(id)}/cycles${qs({ start, end, max_points: maxPoints })}`,
       signal,
     ),
   batteryCycleSamples: (id: string, cycle: number, signal?: AbortSignal) =>
@@ -407,9 +418,9 @@ export const api = {
     get<Schema["ClassificationPage"]>(`/batteries/classifications${qs({ limit: 200, ...params })}`, signal),
   batteryQuality: (signal?: AbortSignal) => get<Schema["QualityReport"]>("/batteries/quality", signal),
   batteryIntegrity: (signal?: AbortSignal) => get<Schema["IntegrityReport"]>("/batteries/integrity", signal),
-  batteryTrajectories: (ids?: string[], limit = 50, signal?: AbortSignal) =>
+  batteryTrajectories: (ids?: string[], limit = 50, signal?: AbortSignal, maxPoints?: number) =>
     send<Schema["TrajectoryPage"]>(
-      `/batteries/trajectories${qs({ limit })}`,
+      `/batteries/trajectories${qs({ limit, max_points: maxPoints })}`,
       ids?.length ? { ids } : {},
       "POST",
       signal,

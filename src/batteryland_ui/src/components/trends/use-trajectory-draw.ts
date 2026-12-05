@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { api } from "@/api/client"
+import { api, TRAJECTORY_SERIES_MAX_POINTS } from "@/api/client"
 import { wait } from "./async"
 import { MAX_SELECTED, shouldPollTrajectories, TRAJECTORY_POLL_MS, type TrajectoryItem } from "./model"
 
@@ -47,7 +47,12 @@ export function useTrajectoryDraw() {
     setState({ ...INITIAL, loading: true, started: true })
     try {
       for (;;) {
-        const page = await api.batteryTrajectories(ids, Math.min(ids.length, MAX_SELECTED), request.signal)
+        const page = await api.batteryTrajectories(
+          ids,
+          Math.min(ids.length, MAX_SELECTED),
+          request.signal,
+          TRAJECTORY_SERIES_MAX_POINTS,
+        )
         if (request.signal.aborted) return
         const pending = shouldPollTrajectories(page.items)
         setState({ items: page.items, loading: pending, error: null, started: true, cancelled: false })

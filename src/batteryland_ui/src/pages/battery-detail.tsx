@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { BatteryMedium, CircleAlert, Loader2, RotateCw } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { api } from "@/api/client"
+import { api, CYCLE_CHART_MAX_POINTS } from "@/api/client"
 import type { Battery, Schema } from "@/api/types"
 import { BatteryPicker } from "@/components/battery-detail/battery-picker"
 import { CapacityTrajectory } from "@/components/battery-detail/capacity-trajectory"
@@ -11,6 +11,11 @@ import { CycleSampling } from "@/components/battery-detail/cycle-sampling"
 import { IncrementalCapacityPanel } from "@/components/battery-detail/incremental-capacity"
 import { cycleRows, exactRecorded, stripPkl } from "@/components/battery-detail/model"
 import { BatterySummary } from "@/components/battery-detail/summary"
+import {
+  type CycleWindow,
+  isDecimatedCycles,
+  useCycleZoomWindow,
+} from "@/components/battery-detail/use-cycle-window"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "@/components/common"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -57,7 +62,7 @@ function useCycles(id: string | null, enabled: boolean) {
     queryKey: ["battery-detail", "cycles", id],
     enabled: enabled && Boolean(id),
     staleTime: Number.POSITIVE_INFINITY,
-    queryFn: ({ signal }) => api.batteryCycles(id as string, 0, undefined, signal),
+    queryFn: ({ signal }) => api.batteryCycles(id as string, 0, undefined, CYCLE_CHART_MAX_POINTS, signal),
     refetchInterval: (query) =>
       query.state.status === "error" ? false : query.state.data?.kind === "pending" ? INTERVAL : false,
   })
@@ -158,6 +163,8 @@ function BatteryDetailView({
     Boolean(summary && (summary.cycle_count ?? 0) > 0) &&
     (cycles.isPending || cycles.data?.kind === "pending")
   const cyclesFailure = (cycles.error as Error | null) ?? null
+  const [zoomWindow, setZoomWindow] = useState<CycleWindow | null>(null)
+  const handleZoomWindow = useCallback((next: CycleWindow | null) => setZoomWindow(next), [])
   const sourceName =
     sources.data?.items.find((source) => source.id === (summary?.source_id ?? identity.data?.source_id))
       ?.name ?? "未知来源"
@@ -208,6 +215,19 @@ function BatteryDetailView({
     () => cycleRows(compareCycles.data?.kind === "ready" ? compareCycles.data.data : undefined),
     [compareCycles.data],
   )
+  // Exact zoom-window refetches, only for series the backend had decimated.
+  const cyclesDecimated = isDecimatedCycles(cycles.data?.kind === "ready" ? cycles.data.data : undefined)
+  const compareCyclesDecimated = isDecimatedCycles(
+    compareCycles.data?.kind === "ready" ? compareCycles.data.data : undefined,
+  )
+  const cycleWindow = useCycleZoomWindow({ batteryId, window: zoomWindow, decimated: cyclesDecimated })
+  const compareCycleWindow = useCycleZoomWindow({
+    batteryId: compareId,
+    window: zoomWindow,
+    decimated: compareCyclesDecimated,
+  })
+  const currentPlotRows = useMemo(() => cycleRows(cycleWindow.page), [cycleWindow.page])
+  const comparisonPlotRows = useMemo(() => cycleRows(compareCycleWindow.page), [compareCycleWindow.page])
   const compareCyclesPending =
     Boolean(compareSummary && (compareSummary.cycle_count ?? 0) > 0) &&
     (compareCycles.isPending || compareCycles.data?.kind === "pending")
@@ -239,7 +259,9 @@ function BatteryDetailView({
   }
 
   function selectCycleNumber(number: number) {
-    const match = exactRecorded(rows, number)
+    // A click inside a zoomed window reports an exact cycle that the decimated
+    // full-range rows may not contain; consult the window rows first.
+    const match = exactRecorded(currentPlotRows, number) ?? exactRecorded(rows, number)
     if (!match) return
     setMode("single")
     setCurrentIndex(match.index)
@@ -341,9 +363,12 @@ function BatteryDetailView({
             error={cyclesFailure}
             unit={unit}
             window={windowMode}
+            plotRows={currentPlotRows}
+            comparisonPlotRows={comparisonPlotRows}
             selectedNumber={mode === "single" ? currentNumber : null}
             onUnitChange={setUnit}
             onWindowChange={setWindowMode}
+            onZoomWindow={handleZoomWindow}
             onSelectCycle={selectCycleNumber}
             onPickComparison={() => setComparePickerOpen(true)}
             onClearComparison={() => setCompareId(null)}

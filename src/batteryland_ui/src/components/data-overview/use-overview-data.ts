@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
-import { api } from "@/api/client"
+import { api, TRAJECTORY_SERIES_MAX_POINTS } from "@/api/client"
 import type { Schema } from "@/api/types"
 import type { ClassificationRow } from "./model"
 import { trajectorySampleCells } from "./trajectory"
@@ -47,7 +47,9 @@ export function useSampledTrajectories(cells: ClassificationRow[], ready = true,
         chunks.push(ids.slice(index, index + TRAJECTORY_REQUEST_LIMIT))
       }
       const pages = await Promise.all(
-        chunks.map((chunk) => api.batteryTrajectories(chunk, chunk.length, signal)),
+        chunks.map((chunk) =>
+          api.batteryTrajectories(chunk, chunk.length, signal, TRAJECTORY_SERIES_MAX_POINTS),
+        ),
       )
       return pages.flatMap((page) => page.items)
     },

@@ -95,7 +95,7 @@ type Scenario = {
 
 async function mockApi(page: import("@playwright/test").Page, scenario: Scenario) {
   const requests: { path: string; method: string; body: unknown }[] = []
-  const trajectoryBodies: { ids: string[]; limit: number }[] = []
+  const trajectoryBodies: { ids: string[]; limit: number; maxPoints: number | null }[] = []
   const classificationQueries: URLSearchParams[] = []
   let trajectoryCalls = 0
 
@@ -131,7 +131,11 @@ async function mockApi(page: import("@playwright/test").Page, scenario: Scenario
         })
       }
       const payload = body as { ids?: string[] }
-      trajectoryBodies.push({ ids: payload?.ids ?? [], limit: Number(url.searchParams.get("limit")) })
+      trajectoryBodies.push({
+        ids: payload?.ids ?? [],
+        limit: Number(url.searchParams.get("limit")),
+        maxPoints: url.searchParams.has("max_points") ? Number(url.searchParams.get("max_points")) : null,
+      })
       return success({
         items: (payload?.ids ?? []).map((id) => trajectory(id)),
         next_cursor: null,
@@ -236,6 +240,7 @@ test("loads only the sampled trajectories and explains the cap", async ({ page }
   for (const body of mock.trajectoryBodies) {
     expect(body.ids.length).toBeLessThanOrEqual(200)
     expect(body.limit).toBeLessThanOrEqual(200)
+    expect(body.maxPoints).toBe(400)
   }
 })
 
