@@ -11,6 +11,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.splits.service import SplitService
 from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.training.constants import CHECKPOINT_TASKS, task_type
@@ -54,11 +55,13 @@ class TrainingRunService:
         experiment_root: Path | None = None,
         storage_root: Path | None = None,
         checkpoints: CheckpointService | None = None,
+        components: ComponentService | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
         self.splits = splits
         self.checkpoints = checkpoints
+        self.components = components
         self.storage_root = (storage_root or settings.data_dir).resolve()
         self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
         self.materializer = ExecutionMaterializer(self.experiment_root, self.storage_root)
@@ -75,11 +78,23 @@ class TrainingRunService:
         binding = self.splits.execution_binding(split_id, split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         config, split = parse_inputs(config_text, split_text)
+        component_details = (
+            self.components.limitation_details(config) if self.components is not None else []
+        )
         commit = self.gateway.identity()
-        provider = self.gateway.validate_structure(config)
+        try:
+            provider = self.gateway.validate_structure(config)
+        except DomainError as error:
+            if not component_details or error.symbol != "invalid_input":
+                raise
+            # A deleted uploaded component is no longer installed, so provider
+            # structure validation fails before the lifecycle limitation is reported.
+            provider = {"valid": True, "components": self.gateway.components()}
         if not provider.get("valid"):
             raise DomainError("invalid_input", "Provider rejected the configuration")
-        components = provider.get("components", [])
+        components = provider.get("components")
+        if not isinstance(components, list):
+            components = []
         versions = [
             f"{item['scope']}:{item['type']}:{item['source_hash']}"
             for item in components
@@ -87,6 +102,9 @@ class TrainingRunService:
         ]
         supported, limitations = execution_support(config, split, self.gateway.runtime)
         limitations = list(limitations)
+        if component_details:
+            limitations.extend(detail["code"] for detail in component_details)
+            supported = False
         checkpoint_ref: dict[str, Any] | None = None
         checkpoint_detail: dict[str, Any] | None = None
         if requires_checkpoint_binding(config):
@@ -182,6 +200,7 @@ class TrainingRunService:
             "receipt": receipt,
             "execution_supported": supported,
             "limitations": limitations,
+            "limitation_details": component_details,
             "checkpoint": checkpoint_detail,
         }
 
@@ -228,6 +247,18 @@ class TrainingRunService:
 
     def start(self, body: StartCommand) -> dict[str, Any]:
         config, split = parse_inputs(body.config_text, body.split_text)
+        if self.components is not None:
+            blocked = self.components.blocked(config)
+            if blocked is not None:
+                raise DomainError(
+                    "unsupported_capability",
+                    blocked["message"],
+                    details={
+                        "code": blocked["code"],
+                        "scope": blocked["scope"],
+                        "type": blocked["type"],
+                    },
+                )
         checkpoint_ref: dict[str, Any] | None = None
         if requires_checkpoint_binding(config):
             if body.checkpoint_id is None or self.checkpoints is None:

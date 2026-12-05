@@ -339,6 +339,24 @@ class ComponentRow(Identity, Base):
     descriptor: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
+class ComponentStateRow(Base):
+    """Platform-owned lifecycle state for a component type.
+
+    The provider runtime stays the source of truth for installed sources; this
+    table only records whether a scope/type is disabled or tombstoned so the
+    catalog can enforce the lifecycle without rewriting provider files.
+    """
+
+    __tablename__ = "component_states"
+    scope: Mapped[str] = mapped_column(String(100), primary_key=True)
+    type: Mapped[str] = mapped_column(String(200), primary_key=True)
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    updated_at: Mapped[str] = mapped_column(
+        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    )
+
+
 class ArtifactRow(Identity, Base):
     __tablename__ = "artifacts"
     __table_args__ = (UniqueConstraint("experiment_id", "relative_key"),)

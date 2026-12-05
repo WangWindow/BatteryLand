@@ -1,34 +1,14 @@
 from typing import Annotated, Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import ConfigDict, Field
 
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.common.errors import DomainError
 from batteryland.container import Container
 from batteryland.experiments.artifacts.service import ArtifactService
 
 router = APIRouter(prefix="/api/v1", tags=["components and artifacts"])
-
-
-class Component(RequestModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    id: str
-    provider_commit: str
-    scope: str
-    type: str
-    source_hash: str | None
-    origin: str
-    resource_ref: str | None
-    parameter_schema: dict[str, Any] | None = Field(alias="schema")
-
-
-class ComponentUpload(RequestModel):
-    activation: str
-    sha256: str
-    components: list[Component]
 
 
 class Artifact(RequestModel):
@@ -49,34 +29,6 @@ class Artifact(RequestModel):
 
 def service(request: Request) -> ArtifactService:
     return cast(Container, request.app.state.container).artifacts
-
-
-@router.get("/components", response_model=Envelope[list[Component]])
-def components(
-    artifacts: Annotated[ArtifactService, Depends(service)], scope: str | None = None
-) -> dict[str, Any]:
-    return {"data": artifacts.components(scope)}
-
-
-@router.get("/components/{scope}/{type}/schema", response_model=Envelope[dict[str, Any]])
-def schema(
-    scope: str, type: str, artifacts: Annotated[ArtifactService, Depends(service)]
-) -> dict[str, Any]:
-    return {"data": artifacts.schema(scope, type)}
-
-
-@router.post("/components/uploads", status_code=201, response_model=Envelope[ComponentUpload])
-def upload_component(
-    request: Request,
-    scope: Annotated[str, Form()],
-    file: Annotated[UploadFile, File()],
-    artifacts: Annotated[ArtifactService, Depends(service)],
-) -> dict[str, Any]:
-    limit = cast(Container, request.app.state.container).settings.component_limit
-    content = file.file.read(limit + 1)
-    if len(content) > limit:
-        raise DomainError("invalid_input", "Component upload exceeds the configured size limit")
-    return {"data": artifacts.upload_component(scope, file.filename or "", content)}
 
 
 @router.get("/experiments/{experiment_id}/artifacts", response_model=Envelope[list[Artifact]])

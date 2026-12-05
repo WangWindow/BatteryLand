@@ -1,6 +1,7 @@
 """Adapt static component operations and independently configured training workers."""
 
 import base64
+import fcntl
 import hashlib
 import json
 import logging
@@ -38,6 +39,13 @@ from batteryland.experiments.training.validation_worker import ValidationWorker
 PROVIDER_COMMIT = "62d375a855f9c708719bb5591fb4571b779333f8"
 _COPIED_PATHS = ("components/", "task/", "utils/", "tools/", "datasets/batteryLife/")
 _IMPORTED_PATHS = ("core/", "frame/")
+_STATIC_OPERATIONS = frozenset({"inspect", "upload", "update"})
+_BATTERYLAND_COMPONENT_PATHS = frozenset(
+    {
+        "components/datafactory/batterylife_custom.py",
+        "components/datafactory/batteryland_xq_raw_root.py",
+    }
+)
 
 
 class DeeplatformGateway:
@@ -197,7 +205,7 @@ class DeeplatformGateway:
         self._ensure_runtime()
         if verify:
             self.identity()
-        static = operation in {"inspect", "upload"}
+        static = operation in _STATIC_OPERATIONS
         expected_runtime = (
             {
                 "executable": sys.executable,
@@ -332,10 +340,75 @@ class DeeplatformGateway:
                 self._component_snapshot = (fingerprint, values)
             result = deepcopy(self._component_snapshot[1])
         return [
-            item | {"provider_commit": PROVIDER_COMMIT}
+            item | {"provider_commit": PROVIDER_COMMIT, "origin": self._origin(item)}
             for item in result
             if scope is None or item["scope"] == scope.lower()
         ]
+
+    @staticmethod
+    def _origin(value: Record) -> str:
+        path = str(value.get("path", "")).replace("\\", "/").lstrip("./")
+        if "uploaded" in Path(path).parts:
+            return "uploaded"
+        if path in _BATTERYLAND_COMPONENT_PATHS:
+            return "batteryland"
+        return "provider"
+
+    def update(self, scope: str, name: str, filename: str, content: bytes) -> Record:
+        """Validate and atomically replace an uploaded component source."""
+        with self._component_lock:
+            result = cast(
+                Record,
+                self._control(
+                    "update",
+                    {
+                        "scope": scope,
+                        "type": name,
+                        "filename": filename,
+                        "content": base64.b64encode(content).decode(),
+                        "limit": self.settings.component_limit,
+                    },
+                ),
+            )
+            self._component_snapshot = None
+            self._catalog_snapshot = None
+        self._restart_validation()
+        return result
+
+    def delete_uploaded(self, relative_path: str) -> None:
+        """Remove an uploaded component source from the runtime."""
+        self._ensure_runtime()
+        self.identity()
+        target = self._uploaded_source(relative_path)
+        with self._component_lock:
+            if target.exists() or target.is_symlink():
+                lock_fd = os.open(
+                    self.runtime / ".registry.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
+                )
+                with os.fdopen(lock_fd, "rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    target.unlink(missing_ok=True)
+            self._component_snapshot = None
+            self._catalog_snapshot = None
+        self._restart_validation()
+
+    def _uploaded_source(self, relative_path: str) -> Path:
+        relative = Path(relative_path)
+        if relative.is_absolute() or ".." in relative.parts or relative.suffix != ".py":
+            raise DomainError("invalid_input", "Uploaded component source path is not safe")
+        target = self.runtime / relative
+        if target.is_symlink():
+            raise DomainError("conflict", "Uploaded component source is a symbolic link")
+        root = (self.runtime / "components/uploaded").resolve()
+        if not target.resolve().is_relative_to(root):
+            raise DomainError("invalid_input", "Uploaded component source is not managed")
+        return target
+
+    def _restart_validation(self) -> None:
+        with self._lifecycle_lock:
+            worker = self._validation_worker
+        if worker is not None:
+            worker.restart()
 
     def schema(self, scope: str, name: str) -> Record:
         value = self._catalog().get((scope.casefold(), name.casefold()))
@@ -359,10 +432,7 @@ class DeeplatformGateway:
             )
             self._component_snapshot = None
             self._catalog_snapshot = None
-        with self._lifecycle_lock:
-            worker = self._validation_worker
-        if worker is not None:
-            worker.restart()
+        self._restart_validation()
         return result
 
     def validate_structure(self, config: Record) -> Record:

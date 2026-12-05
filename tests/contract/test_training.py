@@ -16,7 +16,7 @@ def test_static_preview_uses_real_provider_without_training_imports(settings: Se
     cpmlp = next(
         item for item in components if item["scope"] == "model" and item["type"] == "cpmlp"
     )
-    assert len(cpmlp["source_hash"]) == 64 and cpmlp["origin"] == "builtin"
+    assert len(cpmlp["source_hash"]) == 64 and cpmlp["origin"] == "provider"
     assert "torch" not in sys.modules
 
 

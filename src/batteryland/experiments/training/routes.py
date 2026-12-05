@@ -4,6 +4,7 @@ from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import Field
 
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.container import Container
@@ -19,6 +20,13 @@ class ValidationRequest(RequestModel):
     checkpoint_id: UUID | None = None
 
 
+class LimitationDetail(RequestModel):
+    code: str
+    message: str
+    scope: str | None = None
+    type: str | None = None
+
+
 class ValidationResult(RequestModel):
     valid: bool
     config: dict[str, Any]
@@ -29,6 +37,7 @@ class ValidationResult(RequestModel):
     receipt: dict[str, Any]
     execution_supported: bool
     limitations: list[str]
+    limitation_details: list[LimitationDetail] = Field(default_factory=list)
     checkpoint: dict[str, Any] | None = None
 
 

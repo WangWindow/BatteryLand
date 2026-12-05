@@ -7,11 +7,14 @@ import fcntl
 import hashlib
 import importlib
 import json
+import keyword
 import os
 import subprocess
 import sys
+import tempfile
 import traceback
 from contextlib import redirect_stdout
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,105 @@ def definitions(provider: Path, runtime: Path) -> list[dict[str, Any]]:
         value["source_hash"] = hashlib.sha256((runtime / value["path"]).read_bytes()).hexdigest()
         found.append(value)
     return sorted(found, key=lambda value: (value["scope"], value["type"]))
+
+
+def _component_filename(filename: str) -> str:
+    if (
+        not isinstance(filename, str)
+        or not filename.endswith(".py")
+        or "/" in filename
+        or "\\" in filename
+        or not filename[:-3].isidentifier()
+        or filename.startswith("_")
+        or keyword.iskeyword(filename[:-3])
+    ):
+        raise ValueError("文件名必须是公开的 Python 模块名，例如 my_model.py")
+    return filename
+
+
+def _update_component(provider: Path, runtime: Path, request: dict[str, Any]) -> dict[str, Any]:
+    """Replace one uploaded source while keeping its registration set stable."""
+    module = importlib.import_module("tools.component_upload")
+    scope = str(request["scope"]).casefold()
+    name = str(request["type"]).casefold()
+    filename = _component_filename(request["filename"])
+    content = base64.b64decode(request["content"], validate=True)
+    if not content:
+        return {"bridge_error": "invalid_input", "message": "组件文件不能为空"}
+    if len(content) > request["limit"]:
+        return {
+            "bridge_error": "invalid_input",
+            "message": f"组件文件不能超过 {request['limit']} 字节",
+        }
+    relative = (Path("components/uploaded") / scope / filename).as_posix()
+    declarations = module.inspect_component_source(content, Path(relative))
+    keys = {(item.scope, item.type) for item in declarations}
+    if (scope, name) not in keys:
+        return {
+            "bridge_error": "conflict",
+            "message": f"更新后的源码不再注册 {scope}.{name}",
+        }
+    existing = definitions(provider, runtime)
+    target = [item for item in existing if (item["scope"], item["type"]) == (scope, name)]
+    if len(target) != 1:
+        return {"bridge_error": "not_found", "message": f"{scope}.{name} 不是已安装的组件"}
+    old_path = target[0]["path"]
+    if "uploaded" not in Path(old_path).parts:
+        return {
+            "bridge_error": "invalid_input",
+            "message": "只有上传的组件可以更新，provider 组件请通过 provider 升级",
+        }
+    old_keys = {(item["scope"], item["type"]) for item in existing if item["path"] == old_path}
+    if keys != old_keys:
+        return {
+            "bridge_error": "conflict",
+            "message": "更新源码必须保持原有组件的 scope 和 type 不变",
+        }
+    other_keys = {(item["scope"], item["type"]) for item in existing if item["path"] != old_path}
+    if keys & other_keys:
+        return {"bridge_error": "conflict", "message": "更新的组件类型已被其他源码注册"}
+    destination = runtime / relative
+    if old_path != relative and (destination.exists() or destination.is_symlink()):
+        return {"bridge_error": "conflict", "message": f"{relative} 已存在，不允许覆盖"}
+    old_destination = runtime / old_path
+    if old_destination.is_symlink():
+        return {
+            "bridge_error": "conflict",
+            "message": "原有组件源码是符号链接，无法替换",
+        }
+    parent = destination.parent
+    current = runtime
+    for part in relative.split("/")[:-1]:
+        current = current / part
+        if current.is_symlink():
+            return {"bridge_error": "invalid_input", "message": "上传目录不能经过符号链接"}
+    lock_fd = os.open(runtime / ".registry.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock_fd, "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix="_update_", suffix=".tmp", dir=parent, delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.chmod(0o644)
+            os.replace(temporary, destination)
+            temporary = None
+            if old_path != relative:
+                old_destination.unlink(missing_ok=True)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    return {
+        "path": relative,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "activation": "next_experiment",
+        "components": [asdict(item) for item in declarations],
+    }
 
 
 def _load_state(path: Path) -> dict[str, Any]:
@@ -176,6 +278,8 @@ def dispatch(request: dict[str, Any]) -> Any:
                 project_root=runtime, max_upload_bytes=request["limit"]
             ).upload(request["scope"], request["filename"], content)
         return result
+    if operation == "update":
+        return _update_component(provider, runtime, request)
     if operation == "catalog":
         module = importlib.import_module("core.register.catalog")
         if request.get("scope") is not None and request.get("type") is not None:

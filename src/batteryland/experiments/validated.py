@@ -11,8 +11,10 @@ from uuid import uuid4
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.components.references import component_references
+from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.experiments.training.constants import requires_checkpoint, task_type
@@ -308,6 +310,30 @@ class ValidatedExperimentService:
         with self.units() as unit:
             return unit.validated_inputs.members(identity, version, partition, page, page_size)
 
+    @staticmethod
+    def _refuse_unavailable_component(unit: UnitOfWork, config: Record) -> None:
+        references = component_references(config)
+        if not references:
+            return
+        states = unit.components.states_for(references)
+        for scope, name in references:
+            state = state_name(states.get((scope, name)))
+            if state == "enabled":
+                continue
+            if state == "deleted":
+                code = "component_deleted"
+                message = (
+                    f"Component {scope}:{name} was deleted; restore it or choose another component"
+                )
+            else:
+                code = "component_disabled"
+                message = f"Component {scope}:{name} is disabled; enable it before submitting"
+            raise DomainError(
+                "unsupported_capability",
+                message,
+                details={"code": code, "scope": scope, "type": name},
+            )
+
     def submit(self, identity: str) -> Record:
         with self.units() as unit:
             header = unit.experiments.get(identity)
@@ -318,6 +344,7 @@ class ValidatedExperimentService:
                         "integration_precondition_failed",
                         "Provider revision has changed; validate and save the configuration again",
                     )
+                self._refuse_unavailable_component(unit, value["config"])
                 if not value["receipt"]["execution_supported"]:
                     raise DomainError(
                         "unsupported_capability",

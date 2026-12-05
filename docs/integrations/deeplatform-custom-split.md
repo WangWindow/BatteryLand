@@ -32,6 +32,19 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
 默认数据组件仍从项目工作区的 `data` 目录读取文件。训练进程通过 `BATTERYLAND_DATA_ROOT` 指向本次运行选中的
 配置数据源；不会要求用户上传或复制原始电池文件。
 
+## 组件库生命周期
+
+- 组件目录由 provider 运行时中的注册声明生成，记录 `scope`、`type`、来源（`provider`、`batteryland`
+  本地种子或 `uploaded`）、源码哈希和当前状态。
+- 上传组件的源码位于运行时 `components/uploaded/<scope>/`；`PUT /api/v1/components/{scope}/{type}`
+  会先按上传同样的规则校验源码，再原子替换原文件，scope/type 变化会被拒绝。
+- 禁用和删除状态保存在平台数据库的 `component_states` 表，不修改 provider 源码。禁用组件仍被 provider
+  加载，但校验会返回 `component_disabled` 且 `execution_supported` 为 false，提交被拒绝；重新启用后恢复。
+- 删除 provider 或 BatteryLand 种子组件只写入墓碑，运行时文件保留，组件以 `deleted` 状态继续列出，
+  可再次恢复。删除上传组件会移除其运行时源码并从目录消失；再次上传同 scope/type 会清除墓碑。
+- `GET /api/v1/components/{scope}/{type}/source` 返回运行时源码、文件名和 SHA-256；已删除的 provider
+  组件从 provider checkout 读取源码。
+
 ## 校验热进程
 
 后端启动后会在后台为当前 provider commit 启动一个常驻校验进程（`bridge.py --serve`），不阻塞 HTTP 服务。

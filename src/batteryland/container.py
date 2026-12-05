@@ -20,6 +20,7 @@ from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.processes import RuntimeLease
@@ -77,6 +78,20 @@ class Container:
             settings.checkpoint_limit,
             provider=self.provider,
         )
+        self.artifacts = ArtifactService(
+            self.database.unit_of_work,
+            self.provider,
+            ManagedArtifacts(settings.data_dir),
+            settings.checkpoint_limit,
+            self.checkpoints,
+        )
+        self.components = ComponentService(
+            self.database.unit_of_work,
+            self.provider,
+            self.artifacts,
+            runtime_root=self.provider.runtime,
+            provider_root=settings.provider_root,
+        )
         self.training_runs = TrainingRunService(
             training_settings,
             self.provider,
@@ -84,6 +99,7 @@ class Container:
             experiment_root=experiment_root,
             storage_root=settings.data_dir,
             checkpoints=self.checkpoints,
+            components=self.components,
         )
         self.validated_experiments = ValidatedExperimentService(
             self.database.unit_of_work,
@@ -93,13 +109,6 @@ class Container:
         )
         self.scheduler_state = SchedulerStateService(self.database.unit_of_work)
 
-        self.artifacts = ArtifactService(
-            self.database.unit_of_work,
-            self.provider,
-            ManagedArtifacts(settings.data_dir),
-            settings.checkpoint_limit,
-            self.checkpoints,
-        )
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
         )
