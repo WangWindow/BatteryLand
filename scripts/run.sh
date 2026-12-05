@@ -156,6 +156,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The instance runs the working tree, so say so when backend code differs from the last commit.
+if pending=$(git status --porcelain -- src/batteryland pyproject.toml uv.lock 2>/dev/null) && [[ -n $pending ]]; then
+  printf 'NOTE: %s backend file(s) have uncommitted changes; this instance runs the working tree, not the last commit.\n' \
+    "$(printf '%s\n' "$pending" | wc -l)" >&2
+fi
+
 setsid "$python" -m batteryland.main serve \
   --data-dir "$data_dir" --host 127.0.0.1 --port "$backend_port" &
 pids+=("$!")
