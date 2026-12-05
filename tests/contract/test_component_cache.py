@@ -81,6 +81,19 @@ def test_successful_upload_refreshes_the_snapshot(catalog):
     assert operations == ["inspect", "upload", "inspect"]
 
 
+def test_successful_upload_restarts_the_warm_validator(catalog, monkeypatch):
+    gateway, _ = catalog
+    restarts = []
+
+    class Worker:
+        def restart(self) -> None:
+            restarts.append(True)
+
+    monkeypatch.setattr(gateway, "_validation_worker", Worker())
+    gateway.upload("model", "fresh.py", source("Fresh"))
+    assert restarts == [True]
+
+
 def test_parallel_queries_parse_only_once(catalog):
     gateway, operations = catalog
     barrier = threading.Barrier(4)

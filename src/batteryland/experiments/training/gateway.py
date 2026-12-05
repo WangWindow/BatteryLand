@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -30,8 +31,9 @@ from batteryland.experiments.training.split_support import (
     configured_dataset,
     is_builtin_split,
 )
+from batteryland.experiments.training.validation_worker import ValidationWorker
 
-PROVIDER_COMMIT = "f3a07ce3fe9042e940612c1341b424e8c36bc245"
+PROVIDER_COMMIT = "62d375a855f9c708719bb5591fb4571b779333f8"
 _COPIED_PATHS = ("components/", "task/", "utils/", "tools/", "datasets/batteryLife/")
 _IMPORTED_PATHS = ("core/", "frame/")
 
@@ -57,6 +59,10 @@ class DeeplatformGateway:
         self._catalog_snapshot: tuple[str, dict[tuple[str, str], Record]] | None = None
         self._runtime_lock = threading.Lock()
         self._runtime_initialized = False
+        self._lifecycle_lock = threading.Lock()
+        self._validation_worker: ValidationWorker | None = None
+        self._started = False
+        self._closed = False
 
     @staticmethod
     def _is_seed_source(path: str) -> bool:
@@ -137,6 +143,53 @@ class DeeplatformGateway:
                 legacy_runtime=self.plugin_root,
             )
             self._runtime_initialized = True
+
+    def start(self) -> None:
+        """Warm the validation interpreter without delaying backend startup."""
+        with self._lifecycle_lock:
+            if self._started or self._closed:
+                return
+            self._started = True
+
+        def warm() -> None:
+            try:
+                self._ensure_runtime()
+                worker = self._validation()
+                worker.warm()
+                with self._lifecycle_lock:
+                    if self._closed:
+                        worker.stop()
+            except DomainError as exc:
+                logging.getLogger(__name__).info(
+                    "Validation worker is unavailable: %s", exc.message
+                )
+            except Exception:
+                logging.getLogger(__name__).exception("Validation worker failed to warm")
+
+        threading.Thread(target=warm, daemon=True, name="deeplatform-validation-start").start()
+
+    def close(self) -> None:
+        with self._lifecycle_lock:
+            self._closed = True
+            worker = self._validation_worker
+        if worker is not None:
+            worker.stop()
+
+    def _validation(self) -> ValidationWorker:
+        with self._lifecycle_lock:
+            if self._closed:
+                raise DomainError("provider_unavailable", "Training environment is stopping")
+            if self._validation_worker is None:
+                self._validation_worker = ValidationWorker(
+                    self.worker.python,
+                    Path(__file__).with_name("bridge.py"),
+                    provider_root=self.settings.provider_root.resolve(),
+                    runtime_root=self.runtime,
+                    provider_commit=PROVIDER_COMMIT,
+                    environment=lambda: self.worker.environment(self.environment()),
+                    expected_runtime=self.worker.identity,
+                )
+            return self._validation_worker
 
     def _control(self, operation: str, arguments: Record, *, verify: bool = True) -> object:
         self._ensure_runtime()
@@ -304,11 +357,37 @@ class DeeplatformGateway:
             )
             self._component_snapshot = None
             self._catalog_snapshot = None
-            return result
+        with self._lifecycle_lock:
+            worker = self._validation_worker
+        if worker is not None:
+            worker.restart()
+        return result
 
     def validate_structure(self, config: Record) -> Record:
-        """Ask the provider to check a complete user configuration."""
-        return cast(Record, self._control("validate", {"config": config}))
+        """Ask the warm provider worker to check a complete user configuration."""
+        self._ensure_runtime()
+        commit = self.identity()
+        expected_runtime = self.worker.identity()
+        request = {
+            "schema_version": 1,
+            "operation": "validate",
+            "provider_root": str(self.settings.provider_root.resolve()),
+            "runtime_root": str(self.runtime),
+            "config": config,
+        }
+        response = self._validation().request(request, provider_commit=commit)
+        if not isinstance(response, dict) or response.get("runtime") != expected_runtime:
+            raise DomainError(
+                "provider_unavailable",
+                "Worker environment does not match the selected environment",
+            )
+        if not response.get("ok"):
+            error = response.get("error", {})
+            raise DomainError(
+                error.get("symbol", "provider_unavailable"),
+                error.get("message", "Training control failed"),
+            )
+        return cast(Record, response["data"])
 
     def _preflight(
         self,

@@ -40,6 +40,8 @@ class Container:
             self.database.initialize()
             self._compose(settings)
         except BaseException:
+            if hasattr(self, "provider"):
+                self.provider.close()
             if hasattr(self, "database"):
                 self.database.engine.dispose()
             self.lease.close()
@@ -66,6 +68,7 @@ class Container:
             experiment_root=experiment_root,
             storage_root=settings.data_dir,
         )
+        self.provider.start()
         self.training_runs = TrainingRunService(
             training_settings,
             self.provider,
@@ -121,6 +124,7 @@ class Container:
         )
 
     def close(self) -> None:
+        self.provider.close()
         self.battery_analysis.close()
         self.model_exports.close()
         self.domain_shift.close()

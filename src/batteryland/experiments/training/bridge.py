@@ -8,6 +8,7 @@ import hashlib
 import importlib
 import json
 import os
+import subprocess
 import sys
 import traceback
 from contextlib import redirect_stdout
@@ -34,13 +35,22 @@ def definitions(provider: Path, runtime: Path) -> list[dict[str, Any]]:
     return sorted(found, key=lambda value: (value["scope"], value["type"]))
 
 
+def _prepare_environment(provider: Path, runtime: Path) -> None:
+    """Make the project-local runtime the import root for every request."""
+    for folder in ["components", "task"]:
+        (runtime / folder).mkdir(parents=True, exist_ok=True)
+    paths = [str(runtime), str(provider)]
+    for path in paths:
+        while path in sys.path:
+            sys.path.remove(path)
+    sys.path[:0] = paths
+    os.chdir(runtime)
+
+
 def dispatch(request: dict[str, Any]) -> Any:
     provider = Path(request["provider_root"]).resolve()
     runtime = Path(request["runtime_root"]).resolve()
-    for folder in ["components", "task"]:
-        (runtime / folder).mkdir(parents=True, exist_ok=True)
-    sys.path[:0] = [str(runtime), str(provider)]
-    os.chdir(runtime)
+    _prepare_environment(provider, runtime)
     operation = request["operation"]
     if operation == "inspect":
         return definitions(provider, runtime)
@@ -98,50 +108,112 @@ def dispatch(request: dict[str, Any]) -> Any:
     raise ValueError("Unsupported control command")
 
 
+def _response(result: Any) -> tuple[dict[str, Any], int]:
+    if isinstance(result, dict) and "bridge_error" in result:
+        return (
+            {
+                "ok": False,
+                "error": {"symbol": result["bridge_error"], "message": result["message"]},
+                "runtime": runtime_identity(),
+            },
+            1,
+        )
+    return {"ok": True, "data": result, "runtime": runtime_identity()}, 0
+
+
+def _error_response(exc: Exception) -> tuple[dict[str, Any], int]:
+    traceback.print_exc(file=sys.stderr)
+    code = getattr(exc, "code", None)
+    symbol = (
+        "conflict"
+        if code in {"type_exists", "file_exists", "duplicate_registration"}
+        else "provider_unavailable"
+        if isinstance(exc, ImportError)
+        else "invalid_input"
+    )
+    return (
+        {
+            "ok": False,
+            "error": {"symbol": symbol, "message": str(exc)},
+            "runtime": runtime_identity(),
+        },
+        1,
+    )
+
+
+def _emit(protocol: Any, payload: dict[str, Any]) -> None:
+    protocol.write(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n")
+    protocol.flush()
+
+
+def _verify_provider_revision(provider: Path, commit: str) -> bool:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(provider), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.stdout.strip() == commit
+
+
+def serve() -> int:
+    """Warm once, then exchange one JSON response per JSON request line."""
+    protocol = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        init = json.loads(sys.stdin.readline())
+        provider = Path(init["provider_root"]).resolve()
+        runtime = Path(init["runtime_root"]).resolve()
+        commit = init["provider_commit"]
+        ready: dict[str, Any] = {
+            "event": "ready",
+            "provider_commit": commit,
+            "runtime": runtime_identity(),
+        }
+        try:
+            _prepare_environment(provider, runtime)
+            if not _verify_provider_revision(provider, commit):
+                raise RuntimeError("Training provider revision has changed")
+            importlib.import_module("torch")
+            importlib.import_module("core.register.autodiscover").autodiscover_components()
+            ready["ok"] = True
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
+            ready["ok"] = False
+            ready["error"] = {"symbol": "provider_unavailable", "message": str(exc)}
+        _emit(protocol, ready)
+        if not ready.get("ok"):
+            return 1
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                result = dispatch(json.loads(line))
+                response, _ = _response(result)
+            except Exception as exc:
+                response, _ = _error_response(exc)
+            _emit(protocol, response)
+        return 0
+    finally:
+        sys.stdout = protocol
+
+
 def main() -> int:
+    if "--serve" in sys.argv[1:]:
+        return serve()
     try:
         request = json.load(sys.stdin)
         with redirect_stdout(sys.stderr):
             result = dispatch(request)
-        if isinstance(result, dict) and "bridge_error" in result:
-            print(
-                json.dumps(
-                    {
-                        "ok": False,
-                        "error": {"symbol": result["bridge_error"], "message": result["message"]},
-                        "runtime": runtime_identity(),
-                    }
-                )
-            )
-            return 1
-        print(
-            json.dumps(
-                {"ok": True, "data": result, "runtime": runtime_identity()},
-                ensure_ascii=False,
-                allow_nan=False,
-            )
-        )
-        return 0
+        response, code = _response(result)
     except Exception as exc:
-        traceback.print_exc(file=sys.stderr)
-        code = getattr(exc, "code", None)
-        symbol = (
-            "conflict"
-            if code in {"type_exists", "file_exists", "duplicate_registration"}
-            else "provider_unavailable"
-            if isinstance(exc, ImportError)
-            else "invalid_input"
-        )
-        print(
-            json.dumps(
-                {
-                    "ok": False,
-                    "error": {"symbol": symbol, "message": str(exc)},
-                    "runtime": runtime_identity(),
-                }
-            )
-        )
-        return 1
+        response, code = _error_response(exc)
+    print(json.dumps(response, ensure_ascii=False, allow_nan=False))
+    return code
 
 
 if __name__ == "__main__":

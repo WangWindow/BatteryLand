@@ -5,13 +5,14 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.experiments.scheduler.service import LocalScheduler
 from batteryland.experiments.training.runs import StartCommand
-from tests.support import register_split
+from tests.support import calce_config, register_split
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "src/deeplatform"
@@ -27,20 +28,21 @@ def test_real_gpu_experiment_uses_a_fresh_id_and_returns_results(tmp_path, reque
         validation_secret="real-local-secret",
         auto_index_catalog=False,
     )
-    config = (
-        (PROVIDER / "configs/calce_seed2021.yaml")
-        .read_text()
-        .replace("device: cuda:0", f"device: {requested_device}", 1)
-        .replace("epochs: 100", "epochs: 1", 1)
-        .replace("num_workers: 8", "num_workers: 0", 1)
-    )
+    document = calce_config()
+    document["mate"].update(device=requested_device, epochs=1)
+    document["datafactory"]["params"]["num_workers"] = 0
+    config = yaml.safe_dump(document, allow_unicode=True, sort_keys=False)
     split_document = json.loads(
         (PROVIDER / "datasets/batteryLife/data_split/CALCE.json").read_text()
     )
     registered = register_split(
         settings,
         "CALCE",
-        tuple(split_document[partition][index] for partition in ("train", "val", "test") for index in range(len(split_document[partition]))),
+        tuple(
+            split_document[partition][index]
+            for partition in ("train", "val", "test")
+            for index in range(len(split_document[partition]))
+        ),
         {partition: tuple(split_document[partition]) for partition in ("train", "val", "test")},
         root_alias="provider",
     )

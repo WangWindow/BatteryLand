@@ -140,6 +140,16 @@ def test_spawn_rejects_a_preparation_from_another_environment(
     assert starts == []
 
 
+def test_validation_reports_a_missing_training_environment(isolated_gateway):
+    gateway, _ = isolated_gateway
+    gateway.start()
+    with pytest.raises(DomainError) as error:
+        gateway.validate_structure({"mate": {"device": "cpu"}})
+    assert error.value.symbol == "provider_unavailable"
+    assert "install it or configure" in error.value.message
+    gateway.close()
+
+
 def test_missing_training_interpreter_is_reported_without_fallback(isolated_gateway, monkeypatch):
     gateway, python = isolated_gateway
     commands = []

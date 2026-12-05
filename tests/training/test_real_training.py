@@ -19,7 +19,7 @@ from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.experiments.scheduler.processes import ProcessSupervisor
 from batteryland.experiments.scheduler.service import LocalScheduler
-from tests.support import register_split
+from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
 
@@ -137,7 +137,7 @@ def calce_input(settings, device, epochs=1, early_stopping=True):
         "val": 2,
         "test": 2,
     }
-    config = yaml.safe_load((settings.provider_root / "configs/calce_seed2021.yaml").read_text())
+    config = calce_config()
     config["mate"].update(
         device=device,
         epochs=epochs,
@@ -290,7 +290,7 @@ def test_real_calce_single_epoch_results_and_artifacts(training_settings):
         finally:
             current = client.get(f"/api/v1/validated-experiments/{identity}").json()["data"]
             if current["state"] in {"running", "starting", "stopping"}:
-                client.post(f"/api/v1/experiments/{identity}/stop")
+                client.post(f"/api/v1/validated-experiments/{identity}/stop")
                 wait_terminal(client, container, scheduler, identity, timeout=30)
 
 
@@ -356,7 +356,7 @@ def test_real_training_survives_api_restart_and_stops_owned_group(training_setti
             while time.monotonic() < deadline:
                 assert process.poll() is None, log.read_text()[-5000:]
                 try:
-                    if client.get("/api/v1/experiments").status_code == 200:
+                    if client.get("/api/v1/health").status_code == 200:
                         return process
                 except httpx.TransportError:
                     pass
@@ -417,7 +417,7 @@ def test_real_training_survives_api_restart_and_stops_owned_group(training_setti
             assert after["intent_id"] == original["intent_id"]
             assert after["pid"] == original["pid"]
 
-            stopped = client.post(f"/api/v1/experiments/{identity}/stop")
+            stopped = client.post(f"/api/v1/validated-experiments/{identity}/stop")
             assert stopped.status_code == 202, stopped.text
             deadline = time.monotonic() + 35
             while time.monotonic() < deadline:

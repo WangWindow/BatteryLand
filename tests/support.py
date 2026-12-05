@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pickle
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ def register_split(
     root_alias: str | None = None,
 ) -> dict[str, Any]:
     """Register file metadata and persist a split the same way the API consumes it."""
-    if not file_names or any(not partition for partition in ("train", "val", "test")):
+    if not file_names:
         raise ValueError("Test splits need files in train, val and test")
     alias, root = _find_root(settings.source_roots, file_names, root_alias)
     root.mkdir(parents=True, exist_ok=True)
@@ -40,9 +41,7 @@ def register_split(
         records = []
         for file_name in file_names:
             paths = sorted(
-                path
-                for path in root.rglob(file_name)
-                if path.is_file() and path.name == file_name
+                path for path in root.rglob(file_name) if path.is_file() and path.name == file_name
             )
             selected_path = paths[0] if paths else root / file_name
             records.append(
@@ -80,6 +79,101 @@ def register_split(
         return {"source": source, "batteries": battery_ids, "split": split}
     finally:
         database.engine.dispose()
+
+
+def calce_config() -> dict[str, Any]:
+    """The retired CALCE single-epoch acceptance config, kept as a test fixture.
+
+    DeepPlatform removed ``configs/calce_seed2021.yaml``; the acceptance tests still
+    need a small, CPU-or-GPU trainable BatteryLifeDatasetFactory configuration.
+    """
+    return deepcopy(
+        {
+            "mate": {
+                "seed": 2021,
+                "device": "cuda:0",
+                "experiment": "CALCE_CPMLP_seed2021",
+                "epochs": 100,
+            },
+            "task": {"type": "BatteryLifeRun"},
+            "runtime": {
+                "type": "accelerator",
+                "name": "accelerator",
+                "params": {"device": "@device"},
+            },
+            "datafactory": {
+                "type": "BatteryLifeDatasetFactory",
+                "params": {
+                    "dataset": "CALCE",
+                    "batch_size": 16,
+                    "num_workers": 8,
+                    "root_path": "datasets/batteryLife",
+                    "seq_len": 1,
+                    "eval_cycle_min": 1,
+                    "eval_cycle_max": 100,
+                    "charge_discharge_len": 300,
+                    "early_cycle_threshold": 100,
+                    "weighted_loss": False,
+                },
+            },
+            "model": {
+                "type": "CPMLP",
+                "name": "model",
+                "params": {
+                    "d_ff": 256,
+                    "d_model": 128,
+                    "charge_discharge_length": 300,
+                    "early_cycle_threshold": 100,
+                    "dropout": 0,
+                    "e_layers": 4,
+                    "d_layers": 2,
+                },
+            },
+            "optimizers": {
+                "type": "adamBuilder",
+                "name": "optimizer",
+                "params": {"model": "@model", "lr": 1.0e-4},
+            },
+            "schedulers": {
+                "type": "oneCycleLRBuilder",
+                "name": "scheduler",
+                "params": {"train_epochs": "@epochs", "max_lr": 1.0e-4},
+            },
+            "loss": {"type": "mse"},
+            "metric": [
+                {"type": "mape"},
+                {"type": "accuracy", "name": "acc15", "params": {"k": 0.15}},
+                {"type": "accuracy", "name": "acc10", "params": {"k": 0.10}},
+                {"type": "rmse"},
+                {"type": "mae"},
+            ],
+            "validate": {
+                "type": "batteryLifeValidate",
+                "params": {
+                    "used_metric": {
+                        "mape": "@mape",
+                        "acc15": "@acc15",
+                        "acc10": "@acc10",
+                        "rmse": "@rmse",
+                        "mae": "@mae",
+                    }
+                },
+            },
+            "others": [
+                {
+                    "type": "earlystop",
+                    "name": "early_stop",
+                    "params": {
+                        "enable": True,
+                        "patience": 5,
+                        "least_epoch": 5,
+                        "monitor": "mape",
+                        "which_is_better": "less",
+                    },
+                }
+            ],
+        }
+    )
 
 
 def write_battery_cell(
@@ -123,7 +217,10 @@ def _find_root(
     for alias, root in candidates:
         if alias is None or root is None:
             continue
-        if all(any(path.is_file() and path.name == name for path in root.rglob(name)) for name in file_names):
+        if all(
+            any(path.is_file() and path.name == name for path in root.rglob(name))
+            for name in file_names
+        ):
             return alias, root
     if requested_alias is not None:
         root = roots.get(requested_alias)
