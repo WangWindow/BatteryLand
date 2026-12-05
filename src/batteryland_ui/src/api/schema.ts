@@ -232,6 +232,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dataset-roots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dataset Roots */
+        get: operations["dataset_roots_api_v1_dataset_roots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{source_id}/files": {
         parameters: {
             query?: never;
@@ -2063,6 +2080,16 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /** DatasetRootInfo */
+        DatasetRootInfo: {
+            /** Root Alias */
+            root_alias: string;
+            /** Path */
+            path: string;
+            /** Availability */
+            availability: string;
+            descriptor: components["schemas"]["RootDescriptorInfo"];
+        };
         /** DatasetStatistics */
         DatasetStatistics: {
             /**
@@ -2071,6 +2098,24 @@ export interface components {
              */
             schema_version: 1;
             scopes: components["schemas"]["StatisticsScopes"];
+        };
+        /** DescriptorDatasetInfo */
+        DescriptorDatasetInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /** Category */
+            category?: unknown;
+        };
+        /** DescriptorIssueInfo */
+        DescriptorIssueInfo: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Path */
+            path: string;
         };
         /** DifferenceRequest */
         DifferenceRequest: {
@@ -2906,6 +2951,22 @@ export interface components {
             /** Data */
             data: components["schemas"]["Component"][];
         };
+        /** Envelope[list[DatasetRootInfo]] */
+        Envelope_list_DatasetRootInfo__: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            /** Data */
+            data: components["schemas"]["DatasetRootInfo"][];
+        };
         /** Envelope[list[ModelArchitecture]] */
         Envelope_list_ModelArchitecture__: {
             /**
@@ -3624,6 +3685,25 @@ export interface components {
             source_artifact_id: string;
             /** Source Hash */
             source_hash: string;
+        };
+        /** RootDescriptorInfo */
+        RootDescriptorInfo: {
+            /** Present */
+            present: boolean;
+            /** Schema Version */
+            schema_version?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Owner */
+            owner?: string | null;
+            /** Version */
+            version?: string | null;
+            /** Datasets */
+            datasets: components["schemas"]["DescriptorDatasetInfo"][];
+            /** Issues */
+            issues: components["schemas"]["DescriptorIssueInfo"][];
         };
         /** SchedulerJob */
         SchedulerJob: {
@@ -5312,6 +5392,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_list_SourceOption__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dataset_roots_api_v1_dataset_roots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_DatasetRootInfo__"];
                 };
             };
             /** @description Unauthorized */
