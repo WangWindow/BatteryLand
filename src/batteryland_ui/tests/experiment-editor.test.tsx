@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
-import type { Validation } from "../src/api/types"
+import type { CheckpointBundle, Validation } from "../src/api/types"
 import ExperimentEditorPage from "../src/pages/experiment-editor"
 
 vi.mock("../src/api/client", () => ({
@@ -13,6 +13,8 @@ vi.mock("../src/api/client", () => ({
     resources: vi.fn(),
     experiment: vi.fn(),
     split: vi.fn(),
+    checkpoints: vi.fn(),
+    checkpoint: vi.fn(),
     validate: vi.fn(),
     saveExperiment: vi.fn(),
     updateExperiment: vi.fn(),
@@ -28,7 +30,43 @@ const split = {
   execution_ready: true,
 }
 
-function validation(executionSupported = true): Validation {
+const bundle: CheckpointBundle = {
+  id: "checkpoint-a",
+  name: "CALCE CPMLP 权重",
+  description: "",
+  origin: "run",
+  source_experiment_id: "experiment-source",
+  created_at: "2026-12-05T10:00:00Z",
+  component: {
+    id: "component-model",
+    provider_commit: "commit",
+    scope: "model",
+    type: "CPMLP",
+    source_hash: null,
+  },
+  model: {
+    type: "CPMLP",
+    params: {
+      d_ff: 256,
+      d_model: 64,
+      charge_discharge_length: 300,
+      early_cycle_threshold: 100,
+      dropout: 0,
+      e_layers: 4,
+      d_layers: 2,
+    },
+  },
+  files: [
+    { role: "weights", name: "model.safetensors", sha256: "weights", size: 1000 },
+    { role: "label_scaler", name: "label_scaler", sha256: "label", size: 10 },
+    { role: "life_class_scaler", name: "life_class_scaler", sha256: "life", size: 10 },
+  ],
+  experiments: [],
+  weights_sha256: "weights",
+  size: 1000,
+}
+
+function validation(executionSupported = true, patch: Partial<Validation> = {}): Validation {
   return {
     valid: true,
     config: {},
@@ -38,7 +76,9 @@ function validation(executionSupported = true): Validation {
     split_version: 3,
     receipt: {},
     execution_supported: executionSupported,
-    limitations: executionSupported ? [] : ["checkpoint_task_not_supported"],
+    limitations: executionSupported ? [] : ["checkpoint_required"],
+    checkpoint: null,
+    ...patch,
   }
 }
 
@@ -66,6 +106,13 @@ describe("experiment editor", () => {
       page_size: 100,
     } as never)
     vi.mocked(api.resources).mockResolvedValue([])
+    vi.mocked(api.checkpoints).mockResolvedValue({
+      items: [bundle],
+      total: 1,
+      page: 1,
+      page_size: 200,
+    })
+    vi.mocked(api.checkpoint).mockResolvedValue(bundle)
     vi.mocked(api.validate).mockResolvedValue(validation())
     vi.mocked(api.saveExperiment).mockResolvedValue({
       id: "exp-new",
@@ -125,8 +172,8 @@ describe("experiment editor", () => {
 
     expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("finetune")
     expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
-    expect(screen.getByText("仅草稿")).toBeInTheDocument()
-    expect(screen.getByText(/当前只能保存草稿/)).toBeInTheDocument()
+    expect(screen.getByText("需选择权重")).toBeInTheDocument()
+    expect(screen.getByText("选择权重后才能运行。")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
 
@@ -184,7 +231,7 @@ describe("experiment editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "应用" }))
 
     expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("evaluate")
-    expect(screen.getByText("仅草稿")).toBeInTheDocument()
+    expect(screen.getByText("需选择权重")).toBeInTheDocument()
     expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(9)
   })
 
@@ -274,6 +321,60 @@ describe("experiment editor", () => {
 
     expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  })
+
+  it("binds a selected checkpoint and fills the model section from it", async () => {
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "evaluate" },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "选择源模型" }))
+    expect(await screen.findByRole("heading", { name: "选择源模型" })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: /CALCE CPMLP 权重/ }))
+
+    expect(await screen.findByText(/CALCE CPMLP 权重 · CPMLP/)).toBeInTheDocument()
+    expect(screen.getByText("可运行")).toBeInTheDocument()
+    expect(screen.getByText("评估只使用所选数据集的测试集。")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    await waitFor(() => expect(api.validate).toHaveBeenCalled())
+    expect(vi.mocked(api.validate).mock.calls.at(-1)?.[3]).toBe("checkpoint-a")
+
+    expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "保存并提交" }))
+    expect(await screen.findByText("实验详情页")).toBeInTheDocument()
+    expect(api.saveExperiment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checkpoint_id: "checkpoint-a",
+        config_text: expect.stringContaining("d_model: 64"),
+      }),
+    )
+  })
+
+  it("preselects a checkpoint from the URL and reports model differences", async () => {
+    vi.mocked(api.validate).mockResolvedValue(
+      validation(false, {
+        limitations: ["checkpoint_model_mismatch"],
+        checkpoint: {
+          id: "checkpoint-a",
+          matches: false,
+          differences: [{ name: "d_model", reason: "shape", expected: [128], actual: [64] }],
+          missing_scalers: [],
+        },
+      }),
+    )
+    renderPage("/experiments/new?split=split-a&task=evaluate&checkpoint=checkpoint-a")
+
+    expect(await screen.findByText(/CALCE CPMLP 权重 · CPMLP/)).toBeInTheDocument()
+    expect(screen.getByText("评估只使用所选数据集的测试集。")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+
+    expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
+    expect(screen.getByText(/权重与配置中的模型不匹配/)).toBeInTheDocument()
+    expect(screen.getByText(/d_model 形状不符/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
 })

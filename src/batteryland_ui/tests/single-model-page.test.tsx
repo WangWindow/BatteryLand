@@ -74,6 +74,7 @@ describe("single model page", () => {
       split_counts: { train: 102, val: 34, test: 2 },
       receipt: {},
       provider_commit: "test",
+      checkpoint_id: null,
       created_at: "2026-11-01T00:00:00Z",
     })
     vi.mocked(api.results).mockResolvedValue({

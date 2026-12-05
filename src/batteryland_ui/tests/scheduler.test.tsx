@@ -22,12 +22,12 @@ const now = "2026-12-05T10:00:00Z"
 
 function job(patch: Partial<Job> & Pick<Job, "id" | "kind" | "name" | "state">): Job {
   return {
+    force: false,
     requested_device: "auto",
     assigned_device: patch.state === "queued" ? null : "cuda:0",
     created_at: now,
     started_at: patch.state === "queued" ? null : "2026-12-05T10:00:02Z",
     finished_at: null,
-    force: false,
     progress: null,
     error: null,
     experiment_id: patch.kind === "train" ? patch.id : null,

@@ -2,6 +2,7 @@ import type {
   AnalysisIndexStatus,
   Artifact,
   Battery,
+  CheckpointBundle,
   Component,
   DataSource,
   DomainShiftAnalysis,
@@ -220,14 +221,41 @@ export const api = {
     form.set("file", data)
     return file<Schema["ComponentUpload"]>("/components/uploads", form)
   },
-  checkpoints: (componentId: string, signal?: AbortSignal) =>
-    get<Page<Artifact>>(`/checkpoints${qs({ component_id: componentId, page_size: 200 })}`, signal),
-  uploadCheckpoint: (componentId: string, data: File) => {
+  checkpoints: (
+    params: {
+      component_id?: string
+      source_experiment_id?: string
+      q?: string
+      page?: number
+      page_size?: number
+    } = {},
+    signal?: AbortSignal,
+  ) => get<Page<CheckpointBundle>>(`/checkpoints${qs({ page_size: 50, ...params })}`, signal),
+  checkpoint: (id: string, signal?: AbortSignal) =>
+    get<CheckpointBundle>(`/checkpoints/${encodeURIComponent(id)}`, signal),
+  uploadCheckpoint: (input: {
+    componentId: string
+    file: File
+    name?: string
+    description?: string
+    labelScaler?: File | null
+    lifeClassScaler?: File | null
+    sourceExperimentId?: string
+  }) => {
     const form = new FormData()
-    form.set("component_id", componentId)
-    form.set("file", data)
-    return file<Artifact>("/checkpoints", form)
+    form.set("component_id", input.componentId)
+    form.set("file", input.file)
+    if (input.name?.trim()) form.set("name", input.name.trim())
+    if (input.description?.trim()) form.set("description", input.description.trim())
+    if (input.labelScaler) form.set("label_scaler", input.labelScaler)
+    if (input.lifeClassScaler) form.set("life_class_scaler", input.lifeClassScaler)
+    if (input.sourceExperimentId) form.set("source_experiment_id", input.sourceExperimentId)
+    return file<CheckpointBundle>("/checkpoints", form)
   },
+  updateCheckpoint: (id: string, body: Schema["CheckpointUpdate"]) =>
+    send<CheckpointBundle>(`/checkpoints/${encodeURIComponent(id)}`, body, "PATCH"),
+  deleteCheckpoint: (id: string) =>
+    request<{ deleted: boolean }>(`/checkpoints/${encodeURIComponent(id)}`, { method: "DELETE" }),
   experiments: (
     params: { page?: number; page_size?: number; q?: string; state?: string } = {},
     signal?: AbortSignal,
@@ -236,8 +264,13 @@ export const api = {
     get<Experiment>(`/validated-experiments/${encodeURIComponent(id)}`, signal),
   experimentStatus: (id: string, signal?: AbortSignal) =>
     get<Schema["ExperimentStatus"]>(`/validated-experiments/${encodeURIComponent(id)}/status`, signal),
-  validate: (config_text: string, split_id: string, split_version: number) =>
-    send<Validation>("/training/validation", { config_text, split_id, split_version }),
+  validate: (config_text: string, split_id: string, split_version: number, checkpoint_id?: string | null) =>
+    send<Validation>("/training/validation", {
+      config_text,
+      split_id,
+      split_version,
+      checkpoint_id: checkpoint_id || null,
+    }),
   saveExperiment: (body: Schema["ValidatedExperimentWrite"]) =>
     send<Experiment>("/validated-experiments", body),
   updateExperiment: (id: string, body: Schema["ValidatedExperimentUpdate"]) =>

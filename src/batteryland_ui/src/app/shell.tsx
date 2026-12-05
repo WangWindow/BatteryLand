@@ -12,6 +12,7 @@ import {
   Package,
   Settings,
   Sun,
+  Weight,
 } from "lucide-react"
 import { Link, Outlet, useLocation } from "react-router-dom"
 import { useTheme } from "@/app/theme"
@@ -38,6 +39,7 @@ const nav = [
     label: "实验",
     pages: [
       { to: "/experiments", name: "实验", icon: FlaskConical },
+      { to: "/weights", name: "模型权重", icon: Weight },
       { to: "/components", name: "组件库", icon: Package },
       { to: "/scheduler", name: "任务与资源", icon: Activity },
     ],

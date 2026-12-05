@@ -5,13 +5,14 @@ import { currentValidation, validationFingerprint } from "../src/lib/validation"
 const validation = { valid: true, execution_supported: true } as Validation
 
 describe("validation fingerprints", () => {
-  it("changes when the config text, split, or split version changes", () => {
-    const base = validationFingerprint("config", "split", 1)
+  it("changes when the config text, split, split version, or checkpoint changes", () => {
+    const base = validationFingerprint("config", "split", 1, "checkpoint-a")
 
-    expect(validationFingerprint("config", "split", 1)).toBe(base)
-    expect(validationFingerprint("config changed", "split", 1)).not.toBe(base)
-    expect(validationFingerprint("config", "other-split", 1)).not.toBe(base)
-    expect(validationFingerprint("config", "split", 2)).not.toBe(base)
+    expect(validationFingerprint("config", "split", 1, "checkpoint-a")).toBe(base)
+    expect(validationFingerprint("config changed", "split", 1, "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "other-split", 1, "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "split", 2, "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "split", 1, "checkpoint-b")).not.toBe(base)
   })
 
   it("rejects a stale success response after the edited state changes", () => {

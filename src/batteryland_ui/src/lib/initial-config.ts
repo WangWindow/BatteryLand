@@ -24,8 +24,8 @@ function componentType(components: Component[], scope: string, preferred: string
 /**
  * Build the starter YAML for a new experiment. Training keeps the existing
  * BatteryLifeRun draft; fine-tune and evaluate reuse the model/data sections but
- * only include the components their task reads. `mate.pretrain_path` is left to
- * YAML because the managed checkpoint binding is not available yet.
+ * only include the components their task reads. The bound checkpoint is stored
+ * separately and its model section is filled by the editor.
  */
 export function initialConfig(
   components: Component[],

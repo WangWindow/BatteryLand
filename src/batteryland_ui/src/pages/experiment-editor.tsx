@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload } from "lucide-react"
+import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
-import type { Component, Experiment, Schema, Split, Validation } from "../api/types"
+import type { CheckpointBundle, Component, Experiment, Schema, Split, Validation } from "../api/types"
+import { CheckpointPicker } from "../components/checkpoint-picker"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
 import { ConfigEditor } from "../components/config-editor"
@@ -13,6 +14,12 @@ import { Button } from "../components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field"
 import { Input } from "../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select"
+import {
+  checkpointValidation,
+  differenceSummary,
+  isCheckpointTask,
+  setModelFromCheckpoint,
+} from "../lib/checkpoints"
 import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
 import { convertConfigShape, type DraftShape, initialConfig } from "../lib/initial-config"
 import { taskCapability } from "../lib/task-support"
@@ -29,6 +36,7 @@ type ValidationRequest = {
   configText: string
   splitId: string
   version: number
+  checkpointId: string | null
   fingerprint: string
 }
 
@@ -39,11 +47,34 @@ type TaskOption = {
 }
 
 const limitationLabels: Record<string, string> = {
-  checkpoint_task_not_supported: "当前任务暂不可提交，可保存草稿；等待权重绑定。",
+  checkpoint_required: "请选择源模型（权重）。",
+  checkpoint_missing: "所选权重已不存在，请重新选择。",
+  checkpoint_missing_scalers: "评估需要 label_scaler 和 life_class_scaler；该权重缺少这些文件。",
+  checkpoint_model_mismatch: "权重与配置中的模型不匹配。",
   custom_split_requires_batterylife_adapter: "当前数据集需要 BatteryLife 自定义数据工厂。",
   empty_training_partition: "训练、验证或测试分组不能为空。",
   source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
   ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",
+}
+
+function limitationText(validation: Validation): string {
+  return validation.limitations
+    .map((code) => {
+      const label = limitationLabels[code] ?? code.replaceAll("_", " ")
+      if (code === "checkpoint_model_mismatch") {
+        const detail = checkpointValidation(validation)
+        const summary = detail ? differenceSummary(detail.differences) : ""
+        return summary ? `${label} ${summary}` : label
+      }
+      if (code === "checkpoint_missing_scalers") {
+        const missing = checkpointValidation(validation)?.missing_scalers ?? []
+        return missing.length
+          ? `评估需要 label_scaler 和 life_class_scaler；缺少：${missing.join("、")}。`
+          : label
+      }
+      return label
+    })
+    .join("；")
 }
 
 const knownTaskTypes = new Set(["batteryliferun", "batterylifefinetune", "batterylifeevaluate"])
@@ -129,9 +160,17 @@ export default function ExperimentEditorPage() {
     enabled: Boolean(editId),
   })
 
-  const [taskType, setTaskType] = useState("BatteryLifeRun")
+  const entryTask = params.get("task")
+  const [taskType, setTaskType] = useState(
+    entryTask === "finetune"
+      ? "BatteryLifeFinetune"
+      : entryTask === "evaluate"
+        ? "BatteryLifeEvaluate"
+        : "BatteryLifeRun",
+  )
   const [name, setName] = useState("")
   const [splitId, setSplitId] = useState(params.get("split") ?? "")
+  const [checkpointId, setCheckpointId] = useState(params.get("checkpoint") ?? "")
   const [configText, setConfigText] = useState("")
   const [draftBaseline, setDraftBaseline] = useState("")
   const [showYaml, setShowYaml] = useState(false)
@@ -139,10 +178,20 @@ export default function ExperimentEditorPage() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importError, setImportError] = useState<unknown>(null)
   const [pendingTask, setPendingTask] = useState<TaskOption | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const initialized = useRef<string | null>(null)
   const generatedFor = useRef<string | null>(null)
+  const checkpointApplied = useRef<string | null>(null)
   const savedDraft = useRef<Experiment | null>(null)
+
+  const checkpointQuery = useQuery({
+    queryKey: ["checkpoint", checkpointId],
+    queryFn: ({ signal }) => api.checkpoint(checkpointId, signal),
+    enabled: Boolean(checkpointId),
+  })
+  const checkpoint: CheckpointBundle | undefined =
+    checkpointQuery.data?.id === checkpointId ? checkpointQuery.data : undefined
 
   const components = componentsQuery.data ?? []
   const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
@@ -175,10 +224,14 @@ export default function ExperimentEditorPage() {
     options.find((option) => option.type.toLowerCase() === currentTaskType.toLowerCase())?.token ??
     options[0]?.token ??
     ""
+  const checkpointRequired = isCheckpointTask(currentTaskType)
+  const evaluating = currentTaskType.toLowerCase() === "batterylifeevaluate"
+  const boundCheckpointId = checkpointRequired ? checkpointId : ""
   const capability = taskCapability(currentTaskType, {
     registered: components.some(
       (item) => item.scope === "task" && item.type.toLowerCase() === currentTaskType.toLowerCase(),
     ),
+    checkpointSelected: Boolean(boundCheckpointId),
   })
   const capabilityClass =
     capability.tone === "success"
@@ -193,6 +246,8 @@ export default function ExperimentEditorPage() {
     if (initialized.current === key) return
     setName(existingQuery.data.name)
     setSplitId(existingQuery.data.split_id ?? "")
+    setCheckpointId(existingQuery.data.checkpoint_id ?? "")
+    checkpointApplied.current = existingQuery.data.checkpoint_id ?? null
     setConfigText(existingQuery.data.config_text)
     setDraftBaseline(existingQuery.data.config_text)
     setTaskType(
@@ -212,23 +267,43 @@ export default function ExperimentEditorPage() {
     const key = `new:${currentTaskType.toLowerCase()}:${selectedSplit.id}:${selectedSplit.version}`
     if (generatedFor.current === key) return
     generatedFor.current = key
-    const text = initialConfig(components, selectedSplit.name, {
+    const generated = initialConfig(components, selectedSplit.name, {
       shape: shapeForTaskType(currentTaskType),
       taskType: currentTaskType,
     })
+    const text = checkpoint ? setModelFromCheckpoint(generated, checkpoint.model) : generated
+    if (checkpoint) checkpointApplied.current = checkpoint.id
     setConfigText(text)
     setDraftBaseline(text)
     setValidationState(null)
-  }, [components, componentsQuery.isPending, configText, currentTaskType, editId, selectedSplit])
+  }, [checkpoint, components, componentsQuery.isPending, configText, currentTaskType, editId, selectedSplit])
 
-  const fingerprint = validationFingerprint(configText, splitId, selectedSplit?.version ?? 0)
+  // A deep link can load its bundle after the starter config already exists.
+  useEffect(() => {
+    if (editId || !checkpoint || !configText.trim()) return
+    if (checkpointApplied.current === checkpoint.id) return
+    if (configText !== draftBaseline) return
+    checkpointApplied.current = checkpoint.id
+    const next = setModelFromCheckpoint(configText, checkpoint.model)
+    if (next === configText) return
+    setConfigText(next)
+    setDraftBaseline(next)
+    setValidationState(null)
+  }, [checkpoint, configText, draftBaseline, editId])
+
+  const fingerprint = validationFingerprint(
+    configText,
+    splitId,
+    selectedSplit?.version ?? 0,
+    boundCheckpointId,
+  )
   const fingerprintRef = useRef(fingerprint)
   fingerprintRef.current = fingerprint
   const validation = currentValidation(validationState, fingerprint)
 
   const validate = useMutation({
     mutationFn: (request: ValidationRequest) =>
-      api.validate(request.configText, request.splitId, request.version),
+      api.validate(request.configText, request.splitId, request.version, request.checkpointId),
     onSuccess: (result: Validation, request: ValidationRequest) => {
       if (request.fingerprint !== fingerprintRef.current) return
       setValidationState({ validation: result, fingerprint: request.fingerprint })
@@ -237,6 +312,25 @@ export default function ExperimentEditorPage() {
 
   function updateConfig(text: string) {
     setConfigText(text)
+    setValidationState(null)
+  }
+
+  function selectCheckpoint(bundle: CheckpointBundle) {
+    const pristine = configText === draftBaseline
+    setCheckpointId(bundle.id)
+    checkpointApplied.current = bundle.id
+    setPickerOpen(false)
+    setValidationState(null)
+    if (!configText.trim()) return
+    const next = setModelFromCheckpoint(configText, bundle.model)
+    if (next === configText) return
+    setConfigText(next)
+    if (pristine) setDraftBaseline(next)
+  }
+
+  function clearCheckpoint() {
+    setCheckpointId("")
+    checkpointApplied.current = null
     setValidationState(null)
   }
 
@@ -317,6 +411,7 @@ export default function ExperimentEditorPage() {
       split_id: splitId,
       split_version: result.split_version,
       receipt: result.receipt,
+      checkpoint_id: boundCheckpointId || null,
     }
   }
 
@@ -381,14 +476,12 @@ export default function ExperimentEditorPage() {
   const validationDetail = validation
     ? !validation.valid
       ? validation.limitations.length
-        ? validation.limitations.map((item) => limitationLabels[item] ?? item.replaceAll("_", " ")).join("；")
+        ? limitationText(validation)
         : "请修正配置后重新校验。"
       : validation.execution_supported
         ? "可以保存并提交。"
         : validation.limitations.length
-          ? validation.limitations
-              .map((item) => limitationLabels[item] ?? item.replaceAll("_", " "))
-              .join("；")
+          ? limitationText(validation)
           : "可保存为草稿，等待后端支持后再提交。"
     : validationSeen
       ? "配置已变更，请重新校验。"
@@ -424,7 +517,9 @@ export default function ExperimentEditorPage() {
       : !validation.valid
         ? "配置未通过校验"
         : !validation.execution_supported
-          ? "当前任务暂不可提交，可保存草稿"
+          ? checkpointRequired && !boundCheckpointId
+            ? "请选择源模型（权重）后再提交"
+            : "当前任务暂不可提交，可保存草稿"
           : undefined
   const busy = validate.isPending || save.isPending || saveAndSubmit.isPending
 
@@ -432,7 +527,11 @@ export default function ExperimentEditorPage() {
     <div className="ui-root">
       <PageHeader
         title={editId ? "编辑实验配置" : "新建实验"}
-        description={editId ? "修改后重新校验，再保存或提交。" : "名称、任务类型与数据集在同一页完成。"}
+        description={
+          editId
+            ? "修改后重新校验，再保存或提交。"
+            : "名称、任务与数据集在同一页完成，微调/评估再绑定源模型。"
+        }
         actions={
           <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft aria-hidden="true" />
@@ -447,7 +546,10 @@ export default function ExperimentEditorPage() {
         <div className="flex flex-col gap-6">
           <section
             aria-label="实验基本信息"
-            className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-2 xl:grid-cols-3"
+            className={cn(
+              "grid gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-2",
+              checkpointRequired ? "xl:grid-cols-4" : "xl:grid-cols-3",
+            )}
           >
             <Field>
               <FieldLabel htmlFor="experiment-name">实验名称</FieldLabel>
@@ -508,8 +610,56 @@ export default function ExperimentEditorPage() {
                   : "用于校验和运行的数据集划分。"}
               </FieldDescription>
             </Field>
+            {checkpointRequired && (
+              <Field className="sm:col-span-2 xl:col-span-1">
+                <FieldLabel htmlFor="experiment-checkpoint">源模型</FieldLabel>
+                <div className="flex items-center gap-1">
+                  <Button
+                    id="experiment-checkpoint"
+                    type="button"
+                    variant="outline"
+                    aria-haspopup="dialog"
+                    aria-label={checkpoint ? `源模型：${checkpoint.name}，更换` : "选择源模型"}
+                    className="h-8 min-w-0 flex-1 justify-start px-2.5 font-normal"
+                    onClick={() => setPickerOpen(true)}
+                  >
+                    <span className={cn("truncate", !checkpoint && "text-muted-foreground")}>
+                      {checkpoint
+                        ? `${checkpoint.name} · ${checkpoint.model.type ?? checkpoint.component?.type ?? "权重"}`
+                        : checkpointId
+                          ? checkpointQuery.isError
+                            ? "所选权重不可用"
+                            : "正在读取所选权重…"
+                          : "选择权重"}
+                    </span>
+                  </Button>
+                  {checkpointId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="清除源模型"
+                      onClick={clearCheckpoint}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+                <FieldDescription>
+                  {checkpoint
+                    ? evaluating
+                      ? "评估只使用所选数据集的测试集。"
+                      : "已绑定权重；模型可在下方修改。"
+                    : checkpointQuery.isError
+                      ? "所选权重已不存在，请重新选择。"
+                      : evaluating
+                        ? "必选；评估只使用所选数据集的测试集。"
+                        : "必选；微调从这份权重开始训练。"}
+                </FieldDescription>
+              </Field>
+            )}
             {splitsQuery.error && (
-              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>数据集列表加载失败。</span>
@@ -520,7 +670,7 @@ export default function ExperimentEditorPage() {
               </Alert>
             )}
             {splitFallback.error && (
-              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>当前数据集读取失败。</span>
@@ -531,13 +681,13 @@ export default function ExperimentEditorPage() {
               </Alert>
             )}
             {selectedSplit && selectedSplit.execution_ready === false && (
-              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-3">
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription>该数据集尚未就绪，不能用于新实验。请先修正数据集划分。</AlertDescription>
               </Alert>
             )}
             {!runnableSplits.length && splitsQuery.isSuccess && (
-              <Alert className="sm:col-span-2 xl:col-span-3">
+              <Alert className="sm:col-span-2 xl:col-span-full">
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>需要先保存一个可运行的数据集。</span>
                   <Button asChild variant="outline" size="sm">
@@ -678,6 +828,7 @@ export default function ExperimentEditorPage() {
                     configText,
                     splitId,
                     version: selectedSplit?.version ?? 0,
+                    checkpointId: boundCheckpointId || null,
                     fingerprint,
                   })
                 }
@@ -706,6 +857,13 @@ export default function ExperimentEditorPage() {
           </footer>
           <ErrorNotice error={validate.error ?? save.error ?? saveAndSubmit.error} />
         </div>
+      )}
+      {pickerOpen && (
+        <CheckpointPicker
+          selectedId={checkpointId}
+          onSelect={selectCheckpoint}
+          onClose={() => setPickerOpen(false)}
+        />
       )}
       {pendingTask && (
         <Modal

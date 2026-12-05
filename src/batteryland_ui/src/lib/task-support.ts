@@ -9,6 +9,13 @@ export type TaskCapability = {
 type CapabilityLookup = {
   /** The component catalog lists this task, but it has no built-in description. */
   registered?: boolean
+  /** A checkpoint bundle is bound to the draft. */
+  checkpointSelected?: boolean
+}
+
+const checkpointTaskNames: Record<string, string> = {
+  batterylifefinetune: "微调",
+  batterylifeevaluate: "评估",
 }
 
 // Capability is still decided by the server validation receipt. This metadata
@@ -20,20 +27,6 @@ const knownTasks: Record<string, TaskCapability> = {
     badge: "可运行",
     tone: "success",
     note: null,
-  },
-  batterylifefinetune: {
-    label: "微调",
-    summary: "当前只能保存草稿；后端支持权重绑定后才能提交。",
-    badge: "仅草稿",
-    tone: "warning",
-    note: "可在 YAML 中补充 mate.pretrain_path。",
-  },
-  batterylifeevaluate: {
-    label: "评估",
-    summary: "当前只能保存草稿；后端支持权重绑定后才能提交。",
-    badge: "仅草稿",
-    tone: "warning",
-    note: "可在 YAML 中补充 mate.pretrain_path。",
   },
   mytask: {
     label: "示例任务",
@@ -47,6 +40,24 @@ const knownTasks: Record<string, TaskCapability> = {
 export function taskCapability(type: unknown, options: CapabilityLookup = {}): TaskCapability {
   const key = typeof type === "string" ? type.toLowerCase() : ""
   if (key && knownTasks[key]) return knownTasks[key]
+  const checkpointLabel = key ? checkpointTaskNames[key] : undefined
+  if (checkpointLabel) {
+    return options.checkpointSelected
+      ? {
+          label: checkpointLabel,
+          summary: "校验通过后可保存并提交运行。",
+          badge: "可运行",
+          tone: "success",
+          note: null,
+        }
+      : {
+          label: checkpointLabel,
+          summary: "选择权重后才能运行。",
+          badge: "需选择权重",
+          tone: "warning",
+          note: null,
+        }
+  }
   if (options.registered) {
     return {
       label: typeof type === "string" && type.trim() ? type : "未选择任务",

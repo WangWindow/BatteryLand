@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, Download, FileCode2, Loader2, Plus, Upload } from "lucide-react"
-import { useRef, useState } from "react"
+import { ChevronDown, FileCode2, Loader2, Plus } from "lucide-react"
+import { useState } from "react"
+import { Link } from "react-router-dom"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -8,11 +9,11 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { cn } from "@/lib/utils"
-import { api, download } from "../api/client"
+import { api } from "../api/client"
 import type { Component } from "../api/types"
 import { CodeEditor } from "../components/code-editor"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
+import { FileField } from "../components/file-field"
 import { categories } from "../lib/format"
 
 const order = [
@@ -28,50 +29,6 @@ const order = [
   "runtime",
   "others",
 ]
-
-function FileField({
-  id,
-  label,
-  accept,
-  file,
-  onChange,
-}: {
-  id: string
-  label: string
-  accept: string
-  file: File | null
-  onChange: (file: File | null) => void
-}) {
-  const ref = useRef<HTMLInputElement>(null)
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => ref.current?.click()}>
-          选择文件
-        </Button>
-        <span className={cn("text-sm", file ? "text-foreground" : "text-muted-foreground")}>
-          {file?.name ?? "未选择文件"}
-        </span>
-        <input
-          ref={ref}
-          id={id}
-          type="file"
-          accept={accept}
-          aria-label={label}
-          tabIndex={-1}
-          className="sr-only"
-          onChange={(event) => {
-            onChange(event.target.files?.[0] ?? null)
-            event.target.value = ""
-          }}
-        />
-      </div>
-    </div>
-  )
-}
 
 export default function ComponentsPage() {
   const client = useQueryClient()
@@ -222,24 +179,10 @@ export default function ComponentsPage() {
 }
 
 function ComponentDetails({ item, onClose }: { item: Component; onClose: () => void }) {
-  const queryClient = useQueryClient()
   const schema = useQuery({
     queryKey: ["component-schema", item.scope, item.type],
     queryFn: ({ signal }) => api.componentSchema(item.scope, item.type, signal),
     staleTime: 300_000,
-  })
-  const checkpoints = useQuery({
-    queryKey: ["checkpoints", item.id],
-    queryFn: ({ signal }) => api.checkpoints(item.id, signal),
-    enabled: item.scope === "model",
-  })
-  const fileRef = useRef<HTMLInputElement>(null)
-  const upload = useMutation({
-    mutationFn: (file: File) => api.uploadCheckpoint(item.id, file),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["checkpoints", item.id] }),
-  })
-  const downloadWeight = useMutation({
-    mutationFn: (id: string) => download(`/artifacts/${id}/download`, "model-weight"),
   })
   const data = schema.data ?? item.schema ?? {}
   const params = Array.isArray(data.params)
@@ -302,61 +245,18 @@ function ComponentDetails({ item, onClose }: { item: Component; onClose: () => v
         )}
       </section>
       {item.scope === "model" && (
-        <section className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">模型权重</h3>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={upload.isPending}
-              onClick={() => fileRef.current?.click()}
+        <section className="flex flex-col gap-1.5">
+          <h3 className="text-sm font-semibold">模型权重</h3>
+          <p className="text-sm text-muted-foreground">
+            此模型的权重统一在{" "}
+            <Link
+              to={`/weights?component=${encodeURIComponent(item.id)}`}
+              className="text-primary hover:underline"
             >
-              {upload.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Upload aria-hidden="true" />
-              )}
-              上传权重
-            </Button>
-            <input
-              ref={fileRef}
-              type="file"
-              className="sr-only"
-              aria-label="选择模型权重"
-              tabIndex={-1}
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) upload.mutate(file)
-                event.target.value = ""
-              }}
-            />
-          </div>
-          <ErrorNotice error={upload.error ?? checkpoints.error ?? downloadWeight.error} />
-          {checkpoints.data?.items.length ? (
-            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-              {checkpoints.data.items.map((weight) => (
-                <div className="flex flex-wrap items-center gap-3 px-3 py-2" key={weight.id}>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">{weight.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {weight.size?.toLocaleString() ?? "—"} bytes
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={downloadWeight.isPending}
-                    onClick={() => downloadWeight.mutate(weight.id)}
-                  >
-                    <Download aria-hidden="true" />
-                    下载
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">尚未上传权重。</p>
-          )}
+              模型权重
+            </Link>{" "}
+            页面管理。
+          </p>
         </section>
       )}
       <Collapsible>

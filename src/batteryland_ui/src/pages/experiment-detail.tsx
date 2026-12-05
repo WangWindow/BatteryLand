@@ -70,6 +70,11 @@ export default function ExperimentDetailPage() {
     queryFn: ({ signal }) => api.artifacts(id, signal),
     enabled: Boolean(experiment.data),
   })
+  const checkpoint = useQuery({
+    queryKey: ["checkpoint", row?.checkpoint_id],
+    queryFn: ({ signal }) => api.checkpoint(row?.checkpoint_id ?? "", signal),
+    enabled: Boolean(row?.checkpoint_id),
+  })
   useEffect(() => {
     if (status.data && terminal.has(status.data.state)) {
       void client.invalidateQueries({ queryKey: ["artifacts", id] })
@@ -159,6 +164,29 @@ export default function ExperimentDetailPage() {
         { label: "训练集", content: row.split_counts.train?.toLocaleString() ?? "—" },
         { label: "验证集", content: row.split_counts.val?.toLocaleString() ?? "—" },
         { label: "测试集", content: row.split_counts.test?.toLocaleString() ?? "—" },
+        ...(row.checkpoint_id
+          ? [
+              {
+                label: "绑定权重",
+                content: checkpoint.data ? (
+                  <span>
+                    <Link
+                      to={`/weights?q=${encodeURIComponent(checkpoint.data.name)}`}
+                      className="text-primary hover:underline"
+                    >
+                      {checkpoint.data.name}
+                    </Link>
+                    <span className="text-muted-foreground">
+                      {" · "}
+                      {checkpoint.data.model.type ?? checkpoint.data.component?.type ?? "—"}
+                    </span>
+                  </span>
+                ) : (
+                  <code className="font-mono text-[11px] break-all">{row.checkpoint_id}</code>
+                ),
+              },
+            ]
+          : []),
         {
           label: "Provider 版本",
           content: <code className="font-mono text-[11px] break-all">{row.provider_commit}</code>,
@@ -247,7 +275,7 @@ export default function ExperimentDetailPage() {
         <Alert className="mb-4 border-warning/30 bg-warning/10 text-warning">
           <AlertCircle aria-hidden="true" />
           <AlertDescription className="text-current">
-            当前任务暂不支持提交运行，可保存草稿；等待权重绑定后再提交。
+            当前配置暂不能提交运行，请重新校验并补齐权重或数据集。
           </AlertDescription>
         </Alert>
       )}

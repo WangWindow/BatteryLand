@@ -521,7 +521,7 @@ test("switches task types and imports YAML on the single creation screen", async
 
   await taskType.selectOption({ label: "微调" })
   await expect(taskType).toHaveValue("finetune")
-  await expect(page.getByText("仅草稿")).toBeVisible()
+  await expect(page.getByText("需选择权重")).toBeVisible()
   await expect(page.getByRole("heading", { name: "切换任务类型" })).toHaveCount(0)
 
   await taskType.selectOption({ label: "训练" })
@@ -564,6 +564,6 @@ test("switches task types and imports YAML on the single creation screen", async
   await page.getByRole("button", { name: "应用" }).click()
   await expect(taskType).toHaveValue("finetune")
   await expect(seed).toHaveValue("9")
-  await expect(page.getByText("仅草稿")).toBeVisible()
+  await expect(page.getByText("需选择权重")).toBeVisible()
   await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
 })
