@@ -28,6 +28,25 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def export_digest(source: Record) -> str:
+    """Name a cached export by every input the archive contains.
+
+    The archive bundles the configuration, the weights and both scalers, so the
+    cache key must cover all of them; using the weights alone would serve an
+    archive built from a different scaler or configuration.
+    """
+    material = "\0".join(
+        str(source.get(key) or "")
+        for key in (
+            "config_sha256",
+            "weights_sha256",
+            "scaler_sha256",
+            "life_class_scaler_sha256",
+        )
+    )
+    return hashlib.sha256(material.encode()).hexdigest()[:10]
+
+
 def _safe_name(value: str) -> str:
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("-._")
     return name[:60] or "model"
@@ -113,7 +132,7 @@ class ModelExportService:
             "source": source,
         }
         safe = _safe_name(str(experiment.get("name") or experiment_id))
-        digest = str(source["weights_sha256"])[:10]
+        digest = export_digest(source)
         name = f"{safe}-{precision}-{digest}.zip"
         with self._lock:
             target = self.root / name

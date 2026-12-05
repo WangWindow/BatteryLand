@@ -29,9 +29,25 @@ src/batteryland/
   container.py      依赖装配
   config.py         部署设置
   env_file.py       .env 解析、优先级和首次创建
-  doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、端口）
+  doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、日志目录、端口）
+  logging_setup.py  日志处理器、启动事实和周期故障去重
   main.py           CLI 和服务启动入口
 ```
+
+## 日志
+
+`logging_setup.py` 是唯一安装日志处理器的地方，`init`、`serve` 和 `doctor` 都经过它。日志同时写到
+stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logger 名和线程名，单文件 10 MiB
+后滚动并保留 `BATTERYLAND_LOG_BACKUPS` 份。`batteryland.*` 按 `BATTERYLAND_LOG_LEVEL` 输出，
+第三方 logger 保持 WARNING，`uvicorn.error` 复用同一组处理器，而 `uvicorn.access` 只写 stderr，
+这样请求行不会进入可读的日志文件。日志目录无法创建时只在 stderr 提示，服务继续启动。
+
+`serve` 和 `init` 启动时记录一条事实块：Python 版本、平台、本检出的 `git describe`、provider
+清单修订号、数据库迁移 head、数据目录和实际日志文件。`doctor` 另外把日志目录作为一项检查输出。
+
+调度器 tick 和目录扫描共用一个 `FailureReporter`：相同类型和消息的故障首次带完整堆栈记录，
+之后最多每十分钟用一条汇总说明已持续多久；第一次恢复也记录一次。不同类型或消息的新故障会
+立即重新记录完整堆栈。
 
 `experiments/training/provider_manifest.py` 和同目录的 `provider_manifest.json` 是 provider 的唯一身份来源：
 清单记录修订号和受控文件的 SHA-256，`gateway.identity()`、`doctor` 和校验桥都按内容校验，不要求 provider

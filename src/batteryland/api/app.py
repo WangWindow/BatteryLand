@@ -33,6 +33,7 @@ from batteryland.experiments.scheduler.routes import router as scheduler_router
 from batteryland.experiments.scheduler.service import LocalScheduler
 from batteryland.experiments.training.routes import router as training_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
+from batteryland.logging_setup import FailureReporter, log_startup_facts
 
 ERRORS = {
     "invalid_input": (1001, 422),
@@ -68,14 +69,19 @@ def create_app(
         container = Container(configuration)
         app.state.container = container
         app.state.scheduler = None
+        log_startup_facts(configuration, container.database)
         stopped = asyncio.Event()
+        scheduler_failures = FailureReporter(logger, "Local scheduler tick")
+        catalog_failures = FailureReporter(logger, "Asset catalog synchronization")
 
         async def schedule_local(scheduler: LocalScheduler) -> None:
             while not stopped.is_set():
                 try:
                     await run_in_threadpool(scheduler.tick)
-                except Exception:
-                    logging.getLogger(__name__).exception("Local scheduler tick failed")
+                except Exception as exc:
+                    scheduler_failures.failed(exc)
+                else:
+                    scheduler_failures.recovered()
                 try:
                     await asyncio.wait_for(stopped.wait(), timeout=5)
                 except TimeoutError:
@@ -85,8 +91,10 @@ def create_app(
             while not stopped.is_set():
                 try:
                     await run_in_threadpool(container.catalog_indexer.index)
-                except Exception:
-                    logging.getLogger(__name__).exception("Asset catalog synchronization failed")
+                except Exception as exc:
+                    catalog_failures.failed(exc)
+                else:
+                    catalog_failures.recovered()
                 try:
                     await asyncio.wait_for(
                         stopped.wait(), timeout=configuration.catalog_scan_interval_seconds

@@ -10,6 +10,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.db.migrations.integrity import MigrationIntegrityError
+from batteryland.logging_setup import configure_logging, log_startup_facts
 
 app = typer.Typer(
     name="batteryland",
@@ -27,17 +28,25 @@ def _execute(
 ) -> None:
     try:
         settings = Settings.from_env(data_dir)
+        configure_logging(settings)
         if command == "serve":
             import uvicorn
 
             from batteryland.api.app import create_app
 
-            uvicorn.run(create_app(settings, start_monitor=True), host=host, port=port, workers=1)
+            uvicorn.run(
+                create_app(settings, start_monitor=True),
+                host=host,
+                port=port,
+                workers=1,
+                log_config=None,
+            )
             return
         container = Container(settings)
         try:
             for problem in settings.problems():
                 typer.echo(f"warning: {problem}", err=True)
+            log_startup_facts(settings, container.database)
             result = {"initialized": True, "data_dir": str(settings.data_dir)}
             typer.echo(json.dumps(result, ensure_ascii=False))
         finally:
@@ -87,6 +96,7 @@ def doctor(
     except (DomainError, ValueError, OSError) as exc:
         typer.echo(f"Configuration error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
+    configure_logging(settings)
     raise typer.Exit(code=run_doctor(settings))
 
 

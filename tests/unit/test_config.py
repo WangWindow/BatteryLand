@@ -30,6 +30,12 @@ def test_defaults_are_absolute_and_recorded_as_defaults(tmp_path: Path, monkeypa
     assert settings.analysis_workers == 4
     assert settings.backend_port == 8000
     assert settings.ui_port == 5173
+    assert settings.log_level == "INFO"
+    assert settings.log_directory == settings.data_dir / "logs"
+    assert settings.log_backups == 5
+    assert settings.origins["log_level"] == "default"
+    assert settings.origins["log_dir"] == "default"
+    assert settings.origins["log_backups"] == "default"
 
 
 def test_env_file_values_are_used_and_reported(tmp_path: Path, monkeypatch) -> None:
@@ -58,6 +64,30 @@ def test_env_file_values_are_used_and_reported(tmp_path: Path, monkeypatch) -> N
     assert settings.origins["source_roots"] == ".env (BATTERYLAND_DATASET_ROOTS)"
     assert settings.origins["analysis_workers"] == ".env (BATTERYLAND_ANALYSIS_WORKERS)"
     assert settings.origins["backend_port"] == "default"
+
+
+def test_log_settings_follow_env_files(tmp_path: Path, monkeypatch) -> None:
+    write_env(
+        tmp_path,
+        monkeypatch,
+        "\n".join(
+            [
+                f"BATTERYLAND_DATA_DIR={tmp_path / 'file-data'}",
+                "BATTERYLAND_LOG_LEVEL=debug",
+                "BATTERYLAND_LOG_DIR=custom-logs",
+                "BATTERYLAND_LOG_BACKUPS=2",
+            ]
+        ),
+    )
+
+    settings = Settings.from_env()
+
+    assert settings.log_level == "DEBUG"
+    assert settings.log_directory == (tmp_path / "custom-logs").resolve()
+    assert settings.log_backups == 2
+    assert settings.origins["log_level"] == ".env (BATTERYLAND_LOG_LEVEL)"
+    assert settings.origins["log_dir"] == ".env (BATTERYLAND_LOG_DIR)"
+    assert settings.origins["log_backups"] == ".env (BATTERYLAND_LOG_BACKUPS)"
 
 
 def test_real_environment_wins_over_env_file(tmp_path: Path, monkeypatch) -> None:
@@ -140,6 +170,9 @@ def test_json_source_roots_win_over_dataset_roots(tmp_path: Path, monkeypatch) -
         ("BATTERYLAND_DATASET_ROOTS", ",", "BATTERYLAND_DATASET_ROOTS"),
         ("BATTERYLAND_BACKEND_PORT", "0", "BATTERYLAND_BACKEND_PORT"),
         ("BATTERYLAND_UI_PORT", "70000", "BATTERYLAND_UI_PORT"),
+        ("BATTERYLAND_LOG_LEVEL", "verbose", "BATTERYLAND_LOG_LEVEL"),
+        ("BATTERYLAND_LOG_BACKUPS", "-1", "BATTERYLAND_LOG_BACKUPS"),
+        ("BATTERYLAND_LOG_BACKUPS", "51", "BATTERYLAND_LOG_BACKUPS"),
     ],
 )
 def test_invalid_values_name_the_variable(

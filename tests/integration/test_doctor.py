@@ -92,6 +92,37 @@ def test_doctor_prints_settings_sources_and_checks(tmp_path: Path) -> None:
     assert "0 failed" in result.stdout
 
 
+def test_doctor_reports_the_log_directory(tmp_path: Path) -> None:
+    provider = clone_provider(tmp_path)
+    dataset = tmp_path / "cells"
+    dataset.mkdir()
+    log_dir = tmp_path / "logs"
+    api_port, ui_port = free_ports(2)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"BATTERYLAND_DATA_DIR={tmp_path / 'data'}",
+                f"BATTERYLAND_DATASET_ROOTS={dataset}",
+                f"BATTERYLAND_PROVIDER_ROOT={provider}",
+                f"BATTERYLAND_TRAINING_PYTHON={tmp_path / 'missing/python'}",
+                f"BATTERYLAND_LOG_DIR={log_dir}",
+                f"BATTERYLAND_BACKEND_PORT={api_port}",
+                f"BATTERYLAND_UI_PORT={ui_port}",
+            ]
+        )
+        + "\n"
+    )
+
+    result = run_doctor(tmp_path, env_file, {})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"log directory: {log_dir.resolve()}" in result.stdout
+    assert f"ok      log directory: {log_dir.resolve()} (writable" in result.stdout
+    assert "log level: INFO" in result.stdout
+    assert "log backups: 5" in result.stdout
+
+
 def test_doctor_exits_non_zero_when_a_dataset_root_is_missing(tmp_path: Path) -> None:
     provider = clone_provider(tmp_path)
     api_port, ui_port = free_ports(2)

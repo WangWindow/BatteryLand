@@ -68,6 +68,9 @@ def _setting_lines(settings: Settings) -> list[str]:
         f" port {origins.get('ui_port', 'default')}]",
         f"  validation secret: {'set' if settings.validation_secret else '(empty)'}"
         f"{source('validation_secret')}",
+        f"  log level: {settings.log_level}{source('log_level')}",
+        f"  log directory: {settings.log_directory}{source('log_dir')}",
+        f"  log backups: {settings.log_backups}{source('log_backups')}",
     ]
     return lines
 
@@ -201,6 +204,34 @@ def _database_check(settings: Settings) -> Check:
     )
 
 
+def _log_directory_check(settings: Settings) -> Check:
+    path = settings.log_directory
+    if path.exists():
+        if not path.is_dir():
+            return Check(
+                WARNING,
+                "log directory",
+                f"{path} is not a directory; file logging will be disabled",
+            )
+        if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+            return Check(
+                WARNING,
+                "log directory",
+                f"{path} is not writable; file logging will be disabled",
+            )
+        return Check(OK, "log directory", f"{path} (writable)")
+    parent = path
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    if parent.is_dir() and os.access(parent, os.W_OK | os.X_OK):
+        return Check(OK, "log directory", f"{path} (writable, does not exist yet)")
+    return Check(
+        WARNING,
+        "log directory",
+        f"{path} is not writable; file logging will be disabled",
+    )
+
+
 def _port_check(name: str, host: str, port: int) -> Check:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -218,6 +249,7 @@ def collect_checks(settings: Settings) -> list[Check]:
         _training_check(settings),
         _gpu_check(),
         _database_check(settings),
+        _log_directory_check(settings),
         _port_check("API port", settings.backend_host, settings.backend_port),
         _port_check("UI port", settings.ui_host, settings.ui_port),
     ]

@@ -25,6 +25,12 @@ DEFAULT_BACKEND_HOST = "127.0.0.1"
 DEFAULT_BACKEND_PORT = 8000
 DEFAULT_UI_HOST = "0.0.0.0"
 DEFAULT_UI_PORT = 5173
+DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_LOG_BACKUPS = 5
+DEFAULT_LOG_DIRECTORY = "logs"
+MIN_LOG_BACKUPS = 0
+MAX_LOG_BACKUPS = 50
+LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
 _ENV_PREFIX = "BATTERYLAND_"
 _SOURCE_ROOTS_VARIABLE = "BATTERYLAND_SOURCE_ROOTS"
@@ -283,9 +289,29 @@ class Settings:
     backend_port: int = DEFAULT_BACKEND_PORT
     ui_host: str = DEFAULT_UI_HOST
     ui_port: int = DEFAULT_UI_PORT
+    log_level: str = DEFAULT_LOG_LEVEL
+    log_dir: Path | None = None
+    log_backups: int = DEFAULT_LOG_BACKUPS
     origins: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
 
+    @property
+    def log_directory(self) -> Path:
+        """The effective log directory; defaults to ``<data_dir>/logs``."""
+        return self.log_dir if self.log_dir is not None else self.data_dir / DEFAULT_LOG_DIRECTORY
+
     def __post_init__(self) -> None:
+        normalized_level = self.log_level.strip().upper()
+        if normalized_level not in LOG_LEVELS:
+            raise SettingsError(
+                f"{_env_name('log_level')} must be one of "
+                f"{', '.join(sorted(LOG_LEVELS))}; got {self.log_level!r}"
+            )
+        object.__setattr__(self, "log_level", normalized_level)
+        if not MIN_LOG_BACKUPS <= self.log_backups <= MAX_LOG_BACKUPS:
+            raise SettingsError(
+                f"{_env_name('log_backups')} must be between "
+                f"{MIN_LOG_BACKUPS} and {MAX_LOG_BACKUPS}; got {self.log_backups}"
+            )
         if not MIN_ANALYSIS_WORKERS <= self.analysis_workers <= MAX_ANALYSIS_WORKERS:
             raise SettingsError(
                 "analysis_workers must be between "
@@ -362,6 +388,9 @@ class Settings:
             "backend_port",
             "ui_host",
             "ui_port",
+            "log_level",
+            "log_dir",
+            "log_backups",
         ):
             _mark_origin(origins, field_name, file_values)
         roots = _source_roots(
@@ -419,6 +448,15 @@ class Settings:
             backend_port=_int(values, "backend_port", DEFAULT_BACKEND_PORT, 1, 65535),
             ui_host=_text(values, "ui_host", DEFAULT_UI_HOST),
             ui_port=_int(values, "ui_port", DEFAULT_UI_PORT, 1, 65535),
+            log_level=_text(values, "log_level", DEFAULT_LOG_LEVEL),
+            log_dir=_optional_path(values, "log_dir", base=path_base("log_dir")),
+            log_backups=_int(
+                values,
+                "log_backups",
+                DEFAULT_LOG_BACKUPS,
+                MIN_LOG_BACKUPS,
+                MAX_LOG_BACKUPS,
+            ),
             origins=origins,
         )
 

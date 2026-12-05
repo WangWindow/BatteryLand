@@ -127,10 +127,20 @@ cp .env.example .env
 | 检查点上限（字节） | `BATTERYLAND_CHECKPOINT_LIMIT` | `1073741824` |
 | 目录扫描间隔（秒） | `BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS` | `120`（≥15） |
 | 启动时自动扫描目录 | `BATTERYLAND_AUTO_INDEX_CATALOG` | `1` |
+| 日志级别 | `BATTERYLAND_LOG_LEVEL` | `INFO` |
+| 日志目录 | `BATTERYLAND_LOG_DIR` | `<数据目录>/logs` |
+| 滚动日志保留份数 | `BATTERYLAND_LOG_BACKUPS` | `5`（0–50） |
 | 校验回执签名密钥 | `BATTERYLAND_VALIDATION_SECRET` | 空；启动脚本会在数据目录生成 |
 | 使用其他 `.env` 文件 | `BATTERYLAND_ENV_FILE` | 项目根目录 `.env` |
 
 任何变量的值无效时，启动会失败并指出变量名以及期望的类型或范围，不会再静默回退。
+
+后端日志同时写到 stderr 和 `<数据目录>/logs/backend.log`（可用 `BATTERYLAND_LOG_DIR` 改目录）。
+包内日志按 `BATTERYLAND_LOG_LEVEL` 输出，第三方库保持 WARNING；uvicorn 的生命周期日志使用同一组
+处理器，访问日志只留在 stderr，避免请求行把日志文件淹没。`backend.log` 单文件 10 MiB 后滚动，
+保留份数由 `BATTERYLAND_LOG_BACKUPS` 控制。日志目录不可写时后端只在 stderr 提示并继续启动，不会
+因此停止服务；`doctor` 会显示实际日志目录以及是否可写。调度器和目录扫描遇到相同故障时不会每轮
+打印完整堆栈：首次记录一次，之后最多每十分钟汇总一次持续时间，恢复时再记录一次。
 
 调度器按队列顺序为实验分配 GPU 槽位，默认每块 GPU 同时运行 1 个训练任务，并要求至少 2 GiB 空闲显存；可用 `BATTERYLAND_MAX_JOBS_PER_GPU` 和 `BATTERYLAND_MIN_FREE_GPU_BYTES` 调整。分析索引是独立的 CPU 单槽任务，可与训练任务同时运行。
 
