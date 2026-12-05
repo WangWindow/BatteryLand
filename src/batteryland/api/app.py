@@ -25,6 +25,7 @@ from batteryland.datasets.catalog.status_routes import router as catalog_status_
 from batteryland.datasets.splits.routes import router as splits_router
 from batteryland.experiments.artifacts.export.routes import router as exports_router
 from batteryland.experiments.artifacts.routes import router as components_router
+from batteryland.experiments.checkpoints.routes import router as checkpoints_router
 from batteryland.experiments.results.routes import router as results_router
 from batteryland.experiments.scheduler.routes import jobs_router as scheduler_jobs_router
 from batteryland.experiments.scheduler.routes import router as scheduler_router
@@ -134,6 +135,7 @@ def create_app(
     app.include_router(scheduler_router)
     app.include_router(scheduler_jobs_router)
     app.include_router(components_router)
+    app.include_router(checkpoints_router)
     app.include_router(results_router)
     app.include_router(analysis_router)
     app.include_router(domain_shift_router)

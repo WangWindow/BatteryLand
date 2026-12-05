@@ -46,4 +46,13 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
 升级子模块后，新运行时使用独立目录；已上传的组件会复制到新版本，原目录保留。基于旧版本校验的草稿
 需重新校验并保存后才能提交，旧实验的执行记录和产物不会被改写。
 按旧组件版本登记的权重不会自动归到新组件版本。
-`BatteryLifeEvaluate` 与 `BatteryLifeFinetune` 可以编辑和校验为草稿；在平台接入受管 checkpoint 绑定之前不能提交运行。
+## 受管权重与迁移学习
+
+- 权重以 checkpoint bundle 管理：一个目录保存 `model.safetensors`（或运行实际产生的 `model.pth`）、可选的
+  `label_scaler` 与 `life_class_scaler`，并记录模型组件、模型配置、来源实验、文件大小和 SHA-256。
+- 训练或微调成功后，后端自动为运行目录中的 checkpoint 创建或刷新 bundle；评估运行会保留所用权重的 bundle 身份。
+- `BatteryLifeFinetune` 与 `BatteryLifeEvaluate` 的实验通过 `checkpoint_id` 绑定 bundle。校验会检查模型结构与权重
+  的张量名和形状；评估还要求两个 scaler。提交时后端把 bundle 物化到实验的 `inputs/pretrain/`，注入
+  `mate.pretrain_path`，并在执行回执中记录 bundle id 与文件哈希。
+- 上传权重时按模型组件去重；同一组件的相同权重会被拒绝。删除 bundle 时，排队或运行中的实验会阻止删除；
+  仅被草稿引用时允许删除，草稿随后以 `checkpoint_missing` 校验失败。

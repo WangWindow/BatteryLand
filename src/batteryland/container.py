@@ -19,6 +19,7 @@ from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.artifacts.service import ArtifactService
+from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.processes import RuntimeLease
@@ -69,15 +70,26 @@ class Container:
             storage_root=settings.data_dir,
         )
         self.provider.start()
+        self.checkpoints = CheckpointService(
+            self.database.unit_of_work,
+            settings.data_dir / "checkpoints",
+            settings.data_dir,
+            settings.checkpoint_limit,
+            provider=self.provider,
+        )
         self.training_runs = TrainingRunService(
             training_settings,
             self.provider,
             self.splits,
             experiment_root=experiment_root,
             storage_root=settings.data_dir,
+            checkpoints=self.checkpoints,
         )
         self.validated_experiments = ValidatedExperimentService(
-            self.database.unit_of_work, settings.validation_secret, self.splits
+            self.database.unit_of_work,
+            settings.validation_secret,
+            self.splits,
+            self.checkpoints,
         )
         self.scheduler_state = SchedulerStateService(self.database.unit_of_work)
 
@@ -86,6 +98,7 @@ class Container:
             self.provider,
             ManagedArtifacts(settings.data_dir),
             settings.checkpoint_limit,
+            self.checkpoints,
         )
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
@@ -103,7 +116,7 @@ class Container:
         )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
         self.model_exports = ModelExportService(
-            settings, self.database.unit_of_work, self.artifacts
+            settings, self.database.unit_of_work, self.artifacts, self.checkpoints
         )
         self.battery_analysis = BatteryAnalysisService(
             self.database.unit_of_work,

@@ -1,11 +1,11 @@
 from typing import Annotated, Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import ConfigDict, Field
 
-from batteryland.api.schemas import Envelope, Page, RequestModel
+from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.common.errors import DomainError
 from batteryland.container import Container
 from batteryland.experiments.artifacts.service import ArtifactService
@@ -77,43 +77,6 @@ def upload_component(
     if len(content) > limit:
         raise DomainError("invalid_input", "Component upload exceeds the configured size limit")
     return {"data": artifacts.upload_component(scope, file.filename or "", content)}
-
-
-@router.get("/checkpoints", response_model=Envelope[Page[Artifact]])
-def checkpoints(
-    artifacts: Annotated[ArtifactService, Depends(service)],
-    component_id: UUID | None = None,
-    source_experiment_id: UUID | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=200),
-) -> dict[str, Any]:
-    return {
-        "data": artifacts.checkpoints(
-            {
-                "component_id": str(component_id) if component_id else None,
-                "source_experiment_id": str(source_experiment_id) if source_experiment_id else None,
-            },
-            page,
-            page_size,
-        )
-    }
-
-
-@router.post("/checkpoints", status_code=201, response_model=Envelope[Artifact])
-def upload_checkpoint(
-    file: Annotated[UploadFile, File()],
-    component_id: Annotated[UUID, Form()],
-    artifacts: Annotated[ArtifactService, Depends(service)],
-    source_experiment_id: Annotated[UUID | None, Form()] = None,
-) -> dict[str, Any]:
-    return {
-        "data": artifacts.upload_checkpoint(
-            str(component_id),
-            str(source_experiment_id) if source_experiment_id else None,
-            file.filename or "weights.bin",
-            file.file,
-        )
-    }
 
 
 @router.get("/experiments/{experiment_id}/artifacts", response_model=Envelope[list[Artifact]])

@@ -204,7 +204,10 @@ class ExperimentQueryRow(Base):
 
 class ValidatedInputRow(Base):
     __tablename__ = "validated_inputs"
-    __table_args__ = (Index("ix_validated_input_head", "experiment_id", "version"),)
+    __table_args__ = (
+        Index("ix_validated_input_head", "experiment_id", "version"),
+        Index("ix_validated_input_checkpoint", "checkpoint_bundle_id"),
+    )
     experiment_id: Mapped[str] = mapped_column(
         ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True
     )
@@ -220,6 +223,9 @@ class ValidatedInputRow(Base):
     split_counts: Mapped[dict[str, int] | None] = mapped_column(JSON)
     receipt: Mapped[dict[str, Any]] = mapped_column(JSON)
     provider_commit: Mapped[str]
+    # Deliberately not a foreign key: a draft keeps the dangling identity after the
+    # bundle is deleted and then fails validation with checkpoint_missing.
+    checkpoint_bundle_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[str] = mapped_column(default=utc_now)
 
 
@@ -348,6 +354,39 @@ class ArtifactRow(Identity, Base):
     size: Mapped[int | None]
     availability: Mapped[str] = mapped_column(default="available")
     is_directory: Mapped[bool] = mapped_column(default=False)
+
+
+class CheckpointBundleRow(Identity, Base):
+    """One managed directory of weights and optional label scalers."""
+
+    __tablename__ = "checkpoint_bundles"
+    __table_args__ = (
+        Index("ix_checkpoint_bundle_component", "component_id"),
+        Index("ix_checkpoint_bundle_source", "source_experiment_id"),
+    )
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(default="", server_default="")
+    component_id: Mapped[str | None] = mapped_column(ForeignKey("components.id"))
+    model_type: Mapped[str | None]
+    model_params: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    origin: Mapped[str]
+    source_experiment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("experiments.id", ondelete="SET NULL")
+    )
+    relative_key: Mapped[str] = mapped_column(unique=True)
+
+
+class CheckpointBundleFileRow(Base):
+    __tablename__ = "checkpoint_bundle_files"
+    __table_args__ = (Index("ix_checkpoint_file_sha", "sha256"),)
+    bundle_id: Mapped[str] = mapped_column(
+        ForeignKey("checkpoint_bundles.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    relative_key: Mapped[str]
+    sha256: Mapped[str]
+    size: Mapped[int]
 
 
 class ResultRow(Base):

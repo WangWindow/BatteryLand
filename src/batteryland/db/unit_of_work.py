@@ -9,6 +9,7 @@ from batteryland.datasets.catalog.repository import (
 from batteryland.datasets.splits.repository import SqlSplitRepository
 from batteryland.db.documents.repository import SqlDocumentRepository
 from batteryland.experiments.artifacts.repository import SqlArtifactRepository
+from batteryland.experiments.checkpoints.repository import SqlCheckpointRepository
 from batteryland.experiments.input_repository import SqlValidatedInputRepository
 from batteryland.experiments.repository import SqlExperimentRepository
 from batteryland.experiments.results.repository import SqlResultRepository
@@ -26,5 +27,6 @@ class SqlUnitOfWork:
         self.splits = SqlSplitRepository(session)
         self.experiments = SqlExperimentRepository(session)
         self.artifacts = SqlArtifactRepository(session)
+        self.checkpoints = SqlCheckpointRepository(session)
         self.results = SqlResultRepository(session)
         self.analysis = SqlAnalysisRepository(session)

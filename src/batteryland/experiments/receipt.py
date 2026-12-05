@@ -31,6 +31,7 @@ def issue_receipt(
     issued_at: datetime | None = None,
     execution_supported: bool = True,
     split_ref: dict[str, Any] | None = None,
+    checkpoint_ref: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not secret:
         raise ValueError("Validation signing secret must be configured")
@@ -43,8 +44,30 @@ def issue_receipt(
         "issued_at": int((issued_at or datetime.now(UTC)).timestamp()),
         "execution_supported": execution_supported,
         "split_ref": split_ref,
+        "checkpoint_ref": checkpoint_ref,
     }
     return claims | {"signature": _signature(claims, secret)}
+
+
+def _valid_checkpoint_ref(value: Any) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, dict) or set(value) != {
+        "id",
+        "weights_sha256",
+        "label_scaler_sha256",
+        "life_class_scaler_sha256",
+    }:
+        return False
+    if not isinstance(value.get("id"), str) or not value["id"]:
+        return False
+    for key in ("weights_sha256", "label_scaler_sha256", "life_class_scaler_sha256"):
+        item = value[key]
+        if item is not None and (
+            not isinstance(item, str) or re.fullmatch(r"[0-9a-f]{64}", item) is None
+        ):
+            return False
+    return True
 
 
 def verify_receipt(
@@ -56,23 +79,28 @@ def verify_receipt(
     now: datetime | None = None,
     max_age_seconds: int | None = RECEIPT_TTL_SECONDS,
     split_ref: dict[str, Any] | None = None,
+    checkpoint_ref: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not secret:
         raise DomainError("provider_unavailable", "Validation secret is not configured")
     claims = {key: value for key, value in receipt.items() if key != "signature"}
     signature = receipt.get("signature")
+    expected_keys = {
+        "schema_version",
+        "config_sha256",
+        "split_sha256",
+        "provider_commit",
+        "component_versions",
+        "issued_at",
+        "execution_supported",
+        "split_ref",
+        "checkpoint_ref",
+    }
+    if "checkpoint_ref" not in claims and checkpoint_ref is None:
+        # Receipts issued before managed checkpoints stay valid for ordinary training.
+        expected_keys.discard("checkpoint_ref")
     if (
-        set(claims)
-        != {
-            "schema_version",
-            "config_sha256",
-            "split_sha256",
-            "provider_commit",
-            "component_versions",
-            "issued_at",
-            "execution_supported",
-            "split_ref",
-        }
+        set(claims) != expected_keys
         or claims.get("schema_version") != 1
         or not isinstance(claims.get("issued_at"), int)
         or not isinstance(claims.get("provider_commit"), str)
@@ -85,6 +113,8 @@ def verify_receipt(
             or not isinstance(claims["split_ref"].get("id"), str)
             or not isinstance(claims["split_ref"].get("version"), int)
         )
+        or not _valid_checkpoint_ref(claims.get("checkpoint_ref"))
+        or claims.get("checkpoint_ref") != checkpoint_ref
         or not isinstance(claims.get("config_sha256"), str)
         or not isinstance(claims.get("split_sha256"), str)
         or not isinstance(claims.get("component_versions"), list)

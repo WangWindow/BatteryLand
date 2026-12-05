@@ -7,6 +7,7 @@ from typing import BinaryIO
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.contracts import ComponentGateway
 from batteryland.experiments.training.split_support import CUSTOM_BATTERY_FACTORY
 
@@ -38,11 +39,13 @@ class ArtifactService:
         provider: ComponentGateway,
         files: ArtifactFiles,
         checkpoint_limit: int,
+        checkpoints: CheckpointService | None = None,
     ) -> None:
         self.units = units
         self.provider = provider
         self.files = files
         self.checkpoint_limit = checkpoint_limit
+        self.checkpoint_service = checkpoints
         self._registry_lock = threading.RLock()
         self._component_cache: tuple[tuple[tuple[object, ...], ...], list[Record]] | None = None
         self._schema_cache: dict[tuple[str, str], tuple[tuple[object, ...], Record]] = {}
@@ -195,6 +198,12 @@ class ArtifactService:
                 }
             )
         return self.public(value)
+
+    def register_run_checkpoint(self, experiment_id: str) -> Record | None:
+        """Create or refresh the output bundle for a successful experiment."""
+        if self.checkpoint_service is None:
+            return None
+        return self.checkpoint_service.register_run(experiment_id)
 
     def register_execution_artifact(self, experiment_id: str, source: Record) -> Record:
         kind = source.get("kind")

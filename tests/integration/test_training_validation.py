@@ -116,7 +116,7 @@ datafactory:
         assert response.status_code == 200, response.text
         data = response.json()["data"]
         assert data["valid"] and not data["execution_supported"]
-        assert data["limitations"] == ["checkpoint_task_not_supported"]
+        assert data["limitations"] == ["checkpoint_required"]
         created = client.post(
             "/api/v1/validated-experiments",
             json=inputs

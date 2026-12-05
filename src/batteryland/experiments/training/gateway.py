@@ -20,6 +20,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
 from batteryland.experiments.scheduler.processes import ProcessSupervisor
+from batteryland.experiments.training.constants import requires_checkpoint
 from batteryland.experiments.training.materializer import publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.plugin_runtime import initialize_runtime, runtime_directory
@@ -390,6 +391,129 @@ class DeeplatformGateway:
             )
         return cast(Record, response["data"])
 
+    def inspect_checkpoint(self, weights_path: Path) -> Record:
+        """Load weights in the training interpreter and describe their tensors."""
+        self._ensure_runtime()
+        self.identity()
+        return cast(
+            Record,
+            self._control("inspect_checkpoint", {"weights_path": str(weights_path)}),
+        )
+
+    def check_checkpoint(self, config: Record, weights_path: Path) -> Record:
+        """Compare the configured model structure with a weights bundle."""
+        self._ensure_runtime()
+        commit = self.identity()
+        expected_runtime = self.worker.identity()
+        request = {
+            "schema_version": 1,
+            "operation": "check_checkpoint",
+            "provider_root": str(self.settings.provider_root.resolve()),
+            "runtime_root": str(self.runtime),
+            "config": config,
+            "weights_path": str(weights_path),
+        }
+        response = self._validation().request(request, provider_commit=commit)
+        if not isinstance(response, dict) or response.get("runtime") != expected_runtime:
+            raise DomainError(
+                "provider_unavailable",
+                "Worker environment does not match the selected environment",
+            )
+        if not response.get("ok"):
+            error = response.get("error", {})
+            raise DomainError(
+                error.get("symbol", "provider_unavailable"),
+                error.get("message", "Training control failed"),
+            )
+        return cast(Record, response["data"])
+
+    def write_pretrain(self, source: Path, target: Path) -> Record:
+        """Convert a PyTorch state dict to safetensors in the training interpreter."""
+        self._ensure_runtime()
+        self.identity()
+        return cast(
+            Record,
+            self._control(
+                "write_pretrain",
+                {"source": str(source), "target": str(target)},
+            ),
+        )
+
+    def _preflight_checkpoint(
+        self, config: Record, resources: Record, expected_experiment_id: str | None
+    ) -> None:
+        checkpoint = resources.get("checkpoint")
+        if not requires_checkpoint(config):
+            if checkpoint is not None:
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "A checkpoint was staged for a task that does not read one",
+                )
+            return
+        if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("bundle_id"), str):
+            raise DomainError(
+                "integration_precondition_failed", "Checkpoint inputs were not materialized"
+            )
+        if expected_experiment_id is None:
+            raise DomainError(
+                "integration_precondition_failed", "Checkpoint inputs have no experiment"
+            )
+        expected = (
+            experiment_directory(self.experiment_root, expected_experiment_id)
+            / "inputs"
+            / "pretrain"
+        )
+        declared = config.get("mate", {}).get("pretrain_path")
+        if declared != str(expected) or expected.is_symlink() or not expected.is_dir():
+            raise DomainError(
+                "integration_precondition_failed",
+                "Execution config does not reference its managed checkpoint directory",
+            )
+        files = checkpoint.get("files")
+        if not isinstance(files, list) or not files:
+            raise DomainError(
+                "integration_precondition_failed", "Checkpoint file identities are missing"
+            )
+        roles = set()
+        for item in files:
+            if not isinstance(item, dict):
+                raise DomainError(
+                    "integration_precondition_failed", "Checkpoint file identities are invalid"
+                )
+            role, name, checksum, size = (
+                item.get("role"),
+                item.get("name"),
+                item.get("sha256"),
+                item.get("size"),
+            )
+            if (
+                not isinstance(role, str)
+                or not isinstance(name, str)
+                or Path(name).name != name
+                or not isinstance(checksum, str)
+                or type(size) is not int
+                or size < 0
+            ):
+                raise DomainError(
+                    "integration_precondition_failed", "Checkpoint file identities are invalid"
+                )
+            path = expected / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+                raise DomainError(
+                    "integration_precondition_failed", "A staged checkpoint file is missing"
+                )
+            with path.open("rb") as content:
+                if hashlib.file_digest(content, "sha256").hexdigest() != checksum:
+                    raise DomainError(
+                        "integration_precondition_failed",
+                        "A staged checkpoint file differs from its identity",
+                    )
+            roles.add(role)
+        if "weights" not in roles or not (expected / "model.safetensors").is_file():
+            raise DomainError(
+                "integration_precondition_failed", "Checkpoint weights are not usable by the task"
+            )
+
     def _preflight(
         self,
         config: Record,
@@ -407,6 +531,7 @@ class DeeplatformGateway:
                 "unsupported_capability",
                 "Dedicated evaluation and transfer tasks are not yet declared by this provider",
             )
+        self._preflight_checkpoint(config, resources, expected_experiment_id)
         factory = battery_factory(config)
         selected = resources.get("splits", {}).get("split")
         if factory is None:
@@ -622,6 +747,7 @@ class DeeplatformGateway:
         experiment_root = experiment_directory(self.experiment_root, materialized["experiment_id"])
         config["mate"]["experiment_root"] = str(experiment_root / "runs")
         resources = snapshot.get("resources")
+        checkpoint_info = resources.get("checkpoint") if isinstance(resources, dict) else None
         splits = resources.get("splits") if isinstance(resources, dict) else None
         selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
         if not isinstance(selected, dict):
@@ -686,6 +812,7 @@ class DeeplatformGateway:
             "data_source_root": selected["data_pool"],
             "allowed_source_roots": allowed_source_roots,
             "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
+            "checkpoint": checkpoint_info,
         }
 
     def spawn(self, prepared: Record) -> Record:
@@ -745,6 +872,7 @@ class DeeplatformGateway:
             "effective_device": None,
             "provider_commit": PROVIDER_COMMIT,
             "runtime": prepared["runtime"],
+            "checkpoint": prepared.get("checkpoint"),
         }
 
     def observe(self, receipt: Record) -> Record:

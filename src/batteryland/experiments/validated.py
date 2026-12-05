@@ -12,8 +12,10 @@ from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
+from batteryland.experiments.training.constants import requires_checkpoint, task_type
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 
 
@@ -54,10 +56,17 @@ def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
 
 
 class ValidatedExperimentService:
-    def __init__(self, units: UnitOfWorkFactory, secret: str, splits: SplitService) -> None:
+    def __init__(
+        self,
+        units: UnitOfWorkFactory,
+        secret: str,
+        splits: SplitService,
+        checkpoints: CheckpointService | None = None,
+    ) -> None:
         self.units = units
         self.secret = secret
         self.splits = splits
+        self.checkpoints = checkpoints
 
     def create(
         self,
@@ -67,9 +76,10 @@ class ValidatedExperimentService:
         split_id: str,
         split_version: int,
         receipt: Record,
+        checkpoint_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
-            config_text, split_text, split_id, split_version, receipt
+            config_text, split_text, split_id, split_version, receipt, checkpoint_id
         )
         identity = str(uuid4())
         query = self._query(config, split_id)
@@ -99,6 +109,7 @@ class ValidatedExperimentService:
                     split,
                     receipt,
                     claims,
+                    checkpoint_id,
                 ),
             )
         return self.get(identity)
@@ -135,14 +146,21 @@ class ValidatedExperimentService:
         split_id: str,
         split_version: int,
         receipt: Record,
+        checkpoint_id: str | None,
     ) -> tuple[Record, Record, Record, Record]:
         binding = self.splits.execution_binding(split_id, split_version)
+        expected_ref = None
+        if checkpoint_id is not None:
+            if self.checkpoints is None:
+                raise DomainError("unsupported_capability", "Checkpoint binding is not configured")
+            expected_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
         claims = verify_receipt(
             receipt,
             config_text,
             split_text,
             self.secret,
             split_ref={"id": split_id, "version": split_version},
+            checkpoint_ref=expected_ref,
         )
         if claims["provider_commit"] != PROVIDER_COMMIT:
             raise DomainError("integration_precondition_failed", "Provider revision has changed")
@@ -161,6 +179,7 @@ class ValidatedExperimentService:
         split: Record,
         receipt: Record,
         claims: Record,
+        checkpoint_id: str | None,
     ) -> Record:
         return {
             "config_text": config_text,
@@ -173,6 +192,7 @@ class ValidatedExperimentService:
             "split": split,
             "receipt": receipt,
             "provider_commit": claims["provider_commit"],
+            "checkpoint_bundle_id": checkpoint_id,
         }
 
     def update(
@@ -185,9 +205,10 @@ class ValidatedExperimentService:
         split_id: str,
         split_version: int,
         receipt: Record,
+        checkpoint_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
-            config_text, split_text, split_id, split_version, receipt
+            config_text, split_text, split_id, split_version, receipt, checkpoint_id
         )
         with self.units() as unit:
             header = unit.experiments.get(identity)
@@ -220,6 +241,7 @@ class ValidatedExperimentService:
                     split,
                     receipt,
                     claims,
+                    checkpoint_id,
                 ),
             )
         return self.get(identity)
@@ -301,6 +323,31 @@ class ValidatedExperimentService:
                         "unsupported_capability",
                         "The provider cannot execute this task or dataset binding",
                     )
+                if requires_checkpoint(value["config"]):
+                    bundle_id = value.get("checkpoint_id")
+                    if bundle_id is None or self.checkpoints is None:
+                        raise DomainError(
+                            "unsupported_capability", "This task needs a bound checkpoint"
+                        )
+                    try:
+                        current = self.checkpoints.receipt_ref(bundle_id, strict=True)
+                    except DomainError:
+                        raise DomainError(
+                            "conflict",
+                            "The bound checkpoint is missing; validate and bind it again",
+                        ) from None
+                    if current != value["receipt"].get("checkpoint_ref"):
+                        raise DomainError(
+                            "conflict",
+                            "The bound checkpoint changed after validation; validate again",
+                        )
+                    if task_type(value["config"]) == "batterylifeevaluate":
+                        missing = self.checkpoints.missing_scalers(bundle_id)
+                        if missing:
+                            raise DomainError(
+                                "conflict",
+                                "Evaluation needs both label scalers on the bound checkpoint",
+                            )
                 unit.experiments.enqueue(
                     identity,
                     header["revision"],

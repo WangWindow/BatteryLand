@@ -16,6 +16,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
+from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.runtime import TrainingRuntime
 
 PRECISIONS = {"fp32", "fp16", "int8"}
@@ -48,10 +49,12 @@ class ModelExportService:
         settings: Settings,
         units: UnitOfWorkFactory,
         artifacts: ArtifactService,
+        checkpoints: CheckpointService | None = None,
     ) -> None:
         self.settings = settings
         self.units = units
         self.artifacts = artifacts
+        self.checkpoints = checkpoints
         self.runtime = TrainingRuntime(settings.training_python)
         self.root = settings.data_dir / "exports"
         self._lock = threading.Lock()
@@ -78,24 +81,22 @@ class ModelExportService:
             raise DomainError("integration_precondition_failed", "训练配置的模型定义无效")
         early_cycles, length = self._input_shape(config, model_params)
         weights = self._weight_artifact(files)
-        scaler = self._named_artifact(files, "label_scaler")
-        if weights is None or scaler is None:
+        scaler_source = self._scaler_source(files, experiment_id, "label_scaler")
+        if weights is None or scaler_source is None:
             raise DomainError(
                 "integration_precondition_failed",
                 "实验缺少模型权重或 label_scaler，无法导出",
             )
         weights_path = self._artifact_path(weights)
-        scaler_path = self._artifact_path(scaler)
-        life_scaler = self._named_artifact(files, "life_class_scaler")
+        scaler_path, scaler_sha = scaler_source
+        life_source = self._scaler_source(files, experiment_id, "life_class_scaler")
         source = {
             "config_sha256": hashlib.sha256(config_text.encode()).hexdigest(),
             "weights_sha256": weights.get("sha256") or _sha256(weights_path),
-            "scaler_sha256": scaler.get("sha256") or _sha256(scaler_path),
+            "scaler_sha256": scaler_sha or _sha256(scaler_path),
         }
-        if life_scaler is not None:
-            source["life_class_scaler_sha256"] = life_scaler.get("sha256") or _sha256(
-                self._artifact_path(life_scaler)
-            )
+        if life_source is not None:
+            source["life_class_scaler_sha256"] = life_source[1] or _sha256(life_source[0])
         request = {
             "provider_root": str(self.settings.provider_root),
             "model_type": model_type,
@@ -124,7 +125,13 @@ class ModelExportService:
                 self._run_worker(work, request)
                 self._write_docs(work, experiment, precision, early_cycles, length)
                 self._write_zip(
-                    target, work, experiment, config_text, weights_path, scaler_path, life_scaler
+                    target,
+                    work,
+                    experiment,
+                    config_text,
+                    weights_path,
+                    scaler_path,
+                    life_source[0] if life_source is not None else None,
                 )
             finally:
                 shutil.rmtree(work, ignore_errors=True)
@@ -162,9 +169,26 @@ class ModelExportService:
                 return match
         return candidates[0] if candidates else None
 
-    @staticmethod
-    def _named_artifact(files: list[Record], name: str) -> Record | None:
-        return next((item for item in files if item.get("name") == name), None)
+    def _scaler_source(
+        self, files: list[Record], experiment_id: str, name: str
+    ) -> tuple[Path, str | None] | None:
+        """Trust only run-produced scalers or scalers in a registered bundle."""
+        for item in files:
+            if item.get("name") == name and item.get("origin") == "deeplatform_process":
+                return self._artifact_path(item), item.get("sha256")
+        if self.checkpoints is None:
+            return None
+        try:
+            with self.units() as unit:
+                bundle = unit.checkpoints.for_experiment(experiment_id)
+        except DomainError:
+            bundle = None
+        if bundle is None:
+            return None
+        item = next((file for file in bundle["files"] if file["role"] == name), None)
+        if item is None:
+            return None
+        return self.checkpoints.files.resolve(item["relative_key"]), item["sha256"]
 
     def _artifact_path(self, artifact: Record) -> Path:
         path, _ = self.artifacts.download(str(artifact["id"]))
@@ -242,7 +266,7 @@ class ModelExportService:
         config_text: str,
         weights_path: Path,
         scaler_path: Path,
-        life_scaler: Record | None,
+        life_scaler_path: Path | None,
     ) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         safe = _safe_name(str(experiment.get("name") or experiment["id"]))
@@ -255,9 +279,8 @@ class ModelExportService:
             archive.writestr(f"{root}/source/config.yaml", config_text)
             archive.write(weights_path, f"{root}/source/{weights_path.name}")
             archive.write(scaler_path, f"{root}/source/{scaler_path.name}")
-            if life_scaler is not None:
-                path = self._artifact_path(life_scaler)
-                archive.write(path, f"{root}/source/{path.name}")
+            if life_scaler_path is not None:
+                archive.write(life_scaler_path, f"{root}/source/{life_scaler_path.name}")
         temporary.replace(target)
 
     def close(self) -> None:

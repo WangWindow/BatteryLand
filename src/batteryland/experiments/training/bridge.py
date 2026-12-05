@@ -35,6 +35,114 @@ def definitions(provider: Path, runtime: Path) -> list[dict[str, Any]]:
     return sorted(found, key=lambda value: (value["scope"], value["type"]))
 
 
+def _load_state(path: Path) -> dict[str, Any]:
+    torch = importlib.import_module("torch")
+    if path.suffix.casefold() == ".safetensors":
+        module = importlib.import_module("safetensors.torch")
+        state = module.load_file(str(path), device="cpu")
+    else:
+        value = torch.load(path, map_location="cpu", weights_only=True)
+        state = value.get("state_dict", value) if isinstance(value, dict) else value
+    if not isinstance(state, dict) or not all(
+        isinstance(key, str) and isinstance(value, torch.Tensor) for key, value in state.items()
+    ):
+        raise ValueError("Checkpoint must contain a tensor state_dict")
+    for prefix in ("module.", "_orig_mod."):
+        if state and all(key.startswith(prefix) for key in state):
+            state = {key[len(prefix) :]: value for key, value in state.items()}
+    return state
+
+
+def _resolve(value: Any, context: dict[str, Any]) -> Any:
+    if isinstance(value, dict):
+        return {key: _resolve(item, context) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve(item, context) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_resolve(item, context) for item in value)
+    if isinstance(value, str) and value.startswith("@") and len(value) > 1:
+        return context[value[1:]]
+    return value
+
+
+def _build_model(config: dict[str, Any]) -> Any:
+    importlib.import_module("core.register.autodiscover").autodiscover_components()
+    model_spec = config.get("model")
+    if not isinstance(model_spec, dict):
+        raise ValueError("Configuration has no model section")
+    model_type = model_spec.get("type")
+    if not isinstance(model_type, str) or not model_type:
+        raise ValueError("Configuration has no model type")
+    params = model_spec.get("params")
+    params = params if isinstance(params, dict) else {}
+    context = {**config.get("mate", {}), **config}
+    registry = importlib.import_module("core.register.registryhub").R
+    factory = registry.model.get(model_type)
+    if factory is None:
+        raise ValueError(f"Model {model_type!r} is not registered by the provider")
+    model = factory(**_resolve(params, context))
+    if not hasattr(model, "state_dict"):
+        raise TypeError(f"Model {model_type!r} did not construct a torch module")
+    return model
+
+
+def _state_differences(config: dict[str, Any], weights_path: Path) -> dict[str, Any]:
+    model = _build_model(config)
+    target = model.state_dict()
+    state = _load_state(weights_path)
+    expected = set(target)
+    actual = set(state)
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    mismatched = [
+        (name, tuple(target[name].shape), tuple(state[name].shape))
+        for name in sorted(expected & actual)
+        if tuple(target[name].shape) != tuple(state[name].shape)
+    ]
+    differences: list[dict[str, Any]] = [
+        {"name": name, "reason": "missing"} for name in missing[:10]
+    ]
+    differences.extend({"name": name, "reason": "unexpected"} for name in unexpected[:10])
+    differences.extend(
+        {
+            "name": name,
+            "reason": "shape",
+            "expected": list(expected_shape),
+            "actual": list(actual_shape),
+        }
+        for name, expected_shape, actual_shape in mismatched[:10]
+    )
+    return {
+        "matches": not (missing or unexpected or mismatched),
+        "differences": differences,
+        "missing": missing,
+        "unexpected": unexpected,
+        "shape_mismatches": len(mismatched),
+        "model_type": config.get("model", {}).get("type"),
+    }
+
+
+def _inspect_weights(path: Path) -> dict[str, Any]:
+    state = _load_state(path)
+    return {
+        "format": "safetensors" if path.suffix.casefold() == ".safetensors" else "torch",
+        "tensor_count": len(state),
+        "names": sorted(state)[:200],
+    }
+
+
+def _write_pretrain(source: Path, target: Path) -> dict[str, Any]:
+    state = _load_state(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    module = importlib.import_module("safetensors.torch")
+    module.save_file(
+        {key: value.detach().cpu().contiguous() for key, value in state.items()}, str(target)
+    )
+    with target.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"sha256": checksum, "size": target.stat().st_size}
+
+
 def _prepare_environment(provider: Path, runtime: Path) -> None:
     """Make the project-local runtime the import root for every request."""
     for folder in ["components", "task"]:
@@ -73,6 +181,12 @@ def dispatch(request: dict[str, Any]) -> Any:
         if request.get("scope") is not None and request.get("type") is not None:
             return module.get_component_schema(request["scope"], request["type"])
         return module.get_catalog()
+    if operation == "inspect_checkpoint":
+        return _inspect_weights(Path(request["weights_path"]))
+    if operation == "check_checkpoint":
+        return _state_differences(request["config"], Path(request["weights_path"]))
+    if operation == "write_pretrain":
+        return _write_pretrain(Path(request["source"]), Path(request["target"]))
     frame_module = importlib.import_module("frame.frame")
     if operation == "validate":
         frame = frame_module.Frame()

@@ -10,8 +10,10 @@ from typing import Any
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.splits.service import SplitService
+from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
+from batteryland.experiments.training.constants import CHECKPOINT_TASKS, task_type
 from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
@@ -23,13 +25,10 @@ from batteryland.experiments.training.split_support import (
 )
 from batteryland.experiments.validated import parse_inputs
 
-CHECKPOINT_TASKS = frozenset({"batterylifeevaluate", "batterylifefinetune"})
-
 
 def requires_checkpoint_binding(config: dict[str, Any]) -> bool:
     """Identify tasks that cannot run without a platform-managed checkpoint."""
-    task = config.get("task")
-    return isinstance(task, dict) and str(task.get("type", "")).casefold() in CHECKPOINT_TASKS
+    return task_type(config) in CHECKPOINT_TASKS
 
 
 @dataclass(frozen=True)
@@ -42,6 +41,7 @@ class StartCommand:
     split_id: str
     split_version: int
     receipt: dict[str, Any]
+    checkpoint_id: str | None = None
 
 
 class TrainingRunService:
@@ -53,17 +53,25 @@ class TrainingRunService:
         *,
         experiment_root: Path | None = None,
         storage_root: Path | None = None,
+        checkpoints: CheckpointService | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
         self.splits = splits
+        self.checkpoints = checkpoints
         self.storage_root = (storage_root or settings.data_dir).resolve()
         self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
         self.materializer = ExecutionMaterializer(self.experiment_root, self.storage_root)
         self.files = LocalResultFiles(self.storage_root)
         self.file_resolver = BatteryFileResolver(settings.source_roots)
 
-    def validate(self, config_text: str, split_id: str, split_version: int) -> dict[str, Any]:
+    def validate(
+        self,
+        config_text: str,
+        split_id: str,
+        split_version: int,
+        checkpoint_id: str | None = None,
+    ) -> dict[str, Any]:
         binding = self.splits.execution_binding(split_id, split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         config, split = parse_inputs(config_text, split_text)
@@ -78,9 +86,70 @@ class TrainingRunService:
             if isinstance(item, dict) and item.get("source_hash")
         ]
         supported, limitations = execution_support(config, split, self.gateway.runtime)
+        limitations = list(limitations)
+        checkpoint_ref: dict[str, Any] | None = None
+        checkpoint_detail: dict[str, Any] | None = None
         if requires_checkpoint_binding(config):
-            supported = False
-            limitations = [*limitations, "checkpoint_task_not_supported"]
+            checkpoint_supported = True
+            if checkpoint_id is None:
+                limitations.append("checkpoint_required")
+                checkpoint_supported = False
+            elif self.checkpoints is None:
+                limitations.append("checkpoint_missing")
+                checkpoint_supported = False
+            else:
+                checkpoint_detail = {
+                    "id": checkpoint_id,
+                    "matches": False,
+                    "differences": [],
+                    "missing_scalers": [],
+                }
+                checkpoint_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
+                try:
+                    bundle = self.checkpoints.get(checkpoint_id)
+                except DomainError:
+                    bundle = None
+                if bundle is None:
+                    limitations.append("checkpoint_missing")
+                    checkpoint_supported = False
+                else:
+                    weights = next(
+                        (item for item in bundle["files"] if item["role"] == "weights"), None
+                    )
+                    missing_scalers = (
+                        self.checkpoints.missing_scalers(checkpoint_id)
+                        if task_type(config) == "batterylifeevaluate"
+                        else []
+                    )
+                    if missing_scalers:
+                        limitations.append("checkpoint_missing_scalers")
+                        checkpoint_supported = False
+                    if weights is None:
+                        limitations.append("checkpoint_missing")
+                        checkpoint_supported = False
+                    else:
+                        try:
+                            outcome = self.gateway.check_checkpoint(
+                                config, self.checkpoints.weights_path(checkpoint_id)
+                            )
+                        except DomainError as error:
+                            if error.symbol == "provider_unavailable":
+                                raise
+                            outcome = {
+                                "matches": False,
+                                "differences": [{"name": "", "reason": error.message}],
+                            }
+                        matches = bool(outcome.get("matches"))
+                        if not matches:
+                            limitations.append("checkpoint_model_mismatch")
+                            checkpoint_supported = False
+                        checkpoint_detail = {
+                            "id": checkpoint_id,
+                            "matches": matches,
+                            "differences": outcome.get("differences") or [],
+                            "missing_scalers": missing_scalers,
+                        }
+            supported = supported and checkpoint_supported
         try:
             self._resources(binding)
         except DomainError as error:
@@ -90,7 +159,7 @@ class TrainingRunService:
                 if "disambiguate identical file names" in error.message
                 else "source_files_missing_or_unreadable"
             )
-            limitations = [*limitations, code]
+            limitations.append(code)
         if not self.settings.validation_secret:
             raise DomainError("provider_unavailable", "Validation signing is not configured")
         receipt = issue_receipt(
@@ -101,6 +170,7 @@ class TrainingRunService:
             self.settings.validation_secret,
             execution_supported=supported,
             split_ref={"id": split_id, "version": split_version},
+            checkpoint_ref=checkpoint_ref,
         )
         return {
             "valid": True,
@@ -112,6 +182,7 @@ class TrainingRunService:
             "receipt": receipt,
             "execution_supported": supported,
             "limitations": limitations,
+            "checkpoint": checkpoint_detail,
         }
 
     def _resources(
@@ -156,6 +227,17 @@ class TrainingRunService:
         }
 
     def start(self, body: StartCommand) -> dict[str, Any]:
+        config, split = parse_inputs(body.config_text, body.split_text)
+        checkpoint_ref: dict[str, Any] | None = None
+        if requires_checkpoint_binding(config):
+            if body.checkpoint_id is None or self.checkpoints is None:
+                raise DomainError("unsupported_capability", "This task requires a bound checkpoint")
+            try:
+                checkpoint_ref = self.checkpoints.receipt_ref(body.checkpoint_id, strict=True)
+            except DomainError:
+                raise DomainError(
+                    "conflict", "The bound checkpoint is missing; validate and bind it again"
+                ) from None
         claims = verify_receipt(
             body.receipt,
             body.config_text,
@@ -163,12 +245,8 @@ class TrainingRunService:
             self.settings.validation_secret,
             max_age_seconds=None,
             split_ref={"id": body.split_id, "version": body.split_version},
+            checkpoint_ref=checkpoint_ref,
         )
-        config, split = parse_inputs(body.config_text, body.split_text)
-        if requires_checkpoint_binding(config):
-            raise DomainError(
-                "unsupported_capability", "This task requires managed checkpoint binding"
-            )
         binding = self.splits.execution_binding(body.split_id, body.split_version)
         if json.dumps(binding["provider_split"], ensure_ascii=False) != body.split_text:
             raise DomainError(
@@ -238,6 +316,19 @@ class TrainingRunService:
                 factory.setdefault("params", {})["split_file"] = str(
                     (directory / "split.json").resolve()
                 )
+            checkpoint_info: dict[str, Any] | None = None
+            if requires_checkpoint_binding(derived):
+                if body.checkpoint_id is None or self.checkpoints is None:
+                    raise DomainError(
+                        "unsupported_capability", "This task requires a bound checkpoint"
+                    )
+                pretrain = directory / "pretrain"
+                if pretrain.is_symlink():
+                    raise DomainError(
+                        "integration_precondition_failed", "Checkpoint directory is unsafe"
+                    )
+                checkpoint_info = self.checkpoints.materialize(body.checkpoint_id, pretrain)
+                derived["mate"]["pretrain_path"] = str(pretrain.resolve())
             execution_check = self.gateway.validate_structure(derived)
             if not execution_check.get("valid"):
                 raise DomainError(
@@ -245,6 +336,8 @@ class TrainingRunService:
                     "Resolved execution input is no longer valid",
                 )
             resources = self._resources(binding, identity)
+            if checkpoint_info is not None:
+                resources = resources | {"checkpoint": checkpoint_info}
             publish_file(marker_path, json.dumps(marker, sort_keys=True).encode())
             snapshot = {
                 "native_config": derived,

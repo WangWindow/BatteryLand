@@ -22,6 +22,7 @@ class ValidatedExperimentWrite(RequestModel):
     split_id: str = Field(min_length=1)
     split_version: int = Field(ge=1)
     receipt: dict[str, Any]
+    checkpoint_id: UUID | None = None
 
 
 class ValidatedExperimentUpdate(ValidatedExperimentWrite):
@@ -50,6 +51,7 @@ class ValidatedExperiment(RequestModel):
     split_counts: dict[str, int]
     receipt: dict[str, Any]
     provider_commit: str
+    checkpoint_id: str | None
     created_at: str
 
 
@@ -95,6 +97,7 @@ def create(
             body.split_id,
             body.split_version,
             body.receipt,
+            str(body.checkpoint_id) if body.checkpoint_id else None,
         )
     }
 
@@ -157,6 +160,7 @@ def update(
             body.split_id,
             body.split_version,
             body.receipt,
+            str(body.checkpoint_id) if body.checkpoint_id else None,
         )
     }
 

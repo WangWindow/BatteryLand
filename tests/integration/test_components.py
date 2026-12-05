@@ -21,17 +21,28 @@ def test_real_component_preview_upload_and_checkpoint_round_trip(client: TestCli
     assert uploaded.status_code == 201
     assert uploaded.json()["data"]["activation"] == "next_experiment"
     assert uploaded.json()["data"]["components"][0]["type"] == "newmodel"
+    weights = b"\x02\x00\x00\x00\x00\x00\x00\x00{}"
     checkpoint = client.post(
         "/api/v1/checkpoints",
         data={"component_id": model["id"]},
-        files={"file": ("weights.pth", b"opaque-model-bytes", "application/octet-stream")},
+        files={"file": ("weights.safetensors", weights, "application/octet-stream")},
     )
-    assert checkpoint.status_code == 201
-    artifact = checkpoint.json()["data"]
-    assert artifact["kind"] == "checkpoint" and artifact["experiment_id"] is None
-    downloaded = client.get(f"/api/v1/artifacts/{artifact['id']}/download")
-    assert downloaded.content == b"opaque-model-bytes"
-    assert client.get("/api/v1/checkpoints").json()["data"]["total"] == 1
+    assert checkpoint.status_code == 201, checkpoint.text
+    bundle = checkpoint.json()["data"]
+    assert bundle["origin"] == "upload" and bundle["source_experiment_id"] is None
+    assert bundle["component"]["id"] == model["id"]
+    assert bundle["files"] == [
+        {
+            "role": "weights",
+            "name": "model.safetensors",
+            "sha256": bundle["weights_sha256"],
+            "size": len(weights),
+        }
+    ]
+    downloaded = client.get(f"/api/v1/checkpoints/{bundle['id']}/files/weights")
+    assert downloaded.content == weights
+    listing = client.get("/api/v1/checkpoints").json()["data"]
+    assert listing["total"] == 1 and listing["items"][0]["id"] == bundle["id"]
 
 
 def test_unsupported_upload_is_rejected_when_provider_is_unavailable(

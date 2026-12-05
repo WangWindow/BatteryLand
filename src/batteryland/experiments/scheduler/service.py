@@ -95,6 +95,7 @@ class LocalScheduler:
                     split_id=original["split_id"],
                     split_version=original["split_version"],
                     receipt=original["receipt"],
+                    checkpoint_id=original.get("checkpoint_id"),
                 )
             )
         except Exception as exc:
@@ -192,6 +193,11 @@ class LocalScheduler:
             self._outputs(record, include_final_result=True)
         except Exception:
             logger.exception("Failed to collect final outputs for experiment %s", identity)
+        if result == "succeeded":
+            try:
+                self.artifacts.register_run_checkpoint(identity)
+            except Exception:
+                logger.exception("Failed to register the checkpoint bundle for %s", identity)
         self._event(record, "finished", {"result": result, "exit_code": code})
         self.stop_stages.pop(identity, None)
         self.last_action = f"{result}:{identity}"

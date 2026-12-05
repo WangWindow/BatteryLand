@@ -45,6 +45,9 @@ class GatewayStub:
     def validate_structure(self, config):
         return {"valid": True, "components": COMPONENTS}
 
+    def check_checkpoint(self, config, weights_path):
+        return {"matches": True, "differences": []}
+
     def components(self):
         return COMPONENTS
 
@@ -55,6 +58,9 @@ class GatewayStub:
         assert path.read_text(encoding="utf-8") == (
             '{"dataset": "custom", "train": ["a.pkl"], "val": ["b.pkl"], "test": ["c.pkl"]}'
         )
+        checkpoint = materialized["snapshot"]["resources"].get("checkpoint")
+        if checkpoint is not None:
+            assert self.prepared_config["mate"]["pretrain_path"] == checkpoint["directory"]
         directory = (
             self.settings.data_dir
             / "experiments"
@@ -69,16 +75,26 @@ class GatewayStub:
             "directory_ref": str(directory.relative_to(self.settings.data_dir)),
             "provider_config_sha256": materialized["config_sha256"],
             "input_manifest_sha256": materialized["input_manifest_sha256"],
+            "checkpoint": checkpoint,
         }
 
     def spawn(self, prepared):
-        return {
+        result = {
             "experiment_id": prepared["experiment_id"],
             "intent_id": prepared["intent_id"],
         }
+        if prepared.get("checkpoint") is not None:
+            result["checkpoint"] = prepared["checkpoint"]
+        return result
 
 
-def create_service(tmp_path: Path, *, dataset: str = "custom", builtin: bool = False):
+def create_service(
+    tmp_path: Path,
+    *,
+    dataset: str = "custom",
+    builtin: bool = False,
+    checkpoints=None,
+):
     root = tmp_path / "pool"
     root.mkdir()
     for name in ("a.pkl", "b.pkl", "c.pkl"):
@@ -132,7 +148,11 @@ def create_service(tmp_path: Path, *, dataset: str = "custom", builtin: bool = F
             encoding="utf-8",
         )
     gateway = GatewayStub(settings)
-    return TrainingRunService(settings, gateway, splits), gateway, split
+    return (
+        TrainingRunService(settings, gateway, splits, checkpoints=checkpoints),
+        gateway,
+        split,
+    )
 
 
 def test_custom_split_validation_signs_execution_supported_inputs(tmp_path: Path):
@@ -231,3 +251,128 @@ def test_start_materializes_the_custom_split_path_for_one_experiment(tmp_path: P
     assert gateway.prepared_config["datafactory"]["params"]["split_file"] == str(split_path)
     assert split_path.stat().st_mode & 0o222 == 0
     assert result == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
+
+
+FINETUNE_CONFIG = (
+    CONFIG
+    + """task: {type: BatteryLifeFinetune}
+model:
+  type: CPMLP
+  params: {d_model: 8}
+"""
+)
+
+
+class CheckpointStub:
+    id = "checkpoint-1"
+    weights = b"\x02\x00\x00\x00\x00\x00\x00\x00{}"
+
+    def __init__(self, *, matches: bool = True, scalers: bool = True) -> None:
+        self.matches = matches
+        self.scalers = scalers
+
+    def receipt_ref(self, identity, *, strict=True):
+        return {
+            "id": identity,
+            "weights_sha256": "a" * 64,
+            "label_scaler_sha256": "b" * 64,
+            "life_class_scaler_sha256": "c" * 64,
+        }
+
+    def get(self, identity):
+        files = [
+            {
+                "role": "weights",
+                "name": "model.safetensors",
+                "sha256": "a" * 64,
+                "size": len(self.weights),
+            }
+        ]
+        if self.scalers:
+            files.extend(
+                {
+                    "role": role,
+                    "name": role,
+                    "sha256": value * 64,
+                    "size": 1,
+                }
+                for role, value in (("label_scaler", "b"), ("life_class_scaler", "c"))
+            )
+        return {"id": identity, "name": "stub", "files": files}
+
+    def missing_scalers(self, identity):
+        return [] if self.scalers else ["label_scaler", "life_class_scaler"]
+
+    def weights_path(self, identity):
+        return Path("/tmp/unused.safetensors")
+
+    def materialize(self, identity, target):
+        target.mkdir(parents=True, exist_ok=True)
+        written = []
+        for item in self.get(identity)["files"]:
+            content = self.weights if item["role"] == "weights" else b"x"
+            path = target / item["name"]
+            path.write_bytes(content)
+            written.append(
+                {
+                    "role": item["role"],
+                    "name": item["name"],
+                    "sha256": item["sha256"],
+                    "size": len(content),
+                }
+            )
+        return {"bundle_id": identity, "directory": str(target), "files": written}
+
+
+def test_start_materializes_a_bound_checkpoint_and_records_its_hashes(tmp_path: Path):
+    checkpoints = CheckpointStub()
+    service, gateway, split = create_service(tmp_path, checkpoints=checkpoints)
+
+    validation = service.validate(FINETUNE_CONFIG, split["id"], split["version"], checkpoints.id)
+
+    assert validation["execution_supported"] is True
+    assert validation["limitations"] == []
+    assert validation["checkpoint"]["matches"] is True
+    result = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=FINETUNE_CONFIG,
+            split_text=validation["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=validation["receipt"],
+            checkpoint_id=checkpoints.id,
+        )
+    )
+
+    pretrain = service.experiment_root / "experiment-1/inputs/pretrain"
+    assert (pretrain / "model.safetensors").read_bytes() == checkpoints.weights
+    assert (pretrain / "label_scaler").is_file()
+    assert gateway.prepared_config is not None
+    assert gateway.prepared_config["mate"]["pretrain_path"] == str(pretrain)
+    assert result["checkpoint"]["bundle_id"] == checkpoints.id
+    assert {item["role"] for item in result["checkpoint"]["files"]} == {
+        "weights",
+        "label_scaler",
+        "life_class_scaler",
+    }
+    assert all(len(item["sha256"]) == 64 for item in result["checkpoint"]["files"])
+
+
+def test_checkpoint_validation_reports_a_model_mismatch(tmp_path: Path):
+    checkpoints = CheckpointStub()
+    service, gateway, split = create_service(tmp_path, checkpoints=checkpoints)
+    gateway.check_checkpoint = lambda config, path: {
+        "matches": False,
+        "differences": [{"name": "encoder.weight", "reason": "shape"}],
+    }
+
+    validation = service.validate(FINETUNE_CONFIG, split["id"], split["version"], checkpoints.id)
+
+    assert validation["execution_supported"] is False
+    assert validation["limitations"] == ["checkpoint_model_mismatch"]
+    assert validation["checkpoint"]["differences"] == [
+        {"name": "encoder.weight", "reason": "shape"}
+    ]

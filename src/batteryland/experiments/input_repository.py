@@ -49,30 +49,36 @@ class SqlValidatedInputRepository:
         )
         if row is None:
             raise DomainError("not_found", "Validated experiment input not found")
-        return {
-            key: getattr(row, key)
-            for key in (
-                "experiment_id",
-                "version",
-                "config_text",
-                "split_text",
-                "config_sha256",
-                "split_sha256",
-                "split_id",
-                "split_version",
-                "config",
-                "split",
-                "receipt",
-                "provider_commit",
-                "created_at",
-            )
-        } | {
-            "split_counts": row.split_counts
-            or {
-                partition: len(row.split.get(partition, []))
-                for partition in ("train", "val", "test")
+        return (
+            {
+                key: getattr(row, key)
+                for key in (
+                    "experiment_id",
+                    "version",
+                    "config_text",
+                    "split_text",
+                    "config_sha256",
+                    "split_sha256",
+                    "split_id",
+                    "split_version",
+                    "config",
+                    "split",
+                    "receipt",
+                    "provider_commit",
+                    "created_at",
+                )
             }
-        }
+            | {
+                "checkpoint_id": row.checkpoint_bundle_id,
+            }
+            | {
+                "split_counts": row.split_counts
+                or {
+                    partition: len(row.split.get(partition, []))
+                    for partition in ("train", "val", "test")
+                }
+            }
+        )
 
     def members(
         self,
