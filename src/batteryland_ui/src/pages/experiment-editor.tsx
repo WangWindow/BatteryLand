@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload, X }
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
-import type { CheckpointBundle, Component, Experiment, Schema, Split, Validation } from "../api/types"
+import type { CheckpointBundle, Experiment, Schema, Split, TrainingTask, Validation } from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
@@ -14,10 +14,24 @@ import { Button } from "../components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field"
 import { Input } from "../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select"
-import { isCheckpointTask, setModelFromCheckpoint } from "../lib/checkpoints"
+import { setModelFromCheckpoint } from "../lib/checkpoints"
 import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
-import { convertConfigShape, type DraftShape, initialConfig } from "../lib/initial-config"
-import { componentState, enabledComponents, taskCapability } from "../lib/task-support"
+import {
+  applyFineTuneVariant,
+  type FineTuneVariant,
+  fineTuneVariant,
+  fineTuneVariantOptions,
+} from "../lib/fine-tune"
+import { convertConfigShape, initialConfig } from "../lib/initial-config"
+import {
+  type TaskOption,
+  taskCapability,
+  taskEvaluationOnly,
+  taskOptions,
+  taskRegistered,
+  taskRequiresCheckpoint,
+  taskShape,
+} from "../lib/task-support"
 import { cn } from "../lib/utils"
 import {
   currentValidation,
@@ -40,79 +54,13 @@ type ValidationRequest = {
   fingerprint: string
 }
 
-type TaskOption = {
-  token: string
-  label: string
-  type: string
-  disabled?: boolean
-}
-
-const knownTaskTypes = new Set(["batteryliferun", "batterylifefinetune", "batterylifeevaluate"])
-
-const standardTaskSpecs = [
-  { token: "run", label: "训练", type: "BatteryLifeRun" },
-  { token: "finetune", label: "微调", type: "BatteryLifeFinetune" },
-  { token: "evaluate", label: "评估", type: "BatteryLifeEvaluate" },
-]
-
-function shapeForTaskType(type: string): DraftShape {
-  const key = type.toLowerCase()
-  if (key === "batterylifefinetune") return "finetune"
-  if (key === "batterylifeevaluate") return "evaluate"
-  return "train"
-}
-
-function catalogTaskType(components: Component[], preferred: string): string {
-  return (
-    components.find((item) => item.scope === "task" && item.type.toLowerCase() === preferred.toLowerCase())
-      ?.type ?? preferred
-  )
-}
-
 function taskTypeFromConfig(value: unknown): string {
   if (!isRecord(value) || !isRecord(value.task)) return ""
   return typeof value.task.type === "string" ? value.task.type.trim() : ""
 }
 
-function taskOptions(components: Component[], currentType: string): TaskOption[] {
-  const available = enabledComponents(components)
-  const unavailableState = (type: string) => {
-    const entry = components.find(
-      (item) => item.scope === "task" && item.type.toLowerCase() === type.toLowerCase(),
-    )
-    if (!entry) return null
-    const state = componentState(entry)
-    return state === "enabled" ? null : state === "disabled" ? "已禁用" : "已删除"
-  }
-  const standard = standardTaskSpecs.map((spec) => {
-    const unavailable = unavailableState(spec.type)
-    return {
-      token: spec.token,
-      label: `${spec.label}${unavailable ? `（${unavailable}）` : ""}`,
-      type: catalogTaskType(available, spec.type),
-      disabled: Boolean(unavailable),
-    }
-  })
-  const custom = available
-    .filter((item) => item.scope === "task" && !knownTaskTypes.has(item.type.toLowerCase()))
-    .sort((left, right) => left.type.localeCompare(right.type))
-    .map((item) => ({ token: `task:${item.type}`, label: item.type, type: item.type }))
-  const options: TaskOption[] = [...standard, ...custom]
-  const known = new Set(options.map((option) => option.type.toLowerCase()))
-  if (currentType && !known.has(currentType.toLowerCase())) {
-    const unavailable = unavailableState(currentType)
-    options.push({
-      token: `task:${currentType}`,
-      label: `${currentType}（当前配置${unavailable ? `，${unavailable}` : ""}）`,
-      type: currentType,
-      disabled: Boolean(unavailable),
-    })
-  }
-  return options
-}
-
-function switchDescription(type: string): string {
-  if (shapeForTaskType(type) === "evaluate") {
+function switchDescription(type: string, tasks?: TrainingTask[]): string {
+  if (taskShape(type, tasks) === "evaluate") {
     return "会保留名称、数据集、种子、设备、模型与数据工厂参数；评估不使用的优化器、调度、损失和早停会被移除。"
   }
   return "会保留名称、数据集、种子、设备、模型与数据工厂参数；任务类型与任务级参数会重置。"
@@ -127,6 +75,11 @@ export default function ExperimentEditorPage() {
   const componentsQuery = useQuery({
     queryKey: ["components"],
     queryFn: ({ signal }) => api.components(signal),
+    staleTime: 300_000,
+  })
+  const tasksQuery = useQuery({
+    queryKey: ["training", "tasks"],
+    queryFn: ({ signal }) => api.tasks(signal),
     staleTime: 300_000,
   })
   const splitsQuery = useQuery({
@@ -203,19 +156,22 @@ export default function ExperimentEditorPage() {
     [resourcesQuery.data],
   )
 
+  const tasks = tasksQuery.data
   const currentTaskType = taskTypeFromConfig(parsedConfig.value) || taskType
-  const options = useMemo(() => taskOptions(components, currentTaskType), [components, currentTaskType])
+  const draftShape = taskShape(currentTaskType, tasks)
+  const options = useMemo(() => taskOptions(tasks, currentTaskType), [tasks, currentTaskType])
   const selectedTaskToken =
     options.find((option) => option.type.toLowerCase() === currentTaskType.toLowerCase())?.token ??
     options[0]?.token ??
     ""
-  const checkpointRequired = isCheckpointTask(currentTaskType)
-  const evaluating = currentTaskType.toLowerCase() === "batterylifeevaluate"
+  const checkpointRequired = taskRequiresCheckpoint(currentTaskType, tasks)
+  const evaluating = taskEvaluationOnly(currentTaskType, tasks)
+  const fineTuning = currentTaskType.toLowerCase() === "batterylifefinetune"
+  const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
   const boundCheckpointId = checkpointRequired ? checkpointId : ""
   const capability = taskCapability(currentTaskType, {
-    registered: components.some(
-      (item) => item.scope === "task" && item.type.toLowerCase() === currentTaskType.toLowerCase(),
-    ),
+    registered: taskRegistered(currentTaskType, tasks),
+    requiresCheckpoint: checkpointRequired,
     checkpointSelected: Boolean(boundCheckpointId),
   })
   const capabilityClass =
@@ -249,11 +205,11 @@ export default function ExperimentEditorPage() {
   useEffect(() => {
     if (editId || !selectedSplit || componentsQuery.isPending) return
     if (configText.trim()) return
-    const key = `new:${currentTaskType.toLowerCase()}:${selectedSplit.id}:${selectedSplit.version}`
+    const key = `new:${currentTaskType.toLowerCase()}:${draftShape}:${selectedSplit.id}:${selectedSplit.version}`
     if (generatedFor.current === key) return
     generatedFor.current = key
     const generated = initialConfig(components, selectedSplit.name, {
-      shape: shapeForTaskType(currentTaskType),
+      shape: draftShape,
       taskType: currentTaskType,
     })
     const text = checkpoint ? setModelFromCheckpoint(generated, checkpoint.model) : generated
@@ -261,7 +217,16 @@ export default function ExperimentEditorPage() {
     setConfigText(text)
     setDraftBaseline(text)
     setValidationState(null)
-  }, [checkpoint, components, componentsQuery.isPending, configText, currentTaskType, editId, selectedSplit])
+  }, [
+    checkpoint,
+    components,
+    componentsQuery.isPending,
+    configText,
+    currentTaskType,
+    draftShape,
+    editId,
+    selectedSplit,
+  ])
 
   // A deep link can load its bundle after the starter config already exists.
   useEffect(() => {
@@ -336,7 +301,7 @@ export default function ExperimentEditorPage() {
 
   function applyTaskType(option: TaskOption) {
     const text = convertConfigShape(configText, components, selectedSplit?.name, {
-      shape: shapeForTaskType(option.type),
+      shape: taskShape(option.type, tasks),
       taskType: option.type,
     })
     setTaskType(option.type)
@@ -344,6 +309,15 @@ export default function ExperimentEditorPage() {
     setDraftBaseline(text)
     setValidationState(null)
     setPendingTask(null)
+  }
+
+  function changeFineTuneMode(next: FineTuneVariant) {
+    const text = applyFineTuneVariant(configText, next, components)
+    if (text === configText) return
+    const pristine = configText === draftBaseline
+    setConfigText(text)
+    setValidationState(null)
+    if (pristine) setDraftBaseline(text)
   }
 
   function changeSplit(id: string) {
@@ -559,12 +533,44 @@ export default function ExperimentEditorPage() {
                 onChange={(event) => requestTaskType(event.target.value)}
               >
                 {options.map((option) => (
-                  <NativeSelectOption key={option.token} value={option.token} disabled={option.disabled}>
+                  <NativeSelectOption key={option.token} value={option.token}>
                     {option.label}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </Field>
+            {fineTuning && (
+              <Field>
+                <FieldLabel htmlFor="experiment-finetune-mode">微调方式</FieldLabel>
+                <NativeSelect
+                  id="experiment-finetune-mode"
+                  aria-label="微调方式"
+                  className="w-full"
+                  disabled={!configText.trim()}
+                  title={!configText.trim() ? "请先选择数据集生成配置" : undefined}
+                  value={variant}
+                  onChange={(event) => changeFineTuneMode(event.target.value as FineTuneVariant)}
+                >
+                  {fineTuneVariantOptions.map((option) => (
+                    <NativeSelectOption key={option.value} value={option.value}>
+                      {option.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                {variant !== "standard" && <FieldDescription>教师为上方所选源模型。</FieldDescription>}
+              </Field>
+            )}
+            {tasksQuery.error && (
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription className="flex flex-wrap items-center gap-2">
+                  <span>任务类型列表加载失败，已使用标准任务。</span>
+                  <Button variant="outline" size="sm" onClick={() => tasksQuery.refetch()}>
+                    重试
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
             <Field className="sm:col-span-2 xl:col-span-1">
               <FieldLabel htmlFor="experiment-split">数据集</FieldLabel>
               <NativeSelect
@@ -887,7 +893,7 @@ export default function ExperimentEditorPage() {
             </div>
           }
         >
-          <p>当前配置有尚未保存的修改。{switchDescription(pendingTask.type)}</p>
+          <p>当前配置有尚未保存的修改。{switchDescription(pendingTask.type, tasks)}</p>
         </Modal>
       )}
     </div>

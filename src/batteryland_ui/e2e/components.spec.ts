@@ -233,6 +233,33 @@ test("offers only enabled components and links lifecycle limitations to the libr
     const request = route.request()
     const path = new URL(request.url()).pathname.replace("/api/v1", "")
     if (request.method() === "GET" && path === "/components") return route.fulfill(envelope(catalog))
+    if (request.method() === "GET" && path === "/training/tasks") {
+      return route.fulfill(
+        envelope([
+          {
+            type: "batteryliferun",
+            kind: "train",
+            requires_checkpoint: false,
+            evaluation_only: false,
+            schema: {},
+          },
+          {
+            type: "batterylifefinetune",
+            kind: "finetune",
+            requires_checkpoint: true,
+            evaluation_only: false,
+            schema: {},
+          },
+          {
+            type: "batterylifeevaluate",
+            kind: "evaluate",
+            requires_checkpoint: true,
+            evaluation_only: true,
+            schema: {},
+          },
+        ]),
+      )
+    }
     if (request.method() === "GET" && path === "/splits") {
       return route.fulfill(envelope({ items: [split], total: 1, page: 1, page_size: 100 }))
     }
@@ -270,7 +297,7 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await expect(page.getByLabel("实验名称")).toHaveValue("Three batteries 实验")
 
   const taskType = page.getByRole("combobox", { name: "任务类型" })
-  await expect(taskType.locator("option", { hasText: "微调（已禁用）" })).toBeDisabled()
+  await expect(taskType.locator("option", { hasText: "微调" })).toHaveCount(1)
 
   await page.getByRole("button", { name: "模型" }).click()
   const modelType = page.getByRole("combobox", { name: "组件类型", exact: true })

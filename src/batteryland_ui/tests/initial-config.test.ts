@@ -133,6 +133,60 @@ describe("new experiment default config", () => {
     })
   })
 
+  it("builds an LPFT draft with the two stages and their named components", () => {
+    const config = parse(
+      initialConfig(components, "Three batteries", { shape: "lpft", taskType: "lpft" }),
+    ) as Record<string, unknown> & {
+      mate: Record<string, unknown>
+      task: { type: string; params: Record<string, unknown> }
+      optimizers: Array<{ type: string; name: string; params: Record<string, unknown> }>
+      schedulers: Array<{ type: string; name: string; params: Record<string, unknown> }>
+      loss: { type: string }
+      others: Array<{ type: string; name: string; params: Record<string, unknown> }>
+      datafactory: { params: Record<string, unknown> }
+      model: { params: Record<string, unknown> }
+    }
+
+    expect(config.task).toEqual({
+      type: "lpft",
+      params: { lp_epochs: 10, ft_epochs: "@epochs" },
+    })
+    expect(config.mate).toMatchObject({ seed: 42, epochs: 100, lr: 0.0001 })
+    expect(config.mate.pretrain_path).toBeUndefined()
+    expect(config.optimizers).toEqual([
+      {
+        type: "adambuilder",
+        name: "optimizer_LP",
+        params: { model: "@model", lr: 0.001, used_parameters: ["head_output"] },
+      },
+      {
+        type: "adambuilder",
+        name: "optimizer_FT",
+        params: { model: "@model", lr: "@lr", used_parameters: "ALL" },
+      },
+    ])
+    expect(config.schedulers).toEqual([
+      {
+        type: "onecyclelrbuilder",
+        name: "scheduler_LP",
+        params: { train_epochs: 10, max_lr: 0.001 },
+      },
+      {
+        type: "onecyclelrbuilder",
+        name: "scheduler_FT",
+        params: { train_epochs: "@epochs", max_lr: "@lr" },
+      },
+    ])
+    expect(config.loss).toEqual({ type: "mse" })
+    expect(config.others.map((item) => item.name)).toEqual(["early_stop_LP", "early_stop_FT"])
+    expect(config.others[0].params.monitor).toBe("mape")
+    expect(config.datafactory.params).toMatchObject({
+      dataset: "Three batteries",
+      root_path: "datasets/batteryLife",
+    })
+    expect(config.model.params).toMatchObject({ d_model: 128 })
+  })
+
   it("builds an evaluate draft without optimizer, scheduler, loss, or early stop", () => {
     const config = parse(initialConfig(components, "Three batteries", { shape: "evaluate" })) as Record<
       string,
@@ -242,6 +296,112 @@ describe("task shape conversion", () => {
 
     expect(config.task.type).toBe("BatteryLifeFinetune")
     expect(config.optimizers.params).toMatchObject({ model: "@model", lr: 0.2 })
+  })
+
+  it("resets the task sections when switching to LPFT and keeps shared values", () => {
+    const source = parse(initialConfig(components, "Three batteries")) as DefaultConfig & {
+      mate: Record<string, unknown>
+    }
+    source.mate = { ...source.mate, seed: 7, device: "cuda:0" }
+    source.datafactory.params.batch_size = 4
+    source.model.params.d_model = 64
+    source.optimizers.params.lr = 0.2
+
+    const config = parse(
+      convertConfigShape(stringify(source), components, "Three batteries", {
+        shape: "lpft",
+        taskType: "lpft",
+      }),
+    ) as Record<string, unknown> & {
+      mate: Record<string, unknown>
+      task: { type: string; params: Record<string, unknown> }
+      optimizers: Array<{ name: string; params: Record<string, unknown> }>
+      schedulers: Array<{ name: string }>
+      others: Array<{ name: string }>
+      datafactory: { params: Record<string, unknown> }
+      model: { params: Record<string, unknown> }
+    }
+
+    expect(config.task).toEqual({
+      type: "lpft",
+      params: { lp_epochs: 10, ft_epochs: "@epochs" },
+    })
+    expect(config.mate).toMatchObject({ seed: 7, device: "cuda:0" })
+    expect(config.datafactory.params).toMatchObject({
+      dataset: "Three batteries",
+      batch_size: 4,
+    })
+    expect(config.model.params).toMatchObject({ d_model: 64 })
+    expect(config.optimizers.map((item) => item.name)).toEqual(["optimizer_LP", "optimizer_FT"])
+    expect(config.optimizers[1].params).toMatchObject({ lr: "@lr" })
+    expect(config.schedulers.map((item) => item.name)).toEqual(["scheduler_LP", "scheduler_FT"])
+    expect(config.others.map((item) => item.name)).toEqual(["early_stop_LP", "early_stop_FT"])
+  })
+
+  it("drops LPFT components and a teacher hook when switching away", () => {
+    const lpft = initialConfig(components, "Three batteries", { shape: "lpft", taskType: "lpft" })
+
+    const finetune = parse(
+      convertConfigShape(lpft, components, "Three batteries", {
+        shape: "finetune",
+        taskType: "BatteryLifeFinetune",
+      }),
+    ) as Record<string, unknown> & {
+      optimizers: { name: string }
+      schedulers: { name: string }
+      others: Array<{ name: string }>
+      hook?: unknown
+      loss: { type: string }
+    }
+    expect(finetune.optimizers.name).toBe("optimizer")
+    expect(finetune.schedulers.name).toBe("scheduler")
+    expect(finetune.others.map((item) => item.name)).toEqual(["early_stop"])
+    expect(finetune.hook).toBeUndefined()
+    expect(finetune.loss).toEqual({ type: "mse" })
+
+    const evaluate = parse(
+      convertConfigShape(lpft, components, "Three batteries", {
+        shape: "evaluate",
+        taskType: "BatteryLifeEvaluate",
+      }),
+    ) as Record<string, unknown>
+    expect(evaluate).not.toHaveProperty("optimizers")
+    expect(evaluate).not.toHaveProperty("schedulers")
+    expect(evaluate).not.toHaveProperty("loss")
+    expect(evaluate).not.toHaveProperty("others")
+    expect(evaluate).not.toHaveProperty("hook")
+  })
+
+  it("removes a distillation hook and loss when a fine-tune becomes training", () => {
+    const source = parse(initialConfig(components, "Three batteries", { shape: "finetune" })) as Record<
+      string,
+      unknown
+    >
+    source.hook = [
+      {
+        type: "teacher_capture",
+        name: "teacher_capture",
+        params: {
+          model: "@model",
+          pretrain_path: "@pretrain_path",
+          feature_layers: ["inter_MLP"],
+        },
+      },
+    ]
+    source.loss = {
+      type: "KDRegularization",
+      params: { teacher_capture: "@teacher_capture", model: "@model", lambda_kd: 0.1 },
+    }
+
+    const config = parse(
+      convertConfigShape(stringify(source), components, "Three batteries", {
+        shape: "train",
+        taskType: "BatteryLifeRun",
+      }),
+    ) as Record<string, unknown> & { loss: { type: string } }
+
+    expect(config).not.toHaveProperty("hook")
+    expect(config.loss).toEqual({ type: "mse" })
   })
 
   it("sets an explicitly registered task type while keeping the training shape", () => {

@@ -2,13 +2,8 @@ import { isMap } from "yaml"
 import type { CheckpointBundle, Validation } from "../api/types"
 import { parseYamlDocument, serializeYaml } from "./config-document"
 
-export const checkpointTasks = new Set(["batterylifefinetune", "batterylifeevaluate"])
 export const scalerRoles = ["label_scaler", "life_class_scaler"] as const
 export type ScalerRole = (typeof scalerRoles)[number]
-
-export function isCheckpointTask(type: string | null | undefined): boolean {
-  return checkpointTasks.has((type ?? "").toLocaleLowerCase())
-}
 
 export function checkpointFile(bundle: CheckpointBundle, role: string) {
   return bundle.files.find((item) => item.role === role)

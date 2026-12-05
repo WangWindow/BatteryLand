@@ -1,15 +1,15 @@
 import { parseDocument, stringify } from "yaml"
 import type { Component } from "../api/types"
 import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "./config-document"
-import { enabledComponents } from "./task-support"
+import { enabledComponents, type TaskShape } from "./task-support"
 
 type Config = Record<string, unknown>
-export type DraftShape = "train" | "finetune" | "evaluate"
+export type DraftShape = TaskShape
 
 export type InitialConfigOptions = {
   /** Task family whose starter components should be written. */
   shape?: DraftShape
-  /** Override the task type, used for tasks registered in the component catalog. */
+  /** Override the task type, used for tasks registered by the training provider. */
   taskType?: string
 }
 
@@ -24,9 +24,9 @@ function componentType(components: Component[], scope: string, preferred: string
 
 /**
  * Build the starter YAML for a new experiment. Training keeps the existing
- * BatteryLifeRun draft; fine-tune and evaluate reuse the model/data sections but
- * only include the components their task reads. The bound checkpoint is stored
- * separately and its model section is filled by the editor.
+ * BatteryLifeRun draft; fine-tune, LPFT and evaluate reuse the model/data
+ * sections but only include the components their task reads. The bound
+ * checkpoint is stored separately and its model section is filled by the editor.
  */
 export function initialConfig(
   components: Component[],
@@ -54,24 +54,36 @@ export function convertConfigShape(
   if (source.error || target.error || !isRecord(source.value) || !isRecord(target.value)) {
     return initialConfig(components, splitName ?? "", options)
   }
+  const sourceTask = isRecord(source.value.task) ? source.value.task.type : undefined
+  const sourceShape = typeof sourceTask === "string" ? taskShapeOf(sourceTask) : undefined
+  // Training keeps the user's optimizer and early-stop values when it turns
+  // into a standard fine-tune. Every other switch rebuilds the task-level
+  // sections from the target draft: LPFT needs six named components and the
+  // supervised variants would otherwise keep a teacher hook or distillation
+  // loss that the new task cannot use.
+  const keepTaskScopes = options.shape === "finetune" && sourceShape !== "evaluate" && sourceShape !== "lpft"
   const result: Config = {}
   for (const [key, value] of Object.entries(target.value)) {
     if (key === "mate") {
       result.mate = mergeMate(source.value.mate, value, options.shape)
     } else if (key === "task") {
-      result.task = { type: target.value.task && isRecord(target.value.task) ? target.value.task.type : "" }
-    } else if (taskScopes.has(key) || Object.hasOwn(source.value, key)) {
-      // Optimizer/scheduler/loss/early-stop sections belong to the training
-      // shape. Keep the user's values when the target shape has them, and use
-      // the generated defaults when the previous shape had no such section.
-      result[key] = Object.hasOwn(source.value, key) ? source.value[key] : value
+      result.task = target.value.task
+    } else if (taskScopes.has(key)) {
+      result[key] = keepTaskScopes && Object.hasOwn(source.value, key) ? source.value[key] : value
+    } else if (Object.hasOwn(source.value, key)) {
+      // Task-level sections belong to the target shape. Keep the user's values
+      // for other shared sections, and use the generated defaults when the
+      // source does not have them.
+      result[key] = source.value[key]
     } else {
       result[key] = value
     }
   }
   for (const [key, value] of Object.entries(source.value)) {
     if (Object.hasOwn(result, key) || key === "mate" || key === "task") continue
-    if (options.shape === "evaluate" && taskScopes.has(key)) continue
+    // Task-level sections are rebuilt above; do not append leftovers from the
+    // previous shape (for example a teacher hook when moving away from LPFT).
+    if (taskScopes.has(key) && !keepTaskScopes) continue
     result[key] = value
   }
   const document = parseDocument(stringify(result, { lineWidth: 100 }))
@@ -85,9 +97,18 @@ export function convertConfigShape(
   return serializeYaml(document)
 }
 
-const taskScopes = new Set(["optimizers", "schedulers", "loss", "others"])
+function taskShapeOf(type: string): DraftShape {
+  const key = type.toLowerCase()
+  if (key === "lpft") return "lpft"
+  if (key === "batterylifeevaluate") return "evaluate"
+  if (key === "batterylifefinetune") return "finetune"
+  return "train"
+}
+
+const taskScopes = new Set(["optimizers", "schedulers", "loss", "others", "hook"])
 
 function defaultTaskType(shape: DraftShape): string {
+  if (shape === "lpft") return "LPFT"
   if (shape === "finetune") return "BatteryLifeFinetune"
   if (shape === "evaluate") return "BatteryLifeEvaluate"
   return "BatteryLifeRun"
@@ -124,6 +145,7 @@ function defaultConfig(
   const earlyStop = available.find(
     (item) => item.scope === "others" && item.type.toLowerCase() === "earlystop",
   )
+  const earlyStopType = earlyStop?.type ?? "earlystop"
   const modelType = type("model", "CPMLP")
   const datafactoryType = type("datafactory", "BatteryLandBatteryLifeDatasetFactory")
   const baseMate =
@@ -132,7 +154,10 @@ function defaultConfig(
       : { seed: 42, device: "auto", experiment: "BatteryLand", epochs: 100, lr: 0.0001 }
   const config: Config = {
     mate: baseMate,
-    task: { type: taskType },
+    task:
+      shape === "lpft"
+        ? { type: taskType, params: { lp_epochs: 10, ft_epochs: "@epochs" } }
+        : { type: taskType },
     runtime: { type: type("runtime", "accelerator"), name: "accelerator", params: { device: "@device" } },
     datafactory: {
       type: datafactoryType,
@@ -166,7 +191,36 @@ function defaultConfig(
           : {},
     },
   }
-  if (shape !== "evaluate") {
+  if (shape === "lpft") {
+    // LPFT is a two-stage fine-tune: the head is warmed up first, then all
+    // parameters are trained. Both stages need their own optimizer, scheduler
+    // and early stop under the names the task reads.
+    config.optimizers = [
+      {
+        type: type("optimizers", "adamBuilder"),
+        name: "optimizer_LP",
+        params: { model: "@model", lr: 0.001, used_parameters: ["head_output"] },
+      },
+      {
+        type: type("optimizers", "adamBuilder"),
+        name: "optimizer_FT",
+        params: { model: "@model", lr: "@lr", used_parameters: "ALL" },
+      },
+    ]
+    config.schedulers = [
+      {
+        type: type("schedulers", "oneCycleLRBuilder"),
+        name: "scheduler_LP",
+        params: { train_epochs: 10, max_lr: 0.001 },
+      },
+      {
+        type: type("schedulers", "oneCycleLRBuilder"),
+        name: "scheduler_FT",
+        params: { train_epochs: "@epochs", max_lr: "@lr" },
+      },
+    ]
+    config.loss = { type: type("loss", "mse") }
+  } else if (shape !== "evaluate") {
     config.optimizers = {
       type: type("optimizers", "adamBuilder"),
       name: "optimizer",
@@ -186,23 +240,23 @@ function defaultConfig(
     type: type("validate", "batteryLifeValidate"),
     params: { used_metric: metricReferences },
   }
-  if (shape !== "evaluate") {
+  const earlyStopParams = {
+    enable: true,
+    patience: 5,
+    least_epoch: 5,
+    monitor: metricTypes[0].toLowerCase(),
+    which_is_better: "less",
+  }
+  if (shape === "lpft") {
+    config.others = [
+      { type: earlyStopType, name: "early_stop_LP", params: { ...earlyStopParams } },
+      { type: earlyStopType, name: "early_stop_FT", params: { ...earlyStopParams } },
+    ]
+  } else if (shape !== "evaluate") {
     // BatteryLifeRun and BatteryLifeFinetune unconditionally read
     // context.early_stop, so their starter drafts include it even when the
     // component catalog is unavailable.
-    config.others = [
-      {
-        type: earlyStop?.type ?? "earlystop",
-        name: "early_stop",
-        params: {
-          enable: true,
-          patience: 5,
-          least_epoch: 5,
-          monitor: metricTypes[0].toLowerCase(),
-          which_is_better: "less",
-        },
-      },
-    ]
+    config.others = [{ type: earlyStopType, name: "early_stop", params: earlyStopParams }]
   }
   return stringify(config, { lineWidth: 100 })
 }

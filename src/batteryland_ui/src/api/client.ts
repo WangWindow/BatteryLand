@@ -210,6 +210,7 @@ export const api = {
     return file<Split>("/splits/import", form)
   },
   components: (signal?: AbortSignal) => get<Component[]>("/components", signal),
+  tasks: (signal?: AbortSignal) => get<Schema["TaskDescriptor"][]>("/training/tasks", signal),
   componentSchema: (scope: string, type: string, signal?: AbortSignal) =>
     get<Record<string, unknown>>(
       `/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}/schema`,

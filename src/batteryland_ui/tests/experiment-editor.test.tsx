@@ -9,6 +9,7 @@ import ExperimentEditorPage from "../src/pages/experiment-editor"
 vi.mock("../src/api/client", () => ({
   api: {
     components: vi.fn(),
+    tasks: vi.fn(),
     splits: vi.fn(),
     resources: vi.fn(),
     experiment: vi.fn(),
@@ -99,6 +100,7 @@ function renderPage(entry = "/experiments/new?split=split-a") {
 describe("experiment editor", () => {
   beforeEach(() => {
     vi.mocked(api.components).mockRejectedValue(new Error("catalog offline"))
+    vi.mocked(api.tasks).mockRejectedValue(new Error("tasks offline"))
     vi.mocked(api.splits).mockResolvedValue({
       items: [split],
       total: 1,
@@ -144,22 +146,148 @@ describe("experiment editor", () => {
     expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
 
-  it("lists every registered task type and treats a custom task as runnable", async () => {
-    vi.mocked(api.components).mockResolvedValue([
-      { id: "task-run", scope: "task", type: "BatteryLifeRun" },
-      { id: "task-custom", scope: "task", type: "MyTask" },
-    ] as never)
+  it("lists every task from the training endpoint and treats a custom task as registered", async () => {
+    vi.mocked(api.tasks).mockResolvedValue([
+      {
+        type: "batteryliferun",
+        kind: "train",
+        requires_checkpoint: false,
+        evaluation_only: false,
+        schema: {},
+      },
+      {
+        type: "mytask",
+        kind: "train",
+        requires_checkpoint: false,
+        evaluation_only: false,
+        schema: {},
+      },
+    ])
     renderPage()
     await screen.findByDisplayValue("Three batteries 实验")
 
+    expect(screen.getByRole("option", { name: "mytask" })).toBeInTheDocument()
     fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "task:MyTask" },
+      target: { value: "task:mytask" },
     })
 
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("task:MyTask")
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("task:mytask")
     expect(screen.getByText("已注册")).toBeInTheDocument()
     expect(screen.getByText("已注册任务；校验通过后可提交运行。")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
+  })
+
+  it("falls back to the three standard tasks and shows the task-list error once", async () => {
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+
+    const select = screen.getByRole("combobox", { name: "任务类型" })
+    expect(select).toHaveValue("run")
+    expect(Array.from(select.querySelectorAll("option")).map((option) => option.textContent)).toEqual([
+      "训练",
+      "微调",
+      "评估",
+    ])
+    expect(screen.getAllByText("任务类型列表加载失败，已使用标准任务。")).toHaveLength(1)
+
+    fireEvent.change(select, { target: { value: "finetune" } })
+    expect(screen.getByRole("button", { name: "选择源模型" })).toBeInTheDocument()
+    expect(screen.getByText("需选择权重")).toBeInTheDocument()
+  })
+
+  it("builds an LPFT draft with a checkpoint requirement from the endpoint", async () => {
+    vi.mocked(api.tasks).mockResolvedValue([
+      {
+        type: "batteryliferun",
+        kind: "train",
+        requires_checkpoint: false,
+        evaluation_only: false,
+        schema: {},
+      },
+      {
+        type: "batterylifefinetune",
+        kind: "finetune",
+        requires_checkpoint: true,
+        evaluation_only: false,
+        schema: {},
+      },
+      {
+        type: "lpft",
+        kind: "finetune",
+        requires_checkpoint: true,
+        evaluation_only: false,
+        schema: {},
+      },
+      {
+        type: "batterylifeevaluate",
+        kind: "evaluate",
+        requires_checkpoint: true,
+        evaluation_only: true,
+        schema: {},
+      },
+    ])
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    expect(screen.getByRole("option", { name: "LPFT 微调" })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "lpft" },
+    })
+
+    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("lpft")
+    expect(screen.getByRole("button", { name: "选择源模型" })).toBeInTheDocument()
+    expect(screen.getByText("需选择权重")).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "微调方式" })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    await waitFor(() => expect(api.validate).toHaveBeenCalled())
+    const configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
+    expect(configText).toContain("type: lpft")
+    expect(configText).toContain("lp_epochs: 10")
+    expect(configText).toContain("optimizer_LP")
+    expect(configText).toContain("scheduler_FT")
+    expect(configText).toContain("early_stop_LP")
+    expect(configText).toContain("used_parameters: ALL")
+  })
+
+  it("switches the fine-tune preset by editing only the teacher hook and loss", async () => {
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    expect(screen.queryByRole("combobox", { name: "微调方式" })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
+      target: { value: "finetune" },
+    })
+    const mode = screen.getByRole("combobox", { name: "微调方式" })
+    expect(mode).toHaveValue("standard")
+    expect(screen.queryByText("教师为上方所选源模型。")).not.toBeInTheDocument()
+
+    fireEvent.change(mode, { target: { value: "knowledge" } })
+    expect(screen.getByText("教师为上方所选源模型。")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    await waitFor(() => expect(api.validate).toHaveBeenCalled())
+    let configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
+    expect(configText).toContain("teacher_capture")
+    expect(configText).toContain("KDRegularization")
+    expect(configText).toContain("lambda_kd: 0.1")
+    expect(configText).toContain('pretrain_path: "@pretrain_path"')
+
+    fireEvent.change(mode, { target: { value: "l2sp" } })
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    await waitFor(() => expect(vi.mocked(api.validate).mock.calls.length).toBeGreaterThan(1))
+    configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
+    expect(configText).toContain("type: L2SP")
+    expect(configText).toContain("lambda_sp: 0.1")
+    expect(configText).not.toContain("teacher_capture")
+
+    fireEvent.change(mode, { target: { value: "standard" } })
+    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    await waitFor(() => expect(vi.mocked(api.validate).mock.calls.length).toBeGreaterThan(2))
+    configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
+    expect(configText).toContain("loss:\n  type: mse")
+    expect(configText).not.toContain("teacher_capture")
+    expect(configText).not.toContain("L2SP")
+    expect(screen.queryByText("教师为上方所选源模型。")).not.toBeInTheDocument()
   })
 
   it("switches task type without asking when the draft is untouched", async () => {

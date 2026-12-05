@@ -1,4 +1,4 @@
-import type { Component } from "../api/types"
+import type { Component, TrainingTask } from "../api/types"
 
 export type ComponentState = "enabled" | "disabled" | "deleted"
 
@@ -20,6 +20,136 @@ export function componentStateLabel(component: Component): string | null {
   return state === "enabled" ? null : state === "disabled" ? "已禁用" : "已删除"
 }
 
+export type TaskShape = "train" | "finetune" | "evaluate" | "lpft"
+
+export type TaskOption = {
+  token: string
+  label: string
+  type: string
+  requiresCheckpoint: boolean
+  evaluationOnly: boolean
+}
+
+const taskLabels: Record<string, string> = {
+  batteryliferun: "训练",
+  batterylifefinetune: "微调",
+  batterylifeevaluate: "评估",
+  lpft: "LPFT 微调",
+}
+
+const taskTokens: Record<string, string> = {
+  batteryliferun: "run",
+  batterylifefinetune: "finetune",
+  batterylifeevaluate: "evaluate",
+  lpft: "lpft",
+}
+
+// Only used until the task endpoint answers, or when it fails. The backend
+// remains the source of truth for registered tasks and checkpoint rules.
+export const fallbackTasks: TrainingTask[] = [
+  {
+    type: "BatteryLifeRun",
+    kind: "train",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeFinetune",
+    kind: "finetune",
+    requires_checkpoint: true,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeEvaluate",
+    kind: "evaluate",
+    requires_checkpoint: true,
+    evaluation_only: true,
+    schema: {},
+  },
+]
+
+const preferredOrder = ["batteryliferun", "batterylifefinetune", "lpft", "batterylifeevaluate"]
+
+function key(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+export function taskLabel(type: string): string {
+  return taskLabels[key(type)] ?? type
+}
+
+export function knownTask(type: string): boolean {
+  return Object.hasOwn(taskLabels, key(type))
+}
+
+export function taskToken(type: string): string {
+  return taskTokens[key(type)] ?? `task:${type}`
+}
+
+function catalog(tasks: TrainingTask[] | undefined): TrainingTask[] {
+  return tasks?.length ? tasks : fallbackTasks
+}
+
+function descriptor(type: string, tasks: TrainingTask[] | undefined): TrainingTask | undefined {
+  return tasks?.find((task) => key(task.type) === key(type))
+}
+
+function fallback(type: string): TrainingTask | undefined {
+  return fallbackTasks.find((task) => key(task.type) === key(type))
+}
+
+export function taskShape(type: string, tasks?: TrainingTask[]): TaskShape {
+  const name = key(type)
+  if (name === "lpft") return "lpft"
+  const kind = descriptor(type, tasks)?.kind ?? fallback(type)?.kind
+  if (kind === "finetune") return "finetune"
+  if (kind === "evaluate") return "evaluate"
+  return "train"
+}
+
+export function taskRequiresCheckpoint(type: string, tasks?: TrainingTask[]): boolean {
+  return descriptor(type, tasks)?.requires_checkpoint ?? fallback(type)?.requires_checkpoint ?? false
+}
+
+export function taskEvaluationOnly(type: string, tasks?: TrainingTask[]): boolean {
+  return descriptor(type, tasks)?.evaluation_only ?? fallback(type)?.evaluation_only ?? false
+}
+
+export function taskRegistered(type: string, tasks?: TrainingTask[]): boolean {
+  return catalog(tasks).some((task) => key(task.type) === key(type))
+}
+
+/** Task choices in a stable order: training, fine-tune, LPFT, evaluate, then others. */
+export function taskOptions(tasks: TrainingTask[] | undefined, currentType: string): TaskOption[] {
+  const options = [...catalog(tasks)]
+    .sort((left, right) => {
+      const leftRank = preferredOrder.indexOf(key(left.type))
+      const rightRank = preferredOrder.indexOf(key(right.type))
+      const leftOrder = leftRank === -1 ? preferredOrder.length : leftRank
+      const rightOrder = rightRank === -1 ? preferredOrder.length : rightRank
+      return leftOrder - rightOrder || left.type.localeCompare(right.type)
+    })
+    .map((task) => ({
+      token: taskToken(task.type),
+      label: taskLabel(task.type),
+      type: task.type,
+      requiresCheckpoint: task.requires_checkpoint,
+      evaluationOnly: task.evaluation_only,
+    }))
+  if (currentType && !options.some((option) => key(option.type) === key(currentType))) {
+    options.push({
+      token: taskToken(currentType),
+      label: taskLabel(currentType),
+      type: currentType,
+      requiresCheckpoint: taskRequiresCheckpoint(currentType, tasks),
+      evaluationOnly: taskEvaluationOnly(currentType, tasks),
+    })
+  }
+  return options
+}
+
 export type TaskCapability = {
   label: string
   summary: string
@@ -29,60 +159,48 @@ export type TaskCapability = {
 }
 
 type CapabilityLookup = {
-  /** The component catalog lists this task, but it has no built-in description. */
+  /** The task endpoint lists this task. */
   registered?: boolean
   /** A checkpoint bundle is bound to the draft. */
   checkpointSelected?: boolean
-}
-
-const checkpointTaskNames: Record<string, string> = {
-  batterylifefinetune: "微调",
-  batterylifeevaluate: "评估",
+  /** The backend says this task reads a checkpoint. */
+  requiresCheckpoint?: boolean
 }
 
 // Capability is still decided by the server validation receipt. This metadata
 // only explains known task-specific requirements before validation.
-const knownTasks: Record<string, TaskCapability> = {
-  batteryliferun: {
-    label: "训练",
-    summary: "校验通过后可保存并提交运行。",
-    badge: "可运行",
-    tone: "success",
-    note: null,
-  },
-  mytask: {
-    label: "示例任务",
-    summary: "已注册任务；校验通过后可提交运行。",
-    badge: "已注册",
-    tone: "success",
-    note: null,
-  },
-}
-
 export function taskCapability(type: unknown, options: CapabilityLookup = {}): TaskCapability {
-  const key = typeof type === "string" ? type.toLowerCase() : ""
-  if (key && knownTasks[key]) return knownTasks[key]
-  const checkpointLabel = key ? checkpointTaskNames[key] : undefined
-  if (checkpointLabel) {
+  const name = typeof type === "string" ? type : ""
+  const label = name.trim() ? taskLabel(name) : "未选择任务"
+  if (options.requiresCheckpoint) {
     return options.checkpointSelected
       ? {
-          label: checkpointLabel,
+          label,
           summary: "校验通过后可保存并提交运行。",
           badge: "可运行",
           tone: "success",
           note: null,
         }
       : {
-          label: checkpointLabel,
+          label,
           summary: "选择权重后才能运行。",
           badge: "需选择权重",
           tone: "warning",
           note: null,
         }
   }
+  if (knownTask(name)) {
+    return {
+      label,
+      summary: "校验通过后可保存并提交运行。",
+      badge: "可运行",
+      tone: "success",
+      note: null,
+    }
+  }
   if (options.registered) {
     return {
-      label: typeof type === "string" && type.trim() ? type : "未选择任务",
+      label,
       summary: "已注册任务；校验通过后可提交运行。",
       badge: "已注册",
       tone: "success",
@@ -90,7 +208,7 @@ export function taskCapability(type: unknown, options: CapabilityLookup = {}): T
     }
   }
   return {
-    label: typeof type === "string" && type.trim() ? type : "未选择任务",
+    label,
     summary: "校验后由服务端确认是否可运行。",
     badge: "待校验",
     tone: "neutral",
