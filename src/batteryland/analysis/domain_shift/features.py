@@ -22,8 +22,14 @@ CURVE_Q = (0.3, 0.7)
 CURRENT_THRESHOLD_RATIO = 0.05
 
 TEMPERATURE_KEYS = (
-    "temperature_in_C", "temperature_in_degC", "temperature_in_celsius",
-    "temperature_C", "temperature_c", "temperature", "Temperature", "T",
+    "temperature_in_C",
+    "temperature_in_degC",
+    "temperature_in_celsius",
+    "temperature_C",
+    "temperature_c",
+    "temperature",
+    "Temperature",
+    "T",
 )
 
 
@@ -41,7 +47,7 @@ def _finite(value: object) -> np.ndarray:
         return np.array([], dtype=float)
     try:
         array = np.asarray(value, dtype=float).reshape(-1)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return np.array([], dtype=float)
     return array[np.isfinite(array)]
 
@@ -51,7 +57,7 @@ def _select(raw: object, mask: np.ndarray) -> np.ndarray:
         return np.array([], dtype=float)
     try:
         array = np.asarray(raw, dtype=float).reshape(-1)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return np.array([], dtype=float)
     length = min(array.size, mask.size)
     return array[:length][mask[:length]]
@@ -60,9 +66,7 @@ def _select(raw: object, mask: np.ndarray) -> np.ndarray:
 def _stats(prefix: str, values: np.ndarray, output: dict[str, float], stats=STATS) -> None:
     values = values[np.isfinite(values)]
     for name in stats:
-        output[f"{prefix}_{name}"] = (
-            float(_STAT_FUNCS[name](values)) if values.size else np.nan
-        )
+        output[f"{prefix}_{name}"] = float(_STAT_FUNCS[name](values)) if values.size else np.nan
 
 
 def _phase_features(
@@ -98,7 +102,7 @@ def extract_cycle_features(
 ) -> dict[str, float]:
     try:
         capacity = float(nominal_capacity_ah)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         capacity = np.nan
     capacity = capacity if np.isfinite(capacity) and capacity > 0 else np.nan
 
@@ -110,14 +114,12 @@ def extract_cycle_features(
             if raw_current is not None
             else np.array([], dtype=float)
         )
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         current = np.array([], dtype=float)
 
     finite_abs = np.abs(current[np.isfinite(current)])
     threshold = (
-        max(float(finite_abs.max()) * CURRENT_THRESHOLD_RATIO, 1e-8)
-        if finite_abs.size
-        else 1e-8
+        max(float(finite_abs.max()) * CURRENT_THRESHOLD_RATIO, 1e-8) if finite_abs.size else 1e-8
     )
     finite = np.isfinite(current)
     masks = {
@@ -144,9 +146,7 @@ def extract_cycle_features(
     output["temperature_max_C"] = float(temperature.max()) if temperature.size else np.nan
 
     resistance = _finite(cycle.get("internal_resistance_in_ohm"))
-    output["internal_resistance_mean_ohm"] = (
-        float(resistance.mean()) if resistance.size else np.nan
-    )
+    output["internal_resistance_mean_ohm"] = float(resistance.mean()) if resistance.size else np.nan
 
     charge = output["charge_capacity_max_Ah"]
     discharge = output["discharge_capacity_max_Ah"]
@@ -165,13 +165,9 @@ def extract_cycle_features(
                 value / capacity if np.isfinite(capacity) and np.isfinite(value) else np.nan
             )
             for capacity_type in ("charge", "discharge"):
-                value = output.get(
-                    f"{phase}_{capacity_type}_capacity_{statistic}", np.nan
-                )
+                value = output.get(f"{phase}_{capacity_type}_capacity_{statistic}", np.nan)
                 output[f"{phase}_{capacity_type}_capacity_frac_{statistic}"] = (
-                    value / capacity
-                    if np.isfinite(capacity) and np.isfinite(value)
-                    else np.nan
+                    value / capacity if np.isfinite(capacity) and np.isfinite(value) else np.nan
                 )
     for prefix in ("charge_capacity", "discharge_capacity"):
         value = output[f"{prefix}_max_Ah"]
@@ -183,9 +179,7 @@ def extract_cycle_features(
 
 _STAT_RE = "(?:" + "|".join(STATS) + ")"
 _RAW_CURRENT = re.compile(rf"^(?:charge|discharge)_current_{_STAT_RE}$")
-_RAW_PHASE_CAP = re.compile(
-    rf"^(?:charge|discharge)_(?:charge|discharge)_capacity_{_STAT_RE}$"
-)
+_RAW_PHASE_CAP = re.compile(rf"^(?:charge|discharge)_(?:charge|discharge)_capacity_{_STAT_RE}$")
 _NOT_FEATURES = {"nominal_capacity_Ah", "temperature_available", "capacity_ratio_flag"}
 
 

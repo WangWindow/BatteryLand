@@ -28,9 +28,7 @@ def test_custom_factory_schema_hides_platform_managed_split_file():
     schema = component["schema"]
     assert [item["name"] for item in schema["params"]] == ["dataset"]
     assert schema["defaults"] == {}
-    assert schema["injected_params"] == [
-        {"name": "split_file", "source": "BatteryLand execution"}
-    ]
+    assert schema["injected_params"] == [{"name": "split_file", "source": "BatteryLand execution"}]
     assert source_schema["params"][1]["configurable"] is True
 
 

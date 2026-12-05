@@ -1,4 +1,3 @@
-
 from fastapi.testclient import TestClient
 
 
@@ -10,9 +9,9 @@ def _indexed_source(client: TestClient, settings) -> tuple[str, int, list[dict]]
     client.app.state.container.catalog_indexer.index()
     sources = client.get("/api/v1/data-sources?page_size=20").json()["data"]["items"]
     source = next(item for item in sources if item["name"] == "demo")
-    batteries = client.get(
-        f"/api/v1/batteries?source_ids={source['id']}&page_size=20"
-    ).json()["data"]["items"]
+    batteries = client.get(f"/api/v1/batteries?source_ids={source['id']}&page_size=20").json()[
+        "data"
+    ]["items"]
     return source["id"], source["revision"], batteries
 
 
@@ -68,9 +67,9 @@ def test_split_keeps_its_selection_reference_and_source_dataset_count(client, se
     split = created.json()["data"]
     assert split["logical_dataset_id"] == logical_id
 
-    listed = client.get(
-        f"/api/v1/splits?logical_dataset_id={logical_id}&page_size=20"
-    ).json()["data"]
+    listed = client.get(f"/api/v1/splits?logical_dataset_id={logical_id}&page_size=20").json()[
+        "data"
+    ]
     assert listed["total"] == 1
     assert listed["items"][0]["logical_dataset_id"] == logical_id
 

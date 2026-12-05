@@ -15,8 +15,9 @@ def upgrade() -> None:
     connection = op.get_bind()
     heads = {
         row["head_document_id"]: row["source_id"]
-        for row in connection.execute(sa.text("SELECT head_document_id, source_id FROM splits"))
-        .mappings()
+        for row in connection.execute(
+            sa.text("SELECT head_document_id, source_id FROM splits")
+        ).mappings()
     }
     documents = list(
         connection.execute(
@@ -32,9 +33,7 @@ def upgrade() -> None:
         sa.Column("document_id", sa.String(length=36), nullable=False),
         sa.Column("source_id", sa.String(length=36), nullable=False),
         sa.Column("source_revision", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["document_id"], ["document_versions.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["document_id"], ["document_versions.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["source_id"], ["data_sources.id"]),
         sa.PrimaryKeyConstraint("document_id", "source_id"),
     )

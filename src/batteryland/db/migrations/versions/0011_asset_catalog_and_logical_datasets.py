@@ -43,16 +43,12 @@ def upgrade() -> None:
         sa.Column("dataset_id", sa.String(length=36), nullable=False),
         sa.Column("ordinal", sa.Integer(), nullable=False),
         sa.Column("battery_id", sa.String(length=36), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["dataset_id"], ["logical_datasets.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["dataset_id"], ["logical_datasets.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["battery_id"], ["batteries.id"]),
         sa.PrimaryKeyConstraint("dataset_id", "ordinal"),
         sa.UniqueConstraint("dataset_id", "battery_id"),
     )
-    op.create_index(
-        "ix_logical_dataset_member_battery", "logical_dataset_members", ["battery_id"]
-    )
+    op.create_index("ix_logical_dataset_member_battery", "logical_dataset_members", ["battery_id"])
 
 
 def downgrade() -> None:

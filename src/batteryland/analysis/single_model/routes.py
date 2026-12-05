@@ -27,6 +27,4 @@ def service(request: Request) -> SingleModelService:
 def soh_curves(
     body: SohCurveRequest, single_model: Annotated[SingleModelService, Depends(service)]
 ) -> dict[str, Any]:
-    return {
-        "data": single_model.soh_curves(body.dataset_name, body.file_names, body.max_points)
-    }
+    return {"data": single_model.soh_curves(body.dataset_name, body.file_names, body.max_points)}

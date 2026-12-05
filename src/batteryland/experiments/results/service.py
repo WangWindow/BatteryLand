@@ -47,9 +47,7 @@ class ResultService:
             original = unit.validated_inputs.get(identity)
             split = original["split"]
             metrics = normalize_metrics(raw, original["config"])
-            allowed = {
-                name for group in ("train", "val", "test") for name in split.get(group, [])
-            }
+            allowed = {name for group in ("train", "val", "test") for name in split.get(group, [])}
             values = raw.get("test_predictions") or []
             if not isinstance(values, list):
                 raise DomainError("invalid_input", "Predictions must be a list")
