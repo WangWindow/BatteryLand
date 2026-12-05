@@ -220,7 +220,7 @@ class ValidationWorker:
             if ready.get("provider_commit") != self._provider_commit:
                 raise DomainError(
                     "provider_unavailable",
-                    "Training provider revision or tracked source has changed",
+                    "Training provider revision or content has changed",
                 )
             if self._closed:
                 raise DomainError("provider_unavailable", "Validation worker is stopping")

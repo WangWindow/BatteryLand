@@ -12,7 +12,6 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
-from batteryland.experiments.training import gateway as gateway_module
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
 from batteryland.experiments.training.plugin_runtime import initialize_runtime, runtime_directory
 
@@ -37,7 +36,7 @@ CATALOG = {
 
 def git(repo: Path, *arguments: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(repo), *arguments],
+        ["git", "-C", str(repo.resolve()), *arguments],
         capture_output=True,
         text=True,
         check=True,
@@ -45,88 +44,72 @@ def git(repo: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def repository(tmp_path: Path) -> tuple[Path, str]:
-    repo = tmp_path / "provider"
-    repo.mkdir()
-    git(repo, "init", "-q")
-    git(repo, "config", "user.email", "provider@example.com")
-    git(repo, "config", "user.name", "Provider Test")
-    (repo / "components").mkdir()
-    (repo / "components/model.py").write_text("class Model: pass\n", encoding="utf-8")
-    git(repo, "add", "components/model.py")
-    git(repo, "commit", "-qm", "initial")
-    return repo, git(repo, "rev-parse", "HEAD")
+def provider_copy(tmp_path: Path) -> Path:
+    """Copy the provider without git metadata, as a relocated install would."""
+    destination = tmp_path / "provider-copy"
+    shutil.copytree(
+        ROOT / "src/deeplatform",
+        destination,
+        ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
+    )
+    assert not (destination / ".git").exists()
+    return destination
 
 
-def test_provider_pin_matches_superproject_gitlink_and_checkout():
-    assert git(ROOT / "src/deeplatform", "rev-parse", "HEAD") == PROVIDER_COMMIT
+def test_provider_pin_matches_superproject_gitlink():
     tree = subprocess.run(
         ["git", "-C", str(ROOT), "ls-tree", "HEAD", "src/deeplatform"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    if tree[2] == PROVIDER_COMMIT:
-        return
-    # A lane worktree may check out the new provider commit before the
-    # superproject gitlink is committed.  That uncommitted state is allowed;
-    # a committed tree with a stale gitlink still fails because the checkout
-    # made by CI matches the stale pointer and the first assertion above.
-    difference = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--raw", "--", "src/deeplatform"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert difference, "Provider commit differs from the committed submodule gitlink"
+    assert tree[2] == PROVIDER_COMMIT, "Provider manifest revision differs from the gitlink"
+    # A plain checkout has no git metadata; when it does, it must agree too.
+    if (ROOT / "src/deeplatform" / ".git").exists():
+        assert git(ROOT / "src/deeplatform", "rev-parse", "HEAD") == PROVIDER_COMMIT
 
 
-def test_provider_identity_rejects_mismatch_then_accepts_matching_clean_checkout(
-    tmp_path, settings, monkeypatch
-):
-    repo, commit = repository(tmp_path)
-    gateway = DeeplatformGateway(replace(settings, provider_root=repo))
-    monkeypatch.setattr(gateway_module, "PROVIDER_COMMIT", "0" * 40)
-    with pytest.raises(DomainError) as mismatch:
+def test_provider_identity_accepts_a_plain_copy_without_git(tmp_path, settings):
+    provider = provider_copy(tmp_path)
+    gateway = DeeplatformGateway(replace(settings, provider_root=provider))
+    assert gateway.identity() == PROVIDER_COMMIT
+
+
+def test_provider_identity_refuses_a_modified_file_and_names_it(tmp_path, settings):
+    provider = provider_copy(tmp_path)
+    gateway = DeeplatformGateway(replace(settings, provider_root=provider))
+    assert gateway.identity() == PROVIDER_COMMIT
+
+    changed = provider / "components/datafactory/BatteryLifeDataset.py"
+    changed.write_bytes(changed.read_bytes() + b"\n# local drift\n")
+    with pytest.raises(DomainError) as error:
         gateway.identity()
-    assert mismatch.value.symbol == "integration_precondition_failed"
+    assert error.value.symbol == "integration_precondition_failed"
+    assert "components/datafactory/BatteryLifeDataset.py" in error.value.message
+    assert "modified:" in error.value.message
 
-    monkeypatch.setattr(gateway_module, "PROVIDER_COMMIT", commit)
-    assert gateway.identity() == commit
 
+def test_provider_identity_refuses_extra_files_in_covered_folders(tmp_path, settings):
+    provider = provider_copy(tmp_path)
+    gateway = DeeplatformGateway(replace(settings, provider_root=provider))
 
-def test_provider_identity_rejects_tracked_edits_and_seeded_untracked_sources(
-    tmp_path, settings, monkeypatch
-):
-    repo, commit = repository(tmp_path)
-    gateway = DeeplatformGateway(replace(settings, provider_root=repo))
-    monkeypatch.setattr(gateway_module, "PROVIDER_COMMIT", commit)
-
-    (repo / "components/model.py").write_text("class Model: changed\n", encoding="utf-8")
-    with pytest.raises(DomainError):
+    (provider / "components/extra.py").write_text("class Extra: pass\n", encoding="utf-8")
+    with pytest.raises(DomainError) as component_error:
         gateway.identity()
-    git(repo, "checkout", "--", "components/model.py")
+    assert "components/extra.py" in component_error.value.message
 
-    (repo / "components/extra.py").write_text("class Extra: pass\n", encoding="utf-8")
-    with pytest.raises(DomainError):
+    (provider / "components/extra.py").unlink()
+    (provider / "core/shadow.py").write_text("value = 1\n", encoding="utf-8")
+    with pytest.raises(DomainError) as core_error:
         gateway.identity()
-    (repo / "components/extra.py").unlink()
+    assert "core/shadow.py" in core_error.value.message
 
-    (repo / "examples").mkdir()
-    (repo / "examples/extra.py").write_text("class Example: pass\n", encoding="utf-8")
-    assert gateway.identity() == commit
-
-    for folder in ("core", "frame"):
-        (repo / folder).mkdir()
-        shadow = repo / folder / "shadow.py"
-        shadow.write_text("value = 1\n", encoding="utf-8")
-        with pytest.raises(DomainError):
-            gateway.identity()
-        shadow.unlink()
-
-    (repo / "components/__pycache__").mkdir()
-    (repo / "components/__pycache__/cached.py").write_text("cached\n", encoding="utf-8")
-    assert gateway.identity() == commit
+    (provider / "core/shadow.py").unlink()
+    (provider / "examples").mkdir(exist_ok=True)
+    (provider / "examples/local_extra.py").write_text("class Example: pass\n", encoding="utf-8")
+    (provider / "components/__pycache__").mkdir()
+    (provider / "components/__pycache__/cached.py").write_text("cached\n", encoding="utf-8")
+    assert gateway.identity() == PROVIDER_COMMIT
 
 
 @pytest.fixture

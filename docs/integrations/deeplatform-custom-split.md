@@ -1,9 +1,38 @@
 # BatteryLand 自定义划分训练接入
 
-BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。当前固定提交为
-`12fb1951e015a3ee279b4e61778d2e916e762d35`。默认组件首次使用时复制到
-`<data_dir>/training/plugins/<provider_commit>/`。运行时清单记录来源提交和文件哈希。
+BatteryLand 从固定内容的 DeepPlatform provider 加载 `core` 和 runner。固定的修订号是
+`12fb1951e015a3ee279b4e61778d2e916e762d35`，但后端不再用 git 判断 provider 是否可用，而是读取
+提交在 `src/batteryland/experiments/training/provider_manifest.json` 里的内容清单：
+修订号加每个受控文件的路径和 SHA-256。因此一个没有 `.git` 目录的普通副本也能通过校验，
+provider 目录处于相同内容的另一个提交时也不会被误判为已修改。
+
+默认组件首次使用时复制到 `<data_dir>/training/plugins/<provider_commit>/`。运行时清单记录来源提交和文件哈希。
 修订号变化会建立新的运行时目录，旧运行时和其中上传的组件不会被改写。
+
+## Provider 内容校验
+
+受控文件就是平台和训练运行时实际读取的文件：
+
+- `main.py`：每次训练执行的入口。
+- `components/`、`task/`、`utils/`、`tools/` 下的 `*.py` 和 `*.json`：复制进项目本地运行时；
+  其中 `utils/sync_flat_symlinks.py` 由 BatteryLand 自己的 seed 覆盖，所以不计入 provider 身份。
+- `core/`、`frame/` 下的 `*.py`：由校验桥和训练进程直接从 provider 检出目录导入。
+- `datasets/batteryLife/{Life labels,seen_unseen_labels,data_split}/` 下的 `*.json`：分析服务、
+  内置划分索引器和数据工厂读取的 provider 数据元数据。
+
+这些目录之外的 `examples/`、`tests/`、`configs/` 等文件不参与身份判断。受控目录里的文件缺失、
+内容变化或出现额外文件都会被拒绝，错误信息列出前几个路径。缓存使用受控目录的路径、大小和修改时间：
+第一次调用需要读取 115 个文件（约 376 KiB），之后只要目录列表不变就只做一次轻量遍历，不再重新哈希。
+校验进程（`bridge.py --serve`）预热时也用同一份清单做一次完整校验，不依赖 git。
+
+采用新的 provider 版本时：
+
+1. 更新子模块/检出目录到目标内容；
+2. 运行 `python -m batteryland.experiments.training.provider_manifest --update`，并把更新后的
+   `provider_manifest.json` 提交到仓库。
+
+`python -m batteryland.experiments.training.provider_manifest --check` 只校验不写文件，内容不一致时以非零状态退出；
+`batteryland doctor` 的 `provider identity` 检查使用同一套逻辑。
 
 ## 配置与划分
 
@@ -33,6 +62,14 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
 
 默认数据组件仍从项目工作区的 `data` 目录读取文件。训练进程通过 `BATTERYLAND_DATA_ROOT` 指向本次运行选中的
 配置数据源；不会要求用户上传或复制原始电池文件。
+
+内置划分也不再要求数据根目录必须叫 `BatteryLife_Processed`。每次扫描会对每个已配置的数据根目录读取
+provider 的 `datasets/batteryLife/data_split/*.json`：只要该根目录（扫描到的任意层级）存在某个划分的
+至少一个成员文件，就登记这个内置划分。只存在部分成员时，划分仍会列出，但 `execution_ready` 为 false，
+`resolution` 会准确报告缺失成员；一个成员都不存在的无关目录不会得到内置划分。只有一个根目录匹配时
+`source_ref` 仍是 provider 文件相对路径，已有内置划分的稳定 ID 不变；同一划分同时命中多个根目录时，
+额外根目录使用 `<root_alias>/<provider 路径>` 作为 `source_ref`，解析成员也会限定在该根目录内，避免
+不同目录的同名文件互相混用。
 
 ## 组件库生命周期
 

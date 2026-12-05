@@ -25,6 +25,8 @@ from batteryland.experiments.training.constants import requires_checkpoint
 from batteryland.experiments.training.materializer import publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.plugin_runtime import initialize_runtime, runtime_directory
+from batteryland.experiments.training.provider_manifest import ManifestError, provider_revision
+from batteryland.experiments.training.provider_manifest import verify as verify_provider
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.experiments.training.split_support import (
     BUILTIN_BATTERY_FACTORY,
@@ -36,9 +38,7 @@ from batteryland.experiments.training.split_support import (
 )
 from batteryland.experiments.training.validation_worker import ValidationWorker
 
-PROVIDER_COMMIT = "12fb1951e015a3ee279b4e61778d2e916e762d35"
-_COPIED_PATHS = ("components/", "task/", "utils/", "tools/", "datasets/batteryLife/")
-_IMPORTED_PATHS = ("core/", "frame/")
+PROVIDER_COMMIT = provider_revision()
 _STATIC_OPERATIONS = frozenset({"inspect", "upload", "update"})
 _BATTERYLAND_COMPONENT_PATHS = frozenset(
     {
@@ -78,60 +78,24 @@ class DeeplatformGateway:
         self._started = False
         self._closed = False
 
-    @staticmethod
-    def _is_seed_source(path: str) -> bool:
-        normalized = path.replace("\\", "/").lstrip("./")
-        if any(part.startswith((".", "__pycache__")) for part in normalized.split("/")):
-            return False
-        if normalized.startswith(_COPIED_PATHS):
-            return normalized.endswith((".py", ".json"))
-        if normalized.startswith(_IMPORTED_PATHS):
-            return normalized.endswith(".py")
-        return False
-
     def identity(self) -> str:
-        try:
-            result = subprocess.run(
-                ["git", "-C", str(self.settings.provider_root), "rev-parse", "HEAD"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=True,
-            )
-            status = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(self.settings.provider_root),
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=True,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
+        """Verify the provider by content and return its pinned revision id.
+
+        No git metadata is required: a plain copy of the provider directory is
+        accepted while its covered files match the committed manifest.  The
+        first call hashes the covered files; subsequent calls only walk the
+        covered directories and reuse the result while paths, sizes and
+        modification times are unchanged.
+        """
+        root = self.settings.provider_root
+        if not root.is_dir():
             raise DomainError(
                 "provider_unavailable", "Training provider checkout cannot be verified"
-            ) from exc
-        if result.stdout.strip() != PROVIDER_COMMIT:
-            raise DomainError(
-                "integration_precondition_failed",
-                "Training provider revision or tracked source has changed",
             )
-        for entry in status.stdout.split("\0"):
-            if not entry:
-                continue
-            if entry.startswith("?? ") and not self._is_seed_source(entry[3:]):
-                continue
-            raise DomainError(
-                "integration_precondition_failed",
-                "Training provider revision or tracked source has changed",
-            )
-        return PROVIDER_COMMIT
+        try:
+            return verify_provider(root)
+        except ManifestError as exc:
+            raise DomainError("integration_precondition_failed", str(exc)) from exc
 
     def environment(self) -> dict[str, str]:
         return {

@@ -80,7 +80,12 @@ class SplitService:
         return candidates[0]
 
     def _resolve_manifest(
-        self, unit: UnitOfWork, manifest: Record, member_bindings: Record | None = None
+        self,
+        unit: UnitOfWork,
+        manifest: Record,
+        member_bindings: Record | None = None,
+        *,
+        root_alias: str | None = None,
     ) -> Record:
         bindings = member_bindings or {}
         filenames = list(dict.fromkeys(name for part in PARTITIONS for name in manifest[part]))
@@ -92,6 +97,8 @@ class SplitService:
                 details={"file_names": sorted(unexpected_bindings)},
             )
         batteries = unit.resources.find_batteries_by_names(filenames)
+        if root_alias is not None:
+            batteries = [item for item in batteries if item["root_alias"] == root_alias]
         by_name: dict[str, list[Record]] = {name: [] for name in filenames}
         for battery in batteries:
             by_name[battery["file_name"]].append(battery)
@@ -753,9 +760,10 @@ class SplitService:
         for source in manifests:
             source_ref = source["source_ref"]
             content = source["content"]
+            root_alias = source.get("root_alias")
             manifest = self._manifest(content)
             with self.units() as unit:
-                resolved = self._resolve_manifest(unit, manifest)
+                resolved = self._resolve_manifest(unit, manifest, root_alias=root_alias)
             payload = self._provider_payload(manifest, resolved)
             digest_input = json.dumps(
                 {

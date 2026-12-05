@@ -6,10 +6,10 @@ import base64
 import fcntl
 import hashlib
 import importlib
+import importlib.util
 import json
 import keyword
 import os
-import subprocess
 import sys
 import tempfile
 import traceback
@@ -367,18 +367,27 @@ def _emit(protocol: Any, payload: dict[str, Any]) -> None:
     protocol.flush()
 
 
-def _verify_provider_revision(provider: Path, commit: str) -> bool:
+def _provider_manifest_module() -> Any:
+    """Load the sibling manifest module without importing the API package."""
+    path = Path(__file__).with_name("provider_manifest.py")
+    spec = importlib.util.spec_from_file_location("_batteryland_provider_manifest", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Provider manifest module is unavailable: {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     try:
-        result = subprocess.run(
-            ["git", "-C", str(provider), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=True,
-        )
-    except OSError, subprocess.SubprocessError:
-        return False
-    return result.stdout.strip() == commit
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
+    return module
+
+
+def _verify_provider_content(provider: Path, commit: str) -> None:
+    module = _provider_manifest_module()
+    if module.provider_revision() != commit:
+        raise RuntimeError("Training provider revision has changed")
+    module.verify(provider, use_cache=False)
 
 
 def serve() -> int:
@@ -397,8 +406,7 @@ def serve() -> int:
         }
         try:
             _prepare_environment(provider, runtime)
-            if not _verify_provider_revision(provider, commit):
-                raise RuntimeError("Training provider revision has changed")
+            _verify_provider_content(provider, commit)
             importlib.import_module("torch")
             importlib.import_module("core.register.autodiscover").autodiscover_components()
             ready["ok"] = True

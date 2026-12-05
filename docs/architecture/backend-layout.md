@@ -15,7 +15,7 @@ src/batteryland/
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      入队后的调度、设备选择、后台任务和停止
       planning.py   纯函数：按队列顺序分配 GPU 槽位，跳过放不下的任务
-    training/       DeepPlatform 适配、独立运行时和执行回执
+    training/       DeepPlatform 适配、内容清单、独立运行时和执行回执
     results/        日志、指标和结果收集
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包及其独立解释器入口
@@ -29,9 +29,14 @@ src/batteryland/
   container.py      依赖装配
   config.py         部署设置
   env_file.py       .env 解析、优先级和首次创建
-  doctor.py         部署自检（位置、provider、训练环境、GPU、数据库、端口）
+  doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、端口）
   main.py           CLI 和服务启动入口
 ```
+
+`experiments/training/provider_manifest.py` 和同目录的 `provider_manifest.json` 是 provider 的唯一身份来源：
+清单记录修订号和受控文件的 SHA-256，`gateway.identity()`、`doctor` 和校验桥都按内容校验，不要求 provider
+目录里有 `.git`。升级 provider 后运行 `python -m batteryland.experiments.training.provider_manifest --update`
+并提交清单；`--check` 只校验。基于目录列表的缓存在受控文件路径、大小和修改时间不变时跳过重新哈希。
 
 ## 从哪里读起
 

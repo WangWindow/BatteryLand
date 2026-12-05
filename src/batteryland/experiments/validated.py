@@ -18,7 +18,7 @@ from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.experiments.training.constants import evaluation_only, requires_checkpoint
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
+from batteryland.experiments.training.provider_manifest import provider_revision
 
 
 def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
@@ -164,7 +164,7 @@ class ValidatedExperimentService:
             split_ref={"id": split_id, "version": split_version},
             checkpoint_ref=expected_ref,
         )
-        if claims["provider_commit"] != PROVIDER_COMMIT:
+        if claims["provider_commit"] != provider_revision():
             raise DomainError("integration_precondition_failed", "Provider revision has changed")
         config, split = parse_inputs(config_text, split_text)
         if split != binding["provider_split"]:
@@ -339,7 +339,7 @@ class ValidatedExperimentService:
             header = unit.experiments.get(identity)
             value = unit.validated_inputs.get(identity)
             if header["state"] == "draft":
-                if value["provider_commit"] != PROVIDER_COMMIT:
+                if value["provider_commit"] != provider_revision():
                     raise DomainError(
                         "integration_precondition_failed",
                         "Provider revision has changed; validate and save the configuration again",

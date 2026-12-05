@@ -1,5 +1,6 @@
 """Index fixed battery assets and their provider-owned training splits."""
 
+import json
 from collections import Counter
 from pathlib import PurePosixPath
 
@@ -90,17 +91,13 @@ class FixedCatalogIndexer:
                         source["id"], root_available=group_available, batteries=entries
                     )
 
-            if any(
-                root.name == "BatteryLife_Processed" for root in self.settings.source_roots.values()
-            ):
-                split_folder = self.settings.provider_root / "datasets/batteryLife/data_split"
-                manifests = [
-                    {
-                        "source_ref": path.relative_to(self.settings.provider_root).as_posix(),
-                        "content": path.read_bytes(),
-                    }
-                    for path in sorted(split_folder.glob("*.json"))
-                ]
+            root_file_names: dict[str, set[str]] = {
+                alias: set() for alias in self.settings.source_roots
+            }
+            for (alias, _prefix), candidates in all_groups.items():
+                root_file_names[alias].update(item["file_name"] for item in candidates)
+            manifests = self._provider_split_manifests(root_file_names)
+            if manifests is not None:
                 self.splits.sync_provider_manifests(manifests)
             with self.units() as unit:
                 unit.catalog.complete_scan(file_count, len(indexed_sources))
@@ -111,6 +108,55 @@ class FixedCatalogIndexer:
             with self.units() as unit:
                 unit.catalog.fail_scan(f"{type(exc).__name__}: {exc}")
             raise
+
+    def _provider_split_manifests(
+        self, root_file_names: dict[str, set[str]]
+    ) -> list[Record] | None:
+        """Return provider splits that overlap a configured root's scanned files.
+
+        A manifest is registered for every configured root in which at least one
+        of its member file names exists at the scanned level (any folder below
+        that root).  Readiness is unchanged: a partially present dataset is
+        listed, marked not ready, and reports its missing members.  A root with
+        none of a manifest's members gets no split for it.  This replaces the
+        old check for a root literally named ``BatteryLife_Processed``.  When
+        only one root matches a manifest, the provider manifest path remains the
+        stable ``source_ref``; multiple matching roots get root-qualified
+        references so their built-in splits stay independent.
+        """
+        split_folder = self.settings.provider_root / "datasets/batteryLife/data_split"
+        if not split_folder.is_dir():
+            return None
+        manifests: list[Record] = []
+        for path in sorted(split_folder.glob("*.json")):
+            content = path.read_bytes()
+            payload = json.loads(content)
+            if not isinstance(payload, dict):
+                raise ValueError(f"{path}: split manifest must be an object")
+            members: set[str] = set()
+            for partition in ("train", "val", "test"):
+                values = payload.get(partition)
+                if not isinstance(values, list) or any(
+                    not isinstance(item, str) for item in values
+                ):
+                    raise ValueError(
+                        f"{path}: split manifest requires plain name lists for train, val and test"
+                    )
+                members.update(values)
+            relative = path.relative_to(self.settings.provider_root)
+            aliases = sorted(alias for alias, names in root_file_names.items() if members & names)
+            scoped = len(aliases) > 1
+            for alias in aliases:
+                manifests.append(
+                    {
+                        "source_ref": (
+                            f"{alias}/{relative.as_posix()}" if scoped else relative.as_posix()
+                        ),
+                        "content": content,
+                        "root_alias": alias,
+                    }
+                )
+        return manifests
 
     def status(self) -> Record:
         with self.units() as unit:

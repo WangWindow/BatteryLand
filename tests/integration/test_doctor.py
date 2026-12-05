@@ -1,5 +1,6 @@
 import logging
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -9,25 +10,19 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def clone_provider(tmp_path: Path) -> Path:
+    """Copy the provider without git metadata; doctor verifies it by content."""
     destination = tmp_path / "provider"
-    subprocess.run(
-        ["git", "clone", "--local", str(REPO_ROOT / "src/deeplatform"), str(destination)],
-        check=True,
-        capture_output=True,
-        text=True,
+    shutil.copytree(
+        REPO_ROOT / "src/deeplatform",
+        destination,
+        ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
     )
-    subprocess.run(
-        ["git", "-C", str(destination), "checkout", "--quiet", PROVIDER_COMMIT],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    assert not (destination / ".git").exists()
     return destination
 
 

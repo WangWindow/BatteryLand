@@ -165,7 +165,9 @@ def test_only_provider_validated_original_documents_are_saved(settings, monkeypa
         assert original_member["file_name"] == "c.pkl"
         assert current_member["file_name"] == "d.pkl"
         with monkeypatch.context() as patch:
-            patch.setattr("batteryland.experiments.validated.PROVIDER_COMMIT", "new-provider")
+            patch.setattr(
+                "batteryland.experiments.validated.provider_revision", lambda: "new-provider"
+            )
             stale = client.post(f"/api/v1/validated-experiments/{identity}/submit")
             assert stale.status_code == 409
             assert stale.json()["data"]["error"] == "integration_precondition_failed"

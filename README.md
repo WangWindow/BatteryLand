@@ -123,9 +123,14 @@ cp .env.example .env
 
 ## DeepPlatform 训练集成
 
-训练 provider 固定在子模块提交 `12fb1951e015a3ee279b4e61778d2e916e762d35`；升级后使用独立的运行时目录，
-已上传组件会迁移，旧实验记录不改写。任务语义集中在后端一张任务表：普通训练、微调和评估由
-`GET /api/v1/training/tasks` 暴露（含 `kind`、`requires_checkpoint`、`evaluation_only` 和构造参数描述）。
+训练 provider 的修订号仍是 `12fb1951e015a3ee279b4e61778d2e916e762d35`，但身份由提交在
+`src/batteryland/experiments/training/provider_manifest.json` 的内容清单决定：平台读取的 provider 文件路径和
+SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能运行，provider 处于相同内容的另一个提交也不会被误判。
+升级 provider 时更新子模块或检出目录，运行
+`python -m batteryland.experiments.training.provider_manifest --update`，然后提交更新后的清单；`--check`
+和 `batteryland doctor` 都会按同一份清单校验。升级后使用独立的运行时目录，已上传组件会迁移，旧实验记录不改写。
+任务语义集中在后端一张任务表：普通训练、微调和评估由 `GET /api/v1/training/tasks` 暴露
+（含 `kind`、`requires_checkpoint`、`evaluation_only` 和构造参数描述）。
 `GET /api/v1/training/config-schema` 返回由当前训练运行时生成的 YAML JSON Schema，包含上传组件。
 微调、LPFT、知识蒸馏和 L2SP 都使用受管 checkpoint bundle；详见
 [自定义划分训练接入](docs/integrations/deeplatform-custom-split.md)。

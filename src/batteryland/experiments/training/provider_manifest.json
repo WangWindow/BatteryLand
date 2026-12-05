@@ -1,0 +1,466 @@
+{
+  "files": [
+    {
+      "path": "components/datafactory/BatteryLifeDataset.py",
+      "sha256": "df6b26d35dc6b5b973cf24dba124c90a122fb984524b4303d7d879f2f5c2f17a"
+    },
+    {
+      "path": "components/datafactory/BatteryLifeXQDateset.py",
+      "sha256": "d556eb34cbc9daf8469f46ee7f2ea70f779804c0d5e217d3bfb9c3e47006c9af"
+    },
+    {
+      "path": "components/datafactory/life_classes.json",
+      "sha256": "1eeaadfa2345d468ac79ae99b1ad737e210ed93e49c21da5e0cb3e58408e2add"
+    },
+    {
+      "path": "components/hooks/batch_log.py",
+      "sha256": "9e1152f9e6c31ce0a55d6a7e9a1836ad0ba122c548d830a365f8d702138a4962"
+    },
+    {
+      "path": "components/hooks/end.py",
+      "sha256": "43f5fa9f4e48820a70944612182fb66aed2d57029438a1d559541acd023cfa57"
+    },
+    {
+      "path": "components/hooks/start.py",
+      "sha256": "efc7eac51b8351fa9b127dc42270968afd38ff76f8572a0dddf36dd5c0719a54"
+    },
+    {
+      "path": "components/hooks/teacher_forward.py",
+      "sha256": "9a8125d552c2f96a6e53d4facd3f03dd90a59de6b7fb602b45684e4ab457a1f3"
+    },
+    {
+      "path": "components/loss/L2SP.py",
+      "sha256": "f5e7b8cc022237a8da3cd5881514f0cdf944e54acbec8fd17d2fe5e42b90b5f2"
+    },
+    {
+      "path": "components/loss/knowledge.py",
+      "sha256": "1e63749e1bb22b99ac75e4030cca790e5b0dfbacdaa38b7c49740714270f0963"
+    },
+    {
+      "path": "components/loss/l1.py",
+      "sha256": "bc3b10118018a4b949d3ac68c49a8bd2f61c336ea5b1ed3e045ffe3dcd1a9476"
+    },
+    {
+      "path": "components/loss/mse.py",
+      "sha256": "4c10d38998116f32d8b985fe581c05eb18ba8e0c7e0d3ad8292cf52b69f08ead"
+    },
+    {
+      "path": "components/metric/accuracy.py",
+      "sha256": "67f8b33526ed1283145ee0a3123c88369b5d5e9c33f993196108d9307e7a1610"
+    },
+    {
+      "path": "components/metric/mae.py",
+      "sha256": "3f43fc797393cf8a9416cac58b1d6ffe3baa08b2308c425bbe7b05024dd736f2"
+    },
+    {
+      "path": "components/metric/mape.py",
+      "sha256": "b113c49e1e7ebedaeee2336a7b4501b2083d236e741dd5d581cfe78a9c2da001"
+    },
+    {
+      "path": "components/metric/mse.py",
+      "sha256": "c06b1f24acc2e6c90c2add8bd98a066fe1b6fc37ffcc70f301a2664ffe70f0a6"
+    },
+    {
+      "path": "components/metric/rmse.py",
+      "sha256": "60ca965bd82e8586daa7e0d6548981e0b75d0055447527341789f6991ae715ad"
+    },
+    {
+      "path": "components/models/CPMLP.py",
+      "sha256": "36a86db84daa81ff4477066c7708d5970df3a2fd49ba7b69d26963ec2f7d1b27"
+    },
+    {
+      "path": "components/models/CPTransformer.py",
+      "sha256": "2b599e952a00764e1b92c789c2ea25c53a9402c30cd9a9571a39c8bccfc3f265"
+    },
+    {
+      "path": "components/models/THCBatteryV2_6.py",
+      "sha256": "67ddaa9842deefbd4255d990d3ec41d1b2f39dc4d450ec730ccac3cffbdc95ed"
+    },
+    {
+      "path": "components/optimizers/adam.py",
+      "sha256": "503bd35546df51a44a08d3194fcf5cf6adabfa2b64ebe226eaa2863b64743926"
+    },
+    {
+      "path": "components/optimizers/baseOptimizerBuilder.py",
+      "sha256": "75b9e2da9bc8ade2dce202b016b5e1e12722c59b17ca7a23e9d4ba5b8964b64c"
+    },
+    {
+      "path": "components/others/accelerator.py",
+      "sha256": "606505d179e48d369ad9bf7b4fd02a2a18690a1c3f603ac5d86c39f9a631de50"
+    },
+    {
+      "path": "components/others/earlystop.py",
+      "sha256": "21758db21bd710f436c6f67e1592027578859c56aa5ed7a36b883efcf7e2afc6"
+    },
+    {
+      "path": "components/scheduler/OneCycleLRBuilder.py",
+      "sha256": "ab3fa5c1c114aeb522e28613e45fd64618fbb4ac8885dbc0db2260c28f50b4e8"
+    },
+    {
+      "path": "components/scheduler/cosineAnnealingLRBuilder.py",
+      "sha256": "8c3bc1adb3a2eebd23d3b87e1f26f8451764d3264619bae0932b67bd95e84f63"
+    },
+    {
+      "path": "components/uploaded/model/external_linear.py",
+      "sha256": "74705d4baead66b7440536089634e71f9cef06c6c112f8c22b71a94da2f368f5"
+    },
+    {
+      "path": "components/validate/batteryLifeLogEolValidate.py",
+      "sha256": "2c9c9d74eecf328f096ad3f05ce46d25a613579b2ab5ae10872bf7f4e289be89"
+    },
+    {
+      "path": "components/validate/batteryLife_validate.py",
+      "sha256": "1056ca9f2521cf9d380da467d04d80058ee8cbc7365080bc3f37eeee87a9624b"
+    },
+    {
+      "path": "core/builder/builder.py",
+      "sha256": "a27596600a11ac0d28a917edca0a27e2e4faf293ce987a1ff1d75266bd206146"
+    },
+    {
+      "path": "core/config/json_schema.py",
+      "sha256": "0554b44d7d2f4dd0c61042ef419cb8012c4250eacb7a226929a04fe0d24974c2"
+    },
+    {
+      "path": "core/config/schema.py",
+      "sha256": "9c0a549774a5c5ca1591880d18756256b31610658be4c0358fd995b2e97244e3"
+    },
+    {
+      "path": "core/context/context.py",
+      "sha256": "9f2f9e1cf1241c06027fb789a8633b7c88cb5d5b13cdd6485d0ab3bbe0a4af2b"
+    },
+    {
+      "path": "core/experiment/logging.py",
+      "sha256": "c5b4788d4cb2919188d30947e91885dc65991cd4ed9948d23954a4011448d39d"
+    },
+    {
+      "path": "core/hook/hook.py",
+      "sha256": "a9b124efe712475d057a65b5b087a9be0a8903b2439bd320031dd4b90bfcfc46"
+    },
+    {
+      "path": "core/hook/hook_manager.py",
+      "sha256": "db6e83615598ae6fbe099043f7804dce8876561322540b1405e7c454b4919aad"
+    },
+    {
+      "path": "core/register/autodiscover.py",
+      "sha256": "5594bf22a09cfd0cecb2e2928171f4b2223b43750e49334209b2805ea07a7fd2"
+    },
+    {
+      "path": "core/register/catalog.py",
+      "sha256": "5c2f7b83ba74eff25417abe4393bc070e991e059218c558a5c34661e9b7cee78"
+    },
+    {
+      "path": "core/register/register.py",
+      "sha256": "f7eeca475b833101809bd8296f1346eff68b604b2ddcb383b10b1fba25f98eba"
+    },
+    {
+      "path": "core/register/registryhub.py",
+      "sha256": "cb738e0418803105fcb43ca50dcec7a43858221a1500bdd662b382ce4eed0142"
+    },
+    {
+      "path": "core/task/Task.py",
+      "sha256": "5939c6853eccfdb264ed14109f5257b5fe6b2b3ed35480427f6a72024b165a05"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/CALB_labels.json",
+      "sha256": "8a6981885563e190e29f81f2c878a3f87606bd4e0b7b5ef0a89419e4e01355e5"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/CALCE_labels.json",
+      "sha256": "0d688f412133d7c291bc436b5756219bebaa5551ebc51e835c805a4c4a3ed812"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/HNEI_labels.json",
+      "sha256": "7d60a77de2a5f257ce1878873e591d85806a239b3eeb550314368d539aeb987d"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/HUST_labels.json",
+      "sha256": "16b001dae3df31871e91998f5e5c1d20440778747bc66a04c89a873614381513"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/ISU-ILCC_labels.json",
+      "sha256": "bf37d3ec3b1faefb4ef4406f4f020353adf673f749bbf81a6f7f51852bd4a735"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/MATR_labels.json",
+      "sha256": "e98d8e32d8c8b77a7c0f9114af263881f6e336edae7f12b2e794a0c90ea6aa14"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/MICH_EXP_labels.json",
+      "sha256": "47c7a7797ab0b46ef8145da11e920360e2a6d02182af4167bfb58f5d87c3a290"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/MICH_labels.json",
+      "sha256": "6b6f37d90cd649e2a9e0fa9ffc9374f71ce23594dff4de303afd26944273d477"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/NA-ion_labels.json",
+      "sha256": "2b1ac109f4b06f762bf93d2ec39158135cc529427c39fa30e6248639743c8258"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/RWTH_labels.json",
+      "sha256": "dbd0b3e396815bd1a8169e436c67d0f754d68f5d92b81e355b84e08996aaad1c"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/SDU_labels.json",
+      "sha256": "cf41e244b06dbee5496ce58bd24bf59eae3a731c5f7fc4b5c72935ad13949d29"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/SNL_labels.json",
+      "sha256": "768ada54af4ea5556d640ebc0d9753165e6fcd5391b156caa2738a480b51046b"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/SUNV2_labels.json",
+      "sha256": "ef56fe4f5ccdff553597e237e0342aae8ca13262ffdb487e07ab9a36b4acb6ad"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/SUNV3_labels.json",
+      "sha256": "6867aabef9568b46e5635e732aa89f5c3ef4724c37e29b403db5c1c3d260ece5"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/Stanford_2_labels.json",
+      "sha256": "0d8942e3584ba48d54ce7dfeeedfa6da7241a7c5e1ba86569aeecadf24b6cc1d"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/Stanford_labels.json",
+      "sha256": "460b2179ba3953a97398f5db7eb8f1c70af0a48755f0e399f0d6cb6fc2a5da0e"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/Tongji_labels.json",
+      "sha256": "8d733e825d81fd0a8b9c8b5682a8c23e544c037f916ae70d98eda70d5f00fff3"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/UL-PUR_labels.json",
+      "sha256": "7110244e87c53137cce65c1aa4b19128897e3248a7f0ba49187485fe0c3b179d"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/XJTU_labels.json",
+      "sha256": "03395ed6356ee1431c928386dba5ec0e2380b47f623b1c3137f8946ef93429ac"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/ZN-coin_labels.json",
+      "sha256": "479adac17b08b70ac43a46aa0c6f7d696dee546410036fcaaf46c8a99dcd49c1"
+    },
+    {
+      "path": "datasets/batteryLife/Life labels/total_MICH_labels.json",
+      "sha256": "5ee711a7ebaeb170bc14da388848eefbd2de5a4f1b2a22565af121ae924d400d"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/CALB.json",
+      "sha256": "1ee673bcf4e9efe26e382638aeb637013ad8451965190227c12ddba016ac2134"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/CALB_2024.json",
+      "sha256": "6301f437e63619e938a61d1780289470b791f2f706064e201d395604d9e2805f"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/CALB_42.json",
+      "sha256": "8ed0afc33a9f444ccb17a1e274627f7f3af723238e85543bde207b085455be9c"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/CALCE.json",
+      "sha256": "10f86cbc760fbd614da543413b3a94a17990decb09b439a179dd5494a52fd09b"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/HNEI.json",
+      "sha256": "9281177afe8179581eecb261ae02926b4fcb1b8786ec7392858e9263a2add10e"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/HUST.json",
+      "sha256": "8dea4ad8ae75ffa7c1246d49fc3c5d68b87999c686439ce8078328356ff4c535"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/ISU_ILCC.json",
+      "sha256": "fbfe7fd4b3bb541c2c071492622dfe6c975b5b0bb0b595d371a09a5c77470290"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/MATR.json",
+      "sha256": "d6006665a4cb4e8cb126e4642ca20fb644f236f168258a7ddfa280f65a4100dc"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/MICH.json",
+      "sha256": "dbb88172ff0e4ca217714e237435a0b27ffef3f2437f106c0d69f218b82daf1f"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/MICH_EXP.json",
+      "sha256": "42befc87e1cf77a8a810fafef46429acb0ca3412f2cfdcb83d4320bb031d99f6"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/MIX_large.json",
+      "sha256": "09c27972d41c60421d9cc9b40f767d720e7d47b096b63fbffe2811fe53971be5"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/NAion_2021.json",
+      "sha256": "4d73fe63b8239fb11af994a23734cc5933f28f61137fd64d84e3c7548da57395"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/NAion_2024.json",
+      "sha256": "a24ca01e4ad35ad3dc96c599366f2ee5823b4c80abaffc8b8b995b5e2e5fc751"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/NAion_42.json",
+      "sha256": "a821d074642bd6023c4fa74ccc03dcf6a1e75208bbbf669b71482edd9877770d"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/RWTH.json",
+      "sha256": "394975059664d1bfc432f5eac86ff2ff9cb95b188ef3f5e65af3732caf6cf36f"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/SNL.json",
+      "sha256": "57773b119f2a5a0bcdf9f36cf3a0f41a11c3d66c8e2677da07934d9621dc93e7"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/Stanford.json",
+      "sha256": "5ae30b408d7b5f988875f49f035ab72c11ec6f5df18ac1e6e4f435b3293b4d54"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/Tongji.json",
+      "sha256": "7a0e7ed9a4cc267757915bbbff0c08fbb64f374be96881ff73fa5e3b8cee2a52"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/UL_PUR.json",
+      "sha256": "fa4407b42d0fe815277ed7f63d691dd0770b22060c72b40bef1eef5122d91826"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/XJTU.json",
+      "sha256": "77be13b5947084e20a084fa7426e644cf059bd0666505564491a3ae195c44758"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/ZN_2024.json",
+      "sha256": "ac69923bc5cb07b6d5a16d4a006f0b5d737729a9d4ef7e15e527423f0e185435"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/ZN_42.json",
+      "sha256": "0954b3e061f7f3281e8b203714f8850006909ccaba089cf663502c7f82bf6e32"
+    },
+    {
+      "path": "datasets/batteryLife/data_split/ZNcoin.json",
+      "sha256": "1b77dd76f0a1e8742bdb8f0b2e2d180921ba4c1ea79a34e2e33fbb452ae066c8"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/all_seen_unseen_labels.json",
+      "sha256": "2729307b4933ef0ee389df8cd4ea12abf95d2146ed7c408c26e3cd768100eef5"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test.json",
+      "sha256": "4b60ecbcb00b78caf5f18cbeb94a565bd95e0f8718e87c338bed4124b7a64f11"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_CALB2024.json",
+      "sha256": "6c02b6b89d858d4e635cbb7134d16a2983ce068a416a6ad3a7b4fce764121fbb"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_CALB42.json",
+      "sha256": "165d4affc3569ef3c8f37296a6e43d0c4331d31d1bdd12cd4b7986241b4c4688"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_NA2021.json",
+      "sha256": "d243cc5072e102ec093aa80dfaeff15a043f0848c2bbf6e69b0649fc535e8f9f"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_NA2024.json",
+      "sha256": "467cf2538d75b9345e27a84e2eaa11e1148d9e4979ffc71d4458f500d6330235"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_NA42.json",
+      "sha256": "3bc83a694ee85fa672620408a0e0a0016b9d4ac342eadd2547099d973ff19023"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_ZN2024.json",
+      "sha256": "fd246c48f140a5c6a7d6155126c266744520b6f0f83c87b476f56a4604cf8783"
+    },
+    {
+      "path": "datasets/batteryLife/seen_unseen_labels/cal_for_test_ZN42.json",
+      "sha256": "93b3be2f2bc468d323815d16ac4d09e9dd102aed7cfd7f2558b036f35112bf56"
+    },
+    {
+      "path": "frame/frame.py",
+      "sha256": "982357bcaa29b763a2f1a1c93aa12c05a5cdd78c9637a9620bd2d0d42b70beed"
+    },
+    {
+      "path": "main.py",
+      "sha256": "2f2edf297865efeff91f3e497f256a24b0afa5e0293a979a17736e038e48279d"
+    },
+    {
+      "path": "task/LPFT.py",
+      "sha256": "89c90c3b26c0303e64f3726c7689671720735a95cddc2a34cc88bf2524705c63"
+    },
+    {
+      "path": "task/batteryLife_finetune.py",
+      "sha256": "3618f995735cbab041c4175358ff691af665eea4620d458d994884b5c13506f7"
+    },
+    {
+      "path": "task/batteryLife_run.py",
+      "sha256": "4eaa965e6e3c5fced20fbd65b5566ee0ef62721ccce22dc0ab60b8044c54a6f1"
+    },
+    {
+      "path": "task/evaluate.py",
+      "sha256": "a1166cdda295b2312c9fd4f8a7f52194235555b1c97a11cdec4c97261ec37ce5"
+    },
+    {
+      "path": "task/mytask.py",
+      "sha256": "21ef27c31b5b01b6160334a13462298a4b99753f8b3a0b3f26cf65e1927a8b8c"
+    },
+    {
+      "path": "tools/__init__.py",
+      "sha256": "878062e7465fdcaa7851fc8be6108289b0c012806960e5de7ceddf0e2f48721c"
+    },
+    {
+      "path": "tools/component_catalog.py",
+      "sha256": "50fb5df9e418e2509c1c2e7390d18f0b0ed1bde7fe52a1f0f2b2977de037fe03"
+    },
+    {
+      "path": "tools/component_upload.py",
+      "sha256": "e13dbee753999773ae20b17066fd0eb955dd0609672241498522a20e7ba119ec"
+    },
+    {
+      "path": "utils/augmentation.py",
+      "sha256": "091b706845b1f01084dea5aca287d063d2a0e901e9b989c30948ec7c6b74c8ba"
+    },
+    {
+      "path": "utils/layers/AutoCorrelation.py",
+      "sha256": "35fc23e552419a53ebf12de5eb39a276aeb379f3f49ad5cf85ad0527a8c18feb"
+    },
+    {
+      "path": "utils/layers/Autoformer_EncDec.py",
+      "sha256": "48745b4bb647355e9845792a855df9c59fd7df7fcc664c765351fec390c4073e"
+    },
+    {
+      "path": "utils/layers/Conv_Blocks.py",
+      "sha256": "8ea9433d885d00f0d3c9beed0289f2c2fdb8715c63393f676ba5c304ecd5948f"
+    },
+    {
+      "path": "utils/layers/Embed.py",
+      "sha256": "93f4ffc9c3cc610a9e27ec994f593aa3282da9afae261a74ade8e531764ffc48"
+    },
+    {
+      "path": "utils/layers/SelfAttention_Family.py",
+      "sha256": "e7676f4946f1be74086730085eaa1a38f77d387dd7976ef66de04335113a4e0d"
+    },
+    {
+      "path": "utils/layers/StandardNorm.py",
+      "sha256": "3f690dc5fc0e395d4f1ffe6396717548d18bd04f4518258308bbe5f392703f5f"
+    },
+    {
+      "path": "utils/layers/Transformer_EncDec.py",
+      "sha256": "790a20f8e49f79b7050e77d2f20776362389b529788da1e6af2eb189bc5519ac"
+    },
+    {
+      "path": "utils/layers/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "utils/layers/fusion.py",
+      "sha256": "a5114a1f7b264b50d3e9668294521a300aacaffb668c68fc8144515054bd203e"
+    },
+    {
+      "path": "utils/masking.py",
+      "sha256": "b1cd54c8b85920abaaa133767397090aa89159567aba3fb5523cc4646ffcd285"
+    },
+    {
+      "path": "utils/seed.py",
+      "sha256": "f2cc18b132d7affa94d4e520e810828f47fd5aceb0fe992cf50a30fdff940c32"
+    }
+  ],
+  "revision": "12fb1951e015a3ee279b4e61778d2e916e762d35",
+  "schema_version": 1
+}

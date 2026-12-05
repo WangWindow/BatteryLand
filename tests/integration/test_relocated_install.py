@@ -1,6 +1,6 @@
 """A relocated checkout serves real data without /data, a GPU or the training env."""
 
-import subprocess
+import shutil
 import time
 from pathlib import Path
 
@@ -8,26 +8,20 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from tests.analysis_support import write_battery_cell
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def clone_provider(tmp_path: Path) -> Path:
+    """Copy the provider as a plain directory; identity must not need git."""
     destination = tmp_path / "relocated-provider"
-    subprocess.run(
-        ["git", "clone", "--local", str(REPO_ROOT / "src/deeplatform"), str(destination)],
-        check=True,
-        capture_output=True,
-        text=True,
+    shutil.copytree(
+        REPO_ROOT / "src/deeplatform",
+        destination,
+        ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
     )
-    subprocess.run(
-        ["git", "-C", str(destination), "checkout", "--quiet", PROVIDER_COMMIT],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    assert not (destination / ".git").exists()
     return destination
 
 
