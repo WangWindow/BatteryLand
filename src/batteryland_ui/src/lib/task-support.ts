@@ -1,3 +1,25 @@
+import type { Component } from "../api/types"
+
+export type ComponentState = "enabled" | "disabled" | "deleted"
+
+/** Older catalog responses omit `state`; treat those rows as enabled. */
+export function componentState(component: Component): ComponentState {
+  return component.state === "disabled" || component.state === "deleted" ? component.state : "enabled"
+}
+
+export function isEnabledComponent(component: Component): boolean {
+  return componentState(component) === "enabled"
+}
+
+export function enabledComponents(components: Component[]): Component[] {
+  return components.filter(isEnabledComponent)
+}
+
+export function componentStateLabel(component: Component): string | null {
+  const state = componentState(component)
+  return state === "enabled" ? null : state === "disabled" ? "已禁用" : "已删除"
+}
+
 export type TaskCapability = {
   label: string
   summary: string

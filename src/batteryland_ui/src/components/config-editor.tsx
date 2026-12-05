@@ -28,6 +28,7 @@ import {
   unresolvedReferences,
 } from "../lib/config-document"
 import { configTitles as titles } from "../lib/config-metadata"
+import { componentStateLabel, enabledComponents, isEnabledComponent } from "../lib/task-support"
 import { cn } from "../lib/utils"
 import { FieldEditor, MatePanel, NameInput } from "./config-sections"
 import { Alert, AlertDescription } from "./ui/alert"
@@ -102,7 +103,7 @@ export function ConfigEditor({
   const availableScopes = useMemo(() => {
     const existing = new Set(componentScopes)
     return orderScopes(
-      [...new Set(components.map((item) => item.scope))].filter(
+      [...new Set(enabledComponents(components).map((item) => item.scope))].filter(
         (scope) => scope !== "mate" && scope !== "task" && !existing.has(scope),
       ),
     )
@@ -347,7 +348,7 @@ export function ConfigEditor({
                 {choices.length > 0 ? (
                   <Button onClick={() => addEntry(focusScope)}>从组件库添加</Button>
                 ) : (
-                  <p className="text-xs text-muted-foreground">组件目录不可用，暂时只能通过 YAML 编辑。</p>
+                  <p className="text-xs text-muted-foreground">该分类还没有启用的组件，可通过 YAML 编辑。</p>
                 )}
               </div>
             ) : focusIndex !== null ? (
@@ -562,7 +563,14 @@ function ComponentEditor({
   const choices = componentChoices(components, scope)
   const knownType = choices.some((item) => item.type.toLowerCase() === type.toLowerCase())
   const selectedEntry = choices.find((item) => item.type.toLowerCase() === type.toLowerCase())
-  const selectedType = selectedEntry?.type ?? type
+  const catalogEntry = components.find(
+    (item) => item.scope === scope && item.type.toLowerCase() === type.toLowerCase(),
+  )
+  const stateLabel = catalogEntry ? componentStateLabel(catalogEntry) : null
+  const selectedType = selectedEntry?.type ?? catalogEntry?.type ?? type
+  const unavailableLabel = stateLabel
+    ? `${catalogEntry?.type ?? type}（${stateLabel}，参数原样保留）`
+    : `${type}（未注册，参数原样保留）`
   const embeddedSchema = isRecord(selectedEntry?.schema) ? selectedEntry.schema : null
   const embeddedParams = Array.isArray(embeddedSchema?.params)
     ? (embeddedSchema.params as ParameterSchema[])
@@ -614,7 +622,7 @@ function ComponentEditor({
             onChange={(event) => requestType(event.target.value)}
           >
             {!knownType && type && (
-              <NativeSelectOption value={type}>{type}（未注册，参数原样保留）</NativeSelectOption>
+              <NativeSelectOption value={selectedType}>{unavailableLabel}</NativeSelectOption>
             )}
             {choices.map((item) => (
               <NativeSelectOption key={item.id} value={item.type}>
@@ -736,7 +744,7 @@ function ComponentEditor({
 
 function componentChoices(components: Component[], scope: string): Component[] {
   return components
-    .filter((component) => component.scope === scope)
+    .filter((component) => component.scope === scope && isEnabledComponent(component))
     .sort((left, right) => left.type.localeCompare(right.type))
 }
 

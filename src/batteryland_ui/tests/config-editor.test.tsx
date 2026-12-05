@@ -130,6 +130,70 @@ function EditorHarness({ initialText = "mate:\n  device: auto\nmetric:\n  - type
   )
 }
 
+const optimizerChoices: Component[] = [
+  {
+    id: "optimizer-adamw",
+    provider_commit: "pinned",
+    scope: "optimizers",
+    type: "AdamW",
+    source_hash: "o1",
+    origin: "provider",
+    state: "enabled",
+    referenced_by: 0,
+    resource_ref: null,
+    schema: { params: [] },
+  },
+  {
+    id: "optimizer-sgd",
+    provider_commit: "pinned",
+    scope: "optimizers",
+    type: "SGD",
+    source_hash: "o2",
+    origin: "batteryland",
+    state: "enabled",
+    referenced_by: 0,
+    resource_ref: null,
+    schema: { params: [] },
+  },
+  {
+    id: "optimizer-adambuilder",
+    provider_commit: "pinned",
+    scope: "optimizers",
+    type: "AdamBuilder",
+    source_hash: "o3",
+    origin: "provider",
+    state: "disabled",
+    referenced_by: 1,
+    resource_ref: null,
+    schema: { params: [] },
+  },
+  {
+    id: "optimizer-lion",
+    provider_commit: "pinned",
+    scope: "optimizers",
+    type: "Lion",
+    source_hash: "o4",
+    origin: "provider",
+    state: "deleted",
+    referenced_by: 0,
+    resource_ref: null,
+    schema: { params: [] },
+  },
+]
+
+function OptimizerHarness({ initialType }: { initialType: string }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [text, setText] = useState(
+    `mate:\n  device: auto\noptimizers:\n  type: ${initialType}\n  name: optimizer\n  params: {}\n`,
+  )
+  return (
+    <QueryClientProvider client={client}>
+      <ConfigEditor text={text} components={optimizerChoices} devices={[]} onChange={setText} />
+      <output data-testid="serialized-config">{text}</output>
+    </QueryClientProvider>
+  )
+}
+
 function DatafactoryEditorHarness() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   const [text, setText] = useState(
@@ -251,5 +315,30 @@ describe("visual training config editor", () => {
       }
       expect(config.datafactory.params).toEqual({})
     })
+  })
+
+  it("offers only enabled components and marks a disabled current type", async () => {
+    render(<OptimizerHarness initialType="AdamBuilder" />)
+    fireEvent.click(screen.getByRole("button", { name: "优化器" }))
+
+    const select = await screen.findByRole("combobox", { name: "组件类型" })
+    expect(select).toHaveValue("AdamBuilder")
+    const options = within(select)
+      .getAllByRole("option")
+      .map((option) => option.textContent)
+    expect(options).toContain("AdamBuilder（已禁用，参数原样保留）")
+    expect(options).toContain("AdamW")
+    expect(options).toContain("SGD")
+    expect(options).not.toContain("Lion")
+  })
+
+  it("marks a deleted current type without replacing it", async () => {
+    render(<OptimizerHarness initialType="Lion" />)
+    fireEvent.click(screen.getByRole("button", { name: "优化器" }))
+
+    const select = await screen.findByRole("combobox", { name: "组件类型" })
+    expect(select).toHaveValue("Lion")
+    expect(within(select).getByRole("option", { name: "Lion（已删除，参数原样保留）" })).toBeInTheDocument()
+    expect(screen.getByTestId("serialized-config")).toHaveTextContent("type: Lion")
   })
 })

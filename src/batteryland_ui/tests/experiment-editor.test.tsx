@@ -377,4 +377,27 @@ describe("experiment editor", () => {
     expect(screen.getByText(/d_model 形状不符/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
   })
+
+  it("names disabled and deleted components with a link to the library", async () => {
+    vi.mocked(api.validate).mockResolvedValue(
+      validation(false, {
+        valid: false,
+        limitations: ["component_disabled", "component_deleted"],
+        limitation_details: [
+          { code: "component_disabled", message: "backend text", scope: "model", type: "CPMLP" },
+          { code: "component_deleted", message: "backend text", scope: "metric", type: "mape" },
+        ],
+      }),
+    )
+    renderPage()
+    await screen.findByDisplayValue("Three batteries 实验")
+    fireEvent.click(await screen.findByRole("button", { name: "校验配置" }))
+
+    expect(await screen.findByText("配置未通过校验")).toBeInTheDocument()
+    expect(screen.getByText("组件 模型 CPMLP 已禁用。")).toBeInTheDocument()
+    expect(screen.getByText("组件 评估指标 mape 已删除。")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "前往组件库启用" })).toHaveAttribute("href", "/components")
+    expect(screen.getByRole("link", { name: "前往组件库恢复" })).toHaveAttribute("href", "/components")
+    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  })
 })

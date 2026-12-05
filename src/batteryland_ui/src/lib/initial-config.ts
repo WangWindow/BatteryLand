@@ -1,6 +1,7 @@
 import { parseDocument, stringify } from "yaml"
 import type { Component } from "../api/types"
 import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "./config-document"
+import { enabledComponents } from "./task-support"
 
 type Config = Record<string, unknown>
 export type DraftShape = "train" | "finetune" | "evaluate"
@@ -13,7 +14,7 @@ export type InitialConfigOptions = {
 }
 
 function componentType(components: Component[], scope: string, preferred: string): string {
-  const match = components.find(
+  const match = enabledComponents(components).find(
     (item) => item.scope === scope && item.type.toLowerCase() === preferred.toLowerCase(),
   )
   // Do not silently choose a different constructor when the preferred built-in
@@ -75,7 +76,7 @@ export function convertConfigShape(
   }
   const document = parseDocument(stringify(result, { lineWidth: 100 }))
   if (splitName) {
-    const factory = components.find(
+    const factory = enabledComponents(components).find(
       (item) =>
         item.scope === "datafactory" && item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
     )
@@ -112,14 +113,15 @@ function defaultConfig(
   taskType: string,
 ): string {
   const type = (scope: string, preferred: string) => componentType(components, scope, preferred)
+  const available = enabledComponents(components)
   const metricTypes = ["mape", "mae", "rmse"].map(
     (name) =>
-      components.find((item) => item.scope === "metric" && item.type.toLowerCase() === name)?.type ?? name,
+      available.find((item) => item.scope === "metric" && item.type.toLowerCase() === name)?.type ?? name,
   )
   const metricReferences = Object.fromEntries(
     metricTypes.map((type) => [type.toLowerCase(), `@${type.toLowerCase()}`]),
   )
-  const earlyStop = components.find(
+  const earlyStop = available.find(
     (item) => item.scope === "others" && item.type.toLowerCase() === "earlystop",
   )
   const modelType = type("model", "CPMLP")

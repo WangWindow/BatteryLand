@@ -14,17 +14,17 @@ import { Button } from "../components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field"
 import { Input } from "../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select"
-import {
-  checkpointValidation,
-  differenceSummary,
-  isCheckpointTask,
-  setModelFromCheckpoint,
-} from "../lib/checkpoints"
+import { isCheckpointTask, setModelFromCheckpoint } from "../lib/checkpoints"
 import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
 import { convertConfigShape, type DraftShape, initialConfig } from "../lib/initial-config"
-import { taskCapability } from "../lib/task-support"
+import { componentState, enabledComponents, taskCapability } from "../lib/task-support"
 import { cn } from "../lib/utils"
-import { currentValidation, type ValidationState, validationFingerprint } from "../lib/validation"
+import {
+  currentValidation,
+  limitationLines,
+  type ValidationState,
+  validationFingerprint,
+} from "../lib/validation"
 
 type ImportPreview = {
   name: string
@@ -44,37 +44,7 @@ type TaskOption = {
   token: string
   label: string
   type: string
-}
-
-const limitationLabels: Record<string, string> = {
-  checkpoint_required: "请选择源模型（权重）。",
-  checkpoint_missing: "所选权重已不存在，请重新选择。",
-  checkpoint_missing_scalers: "评估需要 label_scaler 和 life_class_scaler；该权重缺少这些文件。",
-  checkpoint_model_mismatch: "权重与配置中的模型不匹配。",
-  custom_split_requires_batterylife_adapter: "当前数据集需要 BatteryLife 自定义数据工厂。",
-  empty_training_partition: "训练、验证或测试分组不能为空。",
-  source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
-  ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",
-}
-
-function limitationText(validation: Validation): string {
-  return validation.limitations
-    .map((code) => {
-      const label = limitationLabels[code] ?? code.replaceAll("_", " ")
-      if (code === "checkpoint_model_mismatch") {
-        const detail = checkpointValidation(validation)
-        const summary = detail ? differenceSummary(detail.differences) : ""
-        return summary ? `${label} ${summary}` : label
-      }
-      if (code === "checkpoint_missing_scalers") {
-        const missing = checkpointValidation(validation)?.missing_scalers ?? []
-        return missing.length
-          ? `评估需要 label_scaler 和 life_class_scaler；缺少：${missing.join("、")}。`
-          : label
-      }
-      return label
-    })
-    .join("；")
+  disabled?: boolean
 }
 
 const knownTaskTypes = new Set(["batteryliferun", "batterylifefinetune", "batterylifeevaluate"])
@@ -105,22 +75,37 @@ function taskTypeFromConfig(value: unknown): string {
 }
 
 function taskOptions(components: Component[], currentType: string): TaskOption[] {
-  const standard = standardTaskSpecs.map((spec) => ({
-    token: spec.token,
-    label: spec.label,
-    type: catalogTaskType(components, spec.type),
-  }))
-  const custom = components
+  const available = enabledComponents(components)
+  const unavailableState = (type: string) => {
+    const entry = components.find(
+      (item) => item.scope === "task" && item.type.toLowerCase() === type.toLowerCase(),
+    )
+    if (!entry) return null
+    const state = componentState(entry)
+    return state === "enabled" ? null : state === "disabled" ? "已禁用" : "已删除"
+  }
+  const standard = standardTaskSpecs.map((spec) => {
+    const unavailable = unavailableState(spec.type)
+    return {
+      token: spec.token,
+      label: `${spec.label}${unavailable ? `（${unavailable}）` : ""}`,
+      type: catalogTaskType(available, spec.type),
+      disabled: Boolean(unavailable),
+    }
+  })
+  const custom = available
     .filter((item) => item.scope === "task" && !knownTaskTypes.has(item.type.toLowerCase()))
     .sort((left, right) => left.type.localeCompare(right.type))
     .map((item) => ({ token: `task:${item.type}`, label: item.type, type: item.type }))
-  const options = [...standard, ...custom]
+  const options: TaskOption[] = [...standard, ...custom]
   const known = new Set(options.map((option) => option.type.toLowerCase()))
   if (currentType && !known.has(currentType.toLowerCase())) {
+    const unavailable = unavailableState(currentType)
     options.push({
       token: `task:${currentType}`,
-      label: `${currentType}（当前配置）`,
+      label: `${currentType}（当前配置${unavailable ? `，${unavailable}` : ""}）`,
       type: currentType,
+      disabled: Boolean(unavailable),
     })
   }
   return options
@@ -473,15 +458,16 @@ export default function ExperimentEditorPage() {
         : "配置有效，暂不可运行"
     : null
   const validationSeen = Boolean(validationState || validate.data)
+  const validationLines = validation ? limitationLines(validation) : []
   const validationDetail = validation
     ? !validation.valid
-      ? validation.limitations.length
-        ? limitationText(validation)
+      ? validationLines.length
+        ? ""
         : "请修正配置后重新校验。"
       : validation.execution_supported
         ? "可以保存并提交。"
-        : validation.limitations.length
-          ? limitationText(validation)
+        : validationLines.length
+          ? ""
           : "可保存为草稿，等待后端支持后再提交。"
     : validationSeen
       ? "配置已变更，请重新校验。"
@@ -573,7 +559,7 @@ export default function ExperimentEditorPage() {
                 onChange={(event) => requestTaskType(event.target.value)}
               >
                 {options.map((option) => (
-                  <NativeSelectOption key={option.token} value={option.token}>
+                  <NativeSelectOption key={option.token} value={option.token} disabled={option.disabled}>
                     {option.label}
                   </NativeSelectOption>
                 ))}
@@ -803,7 +789,7 @@ export default function ExperimentEditorPage() {
           <footer className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div
               className={cn(
-                "flex min-w-0 flex-wrap items-center gap-2 text-sm",
+                "flex min-w-0 items-start flex-wrap gap-2 text-sm",
                 validationLimited ? "text-warning" : validation ? "text-success" : "text-muted-foreground",
               )}
               role="status"
@@ -811,12 +797,33 @@ export default function ExperimentEditorPage() {
             >
               {validation &&
                 (validationLimited ? (
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 ))}
-              <span className={cn(validation && "font-medium")}>{validationTitle ?? validationDetail}</span>
-              {validationTitle && <span className="text-xs text-muted-foreground">{validationDetail}</span>}
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className={cn(validation && "font-medium")}>{validationTitle ?? validationDetail}</span>
+                {validationTitle && validationLimited && validationLines.length > 0 && (
+                  <ul className="flex flex-col gap-0.5 text-xs font-normal text-muted-foreground">
+                    {validationLines.map((line) => (
+                      <li key={`${line.code}:${line.text}`}>
+                        {line.text}
+                        {line.componentAction && (
+                          <>
+                            {" "}
+                            <Link to="/components" className="text-primary hover:underline">
+                              前往组件库{line.componentAction}
+                            </Link>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {validationTitle && (!validationLimited || validationLines.length === 0) && (
+                  <span className="text-xs text-muted-foreground">{validationDetail}</span>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button

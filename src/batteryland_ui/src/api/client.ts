@@ -160,7 +160,7 @@ const send = <T>(path: string, body?: unknown, method = "POST", signal?: AbortSi
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   })
-const file = <T>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form })
+const file = <T>(path: string, form: FormData, method = "POST") => request<T>(path, { method, body: form })
 
 export const api = {
   sources: (signal?: AbortSignal) => get<Page<DataSource>>("/data-sources?page_size=200", signal),
@@ -215,6 +215,32 @@ export const api = {
       `/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}/schema`,
       signal,
     ),
+  componentSource: (scope: string, type: string, signal?: AbortSignal) =>
+    get<Schema["ComponentSource"]>(
+      `/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}/source`,
+      signal,
+    ),
+  setComponentState: (scope: string, type: string, state: "enabled" | "disabled") =>
+    send<Component>(
+      `/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}`,
+      { state },
+      "PATCH",
+    ),
+  deleteComponent: (scope: string, type: string) =>
+    request<Component>(`/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}`, {
+      method: "DELETE",
+    }),
+  restoreComponent: (scope: string, type: string) =>
+    send<Component>(`/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}/restore`),
+  updateComponent: (scope: string, type: string, data: File) => {
+    const form = new FormData()
+    form.set("file", data)
+    return file<Component>(
+      `/components/${encodeURIComponent(scope)}/${encodeURIComponent(type)}`,
+      form,
+      "PUT",
+    )
+  },
   uploadComponent: (scope: string, data: File) => {
     const form = new FormData()
     form.set("scope", scope)
