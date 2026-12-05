@@ -186,9 +186,9 @@ class CheckpointService:
                     copied = self._copy_scaler(source_experiment_id, role, directory)
                     if copied is not None:
                         files.append(copied | {"role": role})
-            resolved_name = (name or f"{component['type']} checkpoint").strip()[:200]
+            resolved_name = (name or f"{component['type']} 权重").strip()[:200]
             if not resolved_name:
-                resolved_name = f"{component['type']} checkpoint"
+                resolved_name = f"{component['type']} 权重"
             reference = f"checkpoints/{identity}"
             with self.units() as unit:
                 unit.checkpoints.add(
@@ -361,8 +361,8 @@ class CheckpointService:
                     value = unit.checkpoints.add(
                         {
                             "id": identity,
-                            "name": f"{experiment['name']} checkpoint"[:200],
-                            "description": f"Checkpoint produced by experiment {experiment['name']}",
+                            "name": f"{experiment['name']} 的权重"[:200],
+                            "description": f"来自实验「{experiment['name']}」的权重产出",
                             "origin": "run",
                             "source_experiment_id": experiment_id,
                             "relative_key": reference,
