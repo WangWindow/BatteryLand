@@ -26,6 +26,8 @@ Environment:
   BATTERYLAND_BATTERYLIFE_ROOT BatteryLife source root for model features
   BATTERYLAND_SOURCE_ROOTS     JSON mapping of source aliases to existing dataset folders
   BATTERYLAND_ANALYSIS_WORKERS Parallel analysis workers (default: 4, range: 1-16)
+  BATTERYLAND_MAX_JOBS_PER_GPU Concurrent training jobs per GPU (default: 1)
+  BATTERYLAND_MIN_FREE_GPU_BYTES GPU free bytes required to admit a job (default: 2147483648)
 
 The fixed /data/BatteryLife_Processed pool is indexed automatically when present.
 BATTERYLAND_SOURCE_ROOTS overrides the fixed root mapping if needed.

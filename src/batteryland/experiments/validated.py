@@ -1,6 +1,9 @@
 """Validated input workflow owned by the data service."""
 
+from __future__ import annotations
+
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from uuid import uuid4
@@ -272,6 +275,10 @@ class ValidatedExperimentService:
             "dispatch_paused": paused,
             "reason": "Execution identity requires reconciliation" if paused else None,
         }
+
+    def executions(self, states: set[str]) -> Sequence[Record]:
+        with self.units() as unit:
+            return unit.experiments.executions(states)
 
     def members(
         self, identity: str, version: int | None, partition: str | None, page: int, page_size: int

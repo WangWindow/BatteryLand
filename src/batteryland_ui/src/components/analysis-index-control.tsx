@@ -5,6 +5,7 @@ import { ErrorNotice } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
+import type { Job } from "../api/types"
 
 type Props = {
   /** Restrict a new index job to these data sources; omit for every battery. */
@@ -14,28 +15,89 @@ type Props = {
   className?: string
 }
 
+const liveStates = new Set(["queued", "starting", "running", "pausing", "paused"])
+const pollingStates = new Set(["queued", "starting", "running", "pausing"])
+const runningStates = new Set(["starting", "running"])
+const statePriority: Record<string, number> = {
+  running: 0,
+  pausing: 1,
+  starting: 2,
+  paused: 3,
+  queued: 4,
+}
+
+function liveAnalysisJob(jobs: Job[] | undefined): Job | undefined {
+  return jobs
+    ?.filter((job) => job.kind === "analysis_index" && liveStates.has(job.state))
+    .sort((left, right) => {
+      const priority = (statePriority[left.state] ?? 9) - (statePriority[right.state] ?? 9)
+      if (priority !== 0) return priority
+      return Date.parse(right.created_at) - Date.parse(left.created_at)
+    })[0]
+}
+
 /**
  * Start, pause and follow the background analysis of the battery files.
  *
- * Analysis reads one file at a time in a worker, so overview pages show this
- * control until every battery has a result. Polls only while a job runs.
+ * The scheduler owns the job and its resource admission; progress still comes
+ * from the analysis index, which reports one file at a time. Polls only while
+ * the job is queued or active.
  */
 export function AnalysisIndexControl({ sourceIds, compact = false, className }: Props) {
   const client = useQueryClient()
+  const jobs = useQuery({
+    queryKey: ["scheduler-jobs"],
+    queryFn: ({ signal }) => api.schedulerJobs(signal),
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => job.kind === "analysis_index" && pollingStates.has(job.state))
+        ? 2000
+        : false,
+  })
+  const current = liveAnalysisJob(jobs.data)
   const index = useQuery({
     queryKey: ["battery-analysis-index"],
     queryFn: ({ signal }) => api.batteryAnalysisIndex(signal),
-    refetchInterval: (query) => (query.state.data?.state === "running" ? 2000 : false),
+    refetchInterval: (query) => {
+      const state = query.state.data?.state
+      return state === "running" || (current && runningStates.has(current.state)) ? 2000 : false
+    },
   })
-  const refresh = () => client.invalidateQueries({ queryKey: ["battery-analysis-index"] })
+
+  function putJob(job: Job) {
+    client.setQueryData<Job[]>(["scheduler-jobs"], (existing = []) => {
+      const position = existing.findIndex((item) => item.id === job.id)
+      if (position < 0) return [job, ...existing]
+      const next = [...existing]
+      next[position] = job
+      return next
+    })
+  }
+  const refreshProgress = () => client.invalidateQueries({ queryKey: ["battery-analysis-index"] })
   const start = useMutation({
-    mutationFn: () => api.startBatteryAnalysisIndex(sourceIds),
-    onSuccess: refresh,
+    mutationFn: () => api.startAnalysisIndexJob(sourceIds),
+    onSuccess: (job) => {
+      putJob(job)
+      void refreshProgress()
+    },
   })
-  const pause = useMutation({ mutationFn: () => api.pauseBatteryAnalysisIndex(), onSuccess: refresh })
-  const resume = useMutation({ mutationFn: () => api.resumeBatteryAnalysisIndex(), onSuccess: refresh })
-  const error = index.error ?? start.error ?? pause.error ?? resume.error
+  const pause = useMutation({
+    mutationFn: (id: string) => api.pauseAnalysisIndexJob(id),
+    onSuccess: (job) => {
+      putJob(job)
+      void refreshProgress()
+    },
+  })
+  const resume = useMutation({
+    mutationFn: (id: string) => api.resumeAnalysisIndexJob(id),
+    onSuccess: (job) => {
+      putJob(job)
+      void refreshProgress()
+    },
+  })
+
+  const error = index.error ?? jobs.error ?? start.error ?? pause.error ?? resume.error
   const value = index.data
+  const state = current?.state
   const done = value ? value.analyzed + value.failed : 0
   const complete = Boolean(value && value.pending === 0)
   const percent = value && value.total > 0 ? Math.round((done / value.total) * 100) : 0
@@ -48,29 +110,48 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
     : value?.current
       ? `正在读取 ${String(value.current.file_name)}`
       : null
+
+  let statusLine: string | null = null
+  if (state === "queued") statusLine = "已排队，调度器分配资源后开始。"
+  else if (state === "starting") statusLine = "正在启动分析进程，尚未开始读取文件。"
+  else if (state === "running") statusLine = reading ?? "分析进程正在读取电池文件。"
+  else if (state === "pausing") statusLine = "正在暂停，等待当前文件处理完。"
+  else if (state === "paused") statusLine = value?.error ? null : "已暂停；已分析的结果会保留，可随时继续。"
+  else if (!current && value?.state === "running") statusLine = reading ?? "分析进程正在读取电池文件。"
+  else if (!current && value?.state === "paused")
+    statusLine = value?.error ? null : "已暂停；已分析的结果会保留，可随时继续。"
+
   let action: ReactNode
-  if (value?.state === "running") {
+  if (state === "running" && current) {
     action = (
-      <Button variant="outline" size="sm" onClick={() => pause.mutate()} disabled={pause.isPending}>
-        <Pause className="size-4" />
+      <Button variant="outline" size="sm" onClick={() => pause.mutate(current.id)} disabled={pause.isPending}>
+        {pause.isPending ? <Loader2 className="size-4 animate-spin" /> : <Pause className="size-4" />}
         暂停
       </Button>
     )
-  } else if (value?.state === "paused") {
+  } else if (state === "paused" && current) {
     action = (
-      <Button size="sm" onClick={() => resume.mutate()} disabled={resume.isPending}>
-        <Play className="size-4" />
+      <Button size="sm" onClick={() => resume.mutate(current.id)} disabled={resume.isPending}>
+        {resume.isPending ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
         继续
       </Button>
     )
-  } else {
+  } else if (!current && value?.state !== "running" && value?.state !== "paused") {
     action = (
-      <Button size="sm" onClick={() => start.mutate()} disabled={start.isPending || index.isPending}>
+      <Button
+        size="sm"
+        onClick={() => start.mutate()}
+        disabled={start.isPending || index.isPending || jobs.isPending}
+      >
         {start.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
         {complete ? "检查新文件" : "建立分析索引"}
       </Button>
     )
+  } else {
+    // The analysis is live but the scheduler has not returned its job yet.
+    action = null
   }
+
   return (
     <div
       className={cn(
@@ -86,8 +167,8 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
               ? `已分析 ${value.analyzed.toLocaleString()} / ${value.total.toLocaleString()} 块电池`
               : "正在读取分析进度…"}
           </p>
-          {!compact && value?.state === "running" && reading ? (
-            <p className="truncate text-xs text-muted-foreground">{reading}</p>
+          {statusLine && (!compact || state === "queued") ? (
+            <p className="truncate text-xs text-muted-foreground">{statusLine}</p>
           ) : null}
         </div>
         {value?.failed ? <span className="text-xs text-destructive">{value.failed} 块读取失败</span> : null}
@@ -105,13 +186,15 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
           <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
         </div>
       ) : null}
-      {!compact && value?.state === "paused" && !value.error ? (
-        <p className="text-xs text-muted-foreground">已暂停；已分析的结果会保留，可随时继续。</p>
-      ) : null}
       {value?.error ? (
         <p className="text-xs text-destructive" role="alert">
           分析结果保存失败，索引已自动暂停。排除下面的问题后点「继续」：
           {value.error}
+        </p>
+      ) : null}
+      {current?.error ? (
+        <p className="text-xs text-destructive" role="alert">
+          调度器报告：{current.error}
         </p>
       ) : null}
       {error ? <ErrorNotice error={error} /> : null}

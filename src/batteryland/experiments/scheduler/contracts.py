@@ -1,7 +1,7 @@
-from typing import Protocol
+"""States shared by the persisted scheduler jobs and their callers."""
 
-from batteryland.db.contracts import Record
+LIVE_JOB_STATES = frozenset({"queued", "starting", "running", "pausing", "paused"})
+ACTIVE_JOB_STATES = frozenset({"starting", "running", "pausing"})
+TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 
-
-class SchedulingPolicy(Protocol):
-    def choose(self, pending: list[Record], active: list[Record]) -> Record | None: ...
+JOB_STATES = LIVE_JOB_STATES | TERMINAL_JOB_STATES

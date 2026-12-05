@@ -26,6 +26,7 @@ from batteryland.datasets.splits.routes import router as splits_router
 from batteryland.experiments.artifacts.export.routes import router as exports_router
 from batteryland.experiments.artifacts.routes import router as components_router
 from batteryland.experiments.results.routes import router as results_router
+from batteryland.experiments.scheduler.routes import jobs_router as scheduler_jobs_router
 from batteryland.experiments.scheduler.routes import router as scheduler_router
 from batteryland.experiments.scheduler.service import LocalScheduler
 from batteryland.experiments.training.routes import router as training_router
@@ -90,6 +91,8 @@ def create_app(
 
         tasks: list[asyncio.Task[None]] = []
         try:
+            # Recover persisted background jobs before the first scheduler tick.
+            container.scheduler_state.sweep_jobs()
             if configuration.auto_index_catalog:
                 tasks.append(asyncio.create_task(synchronize_catalog()))
             if start_monitor:
@@ -100,6 +103,9 @@ def create_app(
                     container.results,
                     container.artifacts,
                     configuration.data_dir,
+                    analysis=container.battery_analysis,
+                    max_jobs_per_gpu=configuration.max_jobs_per_gpu,
+                    min_free_bytes=configuration.min_free_gpu_bytes,
                 )
                 app.state.scheduler = scheduler
                 tasks.append(asyncio.create_task(schedule_local(scheduler)))
@@ -126,6 +132,7 @@ def create_app(
     app.include_router(selections_router)
     app.include_router(splits_router)
     app.include_router(scheduler_router)
+    app.include_router(scheduler_jobs_router)
     app.include_router(components_router)
     app.include_router(results_router)
     app.include_router(analysis_router)

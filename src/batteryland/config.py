@@ -10,6 +10,8 @@ DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[2] / ".venv-training/
 DEFAULT_SOURCE_ROOT = Path("/data/BatteryLife_Processed")
 DEFAULT_ANALYSIS_WORKERS = 4
 MAX_ANALYSIS_WORKERS = 16
+DEFAULT_MAX_JOBS_PER_GPU = 1
+DEFAULT_MIN_FREE_GPU_BYTES = 2 * 1024**3
 
 
 def clamp_analysis_workers(value: int) -> int:
@@ -33,9 +35,13 @@ class Settings:
     analysis_timeout_seconds: float = 900.0
     analysis_memory_limit_bytes: int = 8 * 1024**3
     analysis_workers: int = DEFAULT_ANALYSIS_WORKERS
+    max_jobs_per_gpu: int = DEFAULT_MAX_JOBS_PER_GPU
+    min_free_gpu_bytes: int = DEFAULT_MIN_FREE_GPU_BYTES
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "analysis_workers", clamp_analysis_workers(self.analysis_workers))
+        object.__setattr__(self, "max_jobs_per_gpu", max(1, self.max_jobs_per_gpu))
+        object.__setattr__(self, "min_free_gpu_bytes", max(0, self.min_free_gpu_bytes))
 
     @classmethod
     def from_env(cls, data_dir: Path | None = None) -> Settings:
@@ -53,6 +59,18 @@ class Settings:
             )
         except ValueError:
             analysis_workers = DEFAULT_ANALYSIS_WORKERS
+        try:
+            max_jobs_per_gpu = int(
+                os.environ.get("BATTERYLAND_MAX_JOBS_PER_GPU", str(DEFAULT_MAX_JOBS_PER_GPU))
+            )
+        except ValueError:
+            max_jobs_per_gpu = DEFAULT_MAX_JOBS_PER_GPU
+        try:
+            min_free_gpu_bytes = int(
+                os.environ.get("BATTERYLAND_MIN_FREE_GPU_BYTES", str(DEFAULT_MIN_FREE_GPU_BYTES))
+            )
+        except ValueError:
+            min_free_gpu_bytes = DEFAULT_MIN_FREE_GPU_BYTES
         provider = os.environ.get("BATTERYLAND_PROVIDER_ROOT")
         training_python = os.environ.get("BATTERYLAND_TRAINING_PYTHON")
         batterylife_root = os.environ.get("BATTERYLAND_BATTERYLIFE_ROOT")
@@ -72,4 +90,6 @@ class Settings:
                 15, int(os.environ.get("BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS", "120"))
             ),
             analysis_workers=clamp_analysis_workers(analysis_workers),
+            max_jobs_per_gpu=max_jobs_per_gpu,
+            min_free_gpu_bytes=min_free_gpu_bytes,
         )

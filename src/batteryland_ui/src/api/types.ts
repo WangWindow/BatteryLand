@@ -31,6 +31,8 @@ export type NodeResources = {
       memory_used_bytes?: number | null
       utilization_percent?: number | null
       reason?: string | null
+      slots_total?: number | null
+      slots_used?: number | null
     }[]
   }
 }
@@ -242,3 +244,20 @@ export type SohCurvesResult = {
   }[]
   warnings: string[]
 }
+
+/** States a scheduler job can report; train jobs reuse the experiment states. */
+export type JobState =
+  | "queued"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "pausing"
+  | "paused"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "stopped"
+  | "needs_reconciliation"
+
+/** A scheduler job. The API reports the state as a plain string; it is narrowed here. */
+export type Job = Omit<Schema["SchedulerJob"], "state"> & { state: JobState }

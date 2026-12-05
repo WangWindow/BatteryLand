@@ -433,6 +433,14 @@ class AnalysisService:
             self._condition.notify_all()
         return self.index_status()
 
+    def cancel_index(self) -> Record:
+        """Drop every queued index task; already-running workers finish normally."""
+        with self._condition:
+            self._heap.clear()
+            self._pending.clear()
+            self._condition.notify_all()
+        return self.index_status()
+
     def enqueue_index(self, source_ids: Sequence[str] | None = None) -> Record:
         with self.units() as unit:
             targets = unit.analysis.targets(list(source_ids) if source_ids is not None else None)

@@ -29,10 +29,6 @@ class AnalysisIndexStatus(RequestModel):
     error: str | None = None
 
 
-class AnalysisJobRequest(RequestModel):
-    source_ids: list[UUID] | None = None
-
-
 class AnalysisPending(RequestModel):
     status: Literal["queued", "running"]
     battery_id: str
@@ -114,31 +110,6 @@ def analysis_index(
     analysis: Annotated[AnalysisService, Depends(service)],
 ) -> dict[str, Any]:
     return {"data": analysis.index_status()}
-
-
-@router.post("/batteries/analysis/jobs", response_model=Envelope[AnalysisIndexStatus])
-def start_analysis_index(
-    analysis: Annotated[AnalysisService, Depends(service)],
-    body: AnalysisJobRequest | None = None,
-) -> dict[str, Any]:
-    source_ids = None
-    if body is not None and body.source_ids is not None:
-        source_ids = [str(source_id) for source_id in body.source_ids]
-    return {"data": analysis.enqueue_index(source_ids)}
-
-
-@router.post("/batteries/analysis/pause", response_model=Envelope[AnalysisIndexStatus])
-def pause_analysis_index(
-    analysis: Annotated[AnalysisService, Depends(service)],
-) -> dict[str, Any]:
-    return {"data": analysis.pause()}
-
-
-@router.post("/batteries/analysis/resume", response_model=Envelope[AnalysisIndexStatus])
-def resume_analysis_index(
-    analysis: Annotated[AnalysisService, Depends(service)],
-) -> dict[str, Any]:
-    return {"data": analysis.resume()}
 
 
 @router.get(

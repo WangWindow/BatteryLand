@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -365,4 +365,12 @@ class SqlAnalysisRepository:
             delete(BatteryAnalysisStatusRow).where(
                 BatteryAnalysisStatusRow.battery_id.in_(list(battery_ids))
             )
+        )
+
+    def requeue_running(self) -> None:
+        """Return per-file markers left running by a previous process to the queue."""
+        self.session.execute(
+            update(BatteryAnalysisStatusRow)
+            .where(BatteryAnalysisStatusRow.state == "running")
+            .values(state="queued", updated_at=utc_now())
         )

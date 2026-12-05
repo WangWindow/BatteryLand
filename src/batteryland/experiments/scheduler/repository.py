@@ -4,7 +4,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 from uuid import uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
@@ -15,12 +16,28 @@ from batteryland.db.models import (
     ExperimentRow,
     QueueSequenceRow,
     ResourceSnapshotRow,
+    SchedulerJobRow,
     WorkerNodeRow,
     utc_now,
 )
 from batteryland.experiments.input_repository import SqlValidatedInputRepository
 from batteryland.experiments.repository import SqlExperimentRepository
+from batteryland.experiments.scheduler.contracts import ACTIVE_JOB_STATES, LIVE_JOB_STATES
 from batteryland.experiments.states import ACTIVE_STATES
+
+
+def job_value(row: SchedulerJobRow) -> Record:
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "state": row.state,
+        "requested_source_ids": row.requested_source_ids,
+        "progress": row.progress,
+        "error": row.error,
+        "created_at": row.created_at,
+        "started_at": row.started_at,
+        "finished_at": row.finished_at,
+    }
 
 
 class SqlWorkerRepository:
@@ -59,6 +76,8 @@ class SqlWorkerRepository:
         node_id: str,
         device: str,
         request_id: str,
+        max_jobs_per_gpu: int,
+        min_free_bytes: int,
     ) -> tuple[Record, bool]:
         # SQLite obtains its single writer lock before the capacity read.
         self.session.execute(
@@ -74,20 +93,6 @@ class SqlWorkerRepository:
             return self._claim_record(identity, execution), False
         if header["state"] != "queued" or header["revision"] != revision:
             raise DomainError("conflict", "Execution was already claimed or changed")
-        active = self.session.scalar(
-            select(ExperimentRow.id).where(ExperimentRow.state.in_(ACTIVE_STATES)).limit(1)
-        )
-        if active is not None:
-            raise DomainError("conflict", "Serial execution capacity is occupied")
-        oldest = self.session.scalar(
-            select(ExecutionRow.experiment_id)
-            .join(ExperimentRow, ExperimentRow.id == ExecutionRow.experiment_id)
-            .where(ExperimentRow.state == "queued")
-            .order_by(ExecutionRow.queue_order)
-            .limit(1)
-        )
-        if oldest != identity:
-            raise DomainError("conflict", "FIFO requires the oldest queued experiment")
         node = self.session.get(WorkerNodeRow, node_id)
         if node is None or datetime.fromisoformat(node.last_seen_at) < datetime.now(
             UTC
@@ -101,11 +106,28 @@ class SqlWorkerRepository:
             ),
             None,
         )
-        if gpu is None or not isinstance(gpu.get("free_bytes"), int) or gpu["free_bytes"] <= 0:
+        if (
+            gpu is None
+            or not isinstance(gpu.get("free_bytes"), int)
+            or gpu["free_bytes"] < min_free_bytes
+        ):
             raise DomainError("unsupported_device", "Selected GPU is not available")
         requested = execution.requested_device
         if requested != "auto" and requested != device:
             raise DomainError("unsupported_device", "Explicit CUDA device cannot be remapped")
+        # Re-verify the plan against the persisted execution ledger, never the
+        # heartbeat snapshot, so two admissions in one pass cannot oversubscribe.
+        occupied = self.session.scalar(
+            select(func.count())
+            .select_from(ExecutionRow)
+            .join(ExperimentRow, ExperimentRow.id == ExecutionRow.experiment_id)
+            .where(
+                ExperimentRow.state.in_(ACTIVE_STATES),
+                ExecutionRow.effective_device == device,
+            )
+        )
+        if (occupied or 0) >= max_jobs_per_gpu:
+            raise DomainError("conflict", "Selected GPU has no free slot")
         self.inputs.get(identity)
         token = str(uuid4())
         execution.claim_request_id = request_id
@@ -268,3 +290,94 @@ class SqlWorkerRepository:
         )
         self.session.flush()
         return self.experiments.get(identity)
+
+    def occupancy(self) -> dict[str, int]:
+        """Active training jobs grouped by the device they were assigned to."""
+        rows = self.session.execute(
+            select(ExecutionRow.effective_device, func.count())
+            .join(ExperimentRow, ExperimentRow.id == ExecutionRow.experiment_id)
+            .where(
+                ExperimentRow.state.in_(ACTIVE_STATES),
+                ExecutionRow.effective_device.is_not(None),
+            )
+            .group_by(ExecutionRow.effective_device)
+        )
+        return {device: count for device, count in rows if device is not None}
+
+    def _serialize_job_writer(self) -> None:
+        # Make the write first so SQLite serializes concurrent callers before
+        # they read whether a live job already exists.
+        self.session.execute(
+            sqlite_insert(QueueSequenceRow)
+            .values(id=1, value=0)
+            .on_conflict_do_nothing(index_elements=[QueueSequenceRow.id])
+        )
+        self.session.execute(
+            update(QueueSequenceRow)
+            .where(QueueSequenceRow.id == 1)
+            .values(value=QueueSequenceRow.value)
+        )
+
+    def start_analysis_index(self, source_ids: list[str] | None) -> tuple[Record, bool]:
+        """Create an index job, or return the live one that already exists."""
+        self._serialize_job_writer()
+        live = self.live_analysis_index()
+        if live is not None:
+            return live, False
+        row = SchedulerJobRow(
+            kind="analysis_index",
+            state="queued",
+            requested_source_ids=source_ids,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return job_value(row), True
+
+    def jobs(self) -> list[Record]:
+        rows = self.session.scalars(
+            select(SchedulerJobRow).order_by(SchedulerJobRow.created_at, SchedulerJobRow.id)
+        )
+        return [job_value(row) for row in rows]
+
+    def job(self, identity: str) -> Record:
+        row = self.session.get(SchedulerJobRow, identity)
+        if row is None:
+            raise DomainError("not_found", "Scheduler job not found")
+        return job_value(row)
+
+    def live_analysis_index(self) -> Record | None:
+        row = self.session.scalar(
+            select(SchedulerJobRow)
+            .where(
+                SchedulerJobRow.kind == "analysis_index",
+                SchedulerJobRow.state.in_(LIVE_JOB_STATES),
+            )
+            .order_by(SchedulerJobRow.created_at)
+            .limit(1)
+        )
+        return job_value(row) if row is not None else None
+
+    def update_job(self, identity: str, state: str, fields: Record) -> Record:
+        row = self.session.get(SchedulerJobRow, identity)
+        if row is None:
+            raise DomainError("not_found", "Scheduler job not found")
+        row.state = state
+        for key, value in fields.items():
+            setattr(row, key, value)
+        if state in {"succeeded", "failed", "cancelled"} and row.finished_at is None:
+            row.finished_at = utc_now()
+        self.session.flush()
+        return job_value(row)
+
+    def sweep_jobs(self) -> list[Record]:
+        """Pause jobs that were mid-flight when the service stopped."""
+        rows = list(
+            self.session.scalars(
+                select(SchedulerJobRow).where(SchedulerJobRow.state.in_(ACTIVE_JOB_STATES))
+            )
+        )
+        for row in rows:
+            row.state = "paused"
+            row.error = "The analysis service restarted; resume the job to continue"
+        self.session.flush()
+        return [job_value(row) for row in rows]

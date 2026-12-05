@@ -13,6 +13,7 @@ import type {
   DomainShiftModelOption,
   Experiment,
   ExperimentSummary,
+  Job,
   NodeResources,
   Page,
   Result,
@@ -258,6 +259,7 @@ export const api = {
       signal,
     ),
   queue: (signal?: AbortSignal) => get<Schema["Queue"]>("/scheduler/queue", signal),
+  schedulerJobs: (signal?: AbortSignal) => get<Job[]>("/scheduler/jobs", signal),
   resources: (signal?: AbortSignal) => get<NodeResources[]>("/scheduler/resources", signal),
   scheduler: (signal?: AbortSignal) => get<Schema["SchedulerStatus"]>("/scheduler/status", signal),
   compare: (body: Schema["ComparisonRequest"]) => send<Schema["ComparisonData"]>("/comparisons", body),
@@ -327,15 +329,11 @@ export const api = {
     ),
   batteryAnalysisIndex: (signal?: AbortSignal) =>
     get<Schema["AnalysisIndexStatus"]>("/batteries/analysis", signal),
-  startBatteryAnalysisIndex: (sourceIds?: string[], signal?: AbortSignal) =>
-    send<Schema["AnalysisIndexStatus"]>(
-      "/batteries/analysis/jobs",
-      sourceIds?.length ? { source_ids: sourceIds } : {},
-      "POST",
-      signal,
-    ),
-  pauseBatteryAnalysisIndex: () => send<Schema["AnalysisIndexStatus"]>("/batteries/analysis/pause"),
-  resumeBatteryAnalysisIndex: () => send<Schema["AnalysisIndexStatus"]>("/batteries/analysis/resume"),
+  startAnalysisIndexJob: (sourceIds?: string[], signal?: AbortSignal) =>
+    send<Job>("/jobs/analysis-index", sourceIds?.length ? { source_ids: sourceIds } : {}, "POST", signal),
+  pauseAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/pause`),
+  resumeAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/resume`),
+  cancelAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/cancel`),
   batteryClassifications: (
     params: { cursor?: string; limit?: number; source_ids?: string[] } = {},
     signal?: AbortSignal,

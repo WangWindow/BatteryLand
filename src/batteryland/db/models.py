@@ -281,6 +281,33 @@ class ResourceSnapshotRow(Identity, Base):
     resources: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class SchedulerJobRow(Identity, Base):
+    """Persisted background work admitted by the scheduler (for example an index build)."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint("kind IN ('analysis_index')"),
+        CheckConstraint(
+            "state IN ('queued','starting','running','pausing','paused',"
+            "'succeeded','failed','cancelled')"
+        ),
+        Index("ix_scheduler_job_state_created", "state", "created_at"),
+        Index(
+            "ix_scheduler_job_live",
+            "kind",
+            unique=True,
+            sqlite_where=text("state IN ('queued','starting','running','pausing','paused')"),
+        ),
+    )
+    kind: Mapped[str]
+    state: Mapped[str] = mapped_column(default="queued", server_default="queued")
+    requested_source_ids: Mapped[list[str] | None] = mapped_column(JSON)
+    progress: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error: Mapped[str | None]
+    started_at: Mapped[str | None]
+    finished_at: Mapped[str | None]
+
+
 class ExecutionEventRow(Base):
     __tablename__ = "execution_events"
     __table_args__ = (UniqueConstraint("experiment_id", "event_id"),)

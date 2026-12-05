@@ -117,6 +117,18 @@ def install_runner(client: TestClient, runner: FakeRunner) -> None:
     client.app.state.container.battery_analysis.runner = runner
 
 
+def start_index(client: TestClient, source_ids=None) -> dict:
+    return client.app.state.container.battery_analysis.enqueue_index(source_ids)
+
+
+def pause_index(client: TestClient) -> dict:
+    return client.app.state.container.battery_analysis.pause()
+
+
+def resume_index(client: TestClient) -> dict:
+    return client.app.state.container.battery_analysis.resume()
+
+
 def wait_for_index(client: TestClient, predicate, timeout: float = 10.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -255,14 +267,12 @@ def test_bulk_jobs_pause_resume_and_trajectory_pages(analysis_client, settings) 
     install_runner(analysis_client, FakeRunner())
     batteries = register(analysis_client, {"a.pkl": "MICH/a.pkl", "b.pkl": "CALB/b.pkl"})
 
-    paused = analysis_client.post("/api/v1/batteries/analysis/pause")
-    assert paused.status_code == 200
-    assert paused.json()["data"]["state"] == "paused"
+    paused = pause_index(analysis_client)
+    assert paused["state"] == "paused"
 
-    jobs = analysis_client.post("/api/v1/batteries/analysis/jobs")
-    assert jobs.status_code == 200
-    assert jobs.json()["data"]["state"] == "paused"
-    assert jobs.json()["data"]["queued"] == 2
+    jobs = start_index(analysis_client)
+    assert jobs["state"] == "paused"
+    assert jobs["queued"] == 2
     time.sleep(0.2)
     blocked = analysis_client.get("/api/v1/batteries/analysis").json()["data"]
     assert blocked["analyzed"] == 0
@@ -270,8 +280,8 @@ def test_bulk_jobs_pause_resume_and_trajectory_pages(analysis_client, settings) 
     assert blocked["workers"] == 4
     assert blocked["active_files"] == []
 
-    resumed = analysis_client.post("/api/v1/batteries/analysis/resume")
-    assert resumed.json()["data"]["state"] in {"running", "idle"}
+    resumed = resume_index(analysis_client)
+    assert resumed["state"] in {"running", "idle"}
     complete = wait_for_index(analysis_client, lambda data: data["analyzed"] == 2)
     assert complete["pending"] == 0
 
@@ -307,7 +317,7 @@ def test_trajectory_pages_default_to_every_ready_analysis(analysis_client, setti
     assert empty.status_code == 200
     assert empty.json()["data"] == {"items": [], "next_cursor": None}
 
-    analysis_client.post("/api/v1/batteries/analysis/jobs")
+    start_index(analysis_client)
     wait_for_index(analysis_client, lambda data: data["analyzed"] == 2)
 
     first = analysis_client.get("/api/v1/batteries/trajectories", params={"limit": 1})
@@ -423,7 +433,7 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
             "CALB/c.pkl": "CALB/c.pkl",
         },
     )
-    analysis_client.post("/api/v1/batteries/analysis/jobs")
+    start_index(analysis_client)
     wait_for_index(analysis_client, lambda data: data["analyzed"] == 3)
 
     first = analysis_client.get("/api/v1/batteries/classifications", params={"limit": 2})
@@ -559,7 +569,7 @@ def test_manifest_requires_complete_coverage_and_counts_files_once(
     assert blocked.json()["data"]["error"] == "conflict"
     assert "3" in blocked.json()["message"]
 
-    analysis_client.post("/api/v1/batteries/analysis/jobs")
+    start_index(analysis_client)
     wait_for_index(analysis_client, lambda data: data["analyzed"] == 3)
 
     response = analysis_client.get("/api/v1/batteries/delivery-manifest.json")
@@ -654,7 +664,7 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
         )
 
     monkeypatch.setattr(service, "_apply", broken_apply)
-    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+    start_index(analysis_client)
 
     paused = wait_for_index(
         analysis_client, lambda data: data["state"] == "paused" and data["active"] == 0
@@ -669,9 +679,8 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
     assert "no such column: details" in paused["error"]
 
     monkeypatch.setattr(service, "_apply", real_apply)
-    resumed = analysis_client.post("/api/v1/batteries/analysis/resume")
-    assert resumed.status_code == 200
-    assert resumed.json()["data"]["error"] is None
+    resumed = resume_index(analysis_client)
+    assert resumed["error"] is None
     drained = wait_for_index(
         analysis_client, lambda data: data["queued"] == 0 and data["active"] == 0
     )
@@ -679,7 +688,7 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
     assert drained["failed"] == failed
 
     # Enqueueing again retries the batteries that failed while storage was broken.
-    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+    start_index(analysis_client)
     complete = wait_for_index(
         analysis_client, lambda data: data["analyzed"] == len(names) and data["active"] == 0
     )
@@ -707,7 +716,7 @@ def test_locked_storage_is_retried_before_a_battery_is_marked_failed(
         real_apply(task, result)
 
     monkeypatch.setattr(service, "_apply", briefly_locked_apply)
-    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+    start_index(analysis_client)
 
     complete = wait_for_index(
         analysis_client, lambda data: data["analyzed"] == 1 and data["active"] == 0

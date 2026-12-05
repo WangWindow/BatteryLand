@@ -38,8 +38,8 @@ class GpuSampler:
                     {
                         "cuda_index": 0,
                         "uuid": "GPU-test",
-                        "total_bytes": 1000,
-                        "free_bytes": 800,
+                        "total_bytes": 8 * 1024**3,
+                        "free_bytes": 4 * 1024**3,
                         "process_pids": [123],
                     }
                 ]

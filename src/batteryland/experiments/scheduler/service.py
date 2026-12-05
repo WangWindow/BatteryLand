@@ -1,18 +1,25 @@
-"""In-process FIFO coordinator. Training itself stays in an isolated Python process."""
+"""In-process coordinator. Training itself stays in an isolated Python process."""
+
+from __future__ import annotations
 
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
+from batteryland.db.models import utc_now
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.results.service import ResultService
-from batteryland.experiments.scheduler.resources import ResourceSampler, choose_device
+from batteryland.experiments.scheduler.planning import PlanningConfig, plan
+from batteryland.experiments.scheduler.resources import ResourceSampler
 from batteryland.experiments.scheduler.state import SchedulerStateService
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
+
+if TYPE_CHECKING:
+    from batteryland.datasets.analysis.service import AnalysisService
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +34,20 @@ class LocalScheduler:
         artifacts: ArtifactService,
         data_dir: Path,
         sampler: ResourceSampler | None = None,
+        *,
+        analysis: AnalysisService | None = None,
+        max_jobs_per_gpu: int = 1,
+        min_free_bytes: int = 2 * 1024**3,
     ) -> None:
         self.scheduler_state = scheduler_state
         self.experiments = experiments
         self.training = training
         self.results = results
         self.artifacts = artifacts
+        self.analysis = analysis
+        self.planning = PlanningConfig(
+            max_jobs_per_gpu=max_jobs_per_gpu, min_free_bytes=min_free_bytes
+        )
         self.sampler = sampler or ResourceSampler()
         folder = data_dir / "scheduler"
         folder.mkdir(parents=True, exist_ok=True)
@@ -181,27 +196,87 @@ class LocalScheduler:
         self.stop_stages.pop(identity, None)
         self.last_action = f"{result}:{identity}"
 
+    def _tick_analysis_index(self) -> None:
+        """Admit and observe the single persisted CPU index job, when one exists."""
+        if self.analysis is None:
+            return
+        job = self.scheduler_state.live_analysis_index()
+        if job is None:
+            return
+        state = job["state"]
+        if state == "queued":
+            self.scheduler_state.update_job(
+                job["id"], "starting", {"started_at": job["started_at"] or utc_now()}
+            )
+            try:
+                self.analysis.enqueue_index(job["requested_source_ids"])
+                self.analysis.resume()
+            except Exception:
+                logger.exception("Failed to start analysis index job %s", job["id"])
+                self.scheduler_state.update_job(
+                    job["id"], "failed", {"error": "Analysis index could not start"}
+                )
+                self.last_action = f"analysis-failed:{job['id']}"
+                return
+            job = self.scheduler_state.update_job(job["id"], "running", {})
+            self.last_action = f"analysis-started:{job['id']}"
+            state = "running"
+        if state not in {"running", "starting", "pausing"}:
+            return
+        status = self.analysis.index_status()
+        progress = {key: status[key] for key in ("analyzed", "failed", "pending", "total")}
+        if status["state"] == "paused":
+            self.scheduler_state.update_job(
+                job["id"],
+                "paused",
+                {
+                    "progress": progress,
+                    "error": status.get("error") or "Analysis index was paused",
+                },
+            )
+            return
+        if status["queued"] == 0 and status["active"] == 0:
+            self.scheduler_state.update_job(
+                job["id"], "succeeded", {"progress": progress, "error": None}
+            )
+            self.last_action = f"analysis-succeeded:{job['id']}"
+            return
+        self.scheduler_state.update_job(job["id"], "running", {"progress": progress})
+
     def tick(self) -> None:
         snapshot = self.sampler.sample()
         self.scheduler_state.heartbeat(self.node_id, snapshot)
         active = self.scheduler_state.active(self.node_id)
-        if active:
-            for record in active:
-                if record["state"] != "needs_reconciliation":
-                    self._observe(record, snapshot)
-            return
+        for record in active:
+            if record["state"] != "needs_reconciliation":
+                self._observe(record, snapshot)
+        self._tick_analysis_index()
         queue = self.experiments.queue()
-        if queue["active"] or not queue["waiting"]:
-            self.last_action = "idle"
+        waiting = queue["waiting"]
+        if not waiting:
+            if not queue["active"]:
+                self.last_action = "idle"
             return
-        first = queue["waiting"][0]
-        requested = first.get("requested_device")
-        device = choose_device(requested, snapshot) if isinstance(requested, str) else None
-        if device is None:
+        admitted = plan(waiting, snapshot, self.scheduler_state.occupancy(), self.planning)
+        if not admitted:
             self.last_action = "waiting-for-gpu"
-            self.last_reason = snapshot.get("reason") or f"No available GPU for {requested}"
+            self.last_reason = snapshot.get("reason") or "No GPU has a free slot"
             return
-        claim, _ = self.scheduler_state.claim(
-            first["id"], first["revision"], self.node_id, device, str(uuid4())
-        )
-        self._launch(claim)
+        for candidate, device in admitted:
+            request_id = str(uuid4())
+            try:
+                claim, _ = self.scheduler_state.claim(
+                    candidate["id"],
+                    candidate["revision"],
+                    self.node_id,
+                    device,
+                    request_id,
+                    self.planning.max_jobs_per_gpu,
+                    self.planning.min_free_bytes,
+                )
+            except DomainError as exc:
+                # The plan is advisory; a racing change simply skips this candidate.
+                self.last_reason = exc.message
+                continue
+            self._launch(claim)
+        self.last_reason = None
