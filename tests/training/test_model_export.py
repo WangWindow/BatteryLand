@@ -1,18 +1,29 @@
 import hashlib
 import json
+import os
 import subprocess
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
+import yaml
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from batteryland.api.app import create_app
+from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.db.models import (
     ArtifactRow,
     DocumentRow,
     ExperimentRow,
     ValidatedInputRow,
 )
+from batteryland.experiments.scheduler.service import LocalScheduler
+from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
 
@@ -162,3 +173,204 @@ def test_completed_experiment_exports_onnx_package(client, settings) -> None:
         assert any(name.endswith("/model.onnx") for name in names)
         assert any(name.endswith("/infer.py") for name in names)
         assert any(name.endswith("/source/model.safetensors") for name in names)
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PROVIDER = ROOT / "src/deeplatform"
+SOURCE = Path("/data/BatteryLife_Processed")
+
+
+@contextmanager
+def platform(settings: Settings) -> Iterator[tuple[TestClient, Any, LocalScheduler]]:
+    app = create_app(settings, start_monitor=False)
+    with TestClient(app) as client:
+        container = app.state.container
+        scheduler = LocalScheduler(
+            container.scheduler_state,
+            container.validated_experiments,
+            container.training_runs,
+            container.results,
+            container.artifacts,
+            settings.data_dir,
+        )
+        yield client, container, scheduler
+
+
+def _settings(tmp_path: Path) -> Settings:
+    return Settings(
+        data_dir=tmp_path / "runtime",
+        source_roots={"battery-life": SOURCE},
+        provider_root=PROVIDER,
+        training_python=Path(os.path.abspath(DEFAULT_TRAINING_PYTHON)),
+        validation_secret="real-local-secret",
+        auto_index_catalog=False,
+    )
+
+
+def _submit(client: TestClient, name: str, config: dict, split: dict) -> str:
+    config_text = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)
+    validation = client.post(
+        "/api/v1/training/validation",
+        json={
+            "config_text": config_text,
+            "split_id": split["split"]["id"],
+            "split_version": split["split"]["version"],
+        },
+    )
+    assert validation.status_code == 200, validation.text
+    validated = validation.json()["data"]
+    assert validated["valid"] and validated["execution_supported"], validated
+    created = client.post(
+        "/api/v1/validated-experiments",
+        json={
+            "name": name,
+            "config_text": config_text,
+            "split_text": validated["split_text"],
+            "split_id": split["split"]["id"],
+            "split_version": split["split"]["version"],
+            "receipt": validated["receipt"],
+        },
+    )
+    assert created.status_code == 201, created.text
+    identity = created.json()["data"]["id"]
+    submitted = client.post(f"/api/v1/validated-experiments/{identity}/submit")
+    assert submitted.status_code == 202, submitted.text
+    return identity
+
+
+def _wait(client: TestClient, scheduler: LocalScheduler, identity: str, timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        scheduler.tick()
+        value = client.get(f"/api/v1/validated-experiments/{identity}/status").json()["data"]
+        if value["state"] in {
+            "succeeded",
+            "failed",
+            "stopped",
+            "cancelled",
+            "needs_reconciliation",
+        }:
+            assert value["state"] == "succeeded", value
+            return
+        time.sleep(0.3)
+    raise AssertionError("Real export training did not finish in time")
+
+
+def _export(client: TestClient, identity: str) -> tuple[dict, dict[str, int]]:
+    response = client.get(f"/api/v1/experiments/{identity}/export?precision=fp32")
+    assert response.status_code == 200, response.text
+    target = Path(client.app.state.settings.data_dir) / "acceptance-export.zip"
+    target.write_bytes(response.content)
+    import zipfile
+
+    with zipfile.ZipFile(target) as archive:
+        prefix = next(name for name in archive.namelist() if name.endswith("metadata.json"))
+        metadata = json.loads(archive.read(prefix))
+        sizes = {
+            Path(name).name: archive.getinfo(name).file_size
+            for name in archive.namelist()
+            if name.endswith((".onnx", ".zip"))
+            or Path(name).name in {"model.onnx", "example_input.npz"}
+        }
+    return metadata, sizes
+
+
+def _calce_split(settings: Settings) -> dict:
+    split = json.loads((PROVIDER / "datasets/batteryLife/data_split/CALCE.json").read_text())
+    return register_split(
+        settings,
+        split["dataset"],
+        tuple(name for partition in ("train", "val", "test") for name in split[partition]),
+        {partition: tuple(split[partition]) for partition in ("train", "val", "test")},
+        root_alias="battery-life",
+    )
+
+
+def _prefix_split(settings: Settings, name: str, source: str, counts: tuple[int, int, int]) -> dict:
+    builtin = json.loads((PROVIDER / f"datasets/batteryLife/data_split/{source}.json").read_text())
+    partitions = {
+        "train": tuple(builtin["train"][: counts[0]]),
+        "val": tuple(builtin["val"][: counts[1]]),
+        "test": tuple(builtin["test"][: counts[2]]),
+    }
+    return register_split(
+        settings,
+        name,
+        tuple(member for partition in ("train", "val", "test") for member in partitions[partition]),
+        partitions,
+        root_alias="battery-life",
+    )
+
+
+def _one_epoch(config: dict, name: str) -> dict:
+    config["mate"].update(device="auto", epochs=1, experiment=name, save_stopping_checkpoint=True)
+    for component in config.get("others", []):
+        if component.get("type") == "earlystop":
+            component["params"]["enable"] = False
+    return config
+
+
+@pytest.mark.gpu
+def test_real_cpmlp_export_uses_pipeline_and_matches_graph(tmp_path: Path) -> None:
+    if not SOURCE.is_dir():
+        pytest.skip("Real export requires the configured BatteryLife data")
+    settings = _settings(tmp_path)
+    split = _calce_split(settings)
+    config = _one_epoch(calce_config(), "export-cpmlp")
+    config["datafactory"]["params"]["num_workers"] = 0
+    with platform(settings) as (client, _container, scheduler):
+        identity = _submit(client, "export-cpmlp", config, split)
+        _wait(client, scheduler, identity, timeout=420)
+        metadata, sizes = _export(client, identity)
+    assert metadata["model"]["type"] == "CPMLP"
+    assert metadata["pipeline"]["used"] is True
+    assert metadata["inputs"]["cycle_curve_data"]["shape"] == ["batch", 100, 3, 300]
+    assert metadata["eol_scaler"]["applied_in_graph"] is True
+    assert metadata["export"]["verification"]["passed"] is True
+    assert metadata["export"]["exporter"] in {"dynamo", "legacy"}
+    assert metadata["export"]["opset"] >= 18
+    assert sizes["model.onnx"] > 1_000_000
+
+
+@pytest.mark.gpu
+def test_real_cptransformer_export_uses_pipeline(tmp_path: Path) -> None:
+    if not SOURCE.is_dir():
+        pytest.skip("Real export requires the configured BatteryLife data")
+    settings = _settings(tmp_path)
+    split = _prefix_split(settings, "MATR_small", "MATR", (6, 2, 2))
+    config = yaml.safe_load((PROVIDER / "configs/matr.yaml").read_text(encoding="utf-8"))
+    config = _one_epoch(config, "export-cptransformer")
+    config["datafactory"]["type"] = "BatteryLandBatteryLifeDatasetFactory"
+    config["datafactory"]["params"].update(dataset="MATR_small", batch_size=8, num_workers=0)
+    with platform(settings) as (client, _container, scheduler):
+        identity = _submit(client, "export-cptransformer", config, split)
+        _wait(client, scheduler, identity, timeout=420)
+        metadata, sizes = _export(client, identity)
+    assert metadata["model"]["type"] == "CPTransformer"
+    assert metadata["pipeline"]["used"] is True
+    assert metadata["inputs"]["cycle_curve_data"]["shape"] == ["batch", 100, 3, 300]
+    assert metadata["eol_scaler"]["applied_in_graph"] is True
+    assert metadata["export"]["verification"]["passed"] is True
+    assert sizes["model.onnx"] > 1_000_000
+
+
+@pytest.mark.gpu
+def test_real_thcbatteryv26_export_keeps_raw_scaler(tmp_path: Path) -> None:
+    if not SOURCE.is_dir():
+        pytest.skip("Real export requires the configured BatteryLife data")
+    settings = _settings(tmp_path)
+    split = _prefix_split(settings, "MIX_large_custom", "MIX_large", (8, 2, 2))
+    config = yaml.safe_load((PROVIDER / "configs/thcbattery_v26.yaml").read_text(encoding="utf-8"))
+    config = _one_epoch(config, "export-thcbatteryv26")
+    config["datafactory"]["params"].update(dataset="MIX_large_custom", batch_size=2, num_workers=0)
+    with platform(settings) as (client, _container, scheduler):
+        identity = _submit(client, "export-thcbatteryv26", config, split)
+        _wait(client, scheduler, identity, timeout=420)
+        metadata, sizes = _export(client, identity)
+    assert metadata["model"]["type"] == "THCBatteryV2.6"
+    assert metadata["pipeline"]["used"] is True
+    assert metadata["inputs"]["cycle_curve_data"]["shape"] == ["batch", 100, 2, 6, 128]
+    assert metadata["eol_scaler"]["applied_in_graph"] is False
+    assert "xq_log_eol_" in metadata["eol_scaler"]["attributes"]
+    assert metadata["export"]["verification"]["passed"] is True
+    assert sizes["model.onnx"] > 500_000

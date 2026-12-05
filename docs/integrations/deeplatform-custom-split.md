@@ -159,3 +159,47 @@ provider 的优化器 builder 现在支持 `used_parameters` 为层名列表、�
   `mate.pretrain_path`，并在执行回执中记录 bundle id 与文件哈希。
 - 上传权重时按模型组件去重；同一组件的相同权重会被拒绝。删除 bundle 时，排队或运行中的实验会阻止删除；
   仅被草稿引用时允许删除，草稿随后以 `checkpoint_missing` 校验失败。
+
+## 模型导出（ONNX）
+
+已完成实验的模型导出不再为每个模型固定输入形状。导出服务先从执行回执定位实验的运行目录，
+读取 runner 保存的 `config.yaml`；这里已经包含平台注入的 workspace `root_path`、
+`split_file`、`cache_dir` 和实验名称。worker 在同一个训练运行时中重建配置里的 data factory
+与 model，取训练划分的一个真实批次，并按 `forward` 的必填位置参数顺序，把批次开头的张量逐个
+映射为输入，跳过 `return_embedding` 之类带默认值的开关。因此 `[B, 100, 2, 6, 128]` 的
+`THCBatteryV2_6`、`[B, 100, 3, 300]` 的 `CPMLP`/`CPTransformer` 以及之后形状不同的模型都走
+同一条路径，不需要模型名或工厂名分支。
+
+- 导出器先使用 `dynamo`，失败时回退 `legacy`；opset 至少 18。所有输入的 batch 轴和输出 batch
+  轴都标记为动态。
+- 最终 `model.onnx` 会用 ONNX Runtime 在真实示例批次和另一个不同 batch 大小的批次上与 PyTorch
+  对比；最大绝对误差和最大相对误差写入 `metadata.json`，校验失败时整个导出失败，不生成归档。
+- 只有普通单特征 `StandardScaler`（`with_mean`、`with_std`，并且没有额外拟合属性）会把
+  `mean_`/`scale_` 折叠进图。其他 scaler 导出原始模型，`parameters` 与 `attributes` 写进
+  `metadata.json`，由使用方完成反标准化；例如 XQ 的 `xq_log_eol_` 和曲线统计参数就是这样保留的。
+- 运行目录或 workspace 不可用时，退回旧式显式尺寸：从配置读取
+  `early_cycle_threshold` 与 `charge_discharge_len`，按曲线/mask 生成示例。两者都没有时返回
+  明确错误，并在消息中带上缺失的运行管线原因。
+- 输入、输出名称、形状和 dtype 都来自本次真实示例张量，写入 `metadata.json` 和包内 README；
+  包内 `infer.py` 只读 `metadata.json`，不假设某个模型的两个输入。
+
+当前限制：`forward` 的数据输入必须是按 batch 第一维排列的位置张量；模型必须是单输出、每样本
+一个值。ONNX 不支持的算子会由 PyTorch/ONNX 导出器抛错，错误信息包含算子名和堆栈；导出包不
+重新实现数据预处理，调用方仍须按训练流程准备输入。
+
+导出包结构：
+
+```text
+batteryland-export-<experiment>/
+  model.onnx              自包含 ONNX 模型
+  infer.py                读取 metadata.json 的通用 ONNX Runtime 脚本
+  example_input.npz       真实输入数组（以 forward 参数名命名）
+  expected_output.npz     参考输出
+  metadata.json           输入输出、scaler、导出器、opset、校验误差、校验和
+  requirements.txt        numpy / onnxruntime
+  README.md               由 metadata 生成
+  source/config.yaml      运行配置（含平台注入路径）
+  source/<weights>        权重
+  source/label_scaler     标签 scaler
+  source/life_class_scaler 可选的生命周期分类 scaler
+```
