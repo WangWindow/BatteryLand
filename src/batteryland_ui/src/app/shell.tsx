@@ -1,6 +1,5 @@
 import {
   Activity,
-  ArrowUpRight,
   BatteryMedium,
   BookOpen,
   BrainCircuit,
@@ -92,26 +91,6 @@ export function Shell() {
               <div className="flex flex-col gap-0.5">
                 {group.pages.map((page) => {
                   const Icon = page.icon
-                  if (page.to.startsWith("/data-layer/")) {
-                    return (
-                      <a
-                        key={page.to}
-                        href={page.to}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="在新标签页打开数据层"
-                        className={navItem}
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden="true" />
-                        <span className="max-md:hidden">{page.name}</span>
-                        <ArrowUpRight
-                          className="ml-auto size-3.5 shrink-0 text-muted-foreground max-md:hidden"
-                          aria-hidden="true"
-                        />
-                        <span className="sr-only">（数据层，在新标签页打开）</span>
-                      </a>
-                    )
-                  }
                   const active = isActive(page.to)
                   return (
                     <Link
