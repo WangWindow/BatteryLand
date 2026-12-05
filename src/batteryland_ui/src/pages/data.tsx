@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Database, Workflow } from "lucide-react"
+import { useMemo } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -7,6 +8,8 @@ import { api } from "../api/client"
 import { useSelection } from "../app/context"
 import { BatteryExplorer } from "../components/battery-explorer"
 import { PageHeader } from "../components/common"
+import { DatasetRootsSection } from "../components/dataset-roots"
+import { buildDatasetDescriptionIndex } from "../lib/dataset-roots"
 import { countSelection } from "../lib/selection"
 import { SplitWorkspace } from "./splits"
 
@@ -64,6 +67,12 @@ export default function DataPage() {
     queryKey: ["splits-summary"],
     queryFn: ({ signal }) => api.splits({ page: 1, page_size: 1 }, signal),
   })
+  const rootsQuery = useQuery({
+    queryKey: ["dataset-roots"],
+    queryFn: ({ signal }) => api.datasetRoots(signal),
+    refetchInterval: 30_000,
+  })
+  const datasetDescriptions = useMemo(() => buildDatasetDescriptionIndex(rootsQuery.data), [rootsQuery.data])
   const sources = sourcesQuery.data?.items ?? []
   const batteryTotal = sources.reduce((total, source) => total + source.available_battery_count, 0)
   const selectedCount = countSelection(selection, sources)
@@ -71,7 +80,7 @@ export default function DataPage() {
   if (wizardActive)
     return (
       <div className="ui-root">
-        <SplitWorkspace />
+        <SplitWorkspace datasetDescriptions={datasetDescriptions} />
       </div>
     )
 
@@ -118,6 +127,7 @@ export default function DataPage() {
           </span>
         </div>
       </div>
+      <DatasetRootsSection query={rootsQuery} />
       {datasetView && selectedCount > 0 && (
         <div
           role="status"
@@ -131,13 +141,14 @@ export default function DataPage() {
       )}
       <div className="mt-4">
         {datasetView ? (
-          <SplitWorkspace />
+          <SplitWorkspace datasetDescriptions={datasetDescriptions} />
         ) : (
           <BatteryExplorer
             selection={selection}
             setSelection={setSelection}
             allowLogicalDataset={false}
             createSplitPath="/data?view=datasets&create=1&from_selection=1"
+            datasetDescriptions={datasetDescriptions}
           />
         )}
       </div>

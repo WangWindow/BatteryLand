@@ -47,6 +47,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import type { Battery, DataSource, Schema } from "../api/types"
+import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, display, metadataNames, number } from "../lib/format"
 import { batterySelection, countSelection, includes, type Selection, sourceSelection } from "../lib/selection"
 import { Details, Empty, ErrorNotice, Loading, Modal, Pager } from "./common"
@@ -160,12 +161,14 @@ export function BatteryExplorer({
   allowLogicalDataset = true,
   createSplitPath = "/data?view=datasets&create=1&from_selection=1",
   onContinue,
+  datasetDescriptions,
 }: {
   selection: Selection
   setSelection: Dispatch<SetStateAction<Selection>>
   allowLogicalDataset?: boolean
   createSplitPath?: string | null
   onContinue?: () => void
+  datasetDescriptions?: DatasetDescriptionIndex
 }) {
   const navigate = useNavigate()
   const client = useQueryClient()
@@ -679,6 +682,11 @@ export function BatteryExplorer({
               {filteredSources.map((source) => {
                 const selected = selection[source.id]
                 const all = Boolean(selected?.include_all && !selected.excluded_battery_ids?.length)
+                const description = findDatasetDescription(
+                  datasetDescriptions,
+                  [source.root_alias],
+                  source.name,
+                )
                 return (
                   <div
                     className="flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
@@ -698,6 +706,11 @@ export function BatteryExplorer({
                       onClick={() => setOpenSourceId(source.id)}
                     >
                       <span className="text-sm font-medium group-hover:text-primary">{source.name}</span>
+                      {description && (
+                        <span className="line-clamp-1 text-xs text-muted-foreground" title={description}>
+                          {description}
+                        </span>
+                      )}
                       <span className="text-xs text-muted-foreground">
                         {source.available_battery_count.toLocaleString()} 个可用电池
                         {source.dataset_count > 0 && ` · ${source.dataset_count} 个数据集`}

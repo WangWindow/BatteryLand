@@ -27,6 +27,7 @@ import type { Battery, Schema, Split, SplitWrite } from "../api/types"
 import { useSelection } from "../app/context"
 import { AvailabilityTag, BatteryExplorer, IndeterminateCheckbox } from "../components/battery-explorer"
 import { Details, Empty, ErrorNotice, Loading, Modal, PageHeader, Pager } from "../components/common"
+import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, partitions, partLabel } from "../lib/format"
 import { countSelection, type Selection } from "../lib/selection"
 
@@ -75,6 +76,10 @@ const partitionColor: Record<(typeof partitions)[number], string> = {
   train: "bg-chart-1",
   val: "bg-chart-2",
   test: "bg-chart-3",
+}
+
+function splitRootAliases(split: Split): string[] {
+  return split.sources.flatMap((source) => (typeof source.root_alias === "string" ? [source.root_alias] : []))
 }
 
 function RatioBar({ values }: { values: Record<(typeof partitions)[number], number> }) {
@@ -131,7 +136,7 @@ function RatioSlider({
   )
 }
 
-export function SplitWorkspace() {
+export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: DatasetDescriptionIndex }) {
   const [params, setParams] = useSearchParams()
   const client = useQueryClient()
   const [page, setPage] = useState(1)
@@ -159,6 +164,7 @@ export function SplitWorkspace() {
         close={() => setParams({ view: "datasets" })}
         logicalDatasetId={params.get("logical_dataset_id") ?? undefined}
         fromSelection={params.get("from_selection") === "1"}
+        datasetDescriptions={datasetDescriptions}
       />
     )
   if (params.get("edit"))
@@ -166,6 +172,7 @@ export function SplitWorkspace() {
       <SplitWizard
         close={() => setParams({ view: "datasets" })}
         editSplitId={params.get("edit") ?? undefined}
+        datasetDescriptions={datasetDescriptions}
       />
     )
   return (
@@ -242,38 +249,52 @@ export function SplitWorkspace() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {query.data.items.map((split) => (
-                  <TableRow key={split.id}>
-                    <TableCell className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          className="text-sm font-medium text-foreground hover:text-primary"
-                          onClick={() => setParams({ view: "datasets", open: split.id })}
-                        >
-                          {split.name}
-                        </button>
-                        {!split.execution_ready && (
-                          <Badge
-                            variant="outline"
-                            className="h-5 rounded-full border-warning/30 bg-warning/10 px-2 text-[11px] font-medium text-warning"
-                          >
-                            未就绪
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="px-4 py-3 font-mono text-xs">v{split.version}</TableCell>
-                    <TableCell className="px-4 py-3 tabular-nums">
-                      {split.counts.train} / {split.counts.val} / {split.counts.test}
-                    </TableCell>
-                    {hasCustomDatasets && (
-                      <TableCell className="px-4 py-3 text-muted-foreground">
-                        {split.origin === "builtin" ? "内置" : "自建"}
+                {query.data.items.map((split) => {
+                  const description = findDatasetDescription(
+                    datasetDescriptions,
+                    splitRootAliases(split),
+                    split.name,
+                  )
+                  return (
+                    <TableRow key={split.id}>
+                      <TableCell className="px-4 py-3">
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              className="text-sm font-medium text-foreground hover:text-primary"
+                              onClick={() => setParams({ view: "datasets", open: split.id })}
+                            >
+                              {split.name}
+                            </button>
+                            {!split.execution_ready && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 rounded-full border-warning/30 bg-warning/10 px-2 text-[11px] font-medium text-warning"
+                              >
+                                未就绪
+                              </Badge>
+                            )}
+                          </div>
+                          {description && (
+                            <span className="line-clamp-1 text-xs text-muted-foreground" title={description}>
+                              {description}
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
-                    )}
-                  </TableRow>
-                ))}
+                      <TableCell className="px-4 py-3 font-mono text-xs">v{split.version}</TableCell>
+                      <TableCell className="px-4 py-3 tabular-nums">
+                        {split.counts.train} / {split.counts.val} / {split.counts.test}
+                      </TableCell>
+                      {hasCustomDatasets && (
+                        <TableCell className="px-4 py-3 text-muted-foreground">
+                          {split.origin === "builtin" ? "内置" : "自建"}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </div>
@@ -952,11 +973,13 @@ function SplitWizard({
   logicalDatasetId,
   editSplitId,
   fromSelection = false,
+  datasetDescriptions,
 }: {
   close: () => void
   logicalDatasetId?: string
   editSplitId?: string
   fromSelection?: boolean
+  datasetDescriptions?: DatasetDescriptionIndex
 }) {
   const navigate = useNavigate(),
     client = useQueryClient()
@@ -1188,6 +1211,7 @@ function SplitWizard({
           allowLogicalDataset={false}
           createSplitPath={null}
           onContinue={() => setStep(1)}
+          datasetDescriptions={datasetDescriptions}
         />
       )}
       {step === 1 && (

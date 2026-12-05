@@ -164,6 +164,7 @@ const file = <T>(path: string, form: FormData, method = "POST") => request<T>(pa
 
 export const api = {
   sources: (signal?: AbortSignal) => get<Page<DataSource>>("/data-sources?page_size=200", signal),
+  datasetRoots: (signal?: AbortSignal) => get<Schema["DatasetRootInfo"][]>("/dataset-roots", signal),
   batteries: (
     params: {
       source_ids?: string[]
