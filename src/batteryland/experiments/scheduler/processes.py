@@ -114,7 +114,9 @@ class ProcessSupervisor:
         return members
 
     def observe(self, receipt: Record) -> Record:
-        if receipt.get("boot_id") != self.boot_id or receipt.get("uid") != os.getuid():
+        # A supervisor built after a restart has not read the boot id yet; load it before
+        # comparing, otherwise every receipt from this boot looks foreign.
+        if receipt.get("boot_id") != self._ensure_boot_id() or receipt.get("uid") != os.getuid():
             return {
                 "alive": False,
                 "identity_matches": False,
