@@ -98,8 +98,14 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
           <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
         </div>
       ) : null}
-      {!compact && value?.state === "paused" ? (
+      {!compact && value?.state === "paused" && !value.error ? (
         <p className="text-xs text-muted-foreground">已暂停；已分析的结果会保留，可随时继续。</p>
+      ) : null}
+      {value?.error ? (
+        <p className="text-xs text-destructive" role="alert">
+          分析结果保存失败，索引已自动暂停。排除下面的问题后点「继续」：
+          {value.error}
+        </p>
       ) : null}
       {error ? <ErrorNotice error={error} /> : null}
     </div>

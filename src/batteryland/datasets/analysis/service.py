@@ -36,6 +36,8 @@ BULK = 1
 SAMPLE_PARAMS = {"max_points": MAX_SAMPLE_POINTS}
 INCREMENTAL_PARAMS = {"algorithm": 1}
 TRAJECTORY_REQUEST_LIMIT = 64
+STORAGE_RETRIES = 3
+STORAGE_RETRY_SECONDS = 1.0
 
 
 class WorkerFailure(RuntimeError):
@@ -177,6 +179,7 @@ class AnalysisService:
         self._pending: dict[tuple, AnalysisTask] = {}
         self._sequence = 0
         self._paused = False
+        self._storage_error: str | None = None
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self.current: Record | None = None
@@ -213,7 +216,9 @@ class AnalysisService:
             }
             try:
                 result = self.runner.run(task.request)
-                self._apply(task, result)
+                self._apply_with_retry(task, result)
+            except DomainError as exc:
+                self._handle_storage_error(task, exc)
             except Exception as exc:
                 LOGGER.warning("Battery analysis task failed: %s", exc)
                 task.error = str(exc)
@@ -225,6 +230,54 @@ class AnalysisService:
                     self.current = None
                     task.event.set()
                     self._condition.notify_all()
+
+    def _apply_with_retry(self, task: AnalysisTask, result: Record) -> None:
+        """Persist a worker result, retrying while SQLite reports a locked database.
+
+        Raises:
+            DomainError: The storage error of the last attempt, when it is not a lock
+                or the retries are exhausted.
+        """
+        for attempt in range(STORAGE_RETRIES + 1):
+            try:
+                self._apply(task, result)
+                return
+            except DomainError as exc:
+                if exc.symbol != "storage_busy" or attempt == STORAGE_RETRIES:
+                    raise
+                LOGGER.warning(
+                    "Battery analysis storage is busy for %s; retry %s of %s",
+                    task.request.get("file_name"),
+                    attempt + 1,
+                    STORAGE_RETRIES,
+                )
+                if self._stopped.wait(STORAGE_RETRY_SECONDS * (attempt + 1)):
+                    raise
+
+    def _handle_storage_error(self, task: AnalysisTask, error: DomainError) -> None:
+        """Fail one task on a storage error and pause a broken index.
+
+        A locked database is transient and has already been retried. Any other
+        storage failure, such as a missing column, would mark every queued battery
+        as failed within seconds, so the index pauses and reports the cause until
+        an operator resumes it.
+        """
+        cause = str(error.__cause__ or error)[:300]
+        LOGGER.error(
+            "Battery analysis storage failed for %s: %s: %s",
+            task.request.get("file_name"),
+            error.message,
+            cause,
+        )
+        task.error = error.message
+        self._record_failure(task, error.message)
+        if error.symbol == "storage_busy":
+            return
+        with self._lock:
+            self._storage_error = f"{error.message} ({cause})"
+        with self._condition:
+            self._paused = True
+            self._condition.notify_all()
 
     def _take(self) -> AnalysisTask | None:
         with self._condition:
@@ -283,6 +336,7 @@ class AnalysisService:
             active = 1 if self.current is not None else 0
             state = "paused" if self._paused else ("running" if queued else "idle")
             current = dict(self.current) if self.current is not None else None
+            error = self._storage_error
         return {
             "state": state,
             "queued": max(0, queued - active),
@@ -292,6 +346,7 @@ class AnalysisService:
             "failed": counts["failed"],
             "pending": max(0, counts["total"] - counts["analyzed"] - counts["failed"]),
             "current": current,
+            "error": error,
         }
 
     def pause(self) -> Record:
@@ -303,6 +358,7 @@ class AnalysisService:
     def resume(self) -> Record:
         with self._condition:
             self._paused = False
+            self._storage_error = None
             self._condition.notify_all()
         return self.index_status()
 

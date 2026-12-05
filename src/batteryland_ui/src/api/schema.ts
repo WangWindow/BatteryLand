@@ -1203,6 +1203,8 @@ export interface components {
             current: {
                 [key: string]: unknown;
             } | null;
+            /** Error */
+            error?: string | null;
         };
         /** AnalysisJobRequest */
         AnalysisJobRequest: {

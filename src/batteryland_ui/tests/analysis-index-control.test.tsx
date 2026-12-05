@@ -87,6 +87,21 @@ describe("analysis index control", () => {
     expect(screen.queryByRole("progressbar")).toHaveAttribute("aria-valuenow", "1720")
   })
 
+  it("explains an index that paused itself after a storage failure", async () => {
+    vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
+      ...status,
+      state: "paused",
+      failed: 3,
+      error: "Storage operation could not be completed (no such column: details)",
+    })
+    renderControl()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("索引已自动暂停")
+    expect(alert).toHaveTextContent("no such column: details")
+    expect(screen.getByRole("button", { name: "继续" })).toBeInTheDocument()
+    expect(screen.queryByText(/已分析的结果会保留/)).toBeNull()
+  })
+
   it("reports a failed request next to the control", async () => {
     vi.mocked(api.batteryAnalysisIndex).mockRejectedValue(new Error("分析服务不可用"))
     renderControl({ compact: true })

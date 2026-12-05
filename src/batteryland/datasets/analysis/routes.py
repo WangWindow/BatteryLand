@@ -23,6 +23,8 @@ class AnalysisIndexStatus(RequestModel):
     failed: int
     pending: int
     current: dict[str, Any] | None
+    # Set when the index paused itself because result storage failed; cleared on resume.
+    error: str | None = None
 
 
 class AnalysisJobRequest(RequestModel):

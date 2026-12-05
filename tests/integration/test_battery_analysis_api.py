@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import sqlite3
 import sys
 import threading
 import time
@@ -14,8 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
+from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.analysis import audits, rules
+from batteryland.datasets.analysis import service as analysis_service
 from tests.analysis_support import example_cycle, write_battery_cell
 
 
@@ -625,3 +628,80 @@ def test_older_schema_analyses_are_reanalyzed_on_demand(analysis_client, setting
     assert rediscovered.json()["data"]["status"] == "ready"
     assert len(runner.analyzed) == 2
     assert analysis_client.get("/api/v1/batteries/quality").json()["data"]["complete"] is True
+
+
+def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
+    analysis_client, settings, monkeypatch
+) -> None:
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    write_battery_cell(root / "CALB" / "b.pkl", cycles=[example_cycle(1)])
+    install_runner(analysis_client, FakeRunner())
+    register(analysis_client, {"a.pkl": "MICH/a.pkl", "b.pkl": "CALB/b.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+    real_apply = service._apply
+
+    def broken_apply(task, result) -> None:
+        raise DomainError("storage_corrupt", "Storage operation could not be completed") from (
+            sqlite3.OperationalError("no such column: details")
+        )
+
+    monkeypatch.setattr(service, "_apply", broken_apply)
+    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+
+    paused = wait_for_index(
+        analysis_client, lambda data: data["state"] == "paused" and data["active"] == 0
+    )
+    # Only the battery whose result could not be stored is marked failed; the rest
+    # of the queue waits instead of being failed one by one.
+    assert paused["failed"] == 1
+    assert paused["pending"] == 1
+    assert paused["queued"] == 1
+    assert "no such column: details" in paused["error"]
+
+    monkeypatch.setattr(service, "_apply", real_apply)
+    resumed = analysis_client.post("/api/v1/batteries/analysis/resume")
+    assert resumed.status_code == 200
+    assert resumed.json()["data"]["error"] is None
+    drained = wait_for_index(
+        analysis_client, lambda data: data["queued"] == 0 and data["active"] == 0
+    )
+    assert drained["analyzed"] == 1 and drained["failed"] == 1
+
+    # Enqueueing again retries the battery that failed while storage was broken.
+    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+    complete = wait_for_index(
+        analysis_client, lambda data: data["analyzed"] == 2 and data["active"] == 0
+    )
+    assert complete["failed"] == 0
+
+
+def test_locked_storage_is_retried_before_a_battery_is_marked_failed(
+    analysis_client, settings, monkeypatch
+) -> None:
+    monkeypatch.setattr(analysis_service, "STORAGE_RETRY_SECONDS", 0.01)
+    root = settings.source_roots["demo"]
+    write_battery_cell(root / "MICH" / "a.pkl")
+    install_runner(analysis_client, FakeRunner())
+    register(analysis_client, {"a.pkl": "MICH/a.pkl"})
+    service = analysis_client.app.state.container.battery_analysis
+    real_apply = service._apply
+    attempts: list[str] = []
+
+    def briefly_locked_apply(task, result) -> None:
+        attempts.append(task.request["file_name"])
+        if len(attempts) < 3:
+            raise DomainError("storage_busy", "Storage operation could not be completed") from (
+                sqlite3.OperationalError("database is locked")
+            )
+        real_apply(task, result)
+
+    monkeypatch.setattr(service, "_apply", briefly_locked_apply)
+    assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
+
+    complete = wait_for_index(
+        analysis_client, lambda data: data["analyzed"] == 1 and data["active"] == 0
+    )
+    assert complete["failed"] == 0
+    assert complete["error"] is None
+    assert attempts == ["a.pkl", "a.pkl", "a.pkl"]
