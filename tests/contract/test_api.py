@@ -82,6 +82,59 @@ def test_data_source_list_exposes_registered_battery_count(settings):
     assert "statistics" in schema["components"]["schemas"]["Split"]["properties"]
 
 
+def test_dataset_roots_expose_the_optional_descriptor(client, settings):
+    root = settings.source_roots["demo"]
+    (root / "labels").mkdir()
+    (root / "batteryland.datasets.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "name": "Demo root",
+                "description": "Processed cells",
+                "owner": "admin",
+                "version": "1",
+                "labels": "labels",
+                "datasets": {"CALCE": {"description": "Main", "category": "benchmark"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    response = client.get("/api/v1/dataset-roots")
+
+    assert response.status_code == 200
+    items = response.json()["data"]
+    assert [item["root_alias"] for item in items] == ["demo", "other"]
+    entry = items[0]
+    assert entry["path"] == str(root)
+    assert entry["availability"] == "available"
+    descriptor = entry["descriptor"]
+    assert descriptor["present"] is True
+    assert descriptor["schema_version"] == 1
+    assert descriptor["name"] == "Demo root"
+    assert descriptor["owner"] == "admin"
+    assert descriptor["version"] == "1"
+    assert descriptor["datasets"] == [
+        {"name": "CALCE", "description": "Main", "category": "benchmark"}
+    ]
+    assert descriptor["issues"] == []
+    # The unrelated root has no descriptor and keeps the defaults.
+    assert items[1]["descriptor"]["present"] is False
+    assert items[1]["descriptor"]["issues"] == []
+
+
+def test_dataset_roots_report_issues_without_failing_the_request(client, settings):
+    root = settings.source_roots["demo"]
+    (root / "batteryland.datasets.json").write_text("{broken", encoding="utf-8")
+
+    response = client.get("/api/v1/dataset-roots")
+
+    assert response.status_code == 200
+    descriptor = response.json()["data"][0]["descriptor"]
+    assert descriptor["present"] is True
+    assert [issue["code"] for issue in descriptor["issues"]] == ["invalid_json"]
+
+
 def test_health_is_reachable_at_the_site_root(client):
     response = client.get("/health")
     assert response.status_code == 200

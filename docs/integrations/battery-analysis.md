@@ -59,6 +59,72 @@ Worker 在读取文件时计算 SHA-256。字节完全相同的副本（例如 `
 - 质量统计、完整性统计和交付清单按内容去重，每个不同文件只计一次；索引覆盖度仍按全部
   电池计数。
 
+## 数据集描述文件（可选）
+
+数据集根目录的顶层可以放一个 `batteryland.datasets.json`。它属于数据本身：管理员添加新数据集
+时，把数据文件夹放到服务器上，并可选地写这个文件；平台只读取和索引，不会写入或上传。
+没有这个文件的数据集根目录完全按原有逻辑处理。示例见
+[`docs/examples/batteryland.datasets.json`](../examples/batteryland.datasets.json)。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `schema` | 整数 | 必需，当前只支持 `1` |
+| `name` | 字符串 | 根目录的显示名称 |
+| `description` | 字符串 | 根目录说明 |
+| `owner` | 字符串 | 数据负责人 |
+| `version` | 字符串 | 数据版本，自由文本 |
+| `labels` | 字符串 | 寿命标签目录（相对根目录），文件为 provider 的 `<source>_labels.json` 格式 |
+| `seen_unseen_labels` | 字符串 | seen/unseen 标签目录（相对根目录），provider 格式 |
+| `splits` | 字符串 | 内置切分清单目录（相对根目录），provider 的 `data_split` 格式；存在时替换该根目录的 provider 清单 |
+| `datasets` | 对象 | 以文件夹名为键，值为 `{description, category}`；`category` 为自由 JSON 值，供以后筛选 |
+
+规则：
+
+- 只有 `schema` 是必需的，其余字段都可省略；省略的字段继续使用 provider 检出目录的默认值。
+- `labels`、`seen_unseen_labels`、`splits` 必须是根目录内的相对路径。绝对路径、`..` 逃逸到
+  根目录之外、反斜杠或缺失目录都会被记为问题，并回退到默认值。描述文件不会让扫描失败。
+- 数据自带的寿命标签按文件名精确匹配；provider 自带的 Tongji `--N.pkl` → `-#N.pkl` 兼容规则
+  只应用于 provider 标签。
+- `splits` 目录中的清单替换该根目录的 provider 内置清单；其他根目录不受影响。训练时由切分
+  成员所属的根目录决定使用哪个描述文件。
+- 未知的顶层键、未知的数据集键和类型错误会出现在 `issues` 中，但已知字段仍然生效。
+
+查看解析结果和问题：
+
+```http
+GET /api/v1/dataset-roots
+```
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": [
+    {
+      "root_alias": "battery_life",
+      "path": "/data/BatteryLife_Processed",
+      "availability": "available",
+      "descriptor": {
+        "present": true,
+        "schema_version": 1,
+        "name": "CALCE 处理后的电池数据",
+        "description": "…",
+        "owner": "数据管理员",
+        "version": "2024-06",
+        "datasets": [{"name": "CALCE", "description": "…", "category": "public-benchmark"}],
+        "issues": []
+      }
+    }
+  ]
+}
+```
+
+解析后的描述文件按文件戳（设备、inode、大小、mtime、ctime）缓存；文件被替换、修改或删除后，
+下一次读取会自动重新解析，和目录扫描检测文件变化的方式一致。每次读取还会重新检查
+`labels`、`seen_unseen_labels`、`splits` 是否存在且仍在根目录内，因此先写描述文件、后创建
+目录无需重启或改动描述文件。数据自带的标签文件按每个文件的大小和 mtime 检查，管理员修改后
+下一次读取即生效；provider 自带标签仍只加载一次。
+
 ## 存储
 
 | 表 | 内容 |

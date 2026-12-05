@@ -13,6 +13,7 @@ import yaml
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
+from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record
 from batteryland.experiments.scheduler.processes import ProcessSupervisor
 from batteryland.experiments.training.constants import requires_checkpoint
@@ -47,6 +48,7 @@ class ExecutionCoordinator:
         self.experiment_root = experiment_root
         self.runtime = runtime_root
         self.provider_commit = provider_commit
+        self.descriptors = DatasetDescriptors(settings.source_roots)
         self.worker = worker
         self.supervisor = supervisor
         self.control = control
@@ -326,6 +328,48 @@ class ExecutionCoordinator:
                 link.symlink_to(source)
         return raw_root
 
+    def _stage_workspace_metadata(self, workspace: Path, selected: Record) -> None:
+        """Copy label metadata a data factory reads from its workspace.
+
+        The split's own root decides: a root with a descriptor stages the
+        descriptor's directories instead of the provider checkout's.  Roots
+        without one keep the provider files; a split spanning roots merges the
+        sources in alias order.
+        """
+        aliases = selected.get("source_roots")
+        roots = (
+            [alias for alias in aliases if isinstance(alias, str)]
+            if isinstance(aliases, list)
+            else []
+        )
+        for folder in WORKSPACE_DATA_FOLDERS:
+            target_folder = workspace / folder
+            target_folder.mkdir(parents=True, exist_ok=True)
+            for source in self._metadata_directories(folder, roots):
+                for path in source.glob("*.json"):
+                    target = target_folder / path.name
+                    if not target.exists():
+                        shutil.copyfile(path, target)
+
+    def _metadata_directories(self, folder: str, aliases: list[str]) -> list[Path]:
+        directories: list[Path] = []
+        missing = False
+        for alias in aliases:
+            descriptor = self.descriptors.for_root(alias)
+            directory = (
+                descriptor.labels_dir if folder == "Life labels" else descriptor.seen_unseen_dir
+            )
+            if directory is None:
+                missing = True
+            else:
+                directories.append(directory)
+        provider_folder = self.runtime / "datasets/batteryLife" / folder
+        if not directories:
+            return [provider_folder]
+        if missing:
+            directories.append(provider_folder)
+        return directories
+
     def prepare(self, materialized: Record) -> Record:
         self.ensure_runtime()
         snapshot = materialized["snapshot"]
@@ -375,12 +419,7 @@ class ExecutionCoordinator:
             }:
                 continue
             workspace = experiment_root / "workspace"
-            for folder in WORKSPACE_DATA_FOLDERS:
-                (workspace / folder).mkdir(parents=True, exist_ok=True)
-                for path in (self.runtime / "datasets/batteryLife" / folder).glob("*.json"):
-                    target = workspace / folder / path.name
-                    if not target.exists():
-                        shutil.copyfile(path, target)
+            self._stage_workspace_metadata(workspace, selected)
             parameters = factory.setdefault("params", {})
             parameters["root_path"] = str(workspace)
             if str(factory.get("type", "")).casefold() == policy.XQ_BATTERY_FACTORY:

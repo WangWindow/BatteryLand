@@ -4,13 +4,22 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
+from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 
 class ResourceService:
-    def __init__(self, units: UnitOfWorkFactory, files: SourceFiles) -> None:
+    def __init__(
+        self,
+        units: UnitOfWorkFactory,
+        files: SourceFiles,
+        *,
+        descriptors: DatasetDescriptors | None = None,
+    ) -> None:
         self.units = units
         self.files = files
+        roots = getattr(files, "roots", {})
+        self.descriptors = descriptors or DatasetDescriptors(roots)
 
     def create_source(self, name: str, root_alias: str, group_prefix: str = "") -> Record:
         availability = self.files.inspect(root_alias)
@@ -40,6 +49,22 @@ class ResourceService:
     def list_sources(self, page: int, page_size: int) -> Record:
         with self.units() as unit:
             return unit.resources.list_sources(page, page_size)
+
+    def dataset_roots(self) -> list[Record]:
+        """Return one descriptor-aware entry per configured dataset root."""
+        roots = getattr(self.files, "roots", {})
+        items: list[Record] = []
+        for alias in sorted(roots):
+            descriptor = self.descriptors.for_root(alias, validate_splits=True)
+            items.append(
+                {
+                    "root_alias": alias,
+                    "path": str(roots[alias]),
+                    "availability": self.files.inspect(alias),
+                    "descriptor": descriptor.record(),
+                }
+            )
+        return items
 
     def list_source_files(self, source_id: str, q: str | None, page: int, page_size: int) -> Record:
         with self.units() as unit:

@@ -14,6 +14,7 @@ from batteryland.datasets.analysis.service import AnalysisService as BatteryAnal
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
+from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
@@ -51,17 +52,23 @@ class Container:
 
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
+        self.dataset_descriptors = DatasetDescriptors(settings.source_roots)
         self.resources = ResourceService(
             self.database.unit_of_work,
             LocalSourceFiles(
                 settings.source_roots,
                 fingerprint_cache_path=settings.data_dir / "cache" / "fingerprints.json",
             ),
+            descriptors=self.dataset_descriptors,
         )
         self.splits = SplitService(self.database.unit_of_work, self.documents, self.resources.files)
         self.logical_datasets = LogicalDatasetService(self.database.unit_of_work)
         self.catalog_indexer = FixedCatalogIndexer(
-            settings, self.resources, self.database.unit_of_work, self.splits
+            settings,
+            self.resources,
+            self.database.unit_of_work,
+            self.splits,
+            descriptors=self.dataset_descriptors,
         )
         training_settings = replace(settings, data_dir=settings.data_dir / "training")
         experiment_root = settings.data_dir / "experiments"
@@ -133,6 +140,7 @@ class Container:
             source_roots=settings.source_roots,
             provider_root=settings.provider_root,
             data_dir=settings.data_dir,
+            descriptors=self.dataset_descriptors,
             wait_seconds=settings.analysis_wait_seconds,
             timeout_seconds=settings.analysis_timeout_seconds,
             memory_limit_bytes=settings.analysis_memory_limit_bytes,

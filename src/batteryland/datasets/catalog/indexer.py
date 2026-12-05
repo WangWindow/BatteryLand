@@ -2,11 +2,13 @@
 
 import json
 from collections import Counter
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
+from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
-from batteryland.datasets.splits.service import SplitService
+from batteryland.datasets.descriptor import DatasetDescriptors
+from batteryland.datasets.splits.service import SplitService, parse_manifest
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 
@@ -17,11 +19,14 @@ class FixedCatalogIndexer:
         resources: ResourceService,
         units: UnitOfWorkFactory,
         splits: SplitService,
+        *,
+        descriptors: DatasetDescriptors | None = None,
     ) -> None:
         self.settings = settings
         self.resources = resources
         self.units = units
         self.splits = splits
+        self.descriptors = descriptors or DatasetDescriptors(settings.source_roots)
 
     def index(self) -> None:
         with self.units() as unit:
@@ -96,7 +101,7 @@ class FixedCatalogIndexer:
             }
             for (alias, _prefix), candidates in all_groups.items():
                 root_file_names[alias].update(item["file_name"] for item in candidates)
-            manifests = self._provider_split_manifests(root_file_names)
+            manifests = self._split_manifests(root_file_names)
             if manifests is not None:
                 self.splits.sync_provider_manifests(manifests)
             with self.units() as unit:
@@ -109,8 +114,53 @@ class FixedCatalogIndexer:
                 unit.catalog.fail_scan(f"{type(exc).__name__}: {exc}")
             raise
 
+    def _split_manifests(self, root_file_names: dict[str, set[str]]) -> list[Record] | None:
+        """Collect built-in split manifests, honouring per-root descriptors.
+
+        A descriptor's ``splits`` directory replaces the provider manifests for
+        that root.  Roots without one keep the provider behaviour exactly.
+        ``None`` means "leave the registered built-in splits untouched" (the
+        provider has no split folder and no descriptor asked for splits).
+        """
+        descriptor_roots: set[str] = set()
+        manifests: list[Record] = []
+        for alias in sorted(self.settings.source_roots):
+            descriptor = self.descriptors.for_root(alias, validate_splits=True)
+            if descriptor.splits_dir is None:
+                continue
+            descriptor_roots.add(alias)
+            manifests.extend(self._descriptor_split_manifests(descriptor.splits_dir, alias))
+        provider = self._provider_split_manifests(
+            root_file_names, excluded_aliases=descriptor_roots
+        )
+        if provider is not None:
+            manifests.extend(provider)
+        if provider is None and not descriptor_roots:
+            return None
+        return manifests
+
+    def _descriptor_split_manifests(self, folder: Path, alias: str) -> list[Record]:
+        """Read a root-owned split folder; an invalid manifest is skipped."""
+        manifests: list[Record] = []
+        for path in sorted(folder.glob("*.json")):
+            try:
+                content = path.read_bytes()
+                parse_manifest(content)
+            except OSError, ValueError, DomainError:
+                continue
+            manifests.append(
+                {
+                    "source_ref": f"{alias}/dataset-splits/{path.name}",
+                    "content": content,
+                    "root_alias": alias,
+                }
+            )
+        return manifests
+
     def _provider_split_manifests(
-        self, root_file_names: dict[str, set[str]]
+        self,
+        root_file_names: dict[str, set[str]],
+        excluded_aliases: set[str] | None = None,
     ) -> list[Record] | None:
         """Return provider splits that overlap a configured root's scanned files.
 
@@ -123,10 +173,14 @@ class FixedCatalogIndexer:
         only one root matches a manifest, the provider manifest path remains the
         stable ``source_ref``; multiple matching roots get root-qualified
         references so their built-in splits stay independent.
+
+        ``excluded_aliases`` are roots whose own descriptor replaced the
+        provider manifests; they never receive a provider split.
         """
         split_folder = self.settings.provider_root / "datasets/batteryLife/data_split"
         if not split_folder.is_dir():
             return None
+        excluded = excluded_aliases or set()
         manifests: list[Record] = []
         for path in sorted(split_folder.glob("*.json")):
             content = path.read_bytes()
@@ -144,7 +198,11 @@ class FixedCatalogIndexer:
                     )
                 members.update(values)
             relative = path.relative_to(self.settings.provider_root)
-            aliases = sorted(alias for alias, names in root_file_names.items() if members & names)
+            aliases = sorted(
+                alias
+                for alias, names in root_file_names.items()
+                if alias not in excluded and members & names
+            )
             scoped = len(aliases) > 1
             for alias in aliases:
                 manifests.append(

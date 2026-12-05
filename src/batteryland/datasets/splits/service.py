@@ -15,6 +15,32 @@ from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
 
 
+def parse_manifest(content: bytes) -> Record:
+    """Validate one provider ``data_split`` document and return it."""
+    value = load_json(content)
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"dataset", *PARTITIONS}
+        or not isinstance(value["dataset"], str)
+        or not value["dataset"].strip()
+    ):
+        raise DomainError("invalid_input", "Split import requires dataset, train, val and test")
+    for partition in PARTITIONS:
+        members = value[partition]
+        if not isinstance(members, list) or any(
+            not isinstance(item, str)
+            or not item.strip()
+            or item != item.strip()
+            or "\x00" in item
+            or "\\" in item
+            or PurePosixPath(item).name != item
+            or item in {".", ".."}
+            for item in members
+        ):
+            raise DomainError("invalid_input", f"Split {partition} must contain plain file names")
+    return value
+
+
 class SplitService:
     def __init__(
         self,
@@ -28,30 +54,7 @@ class SplitService:
 
     @staticmethod
     def _manifest(content: bytes) -> Record:
-        value = load_json(content)
-        if (
-            not isinstance(value, dict)
-            or set(value) != {"dataset", *PARTITIONS}
-            or not isinstance(value["dataset"], str)
-            or not value["dataset"].strip()
-        ):
-            raise DomainError("invalid_input", "Split import requires dataset, train, val and test")
-        for partition in PARTITIONS:
-            members = value[partition]
-            if not isinstance(members, list) or any(
-                not isinstance(item, str)
-                or not item.strip()
-                or item != item.strip()
-                or "\x00" in item
-                or "\\" in item
-                or PurePosixPath(item).name != item
-                or item in {".", ".."}
-                for item in members
-            ):
-                raise DomainError(
-                    "invalid_input", f"Split {partition} must contain plain file names"
-                )
-        return value
+        return parse_manifest(content)
 
     @staticmethod
     def _candidate_value(item: Record) -> Record:

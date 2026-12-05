@@ -11,7 +11,7 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.datasets.analysis import audits
-from batteryland.datasets.analysis.labels import LabelDirectory
+from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 
@@ -25,7 +25,7 @@ class AnalysisAuditService:
     def __init__(
         self,
         units: UnitOfWorkFactory,
-        labels: LabelDirectory,
+        labels: DatasetLabelResolver,
         *,
         dataset_roots: Sequence[Path] = (),
     ) -> None:
@@ -107,7 +107,7 @@ class AnalysisAuditService:
         metadata = row["metadata"] or {}
         details = row["details"] or {}
         integrity = details.get("integrity") or {}
-        label = self.labels.label(self._label_source(row), row["file_name"])
+        label = self.labels.label(row["root_alias"], self._label_source(row), row["file_name"])
         cycle_max = row["cycle_max"]
         return {
             "battery_id": row["battery_id"],
@@ -273,7 +273,7 @@ class AnalysisAuditService:
             - temperature.get("invalid_shape", 0)
             - temperature.get("with_finite_values", 0)
         )
-        label = self.labels.label(self._label_source(row), row["file_name"])
+        label = self.labels.label(row["root_alias"], self._label_source(row), row["file_name"])
         cycle_max = row["cycle_max"]
         charge = protocol.get("charge") or {}
         discharge = protocol.get("discharge") or {}
@@ -281,7 +281,9 @@ class AnalysisAuditService:
             "source": row["source_name"],
             "name": row["file_name"],
             "label_value": label,
-            "label_file": self.labels.label_file(self._label_source(row), row["file_name"]),
+            "label_file": self.labels.label_file(
+                row["root_alias"], self._label_source(row), row["file_name"]
+            ),
             "cycle_count": row["cycle_count"],
             "first_record_cycle": integrity.get("first_number"),
             "min_cycle": row["cycle_min"],

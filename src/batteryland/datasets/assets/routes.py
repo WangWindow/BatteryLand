@@ -31,6 +31,36 @@ class DataSource(RequestModel):
     created_at: str
 
 
+class DescriptorIssueInfo(RequestModel):
+    code: str
+    message: str
+    path: str
+
+
+class DescriptorDatasetInfo(RequestModel):
+    name: str
+    description: str | None = None
+    category: Any = None
+
+
+class RootDescriptorInfo(RequestModel):
+    present: bool
+    schema_version: int | None = None
+    name: str | None = None
+    description: str | None = None
+    owner: str | None = None
+    version: str | None = None
+    datasets: list[DescriptorDatasetInfo]
+    issues: list[DescriptorIssueInfo]
+
+
+class DatasetRootInfo(RequestModel):
+    root_alias: str
+    path: str
+    availability: str
+    descriptor: RootDescriptorInfo
+
+
 class Battery(RequestModel):
     id: str
     source_id: str
@@ -71,6 +101,11 @@ def list_sources(
 @router.get("/data-sources/options", response_model=Envelope[list[SourceOption]])
 def source_options(resources: Annotated[ResourceService, Depends(service)]) -> dict[str, Any]:
     return {"data": resources.source_options()}
+
+
+@router.get("/dataset-roots", response_model=Envelope[list[DatasetRootInfo]])
+def dataset_roots(resources: Annotated[ResourceService, Depends(service)]) -> dict[str, Any]:
+    return {"data": resources.dataset_roots()}
 
 
 @router.get("/data-sources/{source_id}/files", response_model=Envelope[Page[DiscoveredBatteryFile]])

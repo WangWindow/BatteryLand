@@ -29,8 +29,9 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.datasets.analysis.audits import valid_discharge_points
-from batteryland.datasets.analysis.labels import LabelDirectory
+from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
+from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 LOGGER = logging.getLogger(__name__)
@@ -213,6 +214,7 @@ class AnalysisService:
         source_roots: dict[str, Path],
         provider_root: Path,
         data_dir: Path,
+        descriptors: DatasetDescriptors | None = None,
         runner: WorkerRunner | None = None,
         wait_seconds: float = 20.0,
         timeout_seconds: float = 900.0,
@@ -222,7 +224,8 @@ class AnalysisService:
         self.units = units
         self.files = files
         self.source_roots = source_roots
-        self.labels = LabelDirectory(provider_root / "datasets/batteryLife/Life labels")
+        self.descriptors = descriptors or DatasetDescriptors(source_roots)
+        self.labels = DatasetLabelResolver(self.descriptors, provider_root)
         self.runner = runner or WorkerRunner(
             data_dir / "analysis" / "tasks",
             timeout_seconds=timeout_seconds,
@@ -689,7 +692,11 @@ class AnalysisService:
                 "root": str(self.source_roots[target["root_alias"]].resolve()),
                 "source": target["root_alias"],
                 "file_name": target["file_name"],
-                "label": self.labels.label(folder, target["file_name"]),
+                "label": self.labels.label(
+                    target["root_alias"],
+                    folder,
+                    target["file_name"],
+                ),
                 "file_stamp": list(stamp),
             },
             priority=BULK,
@@ -712,9 +719,9 @@ class AnalysisService:
             raise DomainError("invalid_input", "Battery path escapes its source root")
         return battery, source, path
 
-    def _label(self, battery: Record) -> float | None:
+    def _label(self, battery: Record, root_alias: str | None) -> float | None:
         folder = PurePosixPath(battery["relative_key"]).parent.name
-        return self.labels.label(folder, battery["file_name"])
+        return self.labels.label(root_alias, folder, battery["file_name"])
 
     def _ready_analysis(self, battery_id: str, path: Path, stamp: list[int]):
         with self.units() as unit:
@@ -736,7 +743,7 @@ class AnalysisService:
 
     def _prepare_analysis(self, battery_id: str, *, use_fingerprint: bool) -> Record:
         battery, source, path = self._target(battery_id)
-        label = self._label(battery)
+        label = self._label(battery, source["root_alias"])
         base = {
             "battery_id": battery_id,
             "source_id": battery["source_id"],
@@ -863,7 +870,7 @@ class AnalysisService:
                 "battery_id": battery_id,
                 "source_id": battery["source_id"],
                 "file_name": battery["file_name"],
-                "label": self._label(battery),
+                "label": self._label(battery, source.get("root_alias")),
                 "source": source,
             }
             stamp = stamps.get(battery_id)

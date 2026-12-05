@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "CALCE 处理后的电池数据",
+  "description": "这个文件属于数据本身，由数据管理员放在数据集根目录；平台只读取它，不会修改它。",
+  "owner": "数据管理员",
+  "version": "2024-06",
+  "labels": "metadata/Life labels",
+  "seen_unseen_labels": "metadata/seen_unseen_labels",
+  "splits": "metadata/data_split",
+  "datasets": {
+    "CALCE": {
+      "description": "CALCE 主数据集。",
+      "category": "public-benchmark"
+    },
+    "CALCE_2024": {
+      "description": "2024 年补充批次。",
+      "category": "public-benchmark"
+    }
+  }
+}

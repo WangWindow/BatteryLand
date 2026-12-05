@@ -64,6 +64,24 @@ BATTERYLAND_SOURCE_ROOTS={"battery_life":"/绝对路径/数据目录"}
 
 电池详情、数据概览和多曲线对比使用平台的分析服务按需读取数据，不再需要 `prepare` 命令。首次打开某块电池时通常几秒内完成；仍未就绪时页面会轮询结果。在“数据概览”点击“建立分析索引”会创建一个持久化的调度任务，由任务调度器在后台批量分析全部电池，并可暂停、继续或取消；服务重启后任务保留为暂停状态，操作员可以继续。分析结果保存在平台 SQLite，内容完全相同的副本只分析一次；原始数据目录只读。
 
+### 数据集描述文件（可选）
+
+新增数据集只需要管理员把数据文件夹放到服务器上，并让
+`BATTERYLAND_DATASET_ROOTS`（或 `BATTERYLAND_SOURCE_ROOTS`）指向它；平台的后端和前端只负责
+索引，不需要改代码。每个数据集根目录的顶层可以放一个可选的
+`batteryland.datasets.json`，用来描述根目录本身、寿命标签目录、seen/unseen 标签目录和内置切分
+清单目录。示例见 [`docs/examples/batteryland.datasets.json`](docs/examples/batteryland.datasets.json)，
+详细格式见[电池分析服务](docs/integrations/battery-analysis.md#数据集描述文件可选)。
+
+- 只有 `schema` 是必需的，当前为 `1`；没有这个文件时行为与以前完全一致。
+- 所有目录字段都相对于该根目录，绝对路径、指向根目录之外的路径或缺失目录不会让扫描失败，
+  只会作为问题显示在 `GET /api/v1/dataset-roots`。
+- 描述文件里的 `labels`、`seen_unseen_labels`、`splits` 优先于 provider 检出目录中的同名
+  内容；没有描述文件或字段省略时继续使用 provider 的默认内容。数据自带标签按文件名精确匹配，
+  provider 自带的 Tongji `-#N` 兼容规则只用于 provider 标签。
+- 管理员不需要上传文件到浏览器，也不需要在数据库中登记；下一次目录扫描会自动发现新文件夹和
+  新描述文件。
+
 ## 部署配置（.env）
 
 所有位置和限制都来自项目根目录的 `.env`。首次运行 `./scripts/run.sh` 时会自动从
