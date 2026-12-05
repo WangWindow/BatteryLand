@@ -13,6 +13,7 @@ from queue import Empty, Queue
 from typing import Any
 
 from batteryland.common.errors import DomainError
+from batteryland.experiments.training.provider import operations
 
 _EOF = object()
 _COLD_TIMEOUT = 120.0
@@ -194,7 +195,7 @@ class ValidationWorker:
             _LineReader(process.stdout, queue).start()
             init = {
                 "schema_version": 1,
-                "operation": "ready",
+                "operation": operations.READY,
                 "provider_root": str(self.provider_root),
                 "runtime_root": str(self.runtime_root),
                 "provider_commit": self._provider_commit,

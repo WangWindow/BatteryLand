@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training.plugin_runtime import initialize_runtime
+from batteryland.experiments.training.provider.seeds import initialize_runtime
 
 COMMIT = "provider-test-commit"
 

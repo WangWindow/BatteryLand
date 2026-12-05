@@ -38,6 +38,16 @@ src/batteryland/
 目录里有 `.git`。升级 provider 后运行 `python -m batteryland.experiments.training.provider_manifest --update`
 并提交清单；`--check` 只校验。基于目录列表的缓存在受控文件路径、大小和修改时间不变时跳过重新哈希。
 
+`experiments/training/gateway.py` 只是适配器的门面：公开方法保持原签名，具体职责在
+`experiments/training/provider/` 下按文件分开。`identity.py` 校验 provider 内容；`seeds.py` 初始化
+`<data_dir>/training/plugins/<provider_commit>/` 运行时并在修订号之间沿用上传组件；`spec.py` 是
+copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；`operations.py`
+是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py` 管组件目录和上传；
+`validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py` 用一次
+`evaluate(config, split, facts)` 决定 split/factory 兼容性；`execution.py` 核验物化事实并完成
+prepare/spawn。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API 包运行，bridge 按路径加载
+`provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局会被明确拒绝并提示迁移位置。
+
 ## 从哪里读起
 
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。

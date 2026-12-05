@@ -13,7 +13,7 @@ import pytest
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
-from batteryland.experiments.training.plugin_runtime import initialize_runtime, runtime_directory
+from batteryland.experiments.training.provider.seeds import initialize_runtime, runtime_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = {
@@ -343,26 +343,27 @@ def test_uploads_follow_the_previous_active_revision_on_pin_bump(tmp_path, setti
     old_commit = "1" * 40
     new_commit = "2" * 40
     next_commit = "3" * 40
-    initialize_runtime(settings.provider_root, root, old_commit)
-    legacy_upload = upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
-    legacy_manifest = (root / ".batteryland-runtime.json").read_bytes()
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
+    legacy_upload = upload(old, "components/uploaded/model/custom.py", b"legacy bytes\n")
+    old_manifest = (old / ".batteryland-runtime.json").read_bytes()
 
     active = runtime_directory(root, new_commit)
-    initialize_runtime(settings.provider_root, active, new_commit, legacy_runtime=root)
+    initialize_runtime(settings.provider_root, active, new_commit, plugins_root=root)
     relative = "components/uploaded/model/custom.py"
     assert (active / relative).read_bytes() == b"legacy bytes\n"
     assert (root / ".batteryland-active-runtime").read_text() == new_commit
-    assert (root / ".batteryland-runtime.json").read_bytes() == legacy_manifest
+    assert (old / ".batteryland-runtime.json").read_bytes() == old_manifest
     assert legacy_upload.read_bytes() == b"legacy bytes\n"
 
     edited = b"operator edited the active upload\n"
     upload(active, relative, edited)
-    initialize_runtime(settings.provider_root, active, new_commit, legacy_runtime=root)
+    initialize_runtime(settings.provider_root, active, new_commit, plugins_root=root)
     assert (active / relative).read_bytes() == edited
     extra = upload(active, "components/uploaded/model/extra.py", b"extra\n")
 
     following = runtime_directory(root, next_commit)
-    initialize_runtime(settings.provider_root, following, next_commit, legacy_runtime=root)
+    initialize_runtime(settings.provider_root, following, next_commit, plugins_root=root)
     assert (following / relative).read_bytes() == edited
     assert (following / "components/uploaded/model/extra.py").read_bytes() == extra.read_bytes()
     assert legacy_upload.read_bytes() == b"legacy bytes\n"
@@ -373,13 +374,14 @@ def test_conflicting_upload_is_rejected_without_overwriting_either_runtime(tmp_p
     root = tmp_path / "plugins"
     old_commit = "1" * 40
     new_commit = "2" * 40
-    initialize_runtime(settings.provider_root, root, old_commit)
-    legacy_upload = upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
+    legacy_upload = upload(old, "components/uploaded/model/custom.py", b"legacy bytes\n")
 
     active = runtime_directory(root, new_commit)
     existing = upload(active, "components/uploaded/model/custom.py", b"newer bytes\n")
     with pytest.raises(DomainError) as conflict:
-        initialize_runtime(settings.provider_root, active, new_commit, legacy_runtime=root)
+        initialize_runtime(settings.provider_root, active, new_commit, plugins_root=root)
     assert conflict.value.symbol == "conflict"
     assert existing.read_bytes() == b"newer bytes\n"
     assert legacy_upload.read_bytes() == b"legacy bytes\n"
@@ -391,10 +393,11 @@ def test_missing_previous_active_revision_requires_explicit_migration(tmp_path, 
     old_commit = "1" * 40
     new_commit = "2" * 40
     next_commit = "3" * 40
-    initialize_runtime(settings.provider_root, root, old_commit)
-    upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
+    upload(old, "components/uploaded/model/custom.py", b"legacy bytes\n")
     active = runtime_directory(root, new_commit)
-    initialize_runtime(settings.provider_root, active, new_commit, legacy_runtime=root)
+    initialize_runtime(settings.provider_root, active, new_commit, plugins_root=root)
 
     shutil.rmtree(active)
     with pytest.raises(DomainError, match="migrate"):
@@ -402,18 +405,38 @@ def test_missing_previous_active_revision_requires_explicit_migration(tmp_path, 
             settings.provider_root,
             runtime_directory(root, next_commit),
             next_commit,
-            legacy_runtime=root,
+            plugins_root=root,
         )
+
+
+def test_flat_pre_revision_runtime_is_named_and_rejected(tmp_path, settings):
+    root = tmp_path / "plugins"
+    old_commit = "1" * 40
+    new_commit = "2" * 40
+    initialize_runtime(settings.provider_root, root, old_commit)
+    upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
+
+    with pytest.raises(DomainError) as error:
+        initialize_runtime(
+            settings.provider_root,
+            runtime_directory(root, new_commit),
+            new_commit,
+            plugins_root=root,
+        )
+    assert error.value.symbol == "needs_reconciliation"
+    assert "flat training runtime layout" in error.value.message
+    assert str(root) in error.value.message
 
 
 def test_symbolic_link_uploads_and_runtime_directories_are_rejected(tmp_path, settings):
     root = tmp_path / "plugins"
     old_commit = "1" * 40
     new_commit = "2" * 40
-    initialize_runtime(settings.provider_root, root, old_commit)
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
     outside = tmp_path / "outside.py"
     outside.write_bytes(b"outside\n")
-    link = root / "components/uploaded/model/linked.py"
+    link = old / "components/uploaded/model/linked.py"
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(outside)
 
@@ -422,24 +445,25 @@ def test_symbolic_link_uploads_and_runtime_directories_are_rejected(tmp_path, se
             settings.provider_root,
             runtime_directory(root, new_commit),
             new_commit,
-            legacy_runtime=root,
+            plugins_root=root,
         )
     assert source_link.value.symbol == "needs_reconciliation"
 
     clean_root = tmp_path / "clean"
-    initialize_runtime(settings.provider_root, clean_root, old_commit)
+    clean_old = runtime_directory(clean_root, old_commit)
+    initialize_runtime(settings.provider_root, clean_old, old_commit, plugins_root=clean_root)
     target = runtime_directory(clean_root, new_commit)
     target.mkdir(parents=True)
     escaped = tmp_path / "escaped"
     escaped.mkdir()
     (target / "components").symlink_to(escaped)
     with pytest.raises(DomainError) as destination_link:
-        initialize_runtime(settings.provider_root, target, new_commit, legacy_runtime=clean_root)
+        initialize_runtime(settings.provider_root, target, new_commit, plugins_root=clean_root)
     assert destination_link.value.symbol == "needs_reconciliation"
     assert not any(escaped.iterdir())
 
 
-def test_fresh_runtime_preserves_local_edits_when_later_migrating_uploads(tmp_path, settings):
+def test_fresh_runtime_preserves_local_edits_when_later_carrying_uploads(tmp_path, settings):
     root = tmp_path / "plugins"
     old_commit = "1" * 40
     new_commit = "2" * 40
@@ -448,22 +472,24 @@ def test_fresh_runtime_preserves_local_edits_when_later_migrating_uploads(tmp_pa
     base = target / "components/datafactory/BatteryLifeDataset.py"
     base.write_text("operator edited seed\n", encoding="utf-8")
 
-    initialize_runtime(settings.provider_root, root, old_commit)
-    upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
-    initialize_runtime(settings.provider_root, target, new_commit, legacy_runtime=root)
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
+    upload(old, "components/uploaded/model/custom.py", b"legacy bytes\n")
+    initialize_runtime(settings.provider_root, target, new_commit, plugins_root=root)
 
     assert (target / "components/uploaded/model/custom.py").read_bytes() == b"legacy bytes\n"
     assert base.read_text(encoding="utf-8") == "operator edited seed\n"
 
 
-def test_runtime_manifest_records_migrated_uploads(tmp_path, settings):
+def test_runtime_manifest_records_carried_uploads(tmp_path, settings):
     root = tmp_path / "plugins"
     old_commit = "1" * 40
     new_commit = "2" * 40
-    initialize_runtime(settings.provider_root, root, old_commit)
-    upload(root, "components/uploaded/model/custom.py", b"legacy bytes\n")
+    old = runtime_directory(root, old_commit)
+    initialize_runtime(settings.provider_root, old, old_commit, plugins_root=root)
+    upload(old, "components/uploaded/model/custom.py", b"legacy bytes\n")
     active = runtime_directory(root, new_commit)
-    initialize_runtime(settings.provider_root, active, new_commit, legacy_runtime=root)
+    initialize_runtime(settings.provider_root, active, new_commit, plugins_root=root)
 
     manifest = json.loads((active / ".batteryland-runtime.json").read_text())
     entry = next(

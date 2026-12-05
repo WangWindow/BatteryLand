@@ -9,7 +9,7 @@ from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.contracts import ComponentGateway
-from batteryland.experiments.training.split_support import CUSTOM_BATTERY_FACTORY
+from batteryland.experiments.training.provider.policy import CUSTOM_BATTERY_FACTORY
 
 TEXT_PREVIEW_LIMIT = 1024 * 1024
 TEXT_PREVIEW_SUFFIXES = frozenset(

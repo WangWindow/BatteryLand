@@ -137,6 +137,25 @@ def _update_component(provider: Path, runtime: Path, request: dict[str, Any]) ->
     }
 
 
+def _operations_module() -> Any:
+    """Load the shared operation names without importing the API package."""
+    name = "_batteryland_provider_operations"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).with_name("provider") / "operations.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Provider operation module is unavailable: {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
 def _load_state(path: Path) -> dict[str, Any]:
     torch = importlib.import_module("torch")
     if path.suffix.casefold() == ".safetensors":
@@ -262,9 +281,10 @@ def dispatch(request: dict[str, Any]) -> Any:
     runtime = Path(request["runtime_root"]).resolve()
     _prepare_environment(provider, runtime)
     operation = request["operation"]
-    if operation == "inspect":
+    operations = _operations_module()
+    if operation == operations.INSPECT:
         return definitions(provider, runtime)
-    if operation == "upload":
+    if operation == operations.UPLOAD:
         module = importlib.import_module("tools.component_upload")
         lock_fd = os.open(runtime / ".registry.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         with os.fdopen(lock_fd, "rb") as lock:
@@ -278,24 +298,24 @@ def dispatch(request: dict[str, Any]) -> Any:
                 project_root=runtime, max_upload_bytes=request["limit"]
             ).upload(request["scope"], request["filename"], content)
         return result
-    if operation == "update":
+    if operation == operations.UPDATE:
         return _update_component(provider, runtime, request)
-    if operation == "catalog":
+    if operation == operations.CATALOG:
         module = importlib.import_module("core.register.catalog")
         if request.get("scope") is not None and request.get("type") is not None:
             return module.get_component_schema(request["scope"], request["type"])
         return module.get_catalog()
-    if operation == "inspect_checkpoint":
+    if operation == operations.INSPECT_CHECKPOINT:
         return _inspect_weights(Path(request["weights_path"]))
-    if operation == "check_checkpoint":
+    if operation == operations.CHECK_CHECKPOINT:
         return _state_differences(request["config"], Path(request["weights_path"]))
-    if operation == "write_pretrain":
+    if operation == operations.WRITE_PRETRAIN:
         return _write_pretrain(Path(request["source"]), Path(request["target"]))
-    if operation == "config_schema":
+    if operation == operations.CONFIG_SCHEMA:
         module = importlib.import_module("core.config.json_schema")
         return module.get_json_schema()
     frame_module = importlib.import_module("frame.frame")
-    if operation == "validate":
+    if operation == operations.VALIDATE:
         frame = frame_module.Frame()
         config = request["config"]
         frame.check(config, validate_registry=False)
@@ -316,7 +336,7 @@ def dispatch(request: dict[str, Any]) -> Any:
             "warnings": [],
             "components": definitions(provider, runtime),
         }
-    if operation == "prepare":
+    if operation == operations.PREPARE:
         frame = frame_module.Frame()
         frame.prepare(request["config_path"])
         directory = Path(frame.context.__experiment_path__).resolve()

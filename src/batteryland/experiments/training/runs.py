@@ -23,12 +23,15 @@ from batteryland.experiments.training.constants import (
 from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
-from batteryland.experiments.training.resources import BatteryFileResolver
-from batteryland.experiments.training.split_support import (
+from batteryland.experiments.training.provider.policy import (
     CUSTOM_BATTERY_FACTORY,
+    XQ_REQUIRES_BUILTIN_SPLIT,
+    SplitFacts,
     battery_factory,
-    execution_support,
+    evaluate,
+    is_builtin_split,
 )
+from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.experiments.validated import parse_inputs
 
 
@@ -122,8 +125,13 @@ class TrainingRunService:
             for item in components
             if isinstance(item, dict) and item.get("source_hash")
         ]
-        supported, limitations = execution_support(config, split, self.gateway.runtime)
-        limitations = list(limitations)
+        decision = evaluate(
+            config,
+            split,
+            SplitFacts(builtin=is_builtin_split(self.gateway.runtime, split)),
+        )
+        supported = decision.supported
+        limitations = list(decision.limitations)
         if component_details:
             limitations.extend(detail["code"] for detail in component_details)
             supported = False
@@ -306,9 +314,15 @@ class TrainingRunService:
                 "invalid_input", "Validated split no longer matches its saved version"
             )
         current_components = self.gateway.components()
-        supported, limitations = execution_support(config, split, self.gateway.runtime)
+        decision = evaluate(
+            config,
+            split,
+            SplitFacts(builtin=is_builtin_split(self.gateway.runtime, split)),
+        )
+        supported = decision.supported
+        limitations = list(decision.limitations)
         if not claims["execution_supported"] or not supported:
-            if "xq_dataset_factory_requires_builtin_split" in limitations:
+            if XQ_REQUIRES_BUILTIN_SPLIT in limitations:
                 raise DomainError(
                     "unsupported_capability",
                     "BatteryLifeXQDateset does not yet support BatteryLand custom splits; "
