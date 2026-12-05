@@ -1,4 +1,5 @@
 import type {
+  AnalysisIndexStatus,
   Artifact,
   Battery,
   Component,
@@ -327,10 +328,14 @@ export const api = {
       `/batteries/${encodeURIComponent(id)}/cycles/${cycle}/incremental-capacity`,
       signal,
     ),
-  batteryAnalysisIndex: (signal?: AbortSignal) =>
-    get<Schema["AnalysisIndexStatus"]>("/batteries/analysis", signal),
-  startAnalysisIndexJob: (sourceIds?: string[], signal?: AbortSignal) =>
-    send<Job>("/jobs/analysis-index", sourceIds?.length ? { source_ids: sourceIds } : {}, "POST", signal),
+  batteryAnalysisIndex: (signal?: AbortSignal) => get<AnalysisIndexStatus>("/batteries/analysis", signal),
+  startAnalysisIndexJob: (sourceIds?: string[], force = false, signal?: AbortSignal) =>
+    send<Job>(
+      "/jobs/analysis-index",
+      { ...(sourceIds?.length ? { source_ids: sourceIds } : {}), ...(force ? { force: true } : {}) },
+      "POST",
+      signal,
+    ),
   pauseAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/pause`),
   resumeAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/resume`),
   cancelAnalysisIndexJob: (id: string) => send<Job>(`/jobs/analysis-index/${encodeURIComponent(id)}/cancel`),
@@ -348,8 +353,6 @@ export const api = {
       "POST",
       signal,
     ),
-  batteryTrajectoryPage: (cursor?: string, limit = 50, signal?: AbortSignal) =>
-    get<Schema["TrajectoryPage"]>(`/batteries/trajectories${qs({ cursor, limit })}`, signal),
 }
 
 export async function download(path: string, name: string): Promise<void> {

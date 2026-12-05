@@ -31,7 +31,7 @@ import {
   useClassifications,
   useIntegrity,
   useQuality,
-  useTrajectories,
+  useSampledTrajectories,
   useTrajectoryMap,
 } from "@/components/data-overview/use-overview-data"
 import { Button } from "@/components/ui/button"
@@ -40,8 +40,6 @@ export default function DataOverviewPage() {
   const client = useQueryClient()
   const classifications = useClassifications()
   const index = useAnalysisIndex()
-  const trajectories = useTrajectories()
-  const trajectoryMap = useTrajectoryMap(trajectories.items)
   const quality = useQuality()
   const integrity = useIntegrity()
 
@@ -52,11 +50,11 @@ export default function DataOverviewPage() {
   const [cart, setCart] = useState<CartItem[]>([])
   const [refreshing, setRefreshing] = useState(false)
   const filtered = useMemo(() => filterCells(allRows, filters), [allRows, filters])
+  const classificationsReady =
+    !classifications.isPending && !classifications.hasNextPage && !classifications.isError
+  const trajectories = useSampledTrajectories(filtered, classificationsReady)
+  const trajectoryMap = useTrajectoryMap(trajectories.items)
   const counts = useMemo(() => summarizeCells(filtered), [filtered])
-  const loadedTrajectories = useMemo(
-    () => allRows.filter((row) => trajectoryMap.has(row.battery_id)).length,
-    [allRows, trajectoryMap],
-  )
   const coverage =
     quality.data?.coverage ??
     (index.data
@@ -137,10 +135,6 @@ export default function DataOverviewPage() {
   const analyzed = index.data?.analyzed ?? 0
   const totalBatteries = index.data?.total ?? 0
   const partial = analyzed > 0 && analyzed < totalBatteries
-  const trajectoryPaging =
-    trajectories.isPending ||
-    trajectories.isFetchingNextPage ||
-    Boolean(trajectories.hasNextPage && !trajectories.isFetchNextPageError)
 
   let summaryNote: string | null = null
   if (classifications.isPending) summaryNote = "正在读取电池目录…"
@@ -198,17 +192,16 @@ export default function DataOverviewPage() {
 
       <RelativeTrajectory
         cells={filtered}
+        sampledCells={trajectories.sampled}
         allCells={allRows}
         trajectories={trajectoryMap}
-        loadedCount={loadedTrajectories}
-        paging={trajectoryPaging}
+        drawableTotal={trajectories.total}
+        capped={trajectories.capped}
+        loading={trajectories.loading}
         cellsLoading={classifications.isPending}
         cellsError={classifications.error}
         error={trajectories.error}
-        onRetry={() => {
-          if (trajectories.isFetchNextPageError) void trajectories.fetchNextPage()
-          else void trajectories.refetch()
-        }}
+        onRetry={() => void trajectories.refetch()}
       />
 
       <BatteryCatalog

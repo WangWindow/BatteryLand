@@ -26,6 +26,7 @@ const status = {
   active_files: [] as string[],
   workers: 4,
   current: null as { battery_id: string; action: string; file_name: string } | null,
+  job: null as { total: number; done: number; up_to_date: number } | null,
 }
 
 function analysisJob(state: Job["state"], id = "job-1"): Job {
@@ -39,6 +40,7 @@ function analysisJob(state: Job["state"], id = "job-1"): Job {
     created_at: "2026-12-05T09:00:00Z",
     started_at: state === "queued" ? null : "2026-12-05T09:00:02Z",
     finished_at: null,
+    force: false,
     progress: null,
     error: null,
     experiment_id: null,
@@ -68,14 +70,14 @@ describe("analysis index control", () => {
     expect(await screen.findByText(/已分析 10 \/ 1,?720 块电池/)).toBeInTheDocument()
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10")
     fireEvent.click(screen.getByRole("button", { name: "建立分析索引" }))
-    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(undefined))
+    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(undefined, false))
   })
 
   it("limits a new job to the given sources", async () => {
     renderControl({ sourceIds: ["source-a"] })
     expect(await screen.findByText(/已分析 10 \/ 1,?720 块电池/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "建立分析索引" }))
-    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(["source-a"]))
+    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(["source-a"], false))
   })
 
   it("shows the running file and pauses the scheduler job", async () => {
@@ -98,14 +100,15 @@ describe("analysis index control", () => {
     await waitFor(() => expect(api.pauseAnalysisIndexJob).toHaveBeenCalledWith("job-1"))
   })
 
-  it("offers to resume a paused job and to recheck a complete one", async () => {
+  it("offers to resume a paused job", async () => {
     vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({ ...status, state: "paused" })
     vi.mocked(api.schedulerJobs).mockResolvedValue([analysisJob("paused")])
-    const paused = renderControl()
+    renderControl()
     fireEvent.click(await screen.findByRole("button", { name: "继续" }))
     await waitFor(() => expect(api.resumeAnalysisIndexJob).toHaveBeenCalledWith("job-1"))
-    paused.unmount()
+  })
 
+  it("rebuilds a complete index with a forced job", async () => {
     vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
       ...status,
       analyzed: 1720,
@@ -113,8 +116,93 @@ describe("analysis index control", () => {
     })
     vi.mocked(api.schedulerJobs).mockResolvedValue([])
     renderControl()
-    expect(await screen.findByRole("button", { name: "检查新文件" })).toBeInTheDocument()
-    expect(screen.queryByRole("progressbar")).toHaveAttribute("aria-valuenow", "1720")
+    const button = await screen.findByRole("button", { name: "重建索引" })
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1720")
+    fireEvent.click(button)
+    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(undefined, true))
+  })
+
+  it("shows the current job progress from zero while coverage stays as text", async () => {
+    vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
+      ...status,
+      state: "running",
+      analyzed: 500,
+      pending: 1220,
+      job: { total: 1720, done: 120, up_to_date: 0 },
+    })
+    vi.mocked(api.schedulerJobs).mockResolvedValue([analysisJob("running")])
+    renderControl()
+    expect(await screen.findByText(/已分析 500 \/ 1,?720 块电池/)).toBeInTheDocument()
+    expect(screen.getByText("本次 120 / 1,720")).toBeInTheDocument()
+    const bar = screen.getByRole("progressbar")
+    expect(bar).toHaveAttribute("aria-valuenow", "120")
+    expect(bar).toHaveAttribute("aria-valuemax", "1720")
+    expect(bar.firstElementChild).toHaveStyle({ width: "7%" })
+  })
+
+  it("falls back to coverage progress when no job is active", async () => {
+    vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
+      ...status,
+      analyzed: 1720,
+      pending: 0,
+      job: { total: 1720, done: 1720, up_to_date: 0 },
+    })
+    vi.mocked(api.schedulerJobs).mockResolvedValue([])
+    renderControl()
+    expect(await screen.findByRole("button", { name: "重建索引" })).toBeInTheDocument()
+    expect(screen.queryByText(/本次/)).toBeNull()
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1720")
+  })
+
+  it("reports a normal check that found every battery up to date", async () => {
+    vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
+      ...status,
+      analyzed: 1720,
+      pending: 0,
+      job: { total: 0, done: 0, up_to_date: 1720 },
+    })
+    vi.mocked(api.schedulerJobs).mockResolvedValue([])
+    renderControl()
+    expect(await screen.findByText("全部 1,720 块电池已是最新")).toBeInTheDocument()
+  })
+
+  it("does not report up to date after a forced job", async () => {
+    vi.mocked(api.batteryAnalysisIndex).mockResolvedValue({
+      ...status,
+      analyzed: 1720,
+      pending: 0,
+      job: { total: 1720, done: 1720, up_to_date: 0 },
+    })
+    vi.mocked(api.schedulerJobs).mockResolvedValue([{ ...analysisJob("succeeded"), name: "重建分析索引" }])
+    renderControl()
+    expect(await screen.findByRole("button", { name: "重建索引" })).toBeInTheDocument()
+    expect(screen.queryByText(/已是最新/)).toBeNull()
+  })
+
+  it("offers a quiet forced rebuild while the index is incomplete", async () => {
+    vi.mocked(api.schedulerJobs).mockResolvedValue([])
+    renderControl()
+    expect(await screen.findByRole("button", { name: "建立分析索引" })).toBeInTheDocument()
+    const button = screen.getByRole("button", { name: "强制重建" })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(api.startAnalysisIndexJob).toHaveBeenCalledWith(undefined, true))
+  })
+
+  it("keeps only the primary action in the compact variant", async () => {
+    vi.mocked(api.schedulerJobs).mockResolvedValue([])
+    renderControl({ compact: true })
+    expect(await screen.findByRole("button", { name: "建立分析索引" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "强制重建" })).toBeNull()
+  })
+
+  it("waits with a moving bar until the scheduler admits the job", async () => {
+    vi.mocked(api.schedulerJobs).mockResolvedValue([analysisJob("queued")])
+    renderControl()
+    const bar = await screen.findByRole("progressbar")
+    expect(bar).toHaveAttribute("aria-busy", "true")
+    expect(bar).not.toHaveAttribute("aria-valuenow")
+    expect(screen.queryByText(/本次 /)).toBeNull()
   })
 
   it("shows a queued job with one line explaining scheduler admission", async () => {

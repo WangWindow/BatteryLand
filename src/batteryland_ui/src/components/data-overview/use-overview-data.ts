@@ -2,9 +2,12 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
 import { api } from "@/api/client"
 import type { Schema } from "@/api/types"
+import type { ClassificationRow } from "./model"
+import { trajectorySampleCells } from "./trajectory"
 
 const KEY = "data-overview"
-const TRAJECTORY_PAGE_SIZE = 100
+const CLASSIFICATION_PAGE_SIZE = 1000
+export const TRAJECTORY_REQUEST_LIMIT = 200
 
 type AutoPager = {
   hasNextPage: boolean
@@ -19,7 +22,8 @@ export function useClassifications() {
   const query = useInfiniteQuery({
     queryKey: [KEY, "classifications"],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => api.batteryClassifications({ cursor: pageParam, limit: 200 }, signal),
+    queryFn: ({ pageParam, signal }) =>
+      api.batteryClassifications({ cursor: pageParam, limit: CLASSIFICATION_PAGE_SIZE }, signal),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   })
   useAutoPages(query)
@@ -27,18 +31,38 @@ export function useClassifications() {
   return { ...query, items }
 }
 
-/** Page through ready trajectories; the endpoint does not expose a total count. */
-export function useTrajectories() {
-  const query = useInfiniteQuery({
-    queryKey: [KEY, "trajectories"],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => api.batteryTrajectoryPage(pageParam, TRAJECTORY_PAGE_SIZE, signal),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
+/**
+ * Load exactly the sampled trajectories in parallel chunks. The response is
+ * keyed by the sampled ids, so a filter change only fetches the new sample.
+ */
+export function useSampledTrajectories(cells: ClassificationRow[], ready = true) {
+  const sampled = useMemo(() => trajectorySampleCells(cells), [cells])
+  const total = useMemo(() => cells.filter((cell) => cell.valid_discharge_points > 0).length, [cells])
+  const ids = useMemo(() => sampled.map((cell) => cell.battery_id), [sampled])
+  const query = useQuery({
+    queryKey: [KEY, "trajectories", ids],
+    queryFn: async ({ signal }) => {
+      const chunks: string[][] = []
+      for (let index = 0; index < ids.length; index += TRAJECTORY_REQUEST_LIMIT) {
+        chunks.push(ids.slice(index, index + TRAJECTORY_REQUEST_LIMIT))
+      }
+      const pages = await Promise.all(
+        chunks.map((chunk) => api.batteryTrajectories(chunk, chunk.length, signal)),
+      )
+      return pages.flatMap((page) => page.items)
+    },
+    enabled: ready && ids.length > 0,
     staleTime: 60_000,
   })
-  useAutoPages(query)
-  const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
-  return { ...query, items }
+  const items = useMemo(() => query.data ?? [], [query.data])
+  return {
+    ...query,
+    items,
+    sampled,
+    total,
+    capped: total > sampled.length,
+    loading: ready && (query.isPending || query.isFetching),
+  }
 }
 
 export function useQuality() {

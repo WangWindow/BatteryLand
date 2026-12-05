@@ -20,6 +20,59 @@ export function trajectoryGroupValue(cell: ClassificationRow, key: TrajectoryGro
   return cell.categories[key]
 }
 
+export const TRAJECTORY_SAMPLE_LIMIT = 300
+
+/**
+ * Drawable cells for the current filter, capped at `limit` by striding over the
+ * catalogue order. A source that straddles two buckets still keeps a cell.
+ */
+export function trajectorySampleCells(
+  cells: ClassificationRow[],
+  limit = TRAJECTORY_SAMPLE_LIMIT,
+): ClassificationRow[] {
+  const drawable = cells.filter((cell) => cell.valid_discharge_points > 0)
+  if (drawable.length <= limit) return drawable
+
+  const stride = drawable.length / limit
+  const picked = new Set<number>()
+  for (let index = 0; index < limit; index++) {
+    picked.add(Math.min(drawable.length - 1, Math.floor(index * stride + stride / 2)))
+  }
+
+  const counts = new Map<string, number>()
+  for (const index of picked) {
+    const source = drawable[index].source_id
+    counts.set(source, (counts.get(source) ?? 0) + 1)
+  }
+  for (const [source, first] of firstIndexBySource(drawable)) {
+    if (counts.has(source)) continue
+    // Replace an extra cell from the most represented source with this one.
+    const victim = [...picked]
+      .sort((left, right) => right - left)
+      .find((index) => {
+        const sourceId = drawable[index].source_id
+        const count = counts.get(sourceId) ?? 0
+        if (count <= 1) return false
+        counts.set(sourceId, count - 1)
+        return true
+      })
+    if (victim == null) break
+    picked.delete(victim)
+    picked.add(first)
+    counts.set(source, 1)
+  }
+
+  return [...picked].sort((left, right) => left - right).map((index) => drawable[index])
+}
+
+function firstIndexBySource(cells: ClassificationRow[]): Map<string, number> {
+  const first = new Map<string, number>()
+  cells.forEach((cell, index) => {
+    if (!first.has(cell.source_id)) first.set(cell.source_id, index)
+  })
+  return first
+}
+
 /** Stable hue order across filters: Chinese locale sort of the visible groups. */
 export function trajectoryGroups(cells: ClassificationRow[], key: TrajectoryGroupKey): string[] {
   return [...new Set(cells.map((cell) => trajectoryGroupValue(cell, key)))].sort((left, right) =>

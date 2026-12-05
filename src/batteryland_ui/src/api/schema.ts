@@ -1218,6 +1218,11 @@ export interface components {
         AnalysisIndexRequest: {
             /** Source Ids */
             source_ids?: string[] | null;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
         };
         /** AnalysisIndexStatus */
         AnalysisIndexStatus: {
@@ -1248,6 +1253,7 @@ export interface components {
             } | null;
             /** Error */
             error?: string | null;
+            job?: components["schemas"]["JobCounters"] | null;
         };
         /** AnalysisPending */
         AnalysisPending: {
@@ -2850,6 +2856,15 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** JobCounters */
+        JobCounters: {
+            /** Total */
+            total: number;
+            /** Done */
+            done: number;
+            /** Up To Date */
+            up_to_date: number;
+        };
         /** JobProgress */
         JobProgress: {
             /** Analyzed */
@@ -2860,6 +2875,16 @@ export interface components {
             pending: number;
             /** Total */
             total: number;
+            /**
+             * Job Total
+             * @default 0
+             */
+            job_total: number;
+            /**
+             * Job Done
+             * @default 0
+             */
+            job_done: number;
         };
         /** LogChunk */
         LogChunk: {
@@ -3314,6 +3339,11 @@ export interface components {
             name: string;
             /** State */
             state: string;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
             /** Requested Device */
             requested_device: string | null;
             /** Assigned Device */

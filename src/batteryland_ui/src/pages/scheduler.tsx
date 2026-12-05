@@ -510,7 +510,10 @@ function JobProgress({ job }: { job: Job }) {
     return <span className="text-xs text-muted-foreground">—</span>
   }
   const done = progress.analyzed + progress.failed
-  const percent = Math.round((done / progress.total) * 100)
+  const jobTotal = progress.job_total ?? 0
+  const jobDone = progress.job_done ?? 0
+  const showJob = jobTotal > 0
+  const percent = Math.round(((showJob ? jobDone : done) / (showJob ? jobTotal : progress.total)) * 100)
   return (
     <div className="flex min-w-[150px] flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3 text-xs">
@@ -520,12 +523,17 @@ function JobProgress({ job }: { job: Job }) {
         </span>
         <span className="text-muted-foreground tabular-nums">{percent}%</span>
       </div>
+      {showJob ? (
+        <span className="text-[11px] text-muted-foreground tabular-nums">
+          本次 {jobDone.toLocaleString()} / {jobTotal.toLocaleString()}
+        </span>
+      ) : null}
       <div
         role="progressbar"
         aria-label={`${job.name} 分析进度`}
         aria-valuemin={0}
-        aria-valuemax={progress.total}
-        aria-valuenow={done}
+        aria-valuemax={showJob ? jobTotal : progress.total}
+        aria-valuenow={showJob ? jobDone : done}
         className="h-1.5 w-36 overflow-hidden rounded-full bg-muted"
       >
         <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />

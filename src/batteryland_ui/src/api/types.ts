@@ -245,6 +245,8 @@ export type SohCurvesResult = {
   warnings: string[]
 }
 
+export type AnalysisIndexStatus = Schema["AnalysisIndexStatus"]
+
 /** States a scheduler job can report; train jobs reuse the experiment states. */
 export type JobState =
   | "queued"

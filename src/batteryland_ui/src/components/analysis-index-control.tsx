@@ -74,7 +74,7 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
   }
   const refreshProgress = () => client.invalidateQueries({ queryKey: ["battery-analysis-index"] })
   const start = useMutation({
-    mutationFn: () => api.startAnalysisIndexJob(sourceIds),
+    mutationFn: (force: boolean) => api.startAnalysisIndexJob(sourceIds, force),
     onSuccess: (job) => {
       putJob(job)
       void refreshProgress()
@@ -99,8 +99,19 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
   const value = index.data
   const state = current?.state
   const done = value ? value.analyzed + value.failed : 0
-  const complete = Boolean(value && value.pending === 0)
-  const percent = value && value.total > 0 ? Math.round((done / value.total) * 100) : 0
+  const complete = Boolean(value && value.pending === 0 && value.failed === 0)
+  const activeJobState = state ?? value?.state
+  const jobProgress =
+    value?.job && value.job.total > 0 && activeJobState && liveStates.has(activeJobState) ? value.job : null
+  const barDone = jobProgress ? jobProgress.done : done
+  const barTotal = jobProgress ? jobProgress.total : (value?.total ?? 0)
+  const percent = barTotal > 0 ? Math.round((barDone / barTotal) * 100) : 0
+  // A job has no counters until the scheduler admits it; never dress coverage up as its progress.
+  const waitingForAdmission = Boolean(current && !jobProgress && (state === "queued" || state === "starting"))
+  const upToDate =
+    value?.job && value.state === "idle" && !current && value.job.total === 0 && value.job.up_to_date > 0
+      ? value.job.up_to_date
+      : null
   // Several worker processes read at once; name the first and count the rest.
   const files = value?.active_files ?? []
   const reading = files.length
@@ -138,14 +149,27 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
     )
   } else if (!current && value?.state !== "running" && value?.state !== "paused") {
     action = (
-      <Button
-        size="sm"
-        onClick={() => start.mutate()}
-        disabled={start.isPending || index.isPending || jobs.isPending}
-      >
-        {start.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-        {complete ? "检查新文件" : "建立分析索引"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          onClick={() => start.mutate(complete)}
+          disabled={start.isPending || index.isPending || jobs.isPending}
+        >
+          {start.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+          {complete ? "重建索引" : "建立分析索引"}
+        </Button>
+        {!complete && !compact ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => start.mutate(true)}
+            disabled={start.isPending || index.isPending || jobs.isPending}
+          >
+            强制重建
+          </Button>
+        ) : null}
+      </div>
     )
   } else {
     // The analysis is live but the scheduler has not returned its job yet.
@@ -154,6 +178,7 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
 
   return (
     <div
+      data-slot="analysis-index-control"
       className={cn(
         "flex flex-col gap-3",
         !compact && "rounded-lg border border-border bg-card px-4 py-3",
@@ -170,20 +195,44 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
           {statusLine && (!compact || state === "queued") ? (
             <p className="truncate text-xs text-muted-foreground">{statusLine}</p>
           ) : null}
+          {!statusLine && upToDate != null ? (
+            <p className="truncate text-xs text-muted-foreground">
+              全部 {upToDate.toLocaleString()} 块电池已是最新
+            </p>
+          ) : null}
         </div>
         {value?.failed ? <span className="text-xs text-destructive">{value.failed} 块读取失败</span> : null}
         {action}
       </div>
-      {!compact && value && value.total > 0 ? (
+      {!compact && waitingForAdmission ? (
         <div
           role="progressbar"
           aria-label="电池分析进度"
-          aria-valuemin={0}
-          aria-valuemax={value.total}
-          aria-valuenow={done}
+          aria-busy="true"
           className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
         >
-          <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary/60" />
+        </div>
+      ) : !compact && barTotal > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          {jobProgress ? (
+            <div className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                本次 {jobProgress.done.toLocaleString()} / {jobProgress.total.toLocaleString()}
+              </span>
+              <span className="tabular-nums">{percent}%</span>
+            </div>
+          ) : null}
+          <div
+            role="progressbar"
+            aria-label="电池分析进度"
+            aria-valuemin={0}
+            aria-valuemax={barTotal}
+            aria-valuenow={barDone}
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+          </div>
         </div>
       ) : null}
       {value?.error ? (

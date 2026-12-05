@@ -39,22 +39,29 @@ type DrawnSeries = {
   data: (number[] | null)[]
 }
 
+/** Above this many series, per-point symbols and hover dimming cost more than they show. */
+const SYMBOL_SERIES_LIMIT = 40
+
 export function RelativeTrajectory({
   cells,
+  sampledCells,
   allCells,
   trajectories,
-  loadedCount,
-  paging,
+  drawableTotal,
+  capped,
+  loading,
   cellsLoading,
   cellsError,
   error,
   onRetry,
 }: {
   cells: ClassificationRow[]
+  sampledCells: ClassificationRow[]
   allCells: ClassificationRow[]
   trajectories: Map<string, TrajectoryRecord>
-  loadedCount: number
-  paging: boolean
+  drawableTotal: number
+  capped: boolean
+  loading: boolean
   cellsLoading: boolean
   cellsError: unknown
   error: unknown
@@ -68,16 +75,27 @@ export function RelativeTrajectory({
   const [limitError, setLimitError] = useState("")
 
   const ranks = useMemo(() => labelRanks(allCells), [allCells])
-  const groups = useMemo(() => trajectoryGroups(cells, groupBy), [cells, groupBy])
+  const groups = useMemo(() => trajectoryGroups(sampledCells, groupBy), [sampledCells, groupBy])
   const groupIndex = useMemo(() => new Map(groups.map((group, index) => [group, index])), [groups])
 
-  const drawn = useMemo<DrawnSeries[]>(() => {
-    const result: DrawnSeries[] = []
-    for (const cell of cells) {
+  // Parsing the sampled points depends on the range only; colour-group changes
+  // reuse the parsed data instead of walking every trajectory again.
+  const seriesData = useMemo(() => {
+    const result = new Map<string, (number[] | null)[]>()
+    for (const cell of sampledCells) {
       const item = trajectories.get(cell.battery_id)
       if (item?.status !== "ready") continue
       const data = trajectorySeriesData(item.points, maxCycle)
-      if (!data.length) continue
+      if (data.length) result.set(cell.battery_id, data)
+    }
+    return result
+  }, [sampledCells, trajectories, maxCycle])
+
+  const drawn = useMemo<DrawnSeries[]>(() => {
+    const result: DrawnSeries[] = []
+    for (const cell of sampledCells) {
+      const data = seriesData.get(cell.battery_id)
+      if (!data) continue
       const group = trajectoryGroupValue(cell, groupBy)
       result.push({
         cell,
@@ -87,19 +105,19 @@ export function RelativeTrajectory({
       })
     }
     return result
-  }, [cells, trajectories, maxCycle, groupBy, ranks, groupIndex])
+  }, [sampledCells, seriesData, groupBy, ranks, groupIndex])
 
   const issues = useMemo(() => {
     const list: string[] = []
-    for (const cell of cells) {
+    for (const cell of sampledCells) {
       const item = trajectories.get(cell.battery_id)
-      if (!item && paging) continue
+      if (!item && loading) continue
       const reason = trajectoryIssueReason(item)
       if (!reason) continue
       list.push(`${cell.source_name} / ${baseFileName(cell.file_name)}：${reason}`)
     }
     return list
-  }, [cells, trajectories, paging])
+  }, [sampledCells, trajectories, loading])
 
   const legendGroups = useMemo(() => {
     const counts = new Map<string, number>()
@@ -108,15 +126,17 @@ export function RelativeTrajectory({
   }, [drawn])
 
   const option = useMemo(() => {
+    const dense = drawn.length > SYMBOL_SERIES_LIMIT
     const series = drawn.map((entry) => {
       const pointCount = entry.data.filter((point) => point != null).length
+      const singlePoint = pointCount === 1
       return {
         name: `${entry.cell.source_name} / ${baseFileName(entry.cell.file_name)}`,
         type: "line",
         data: entry.data,
-        showSymbol: true,
+        showSymbol: singlePoint || !dense,
         symbol: "circle",
-        symbolSize: pointCount === 1 ? 6 : 2,
+        symbolSize: singlePoint ? 6 : 2,
         connectNulls: false,
         sampling: "lttb",
         triggerEvent: true,
@@ -128,10 +148,10 @@ export function RelativeTrajectory({
         },
         itemStyle: { color: entry.color },
         emphasis: {
-          focus: "series",
+          focus: dense ? "none" : "series",
           lineStyle: { width: 2.4, opacity: 1 },
         },
-        blur: { lineStyle: { opacity: 0.05 }, itemStyle: { opacity: 0.05 } },
+        blur: dense ? undefined : { lineStyle: { opacity: 0.05 }, itemStyle: { opacity: 0.05 } },
         z: 2,
       }
     })
@@ -233,18 +253,25 @@ export function RelativeTrajectory({
     setLimitError("")
   }
 
+  const sampledCount = sampledCells.length
   let progress = ""
   if (cellsLoading) progress = "正在读取电池目录…"
-  else if (paging) {
-    progress = `正在读取轨迹：已读取 ${formatCount(loadedCount)} / ${formatCount(allCells.length)} 块电池…`
-  } else if (!cells.length) progress = "当前筛选没有电池。"
-  else progress = `当前筛选绘制 ${formatCount(drawn.length)} / ${formatCount(cells.length)} 块电池。`
+  else if (!cells.length) progress = "当前筛选没有电池。"
+  else if (!drawableTotal) progress = "当前筛选范围暂无可绘制曲线。"
+  else if (loading && !drawn.length) {
+    progress = `正在读取 ${formatCount(sampledCount)} 块电池的轨迹…`
+  } else if (capped) {
+    progress = `绘制 ${formatCount(drawn.length)} / ${formatCount(drawableTotal)} 块（按目录顺序等间隔抽取，缩小筛选范围可查看其余电池）`
+  } else {
+    progress = `绘制 ${formatCount(drawn.length)} / ${formatCount(drawableTotal)} 块电池`
+  }
 
-  const emptyMessage = paging
-    ? "正在准备轨迹数据…"
-    : maxCycle != null
-      ? "所选 Cycle 范围内没有容量点。"
-      : "当前筛选范围暂无可绘制曲线。"
+  const emptyMessage =
+    loading && !drawn.length
+      ? "正在读取电池轨迹…"
+      : maxCycle != null
+        ? "所选 Cycle 范围内没有容量点。"
+        : "当前筛选范围暂无可绘制曲线。"
 
   return (
     <section className="mt-8" aria-labelledby="trajectory-title">
@@ -364,6 +391,12 @@ export function RelativeTrajectory({
           <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
             当前筛选没有电池。
           </div>
+        ) : !drawableTotal ? (
+          <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
+            当前筛选范围暂无可绘制曲线。
+          </div>
+        ) : loading && !drawn.length ? (
+          <Loading label={`正在读取 ${formatCount(sampledCount)} 块电池的轨迹`} />
         ) : !drawn.length ? (
           <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
             {emptyMessage}
@@ -397,7 +430,7 @@ export function RelativeTrajectory({
         {issues.length > 0 && (
           <details className="border-t border-border px-3 py-2 text-xs">
             <summary className="w-fit cursor-pointer text-warning">
-              未绘制 {formatCount(issues.length)} 块（展开查看）
+              {capped ? "本次抽样" : ""}未绘制 {formatCount(issues.length)} 块（展开查看）
             </summary>
             <ul className="mt-1.5 max-h-40 list-disc space-y-0.5 overflow-auto pl-5 text-muted-foreground">
               {issues.map((issue) => (

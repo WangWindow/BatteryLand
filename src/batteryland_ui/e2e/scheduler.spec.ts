@@ -12,7 +12,14 @@ type Job = {
   created_at: string
   started_at: string | null
   finished_at: string | null
-  progress: { analyzed: number; failed: number; pending: number; total: number } | null
+  progress: {
+    analyzed: number
+    failed: number
+    pending: number
+    total: number
+    job_total?: number
+    job_done?: number
+  } | null
   error: string | null
   experiment_id: string | null
 }
@@ -32,7 +39,7 @@ function job(patch: Partial<Job> & Pick<Job, "id" | "kind" | "name" | "state">):
 }
 
 test("shows both job kinds, GPU slots and the three analysis index actions", async ({ page }) => {
-  const progress = { analyzed: 420, failed: 3, pending: 1297, total: 1720 }
+  const progress = { analyzed: 420, failed: 3, pending: 1297, total: 1720, job_total: 1720, job_done: 120 }
   let jobs: Job[] = [
     job({
       id: "train-queued",
@@ -183,7 +190,9 @@ test("shows both job kinds, GPU slots and the three analysis index actions", asy
     "/experiments/train-running",
   )
   await expect(rows.nth(3)).toContainText("420 / 1,720")
-  await expect(rows.nth(3)).toContainText("25%")
+  await expect(rows.nth(3)).toContainText("本次 120 / 1,720")
+  await expect(rows.nth(3)).toContainText("7%")
+  await expect(rows.nth(3)).toContainText("索引运行")
   await expect(rows.nth(5)).toContainText("分析进程退出（exit 1）")
 
   const gpuA = page.getByTitle("GPU-A")

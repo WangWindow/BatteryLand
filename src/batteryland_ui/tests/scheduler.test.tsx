@@ -27,6 +27,7 @@ function job(patch: Partial<Job> & Pick<Job, "id" | "kind" | "name" | "state">):
     created_at: now,
     started_at: patch.state === "queued" ? null : "2026-12-05T10:00:02Z",
     finished_at: null,
+    force: false,
     progress: null,
     error: null,
     experiment_id: patch.kind === "train" ? patch.id : null,
@@ -77,7 +78,7 @@ function renderPage() {
   )
 }
 
-const indexProgress = { analyzed: 420, failed: 3, pending: 1297, total: 1720 }
+const indexProgress = { analyzed: 420, failed: 3, pending: 1297, total: 1720, job_total: 0, job_done: 0 }
 
 describe("scheduler page", () => {
   beforeEach(() => {
@@ -251,6 +252,27 @@ describe("scheduler page", () => {
     expect(api.cancelAnalysisIndexJob).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole("button", { name: "取消任务" }))
     await waitFor(() => expect(api.cancelAnalysisIndexJob).toHaveBeenCalledWith("index-running"))
+  })
+
+  it("shows this job's progress next to the coverage figures", async () => {
+    vi.mocked(api.schedulerJobs).mockResolvedValue([
+      job({
+        id: "index-running",
+        kind: "analysis_index",
+        name: "重建分析索引",
+        state: "running",
+        progress: { ...indexProgress, job_total: 1720, job_done: 120 },
+      }),
+    ])
+    renderPage()
+    const row = (await screen.findByText("重建分析索引")).closest("tr")
+    if (!row) throw new Error("Index row is missing")
+    expect(row).toHaveTextContent("420 / 1,720")
+    expect(screen.getByText("本次 120 / 1,720")).toBeInTheDocument()
+    const bar = screen.getByRole("progressbar", { name: "重建分析索引 分析进度" })
+    expect(bar).toHaveAttribute("aria-valuenow", "120")
+    expect(bar).toHaveAttribute("aria-valuemax", "1720")
+    expect(screen.getByText("7%")).toBeInTheDocument()
   })
 
   it("stops a running train job only after confirmation", async () => {

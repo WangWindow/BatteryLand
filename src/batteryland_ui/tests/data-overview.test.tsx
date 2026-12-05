@@ -18,9 +18,11 @@ import {
 } from "../src/components/data-overview/model"
 import {
   labelRanks,
+  TRAJECTORY_SAMPLE_LIMIT,
   trajectoryColor,
   trajectoryGroupValue,
   trajectoryIssueReason,
+  trajectorySampleCells,
   trajectorySeriesData,
 } from "../src/components/data-overview/trajectory"
 
@@ -243,6 +245,37 @@ describe("catalog CSV", () => {
     expect(text).toContain('"是"')
     expect(text).toContain(`"'=SUM(A1)"`)
     expect(text.endsWith("\r\n")).toBe(true)
+  })
+})
+
+describe("trajectory sampling", () => {
+  it("keeps only drawable cells when the filter fits under the cap", () => {
+    const rows = [
+      makeRow({ battery_id: "a", content_sha256: "a", valid_discharge_points: 3 }),
+      makeRow({ battery_id: "b", content_sha256: "b", valid_discharge_points: 0 }),
+      makeRow({ battery_id: "c", content_sha256: "c", valid_discharge_points: 1 }),
+    ]
+    expect(trajectorySampleCells(rows, 300).map((row) => row.battery_id)).toEqual(["a", "c"])
+  })
+
+  it("strides over the catalogue order and keeps rare sources in the cap", () => {
+    const rows = Array.from({ length: 900 }, (_, index) =>
+      makeRow({
+        battery_id: `b-${index}`,
+        content_sha256: `hash-${index}`,
+        source_id: index === 450 ? "rare" : `source-${Math.floor(index / 120)}`,
+        source_name: index === 450 ? "稀有来源" : `来源 ${Math.floor(index / 120)}`,
+        valid_discharge_points: index % 11 === 0 ? 0 : 20,
+      }),
+    )
+    const sample = trajectorySampleCells(rows, 300)
+    expect(sample).toHaveLength(TRAJECTORY_SAMPLE_LIMIT)
+    expect(sample.every((row) => row.valid_discharge_points > 0)).toBe(true)
+    expect(sample.some((row) => row.source_id === "rare")).toBe(true)
+    expect(new Set(sample.map((row) => row.source_id)).size).toBe(9)
+    const positions = sample.map((row) => Number(row.battery_id.replace("b-", "")))
+    expect(positions[0]).toBeLessThan(20)
+    expect(positions[positions.length - 1]).toBeGreaterThan(880)
   })
 })
 
