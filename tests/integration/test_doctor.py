@@ -123,6 +123,44 @@ def test_doctor_reports_the_log_directory(tmp_path: Path) -> None:
     assert "log backups: 5" in result.stdout
 
 
+def test_doctor_reports_whether_the_ui_is_built(tmp_path: Path) -> None:
+    provider = clone_provider(tmp_path)
+    dataset = tmp_path / "cells"
+    dataset.mkdir()
+    ui_dist = tmp_path / "ui-dist"
+    api_port, ui_port = free_ports(2)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"BATTERYLAND_DATA_DIR={tmp_path / 'data'}",
+                f"BATTERYLAND_DATASET_ROOTS={dataset}",
+                f"BATTERYLAND_PROVIDER_ROOT={provider}",
+                f"BATTERYLAND_TRAINING_PYTHON={tmp_path / 'missing/python'}",
+                f"BATTERYLAND_UI_DIST={ui_dist}",
+                f"BATTERYLAND_BACKEND_PORT={api_port}",
+                f"BATTERYLAND_UI_PORT={ui_port}",
+            ]
+        )
+        + "\n"
+    )
+
+    missing = run_doctor(tmp_path, env_file, {})
+    assert missing.returncode == 0, missing.stdout + missing.stderr
+    assert f"UI build: {ui_dist} (not built)" in missing.stdout
+    assert f"warning UI build: {ui_dist} is not built" in missing.stdout
+    assert f"served at http://127.0.0.1:{api_port}/" in missing.stdout
+
+    ui_dist.mkdir()
+    (ui_dist / "index.html").write_text("<!doctype html>")
+    built = run_doctor(tmp_path, env_file, {})
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert f"UI build: {ui_dist} (built)" in built.stdout
+    assert f"ok      UI build: {ui_dist} is built; served at http://127.0.0.1:{api_port}/" in (
+        built.stdout
+    )
+
+
 def test_doctor_exits_non_zero_when_a_dataset_root_is_missing(tmp_path: Path) -> None:
     provider = clone_provider(tmp_path)
     api_port, ui_port = free_ports(2)

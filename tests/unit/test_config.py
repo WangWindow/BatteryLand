@@ -5,6 +5,7 @@ import pytest
 from batteryland.config import (
     DEFAULT_SOURCE_ALIAS,
     DEFAULT_SOURCE_ROOT,
+    DEFAULT_UI_DIST,
     Settings,
 )
 
@@ -30,6 +31,8 @@ def test_defaults_are_absolute_and_recorded_as_defaults(tmp_path: Path, monkeypa
     assert settings.analysis_workers == 4
     assert settings.backend_port == 8000
     assert settings.ui_port == 5173
+    assert settings.ui_dist == DEFAULT_UI_DIST
+    assert settings.origins["ui_dist"] == "default"
     assert settings.log_level == "INFO"
     assert settings.log_directory == settings.data_dir / "logs"
     assert settings.log_backups == 5
@@ -64,6 +67,15 @@ def test_env_file_values_are_used_and_reported(tmp_path: Path, monkeypatch) -> N
     assert settings.origins["source_roots"] == ".env (BATTERYLAND_DATASET_ROOTS)"
     assert settings.origins["analysis_workers"] == ".env (BATTERYLAND_ANALYSIS_WORKERS)"
     assert settings.origins["backend_port"] == "default"
+
+
+def test_ui_dist_follows_an_env_file_relative_path(tmp_path: Path, monkeypatch) -> None:
+    write_env(tmp_path, monkeypatch, "BATTERYLAND_UI_DIST=web-dist\n")
+
+    settings = Settings.from_env()
+
+    assert settings.ui_dist == (tmp_path / "web-dist").resolve()
+    assert settings.origins["ui_dist"] == ".env (BATTERYLAND_UI_DIST)"
 
 
 def test_log_settings_follow_env_files(tmp_path: Path, monkeypatch) -> None:

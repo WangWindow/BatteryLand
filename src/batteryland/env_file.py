@@ -74,6 +74,43 @@ def iter_export_items(values: Mapping[str, str]) -> Iterator[str]:
         yield values[key]
 
 
+def rewrite_env_file(destination: Path, values: Mapping[str, str]) -> bool:
+    """Update assignments in place, appending keys the file does not carry yet.
+
+    Comments, blank lines, unrelated keys and their order are preserved so the
+    example file remains the readable reference. Returns ``True`` when the file
+    content changed.
+    """
+    try:
+        original = destination.read_text("utf-8")
+    except FileNotFoundError:
+        original = ""
+    lines = original.splitlines()
+    remaining = dict(values)
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key = line.split("=", 1)[0].strip()
+        if key in remaining:
+            lines[index] = f"{key}={remaining.pop(key)}"
+    for key, value in remaining.items():
+        lines.append(f"{key}={value}")
+    updated = "\n".join(lines)
+    if original:
+        updated += "\n"
+    if updated == original:
+        return False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".tmp")
+    try:
+        temporary.write_text(updated, "utf-8")
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
 def ensure_env_file(
     destination: Path,
     *,
@@ -106,14 +143,28 @@ def ensure_env_file(
 def _main(argv: list[str]) -> int:
     arguments = list(argv)
     action = arguments.pop(0) if arguments else "--help"
+    get_key: str | None = None
+    if action == "--get" and arguments:
+        get_key = arguments.pop(0)
     file_argument: str | None = None
     example_argument: str | None = None
+    assignments: dict[str, str] = {}
     while arguments:
         option = arguments.pop(0)
         if option == "--file" and arguments:
             file_argument = arguments.pop(0)
         elif option == "--example" and arguments:
             example_argument = arguments.pop(0)
+        elif option == "--set" and arguments:
+            assignment = arguments.pop(0)
+            if "=" not in assignment:
+                print(f"--set expects KEY=VALUE; got {assignment!r}", file=sys.stderr)
+                return 2
+            key, value = assignment.split("=", 1)
+            if not _KEY.fullmatch(key.strip()):
+                print(f"--set has an invalid variable name: {key!r}", file=sys.stderr)
+                return 2
+            assignments[key.strip()] = value.strip()
         else:
             print(f"Unknown argument: {option}", file=sys.stderr)
             return 2
@@ -123,6 +174,12 @@ def _main(argv: list[str]) -> int:
         else env_file_path()
     )
     try:
+        if action == "--get" and get_key is not None:
+            print(load_env_file(target).get(get_key, ""))
+            return 0
+        if action == "--update":
+            rewrite_env_file(target, assignments)
+            return 0
         if action == "--export-null":
             for item in iter_export_items(load_env_file(target)):
                 sys.stdout.write(item)
@@ -142,7 +199,8 @@ def _main(argv: list[str]) -> int:
         return 1
     print(
         "Usage: python -m batteryland.env_file "
-        "(--export-null|--ensure) [--file PATH] [--example PATH]",
+        "(--export-null|--ensure|--update|--get KEY) [--file PATH] [--example PATH] "
+        "[--set KEY=VALUE ...]",
         file=sys.stderr,
     )
     return 2

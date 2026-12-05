@@ -103,6 +103,9 @@ def doctor(
 @app.command(hidden=True)
 def preflight(
     data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
+    dev: Annotated[
+        bool, typer.Option(help="Print the development UI address instead of the served one.")
+    ] = False,
 ) -> None:
     """Print effective locations and refuse a missing dataset root or data directory."""
     from batteryland.env_file import env_file_path
@@ -117,7 +120,10 @@ def preflight(
     typer.echo(f"Dataset roots: {roots or '(none)'}")
     typer.echo(f"Provider checkout: {settings.provider_root}")
     typer.echo(f"API: http://{settings.backend_host}:{settings.backend_port}")
-    typer.echo(f"UI: http://{settings.ui_host}:{settings.ui_port}")
+    if dev:
+        typer.echo(f"UI: http://{settings.ui_host}:{settings.ui_port}")
+    else:
+        typer.echo(f"UI: http://{settings.backend_host}:{settings.backend_port}/")
     problems = settings.fatal_problems()
     if not problems:
         return

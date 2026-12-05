@@ -113,10 +113,11 @@ cp .env.example .env
 | DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
 | 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
 | BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
-| API 监听地址 | `BATTERYLAND_BACKEND_HOST` | `127.0.0.1` |
-| API 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
-| UI 监听地址 | `BATTERYLAND_UI_HOST` | `0.0.0.0` |
-| UI 端口 | `BATTERYLAND_UI_PORT` | `5173` |
+| API 和 UI 监听地址 | `BATTERYLAND_BACKEND_HOST` | `0.0.0.0`（无身份验证） |
+| API 和 UI 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
+| 构建好的 UI 目录 | `BATTERYLAND_UI_DIST` | `src/batteryland_ui/dist` |
+| Vite 开发地址（仅 `--dev`） | `BATTERYLAND_UI_HOST` | `0.0.0.0` |
+| Vite 开发端口（仅 `--dev`） | `BATTERYLAND_UI_PORT` | `5173` |
 | 分析并发进程数 | `BATTERYLAND_ANALYSIS_WORKERS` | `4`（1–16） |
 | 每块 GPU 并发训练数 | `BATTERYLAND_MAX_JOBS_PER_GPU` | `1` |
 | 训练任务最小空闲显存（字节） | `BATTERYLAND_MIN_FREE_GPU_BYTES` | `2147483648` |
@@ -171,9 +172,23 @@ SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能�
 ./scripts/run.sh
 ```
 
-本机浏览器访问 <http://localhost:5173>；从其他电脑访问服务器时，将 `localhost` 换成服务器地址。后端 API 文档位于
-<http://127.0.0.1:8000/docs>。按 `Ctrl+C` 可同时停止服务。只启动后端可运行
-`./scripts/run.sh --services-only`。
+默认是生产模式：首次启动会在需要时构建前端，然后只启动一个后端进程，由它直接提供构建好的
+UI 和 API。界面地址是 <http://localhost:8000/>（或配置的
+`BATTERYLAND_BACKEND_HOST`:`BATTERYLAND_BACKEND_PORT`）；从其他电脑访问服务器时，将
+`localhost` 换成服务器地址。后端 API 文档位于同一个地址下的 `/docs`。按 `Ctrl+C` 停止服务。
+
+默认监听 `0.0.0.0`，目前还没有身份验证，局域网内可以访问界面和 API。只允许本机访问时，把
+`BATTERYLAND_BACKEND_HOST` 改成 `127.0.0.1`，再通过 SSH 隧道转发端口。
+
+开发时使用 Vite 开发服务器（地址为 `BATTERYLAND_UI_HOST:BATTERYLAND_UI_PORT`，默认
+<http://localhost:5173>）：
+
+```bash
+./scripts/run.sh --dev
+```
+
+`--no-build` 跳过自动构建，`--rebuild` 强制重新构建；只启动后端可运行
+`./scripts/run.sh --services-only`，已有构建时它也会提供 UI。
 
 如果默认端口已被占用，脚本会在启动前说明是哪个进程占用的，并给出处理方式；加 `--auto-port`
 会自动改用空闲端口。同时运行第二个实例时，还要用 `BATTERYLAND_DATA_DIR` 指定另一个数据目录，

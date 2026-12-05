@@ -63,9 +63,13 @@ def _setting_lines(settings: Settings) -> list[str]:
         f"  API address: {settings.backend_host}:{settings.backend_port}"
         f" [host {origins.get('backend_host', 'default')};"
         f" port {origins.get('backend_port', 'default')}]",
-        f"  UI address: {settings.ui_host}:{settings.ui_port}"
+        f"  UI address (--dev only): {settings.ui_host}:{settings.ui_port}"
         f" [host {origins.get('ui_host', 'default')};"
         f" port {origins.get('ui_port', 'default')}]",
+        f"  UI build: {settings.ui_dist} "
+        f"({'built' if (settings.ui_dist / 'index.html').is_file() else 'not built'})"
+        f"{source('ui_dist')}",
+        f"  UI served by API at: http://{settings.backend_host}:{settings.backend_port}/",
         f"  validation secret: {'set' if settings.validation_secret else '(empty)'}"
         f"{source('validation_secret')}",
         f"  log level: {settings.log_level}{source('log_level')}",
@@ -232,6 +236,19 @@ def _log_directory_check(settings: Settings) -> Check:
     )
 
 
+def _ui_build_check(settings: Settings) -> Check:
+    entry = settings.ui_dist / "index.html"
+    address = f"http://{settings.backend_host}:{settings.backend_port}/"
+    if entry.is_file():
+        return Check(OK, "UI build", f"{settings.ui_dist} is built; served at {address}")
+    return Check(
+        WARNING,
+        "UI build",
+        f"{settings.ui_dist} is not built; run ./scripts/run.sh to build it; "
+        f"served at {address} once built",
+    )
+
+
 def _port_check(name: str, host: str, port: int) -> Check:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -250,6 +267,7 @@ def collect_checks(settings: Settings) -> list[Check]:
         _gpu_check(),
         _database_check(settings),
         _log_directory_check(settings),
+        _ui_build_check(settings),
         _port_check("API port", settings.backend_host, settings.backend_port),
         _port_check("UI port", settings.ui_host, settings.ui_port),
     ]

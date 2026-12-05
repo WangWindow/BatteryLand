@@ -12,6 +12,7 @@ from batteryland.env_file import env_file_path, load_env_file
 
 DEFAULT_PROVIDER_ROOT = Path(__file__).resolve().parents[1] / "deeplatform"
 DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[2] / ".venv-training/bin/python"
+DEFAULT_UI_DIST = Path(__file__).resolve().parents[2] / "src/batteryland_ui/dist"
 DEFAULT_SOURCE_ROOT = Path("/data/BatteryLife_Processed")
 DEFAULT_SOURCE_ALIAS = "battery_life"
 DEFAULT_ANALYSIS_WORKERS = 4
@@ -289,6 +290,7 @@ class Settings:
     backend_port: int = DEFAULT_BACKEND_PORT
     ui_host: str = DEFAULT_UI_HOST
     ui_port: int = DEFAULT_UI_PORT
+    ui_dist: Path = DEFAULT_UI_DIST
     log_level: str = DEFAULT_LOG_LEVEL
     log_dir: Path | None = None
     log_backups: int = DEFAULT_LOG_BACKUPS
@@ -388,6 +390,7 @@ class Settings:
             "backend_port",
             "ui_host",
             "ui_port",
+            "ui_dist",
             "log_level",
             "log_dir",
             "log_backups",
@@ -448,6 +451,7 @@ class Settings:
             backend_port=_int(values, "backend_port", DEFAULT_BACKEND_PORT, 1, 65535),
             ui_host=_text(values, "ui_host", DEFAULT_UI_HOST),
             ui_port=_int(values, "ui_port", DEFAULT_UI_PORT, 1, 65535),
+            ui_dist=_path(values, "ui_dist", DEFAULT_UI_DIST, base=path_base("ui_dist")),
             log_level=_text(values, "log_level", DEFAULT_LOG_LEVEL),
             log_dir=_optional_path(values, "log_dir", base=path_base("log_dir")),
             log_backups=_int(

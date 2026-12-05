@@ -7,6 +7,7 @@ from batteryland.env_file import (
     ensure_env_file,
     load_env_file,
     parse_env_text,
+    rewrite_env_file,
 )
 
 
@@ -63,6 +64,18 @@ def test_ensure_env_file_creates_once_and_keeps_existing(tmp_path: Path) -> None
     destination.write_text("BATTERYLAND_DATA_DIR=custom\n")
     assert ensure_env_file(destination, example=example) is False
     assert destination.read_text() == "BATTERYLAND_DATA_DIR=custom\n"
+
+
+def test_rewrite_env_file_replaces_assignments_and_preserves_the_rest(tmp_path: Path) -> None:
+    destination = tmp_path / ".env"
+    destination.write_text("# a comment\nKEEP=one\nOLD=before\n\nTRAILING=value")
+
+    assert rewrite_env_file(destination, {"OLD": "after", "NEW": "two"}) is True
+
+    assert destination.read_text() == (
+        "# a comment\nKEEP=one\nOLD=after\n\nTRAILING=value\nNEW=two\n"
+    )
+    assert rewrite_env_file(destination, {"OLD": "after", "NEW": "two"}) is False
 
 
 def test_ensure_env_file_rejects_a_broken_example(tmp_path: Path) -> None:

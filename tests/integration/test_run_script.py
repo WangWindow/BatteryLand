@@ -22,6 +22,14 @@ if real and module == 'batteryland.env_file':
     os.execv(real, [real, '-m', 'batteryland.env_file', *rest])
 if real and module == 'batteryland.main' and 'preflight' in rest:
     os.execv(real, [real, '-m', 'batteryland.main', *rest])
+if Path(sys.argv[0]).name == 'bun' and sys.argv[1:3] == ['run', 'build']:
+    dist = Path.cwd() / 'dist'
+    (dist / 'assets').mkdir(parents=True, exist_ok=True)
+    (dist / 'index.html').write_text('<!doctype html><div id="root">built</div>')
+    Path(os.environ['LAUNCHER_RECORDS'], 'build.json').write_text(json.dumps({
+        'cwd': os.getcwd(), 'args': sys.argv[1:],
+    }))
+    sys.exit(0)
 role = {
     'batteryland.main': 'backend',
 }.get(module, Path(sys.argv[0]).name)
@@ -73,6 +81,19 @@ def records(root):
     return [json.loads(path.read_text()) for path in (root / "records").glob("*.json")]
 
 
+def service_records(root):
+    return [
+        json.loads(path.read_text())
+        for path in (root / "records").glob("*.json")
+        if path.name != "build.json"
+    ]
+
+
+def build_records(root):
+    path = root / "records/build.json"
+    return [] if not path.exists() else [json.loads(path.read_text())]
+
+
 @contextmanager
 def launch(root, cwd, overrides=None, arguments=()):
     environment = os.environ | {
@@ -100,7 +121,7 @@ def launch(root, cwd, overrides=None, arguments=()):
     try:
         yield process
     finally:
-        for pgid in [process.pid, *(value["pid"] for value in records(root))]:
+        for pgid in [process.pid, *(value["pid"] for value in service_records(root))]:
             try:
                 os.killpg(pgid, signal.SIGKILL)
             except ProcessLookupError:
@@ -122,11 +143,11 @@ def launch(root, cwd, overrides=None, arguments=()):
 def test_launcher_uses_project_paths_and_cleans_service_groups_on_interrupt(
     project, tmp_path, overrides
 ):
-    with launch(project, tmp_path, overrides) as process:
+    with launch(project, tmp_path, overrides, ("--dev",)) as process:
         deadline = time.monotonic() + 3
-        while len(records(project)) < 2 and time.monotonic() < deadline:
+        while len(service_records(project)) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert len(records(project)) == 2, "The backend and UI must start"
+        assert len(service_records(project)) == 2, "The backend and UI must start"
         backend = json.loads((project / "records/backend.json").read_text())
         frontend = json.loads((project / "records/bun.json").read_text())
         assert backend["cwd"] == str(project)
@@ -144,18 +165,22 @@ def test_launcher_uses_project_paths_and_cleans_service_groups_on_interrupt(
         process.wait(timeout=5)
         assert process.returncode == 130
         assert all(
-            not running(value[key]) for value in records(project) for key in ("pid", "child")
+            not running(value[key])
+            for value in service_records(project)
+            for key in ("pid", "child")
         )
 
 
 @pytest.mark.parametrize("role", ["backend", "bun"])
 def test_a_service_failure_is_propagated_and_stops_the_other(project, tmp_path, role):
-    with launch(project, tmp_path, {"FAIL_ROLE": role}) as process:
+    with launch(project, tmp_path, {"FAIL_ROLE": role}, ("--dev",)) as process:
         output, _ = process.communicate(timeout=4)
         assert process.returncode == 7, output
-        assert len(records(project)) == 2
+        assert len(service_records(project)) == 2
         assert all(
-            not running(value[key]) for value in records(project) for key in ("pid", "child")
+            not running(value[key])
+            for value in service_records(project)
+            for key in ("pid", "child")
         )
 
 
@@ -177,7 +202,7 @@ def test_a_busy_port_stops_before_any_service_or_data_directory_is_created(proje
     assert process.returncode == 2, output
     assert f"API port {port} is already in use" in output
     assert "--auto-port" in output and "BATTERYLAND_DATA_DIR" in output
-    assert records(project) == []
+    assert service_records(project) == []
     assert not (project / "var").exists()
 
 
@@ -185,11 +210,11 @@ def test_auto_port_moves_a_busy_port_to_the_next_free_one(project, tmp_path):
     listener, port = occupy_port()
     try:
         overrides = {"BATTERYLAND_BACKEND_PORT": str(port)}
-        with launch(project, tmp_path, overrides, ("--auto-port",)) as process:
+        with launch(project, tmp_path, overrides, ("--auto-port", "--dev")) as process:
             deadline = time.monotonic() + 3
-            while len(records(project)) < 2 and time.monotonic() < deadline:
+            while len(service_records(project)) < 2 and time.monotonic() < deadline:
                 time.sleep(0.02)
-            assert len(records(project)) == 2, "The backend and UI must start"
+            assert len(service_records(project)) == 2, "The backend and UI must start"
             backend = json.loads((project / "records/backend.json").read_text())
             frontend = json.loads((project / "records/bun.json").read_text())
             process.send_signal(signal.SIGINT)
@@ -203,17 +228,17 @@ def test_auto_port_moves_a_busy_port_to_the_next_free_one(project, tmp_path):
     assert f"using API port {chosen} and UI port 5123" in output
 
 
-def wait_for_records(project, count=2):
+def wait_for_records(project, count=1):
     deadline = time.monotonic() + 5
-    while len(records(project)) < count and time.monotonic() < deadline:
+    while len(service_records(project)) < count and time.monotonic() < deadline:
         time.sleep(0.02)
-    return records(project)
+    return service_records(project)
 
 
 def test_first_run_creates_env_from_example_and_prints_locations(project, tmp_path):
     assert not (project / ".env").exists()
     with launch(project, tmp_path) as process:
-        assert len(wait_for_records(project)) == 2, "The backend and UI must start"
+        assert len(wait_for_records(project)) == 1, "The backend must start"
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)
         output = process.stdout.read()
@@ -231,7 +256,7 @@ def test_start_stops_with_a_clear_message_when_no_dataset_root_is_configured(pro
     assert process.returncode == 1, output
     assert "no dataset root configured" in output
     assert "BATTERYLAND_DATASET_ROOTS" in output and "BATTERYLAND_SOURCE_ROOTS" in output
-    assert records(project) == []
+    assert service_records(project) == []
 
 
 def test_start_stops_when_the_configured_dataset_root_does_not_exist(project, tmp_path):
@@ -241,7 +266,7 @@ def test_start_stops_when_the_configured_dataset_root_does_not_exist(project, tm
         output, _ = process.communicate(timeout=10)
     assert process.returncode == 1, output
     assert str(missing) in output and "does not exist" in output
-    assert records(project) == []
+    assert service_records(project) == []
 
 
 def test_env_values_are_literal_and_never_executed(project, tmp_path):
@@ -252,10 +277,80 @@ def test_env_values_are_literal_and_never_executed(project, tmp_path):
         f"BATTERYLAND_SOURCE_ROOTS={json.dumps({'demo': str(project / 'dataset')})}\n"
     )
     with launch(project, tmp_path) as process:
-        assert len(wait_for_records(project)) == 2, "The backend and UI must start"
+        assert len(wait_for_records(project)) == 1, "The backend must start"
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)
     backend = json.loads((project / "records/backend.json").read_text())
     assert backend["literal"] == "$(touch sentinel)"
     assert not (tmp_path / "sentinel").exists()
     assert not (project / "sentinel").exists()
+
+
+def test_production_mode_builds_the_ui_and_starts_only_the_api(project, tmp_path):
+    dist = project / "src/batteryland_ui/dist"
+    with launch(project, tmp_path) as process:
+        assert len(wait_for_records(project)) == 1, "Only the API must start"
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        output = process.stdout.read()
+    backend = json.loads((project / "records/backend.json").read_text())
+    assert build_records(project), output
+    assert (dist / "index.html").is_file()
+    assert not (project / "records/bun.json").exists()
+    assert backend["args"][backend["args"].index("--host") + 1] == "0.0.0.0"
+    assert "Building the UI" in output
+    assert "UI: http://0.0.0.0:8123/" in output
+
+
+def test_no_build_starts_the_api_without_running_bun(project, tmp_path):
+    with launch(project, tmp_path, arguments=("--no-build",)) as process:
+        assert len(wait_for_records(project)) == 1, "The API must start"
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        output = process.stdout.read()
+    assert build_records(project) == []
+    assert "Skipping the UI build" in output
+    assert not (project / "src/batteryland_ui/dist").exists()
+
+
+def test_rebuild_forces_a_build_even_when_the_entry_page_is_current(project, tmp_path):
+    dist = project / "src/batteryland_ui/dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("stale")
+    with launch(project, tmp_path, arguments=("--rebuild",)) as process:
+        assert len(wait_for_records(project)) == 1, "The API must start"
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        output = process.stdout.read()
+    assert build_records(project), output
+    assert "Building the UI" in output
+
+
+def test_a_current_ui_build_is_not_rebuilt(project, tmp_path):
+    dist = project / "src/batteryland_ui/dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("current")
+    with launch(project, tmp_path) as process:
+        assert len(wait_for_records(project)) == 1, "The API must start"
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        output = process.stdout.read()
+    assert build_records(project) == []
+    assert "Building the UI" not in output
+
+
+def test_the_old_loopback_api_and_ui_address_pair_is_migrated(project, tmp_path):
+    (project / ".env").write_text(
+        "BATTERYLAND_BACKEND_HOST=127.0.0.1\nBATTERYLAND_UI_HOST=0.0.0.0\n"
+    )
+    with launch(project, tmp_path, arguments=("--no-build",)) as process:
+        assert len(wait_for_records(project)) == 1, "The API must start"
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        output = process.stdout.read()
+    backend = json.loads((project / "records/backend.json").read_text())
+    assert backend["args"][backend["args"].index("--host") + 1] == "0.0.0.0"
+    assert "moved from UI port 5123 to API port 8123" in output
+    env_text = (project / ".env").read_text()
+    assert "BATTERYLAND_BACKEND_HOST=0.0.0.0" in env_text
+    assert "BATTERYLAND_UI_HOST=0.0.0.0" in env_text

@@ -2,10 +2,11 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
@@ -51,6 +52,45 @@ ERRORS = {
     "needs_reconciliation": (1013, 409),
     "unauthorized": (1014, 401),
 }
+
+# Prefixes owned by the API. A request below one of these must never fall back to
+# the single-page application, so an unknown route still answers the JSON error.
+RESERVED_PREFIXES = frozenset({"api", "health", "docs", "openapi.json", "redoc"})
+IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+NO_CACHE = "no-cache"
+UI_HINT = (
+    "The BatteryLand UI has not been built. Run ./scripts/run.sh (it builds the UI "
+    "when needed) or `bun run build` in src/batteryland_ui. Use "
+    "./scripts/run.sh --dev for the Vite development server.\n"
+)
+
+
+def _inside(root: Path, candidate: Path) -> bool:
+    """Whether ``candidate`` resolves to a path below ``root``."""
+    try:
+        candidate.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _ui_response(ui_dist: Path, path: str) -> Response:
+    """Serve the built UI, falling back to its entry page for client routes."""
+    entry = ui_dist / "index.html"
+    normalized = path.strip("/")
+    if not entry.is_file():
+        if not normalized:
+            return PlainTextResponse(UI_HINT)
+        return PlainTextResponse("Not Found", status_code=404)
+    if normalized:
+        candidate = ui_dist / normalized
+        # Vite copies public/ files (for example the guide screenshots) to the
+        # build root next to the hashed assets. Serve real files; client routes
+        # do not exist on disk and get the entry page below.
+        if _inside(ui_dist, candidate) and candidate.is_file():
+            cache = IMMUTABLE_CACHE if normalized.startswith("assets/") else NO_CACHE
+            return FileResponse(candidate, headers={"Cache-Control": cache})
+    return FileResponse(entry, headers={"Cache-Control": NO_CACHE})
 
 
 def create_app(
@@ -196,7 +236,14 @@ def create_app(
         return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
 
     @app.exception_handler(HTTPException)
-    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    async def http_error(request: Request, exc: HTTPException) -> Response:
+        if exc.status_code == 404 and request.method == "GET":
+            first = request.url.path.strip("/").split("/", 1)[0]
+            # The single-page application owns every GET outside the reserved API
+            # prefixes. Doing this in the 404 handler (instead of a catch-all route)
+            # keeps later routes working and leaves the OpenAPI document unchanged.
+            if first not in RESERVED_PREFIXES:
+                return _ui_response(configuration.ui_dist, request.url.path)
         symbol = "not_found" if exc.status_code == 404 else "invalid_input"
         body = ErrorEnvelope(
             code=ERRORS[symbol][0], message=str(exc.detail), data=ErrorData(error=symbol)

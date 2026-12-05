@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test"
 
+// Several checkouts may run the suite side by side; PW_PORT keeps their servers apart.
+const port = Number(process.env.PW_PORT ?? 4173)
+const origin = `http://127.0.0.1:${port}`
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -7,13 +11,13 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: origin,
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
   },
   webServer: {
-    command: "bun run dev -- --port 4173 --strictPort",
-    url: "http://127.0.0.1:4173",
+    command: `bun run dev -- --port ${port} --strictPort`,
+    url: origin,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },
