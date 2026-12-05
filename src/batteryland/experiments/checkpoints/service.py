@@ -317,33 +317,18 @@ class CheckpointService:
         }
 
     def register_run(self, experiment_id: str) -> Record | None:
-        """Create or refresh the output bundle for a successful experiment."""
+        """Create or refresh the output bundle for a successful training run."""
         with self.units() as unit:
             experiment = unit.experiments.get(experiment_id)
             original = unit.validated_inputs.get(experiment_id)
+            if task_type(original["config"]) == "batterylifeevaluate":
+                # Evaluation reads its bound bundle and produces no new weights.
+                return None
             artifacts = unit.artifacts.for_experiment(experiment_id)
             existing = unit.checkpoints.for_experiment(experiment_id)
         files = self._run_checkpoint_files(artifacts)
-        origin_note = None
         if files is None:
-            if task_type(original["config"]) != "batterylifeevaluate":
-                return None
-            bound_id = original.get("checkpoint_id")
-            if not bound_id:
-                return None
-            with self.units() as unit:
-                bound = unit.checkpoints.get(bound_id)
-            files = [
-                {
-                    "role": item["role"],
-                    "name": item["name"],
-                    "source": self.files.resolve(item["relative_key"]),
-                    "sha256": item["sha256"],
-                    "size": item["size"],
-                }
-                for item in bound["files"]
-            ]
-            origin_note = bound
+            return None
         model = original["config"].get("model")
         model_spec = model if isinstance(model, dict) else {}
         model_type = model_spec.get("type") if isinstance(model_spec.get("type"), str) else None
@@ -377,11 +362,7 @@ class CheckpointService:
                         {
                             "id": identity,
                             "name": f"{experiment['name']} checkpoint"[:200],
-                            "description": (
-                                f"Checkpoint produced by experiment {experiment['name']}"
-                                if origin_note is None
-                                else f"Evaluation of checkpoint {origin_note['name']}"
-                            ),
+                            "description": f"Checkpoint produced by experiment {experiment['name']}",
                             "origin": "run",
                             "source_experiment_id": experiment_id,
                             "relative_key": reference,

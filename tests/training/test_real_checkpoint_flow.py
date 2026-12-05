@@ -161,12 +161,12 @@ def test_real_checkpoint_train_finetune_evaluate(tmp_path, monkeypatch):
         result = client.get(f"/api/v1/experiments/{evaluate_id}/results").json()["data"]
         assert result["available"], result
         assert result["metrics"]
-        evaluate_bundle = bundle_for(client, evaluate_id)
-        assert {item["role"] for item in evaluate_bundle["files"]} == {
-            "weights",
-            "label_scaler",
-            "life_class_scaler",
-        }
+        bound = client.get(f"/api/v1/checkpoints/{bundle['id']}").json()["data"]
+        assert any(item["id"] == evaluate_id for item in bound["experiments"])
+        listing = client.get(
+            "/api/v1/checkpoints", params={"source_experiment_id": evaluate_id}
+        ).json()["data"]
+        assert listing["total"] == 0, listing
 
         mismatch = deepcopy(finetune)
         mismatch["model"]["params"]["d_model"] = 256

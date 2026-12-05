@@ -50,7 +50,8 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
 
 - 权重以 checkpoint bundle 管理：一个目录保存 `model.safetensors`（或运行实际产生的 `model.pth`）、可选的
   `label_scaler` 与 `life_class_scaler`，并记录模型组件、模型配置、来源实验、文件大小和 SHA-256。
-- 训练或微调成功后，后端自动为运行目录中的 checkpoint 创建或刷新 bundle；评估运行会保留所用权重的 bundle 身份。
+- 训练或微调成功后，后端自动为运行目录中的 checkpoint 创建或刷新 bundle；评估运行不产生新的权重 bundle，
+  该实验会出现在所绑定 bundle 的引用实验列表中。
 - `BatteryLifeFinetune` 与 `BatteryLifeEvaluate` 的实验通过 `checkpoint_id` 绑定 bundle。校验会检查模型结构与权重
   的张量名和形状；评估还要求两个 scaler。提交时后端把 bundle 物化到实验的 `inputs/pretrain/`，注入
   `mate.pretrain_path`，并在执行回执中记录 bundle id 与文件哈希。

@@ -515,3 +515,70 @@ def test_export_never_uses_an_arbitrary_uploaded_scaler(settings):
         assert (
             container.model_exports._scaler_source(artifacts, experiment_id, "label_scaler") is None
         )
+
+
+def test_evaluate_runs_never_register_an_output_bundle(settings):
+    configured, _ = configure(settings)
+    with TestClient(create_app(configured, start_monitor=False)) as client:
+        container = client.app.state.container
+        experiment_id = str(uuid4())
+        config = json.loads(json.dumps(yaml.safe_load(config_for("BatteryLifeEvaluate"))))
+        config_text = json.dumps(config)
+        engine = container.database.engine
+        with Session(engine) as session, session.begin():
+            session.add(
+                DocumentRow(
+                    id="evaluate-document",
+                    kind="experiment",
+                    owner_id=experiment_id,
+                    version=1,
+                    sha256="0" * 64,
+                    storage_key="evaluate-document",
+                    payload={},
+                )
+            )
+        with Session(engine) as session, session.begin():
+            session.add(
+                ExperimentRow(
+                    id=experiment_id,
+                    name="Evaluated",
+                    kind="evaluate",
+                    state="succeeded",
+                    draft_document_id="evaluate-document",
+                )
+            )
+        with Session(engine) as session, session.begin():
+            session.add(
+                ValidatedInputRow(
+                    experiment_id=experiment_id,
+                    version=1,
+                    config_text=config_text,
+                    split_text="{}",
+                    config_sha256="0" * 64,
+                    split_sha256="0" * 64,
+                    config=config,
+                    split={"train": [], "val": [], "test": []},
+                    split_counts={"train": 0, "val": 0, "test": 0},
+                    receipt={},
+                    provider_commit="test",
+                    checkpoint_bundle_id="bound-bundle",
+                )
+            )
+        with Session(engine) as session, session.begin():
+            for name in ("model.safetensors", "label_scaler", "life_class_scaler"):
+                session.add(
+                    ArtifactRow(
+                        experiment_id=experiment_id,
+                        origin="deeplatform_process",
+                        kind="checkpoint",
+                        name=name,
+                        relative_key=f"experiments/{experiment_id}/runs/run/checkpoint/{name}",
+                        sha256="a" * 64,
+                        size=1,
+                        availability="available",
+                        is_directory=False,
+                    )
+                )
+        assert container.checkpoints.register_run(experiment_id) is None
+        with container.database.unit_of_work() as unit:
+            assert unit.checkpoints.for_experiment(experiment_id) is None
