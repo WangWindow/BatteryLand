@@ -111,6 +111,7 @@ class Container:
             wait_seconds=settings.analysis_wait_seconds,
             timeout_seconds=settings.analysis_timeout_seconds,
             memory_limit_bytes=settings.analysis_memory_limit_bytes,
+            workers=settings.analysis_workers,
         )
         self.battery_analysis.start()
         self.battery_audits = AnalysisAuditService(

@@ -156,3 +156,16 @@ def test_worker_reports_unreadable_files_as_json_errors(tmp_path: Path) -> None:
     assert result is not None
     assert result["status"] == "failed"
     assert result["error"]
+
+
+def test_load_cell_with_digest_hashes_the_same_bytes(tmp_path: Path) -> None:
+    root, path = make_root(tmp_path)
+    data, digest = rules.load_cell_with_digest(path)
+    assert digest == rules.file_sha256(path)
+    assert len(data["cycle_data"]) == 3
+
+    compressed = path.with_name("cell.pkl.xz")
+    write_compressed_cell(pickle.loads(path.read_bytes()), compressed)
+    compressed_data, compressed_digest = rules.load_cell_with_digest(compressed)
+    assert compressed_digest == rules.file_sha256(compressed)
+    assert len(compressed_data["cycle_data"]) == 3

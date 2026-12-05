@@ -1,7 +1,7 @@
 """On-demand battery analysis orchestration for the platform API.
 
 The API process never unpickles a cell file. It fingerprints or enqueues work and a
-single background thread runs one short-lived worker subprocess at a time, with
+small pool of background threads runs short-lived worker subprocesses, with
 on-demand requests prioritized ahead of a bulk index build.
 """
 
@@ -25,6 +25,7 @@ from uuid import uuid4
 
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
+from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.datasets.analysis.labels import LabelDirectory
 from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
 from batteryland.db.contracts import Record, UnitOfWorkFactory
@@ -55,7 +56,11 @@ def _params_hash(params: Record) -> str:
 
 
 class WorkerRunner:
-    """Run exactly one worker subprocess per task with a process-group timeout."""
+    """Run one worker subprocess per task with a process-group timeout.
+
+    ``run`` is safe to call from several threads: temp files are per call and all
+    live processes are tracked so ``stop`` can terminate every process group.
+    """
 
     def __init__(
         self,
@@ -71,10 +76,11 @@ class WorkerRunner:
         self.memory_limit_bytes = memory_limit_bytes
         self.python = python or sys.executable
         self._lock = threading.Lock()
-        self._process: subprocess.Popen[bytes] | None = None
+        self._processes: set[subprocess.Popen[bytes]] = set()
+        self._stopping = threading.Event()
 
     def run(self, request: Record) -> Record:
-        identity = f"{threading.get_ident()}-{time.monotonic_ns()}"
+        identity = uuid4().hex
         request_path = self.work_dir / f"task-{identity}.json"
         result_path = request_path.with_suffix(".result.json")
         log_path = self.work_dir / f"task-{identity}.log"
@@ -92,7 +98,9 @@ class WorkerRunner:
                 start_new_session=True,
             )
             with self._lock:
-                self._process = process
+                self._processes.add(process)
+            if self._stopping.is_set():
+                self._kill_group(process)
             try:
                 process.wait(timeout=self.timeout_seconds)
             except subprocess.TimeoutExpired as exc:
@@ -104,7 +112,7 @@ class WorkerRunner:
                 ) from exc
             finally:
                 with self._lock:
-                    self._process = None
+                    self._processes.discard(process)
         try:
             result = json.loads(result_path.read_text("utf-8"))
         except (OSError, ValueError) as exc:
@@ -121,10 +129,15 @@ class WorkerRunner:
         return result
 
     def stop(self) -> None:
-        with self._lock:
-            process = self._process
-        if process is not None:
-            self._kill_group(process)
+        self._stopping.set()
+        for _ in range(50):
+            with self._lock:
+                processes = list(self._processes)
+            if not processes:
+                return
+            for process in processes:
+                self._kill_group(process)
+            time.sleep(0.01)
 
     @staticmethod
     def _kill_group(process: subprocess.Popen[bytes]) -> None:
@@ -162,6 +175,7 @@ class AnalysisService:
         wait_seconds: float = 20.0,
         timeout_seconds: float = 900.0,
         memory_limit_bytes: int = 8 * 1024**3,
+        workers: int = DEFAULT_ANALYSIS_WORKERS,
     ) -> None:
         self.units = units
         self.files = files
@@ -173,6 +187,7 @@ class AnalysisService:
             memory_limit_bytes=memory_limit_bytes,
         )
         self.wait_seconds = wait_seconds
+        self.workers = clamp_analysis_workers(workers)
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._heap: list[tuple[int, int, AnalysisTask]] = []
@@ -181,53 +196,65 @@ class AnalysisService:
         self._paused = False
         self._storage_error: str | None = None
         self._stopped = threading.Event()
-        self._thread: threading.Thread | None = None
-        self.current: Record | None = None
+        self._threads: list[threading.Thread] = []
+        self._active: dict[int, Record] = {}
         self._trajectory_requests: OrderedDict[str, list[str]] = OrderedDict()
 
     # Lifecycle ---------------------------------------------------------------
 
     def start(self) -> None:
         with self._lock:
-            if self._thread is not None and self._thread.is_alive():
+            if any(thread.is_alive() for thread in self._threads):
                 return
             self._stopped.clear()
-            self._thread = threading.Thread(target=self._work, name="battery-analysis", daemon=True)
-            self._thread.start()
+            threads = [
+                threading.Thread(
+                    target=self._work,
+                    name=f"battery-analysis-{index}",
+                    daemon=True,
+                )
+                for index in range(self.workers)
+            ]
+            self._threads = threads
+        for thread in threads:
+            thread.start()
 
     def close(self) -> None:
         self._stopped.set()
         with self._condition:
             self._condition.notify_all()
-        thread = self._thread
-        if thread is not None:
-            thread.join(timeout=5)
         self.runner.stop()
+        for thread in self._threads:
+            thread.join(timeout=5)
 
     def _work(self) -> None:
+        worker_id = threading.get_ident()
         while True:
             task = self._take()
             if task is None:
                 return
-            self.current = {
-                "battery_id": task.battery_id,
-                "action": task.request.get("action"),
-                "file_name": task.request.get("file_name"),
-            }
+            with self._lock:
+                self._active[worker_id] = {
+                    "battery_id": task.battery_id,
+                    "action": task.request.get("action"),
+                    "file_name": task.request.get("file_name"),
+                }
             try:
                 result = self.runner.run(task.request)
                 self._apply_with_retry(task, result)
             except DomainError as exc:
-                self._handle_storage_error(task, exc)
+                if not self._stopped.is_set():
+                    self._handle_storage_error(task, exc)
             except Exception as exc:
-                LOGGER.warning("Battery analysis task failed: %s", exc)
-                task.error = str(exc)
-                self._record_failure(task, str(exc))
+                if not self._stopped.is_set():
+                    LOGGER.warning("Battery analysis task failed: %s", exc)
+                    task.error = str(exc)
+                    self._record_failure(task, str(exc))
             finally:
                 with self._condition:
                     task.finished = True
                     self._pending.pop(task.key, None)
-                    self.current = None
+                    self._active.pop(worker_id, None)
                     task.event.set()
                     self._condition.notify_all()
 
@@ -333,14 +360,21 @@ class AnalysisService:
             counts = unit.analysis.counts()
         with self._lock:
             queued = len(self._pending)
-            active = 1 if self.current is not None else 0
+            active_records = list(self._active.values())
+            active = len(active_records)
             state = "paused" if self._paused else ("running" if queued else "idle")
-            current = dict(self.current) if self.current is not None else None
+            current = dict(active_records[0]) if active_records else None
+            active_files = [
+                str(record["file_name"]) for record in active_records if record.get("file_name")
+            ]
             error = self._storage_error
+            workers = self.workers
         return {
             "state": state,
             "queued": max(0, queued - active),
             "active": active,
+            "active_files": active_files,
+            "workers": workers,
             "total": counts["total"],
             "analyzed": counts["analyzed"],
             "failed": counts["failed"],
@@ -539,8 +573,11 @@ class AnalysisService:
             priority=ON_DEMAND,
             battery_id=battery_id,
         )
-        state = "running" if (self.current or {}).get("battery_id") == battery_id else "queued"
-        return base | {"state": state, "analysis": None, "error": None}
+        with self._lock:
+            running = any(
+                record.get("battery_id") == battery_id for record in self._active.values()
+            )
+        return base | {"state": "running" if running else "queued", "analysis": None, "error": None}
 
     def _await_analysis(self, prepared: Record, deadline: float | None) -> Record:
         if prepared["state"] not in {"queued", "running"}:

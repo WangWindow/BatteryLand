@@ -8,6 +8,13 @@ from pathlib import Path
 DEFAULT_PROVIDER_ROOT = Path(__file__).resolve().parents[1] / "deeplatform"
 DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[2] / ".venv-training/bin/python"
 DEFAULT_SOURCE_ROOT = Path("/data/BatteryLife_Processed")
+DEFAULT_ANALYSIS_WORKERS = 4
+MAX_ANALYSIS_WORKERS = 16
+
+
+def clamp_analysis_workers(value: int) -> int:
+    """Keep the analysis pool within the documented 1..16 range."""
+    return max(1, min(MAX_ANALYSIS_WORKERS, value))
 
 
 @dataclass(frozen=True)
@@ -25,6 +32,10 @@ class Settings:
     analysis_wait_seconds: float = 20.0
     analysis_timeout_seconds: float = 900.0
     analysis_memory_limit_bytes: int = 8 * 1024**3
+    analysis_workers: int = DEFAULT_ANALYSIS_WORKERS
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "analysis_workers", clamp_analysis_workers(self.analysis_workers))
 
     @classmethod
     def from_env(cls, data_dir: Path | None = None) -> Settings:
@@ -36,6 +47,12 @@ class Settings:
             isinstance(key, str) and isinstance(value, str) for key, value in roots.items()
         ):
             raise ValueError("BATTERYLAND_SOURCE_ROOTS must map aliases to directory paths")
+        try:
+            analysis_workers = int(
+                os.environ.get("BATTERYLAND_ANALYSIS_WORKERS", str(DEFAULT_ANALYSIS_WORKERS))
+            )
+        except ValueError:
+            analysis_workers = DEFAULT_ANALYSIS_WORKERS
         provider = os.environ.get("BATTERYLAND_PROVIDER_ROOT")
         training_python = os.environ.get("BATTERYLAND_TRAINING_PYTHON")
         batterylife_root = os.environ.get("BATTERYLAND_BATTERYLIFE_ROOT")
@@ -54,4 +71,5 @@ class Settings:
             catalog_scan_interval_seconds=max(
                 15, int(os.environ.get("BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS", "120"))
             ),
+            analysis_workers=clamp_analysis_workers(analysis_workers),
         )

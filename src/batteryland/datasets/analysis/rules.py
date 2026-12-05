@@ -226,6 +226,15 @@ def load_cell(path: Path):
         return pickle.load(stream)
 
 
+def load_cell_with_digest(path: Path) -> tuple[dict, str]:
+    """Load a cell and hash the same bytes; uncompressed files are read once."""
+    if path.name.endswith(SUFFIX):
+        return load_cell(path), file_sha256(path)
+    payload = path.read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    return pickle.loads(payload), digest
+
+
 def require_cycle_data(data) -> list:
     if not isinstance(data, dict) or not isinstance(data.get("cycle_data"), list):
         raise ValueError("Battery file does not match the expected BatteryLife format")

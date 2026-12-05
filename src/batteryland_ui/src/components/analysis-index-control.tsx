@@ -39,6 +39,15 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
   const done = value ? value.analyzed + value.failed : 0
   const complete = Boolean(value && value.pending === 0)
   const percent = value && value.total > 0 ? Math.round((done / value.total) * 100) : 0
+  // Several worker processes read at once; name the first and count the rest.
+  const files = value?.active_files ?? []
+  const reading = files.length
+    ? files.length > 1
+      ? `正在读取 ${files[0]} 等 ${files.length} 个文件`
+      : `正在读取 ${files[0]}`
+    : value?.current
+      ? `正在读取 ${String(value.current.file_name)}`
+      : null
   let action: ReactNode
   if (value?.state === "running") {
     action = (
@@ -77,10 +86,8 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
               ? `已分析 ${value.analyzed.toLocaleString()} / ${value.total.toLocaleString()} 块电池`
               : "正在读取分析进度…"}
           </p>
-          {!compact && value?.state === "running" && value.current ? (
-            <p className="truncate text-xs text-muted-foreground">
-              正在读取 {String(value.current.file_name)}
-            </p>
+          {!compact && value?.state === "running" && reading ? (
+            <p className="truncate text-xs text-muted-foreground">{reading}</p>
           ) : null}
         </div>
         {value?.failed ? <span className="text-xs text-destructive">{value.failed} 块读取失败</span> : null}

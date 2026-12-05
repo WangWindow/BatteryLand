@@ -18,6 +18,8 @@ class AnalysisIndexStatus(RequestModel):
     state: Literal["idle", "running", "paused"]
     queued: int
     active: int
+    active_files: list[str]
+    workers: int
     total: int
     analyzed: int
     failed: int

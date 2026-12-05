@@ -21,6 +21,8 @@ const status = {
   analyzed: 10,
   failed: 0,
   pending: 1710,
+  active_files: [] as string[],
+  workers: 4,
   current: null as { battery_id: string; action: string; file_name: string } | null,
 }
 
@@ -61,11 +63,13 @@ describe("analysis index control", () => {
       ...status,
       state: "running",
       queued: 9,
-      active: 1,
+      active: 4,
       current: { battery_id: "b1", action: "analyze", file_name: "cell.pkl" },
+      active_files: ["cell.pkl", "cell-2.pkl", "cell-3.pkl", "cell-4.pkl"],
+      workers: 4,
     })
     renderControl()
-    expect(await screen.findByText("正在读取 cell.pkl")).toBeInTheDocument()
+    expect(await screen.findByText("正在读取 cell.pkl 等 4 个文件")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "暂停" }))
     await waitFor(() => expect(api.pauseBatteryAnalysisIndex).toHaveBeenCalledTimes(1))
   })

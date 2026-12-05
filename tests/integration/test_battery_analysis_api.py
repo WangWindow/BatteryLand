@@ -204,6 +204,10 @@ def test_pending_reads_return_202_until_the_worker_finishes(analysis_client, set
     index = analysis_client.get("/api/v1/batteries/analysis").json()["data"]
     assert index["state"] in {"running", "idle"}
     assert index["pending"] == 1
+    assert index["workers"] == 4
+    assert index["active"] == 1
+    assert index["active_files"] == ["a.pkl"]
+    assert index["current"]["file_name"] == "a.pkl"
 
     gate.set()
     wait_for_index(analysis_client, lambda data: data["analyzed"] == 1)
@@ -263,6 +267,8 @@ def test_bulk_jobs_pause_resume_and_trajectory_pages(analysis_client, settings) 
     blocked = analysis_client.get("/api/v1/batteries/analysis").json()["data"]
     assert blocked["analyzed"] == 0
     assert blocked["pending"] == 2
+    assert blocked["workers"] == 4
+    assert blocked["active_files"] == []
 
     resumed = analysis_client.post("/api/v1/batteries/analysis/resume")
     assert resumed.json()["data"]["state"] in {"running", "idle"}
@@ -634,10 +640,11 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
     analysis_client, settings, monkeypatch
 ) -> None:
     root = settings.source_roots["demo"]
-    write_battery_cell(root / "MICH" / "a.pkl")
-    write_battery_cell(root / "CALB" / "b.pkl", cycles=[example_cycle(1)])
+    names = [f"{letter}.pkl" for letter in "abcdef"]
+    for index, name in enumerate(names, 1):
+        write_battery_cell(root / "MICH" / name, cycles=[example_cycle(index)])
     install_runner(analysis_client, FakeRunner())
-    register(analysis_client, {"a.pkl": "MICH/a.pkl", "b.pkl": "CALB/b.pkl"})
+    register(analysis_client, {name: f"MICH/{name}" for name in names})
     service = analysis_client.app.state.container.battery_analysis
     real_apply = service._apply
 
@@ -652,11 +659,13 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
     paused = wait_for_index(
         analysis_client, lambda data: data["state"] == "paused" and data["active"] == 0
     )
-    # Only the battery whose result could not be stored is marked failed; the rest
-    # of the queue waits instead of being failed one by one.
-    assert paused["failed"] == 1
-    assert paused["pending"] == 1
-    assert paused["queued"] == 1
+    # Only in-flight tasks fail before the pause takes effect; the rest of the
+    # queue waits instead of being failed one by one.
+    workers = paused["workers"]
+    failed = paused["failed"]
+    assert 1 <= failed <= workers
+    assert paused["pending"] == paused["queued"]
+    assert paused["pending"] >= len(names) - workers
     assert "no such column: details" in paused["error"]
 
     monkeypatch.setattr(service, "_apply", real_apply)
@@ -666,12 +675,13 @@ def test_broken_storage_pauses_the_index_instead_of_failing_every_battery(
     drained = wait_for_index(
         analysis_client, lambda data: data["queued"] == 0 and data["active"] == 0
     )
-    assert drained["analyzed"] == 1 and drained["failed"] == 1
+    assert drained["analyzed"] == len(names) - failed
+    assert drained["failed"] == failed
 
-    # Enqueueing again retries the battery that failed while storage was broken.
+    # Enqueueing again retries the batteries that failed while storage was broken.
     assert analysis_client.post("/api/v1/batteries/analysis/jobs").status_code == 200
     complete = wait_for_index(
-        analysis_client, lambda data: data["analyzed"] == 2 and data["active"] == 0
+        analysis_client, lambda data: data["analyzed"] == len(names) and data["active"] == 0
     )
     assert complete["failed"] == 0
 

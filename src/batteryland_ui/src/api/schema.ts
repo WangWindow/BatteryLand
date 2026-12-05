@@ -1191,6 +1191,10 @@ export interface components {
             queued: number;
             /** Active */
             active: number;
+            /** Active Files */
+            active_files: string[];
+            /** Workers */
+            workers: number;
             /** Total */
             total: number;
             /** Analyzed */

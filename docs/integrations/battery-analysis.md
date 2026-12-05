@@ -8,7 +8,8 @@ BatteryLife `.pkl` 文件，在独立子进程中计算一次并写入平台 SQL
 
 ## 计算内容
 
-每个文件只解包一次，同时得到：
+未压缩文件只读取一次：SHA-256 直接对已读入的字节计算，再解包同一份内容。每个文件只解包
+一次，同时得到：
 
 - 每个 Cycle 的最大放电/充电容量、首个有效放电容量、额定容量 × SOC 窗口；
 - 归一化并按最多 600 点抽稀的退化轨迹；
@@ -25,9 +26,15 @@ BatteryLife `.pkl` 文件，在独立子进程中计算一次并写入平台 SQL
   则返回 HTTP 202 `{status: queued|running, battery_id}`，前端轮询。
 - 数据概览提供“建立分析索引”：批量排队所有尚未就绪的电池，可暂停和继续。暂停只阻止
   新任务开始，不会中断正在运行的文件。
-- 后台只有一个分析线程，一次只运行一个子进程；每个任务都是新进程。
-- Worker 启动时提高 niceness，并将虚拟内存限制在 8 GiB（受系统硬限制约束）；超时由 API
-  杀死整个进程组。原始数据目录始终只读。
+- 默认同时运行 4 个分析任务，可用环境变量 `BATTERYLAND_ANALYSIS_WORKERS` 调整（Settings
+  字段 `analysis_workers`，取值限制为 1–16）。每个任务仍是新的短进程，共用同一个优先级
+  队列、去重键和暂停状态；按需请求仍排在批量索引之前。
+- 每个 Worker 启动时提高 niceness，并将虚拟内存限制在 8 GiB（受系统硬限制约束）。最坏
+  情况下分析池可能预留 N × 8 GiB 虚拟内存，请按机器余量选择 N。超时由 API 杀死整个
+  进程组。原始数据目录始终只读。
+- 实测吞吐（本机共享环境）：`UL_PUR` 的 10 个小文件，1 个 Worker 约 4.0 文件/s，4 个
+  Worker 约 9.5–10.3 文件/s；直接运行单个小文件约 0.2 s、38 MiB 约 0.7 s、111 MiB 约
+  2.5 s、431 MiB 约 7.3 s（含进程启动）。大文件并行收益更高。
 
 ## 相同副本与去重
 
@@ -54,7 +61,7 @@ Worker 在读取文件时计算 SHA-256。字节完全相同的副本（例如 `
 
 | 方法/路径 | 响应 |
 | --- | --- |
-| `GET /api/v1/batteries/analysis` | `{state: idle|running|paused, queued, active, total, analyzed, failed, pending, current}` |
+| `GET /api/v1/batteries/analysis` | `{state: idle|running|paused, queued, active, active_files[], workers, total, analyzed, failed, pending, current, error}`；`current` 是一个代表性活动任务 |
 | `POST /api/v1/batteries/analysis/jobs` | 可选 `{source_ids}`；入队后返回索引状态 |
 | `POST /api/v1/batteries/analysis/pause` / `resume` | 索引状态 |
 | `GET /api/v1/batteries/{id}/analysis` | `{status, battery_id, source_id, file_name, label, content_sha256, cycle_count, cycle_min, cycle_max, first_discharge_ah, nominal_window_ah, metadata, trajectory {cycle, relative}, duplicate_count, error}`；202 `{status: queued|running, battery_id}` |

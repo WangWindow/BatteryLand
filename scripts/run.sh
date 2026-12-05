@@ -25,6 +25,7 @@ Environment:
   BATTERYLAND_TRAINING_PYTHON  Training Python (default: .venv-training/bin/python)
   BATTERYLAND_BATTERYLIFE_ROOT BatteryLife source root for model features
   BATTERYLAND_SOURCE_ROOTS     JSON mapping of source aliases to existing dataset folders
+  BATTERYLAND_ANALYSIS_WORKERS Parallel analysis workers (default: 4, range: 1-16)
 
 The fixed /data/BatteryLife_Processed pool is indexed automatically when present.
 BATTERYLAND_SOURCE_ROOTS overrides the fixed root mapping if needed.

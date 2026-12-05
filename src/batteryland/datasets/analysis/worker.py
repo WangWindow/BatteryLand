@@ -81,9 +81,8 @@ def _cycle(data: dict[str, Any], request: dict[str, Any]) -> tuple[list, int]:
 def _run(request: dict[str, Any]) -> dict[str, Any]:
     action = request.get("action")
     path = _cell_path(request)
-    digest = rules.file_sha256(path)
+    data, digest = rules.load_cell_with_digest(path)
     if action == "analyze":
-        data = rules.load_cell(path)
         payload = rules.analysis_payload(
             data, str(request.get("source", "")), path.name, request.get("label")
         )
@@ -92,7 +91,6 @@ def _run(request: dict[str, Any]) -> dict[str, Any]:
         payload["schema_version"] = rules.SCHEMA_VERSION
         return payload
     if action == "samples":
-        data = rules.load_cell(path)
         cycles, index = _cycle(data, request)
         max_points = request.get("max_points", rules.MAX_SAMPLE_POINTS)
         if not isinstance(max_points, int) or isinstance(max_points, bool) or max_points < 2:
@@ -101,7 +99,6 @@ def _run(request: dict[str, Any]) -> dict[str, Any]:
         payload["content_sha256"] = digest
         return payload
     if action == "incremental":
-        data = rules.load_cell(path)
         cycles, index = _cycle(data, request)
         payload = rules.cycle_incremental(cycles[index], index)
         payload["content_sha256"] = digest
