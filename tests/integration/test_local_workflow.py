@@ -23,6 +23,20 @@ datafactory:
     dataset: demo
 """
 
+STOPPING_CONFIG = (
+    CONFIG
+    + """others:
+  - type: earlystop
+    name: early_stop
+    params:
+      enable: true
+      patience: 50
+      least_epoch: 60
+      monitor: mape
+      which_is_better: less
+"""
+)
+
 
 class GpuSampler:
     def __init__(self) -> None:
@@ -51,7 +65,13 @@ class GpuSampler:
 
 
 class TrainingStub:
-    def __init__(self, storage_root: Path) -> None:
+    def __init__(
+        self,
+        storage_root: Path,
+        *,
+        metrics_text: str | None = None,
+        best_result: dict | None = None,
+    ) -> None:
         self.storage_root = storage_root
         self.starts = 0
         self.alive = True
@@ -61,6 +81,8 @@ class TrainingStub:
         self.directory = None
         self.directory_ref = ""
         self.files = LocalResultFiles(storage_root)
+        self.metrics_text = metrics_text
+        self.best_result = best_result
 
     def start(self, body):
         self.starts += 1
@@ -99,19 +121,14 @@ class TrainingStub:
         assert identity == self.identity
         assert self.directory is not None
         epoch = 1 if self.alive else 2
-        (self.directory / "metrics.jsonl").write_text(
-            '{"epoch":1,"test":{"ABC":0.5}}\n', encoding="utf-8"
-        )
-        (self.directory / "best_result.json").write_text(
-            json.dumps(
-                {
-                    "epoch": epoch,
-                    "test": {"ABC": 0.5},
-                    "test_predictions": [{"file_name": "c.pkl", "prediction": 9, "target": 10}],
-                }
-            ),
-            encoding="utf-8",
-        )
+        metrics_text = self.metrics_text or '{"epoch":1,"test":{"ABC":0.5}}\n'
+        best_result = self.best_result or {
+            "epoch": epoch,
+            "test": {"ABC": 0.5},
+            "test_predictions": [{"file_name": "c.pkl", "prediction": 9, "target": 10}],
+        }
+        (self.directory / "metrics.jsonl").write_text(metrics_text, encoding="utf-8")
+        (self.directory / "best_result.json").write_text(json.dumps(best_result), encoding="utf-8")
         (self.directory / "report.txt").write_text("artifact", encoding="utf-8")
         (self.directory / "console.log").write_text("done\n", encoding="utf-8")
         return {
@@ -230,6 +247,88 @@ def test_one_backend_port_validates_and_runs_once_with_local_coordinator(setting
             for item in experiment_artifacts
         )
         assert best_result["relative_key"].startswith(f"experiments/{identity}/")
+
+
+def test_stopping_checkpoint_result_reports_the_metrics_best_epoch(settings):
+    configured = replace(settings, validation_secret="local-secret", auto_index_catalog=False)
+    registered = register_split(
+        configured,
+        "demo",
+        ("a.pkl", "b.pkl", "c.pkl"),
+        {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
+        root_alias="demo",
+    )
+    metrics_text = (
+        "\n".join(
+            json.dumps({"epoch": epoch, "validation": {"mape": value}, "test": {"mape": value}})
+            for epoch, value in ((1, 0.3), (2, 0.1), (3, 0.2))
+        )
+        + "\n"
+    )
+    best_result = {
+        "epoch": 3,
+        "test": {"mape": 0.2},
+        "test_predictions": [{"file_name": "c.pkl", "prediction": 9, "target": 10}],
+    }
+    with TestClient(create_app(configured)) as client:
+        container = client.app.state.container
+        container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
+        container.training_runs.gateway.validate_structure = lambda config: {
+            "valid": True,
+            "components": [],
+        }
+        validation = client.post(
+            "/api/v1/training/validation",
+            json={
+                "config_text": STOPPING_CONFIG,
+                "split_id": registered["split"]["id"],
+                "split_version": registered["split"]["version"],
+            },
+        )
+        assert validation.status_code == 200, validation.text
+        validated = validation.json()["data"]
+        assert validated["execution_supported"] is True
+        identity = client.post(
+            "/api/v1/validated-experiments",
+            json={
+                "name": "stopping checkpoint",
+                "config_text": STOPPING_CONFIG,
+                "split_text": validated["split_text"],
+                "split_id": registered["split"]["id"],
+                "split_version": registered["split"]["version"],
+                "receipt": validated["receipt"],
+            },
+        ).json()["data"]["id"]
+        assert client.post(f"/api/v1/validated-experiments/{identity}/submit").status_code == 202
+        sampler = GpuSampler()
+        training = TrainingStub(
+            configured.data_dir, metrics_text=metrics_text, best_result=best_result
+        )
+        scheduler = LocalScheduler(
+            container.scheduler_state,
+            container.validated_experiments,
+            training,
+            container.results,
+            container.artifacts,
+            configured.data_dir,
+            sampler=sampler,
+        )
+        scheduler.tick()
+        sampler.available = True
+        scheduler.tick()
+        scheduler.tick()
+        training.alive = False
+        scheduler.tick()
+
+        result = client.get(f"/api/v1/experiments/{identity}/results").json()["data"]
+        assert result["best_epoch"] == 2
+        test_mape = next(
+            item for item in result["metrics"] if item["stage"] == "test" and item["name"] == "mape"
+        )
+        assert test_mape["value"] == 0.1
+        assert any("metrics best epoch 2" in warning for warning in result["warnings"])
+        artifacts = client.get(f"/api/v1/experiments/{identity}/artifacts").json()["data"]
+        assert any(item["name"] == "best_result.json" for item in artifacts)
 
 
 def test_local_stop_never_restarts_an_experiment(settings):

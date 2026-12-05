@@ -164,8 +164,6 @@ class TrainingRunService:
             max_age_seconds=None,
             split_ref={"id": body.split_id, "version": body.split_version},
         )
-        if not claims["execution_supported"]:
-            raise DomainError("unsupported_capability", "Provider cannot execute this split")
         config, split = parse_inputs(body.config_text, body.split_text)
         if requires_checkpoint_binding(config):
             raise DomainError(
@@ -177,8 +175,14 @@ class TrainingRunService:
                 "invalid_input", "Validated split no longer matches its saved version"
             )
         current_components = self.gateway.components()
-        supported, _ = execution_support(config, split, self.gateway.runtime)
-        if not supported:
+        supported, limitations = execution_support(config, split, self.gateway.runtime)
+        if not claims["execution_supported"] or not supported:
+            if "xq_dataset_factory_requires_builtin_split" in limitations:
+                raise DomainError(
+                    "unsupported_capability",
+                    "BatteryLifeXQDateset does not yet support BatteryLand custom splits; "
+                    "select a provider built-in split instead",
+                )
             raise DomainError(
                 "unsupported_capability", "Training components cannot execute this split"
             )

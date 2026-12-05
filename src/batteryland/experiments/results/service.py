@@ -1,5 +1,7 @@
 import hashlib
 import json
+import math
+from pathlib import PurePosixPath
 
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import ResultFiles
@@ -8,6 +10,76 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
 from batteryland.experiments.results.metrics import normalize_metrics, number
 from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
+
+
+def _earlystop_monitor(config: Record) -> tuple[str, str, float] | None:
+    others = config.get("others", [])
+    if isinstance(others, dict):
+        others = [others]
+    if not isinstance(others, list):
+        return None
+    for component in others:
+        if not isinstance(component, dict):
+            continue
+        if str(component.get("type", "")).casefold() != "earlystop":
+            continue
+        params = component.get("params") or {}
+        if not isinstance(params, dict):
+            continue
+        monitor = params.get("monitor", "val_loss")
+        direction = params.get("which_is_better")
+        if not isinstance(monitor, str) or direction not in {"less", "higher"}:
+            continue
+        delta = params.get("delta", 0.0)
+        if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+            delta = 0.0
+        elif not math.isfinite(delta):
+            delta = 0.0
+        return monitor, direction, float(delta)
+    return None
+
+
+def _best_metric_record(content: bytes, config: Record) -> Record | None:
+    """Return the epoch record the provider's early-stop monitor would call best."""
+    monitor = _earlystop_monitor(config)
+    if monitor is None:
+        return None
+    name, direction, delta = monitor
+    best_value = math.inf if direction == "less" else -math.inf
+    best: Record | None = None
+    for line in content.splitlines():
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except TypeError, ValueError:
+            return None
+        if not isinstance(value, dict):
+            continue
+        epoch = value.get("epoch")
+        validation = value.get("validation")
+        if type(epoch) is not int or not isinstance(validation, dict):
+            continue
+        measurement = validation.get(name)
+        if (
+            isinstance(measurement, bool)
+            or not isinstance(measurement, (int, float))
+            or not math.isfinite(measurement)
+        ):
+            continue
+        better = (
+            measurement < best_value - delta
+            if direction == "less"
+            else measurement > best_value + delta
+        )
+        if better:
+            best_value = float(measurement)
+            best = value
+    return best
+
+
+def _sibling_metrics_key(relative_key: str) -> str:
+    return str(PurePosixPath(relative_key).with_name("metrics.jsonl"))
 
 
 class ResultService:
@@ -46,7 +118,20 @@ class ResultService:
             experiment = unit.experiments.get(identity)
             original = unit.validated_inputs.get(identity)
             split = original["split"]
-            metrics = normalize_metrics(raw, original["config"])
+            config = original["config"]
+            best_record = None
+            try:
+                metrics_content = self.files.read_result(_sibling_metrics_key(relative_key))
+            except DomainError, OSError:
+                metrics_content = None
+            if metrics_content is not None:
+                best_record = _best_metric_record(metrics_content, config)
+            if best_record is not None:
+                metrics = normalize_metrics(best_record, config)
+                best_epoch = best_record.get("epoch")
+            else:
+                metrics = normalize_metrics(raw, config)
+                best_epoch = raw.get("epoch")
             allowed = {name for group in ("train", "val", "test") for name in split.get(group, [])}
             values = raw.get("test_predictions") or []
             if not isinstance(values, list):
@@ -87,16 +172,24 @@ class ResultService:
                 else:
                     version = reference.version + 1
 
+        warnings = []
+        if any(value["file_name"] not in allowed for value in predictions):
+            warnings.append("Some prediction files are not in the validated split")
+        if best_record is not None and best_epoch != raw.get("epoch"):
+            warnings.append(
+                "Predictions are from the result file epoch "
+                f"{raw.get('epoch')}, not the metrics best epoch {best_epoch}"
+                if predictions
+                else "The result file epoch "
+                f"{raw.get('epoch')} differs from the metrics best epoch {best_epoch}"
+            )
         payload = {
             "metrics": metrics,
             "predictions": predictions,
-            "warnings": (
-                ["Some prediction files are not in the validated split"]
-                if any(value["file_name"] not in allowed for value in predictions)
-                else []
-            ),
+            "warnings": warnings,
             "source_hash": checksum,
             "original": raw,
+            "best_epoch": best_epoch,
         }
         with self.units() as unit:
             artifact = unit.artifacts.upsert(artifact_value)
@@ -175,7 +268,7 @@ class ResultService:
         return {
             "available": reference is not None,
             "version": reference.version if reference else None,
-            "best_epoch": payload.get("original", {}).get("epoch"),
+            "best_epoch": payload.get("best_epoch", payload.get("original", {}).get("epoch")),
             "reason": result["error"],
             "metrics": payload.get("metrics", []),
             "predictions": payload.get("predictions", []),

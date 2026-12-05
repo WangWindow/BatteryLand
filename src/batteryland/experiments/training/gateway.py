@@ -27,6 +27,7 @@ from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.experiments.training.split_support import (
     BUILTIN_BATTERY_FACTORY,
     CUSTOM_BATTERY_FACTORY,
+    XQ_BATTERY_FACTORY,
     battery_factory,
     configured_dataset,
     is_builtin_split,
@@ -439,6 +440,17 @@ class DeeplatformGateway:
                 "unsupported_capability",
                 "Custom splits require BatteryLandBatteryLifeDatasetFactory",
             )
+        if factory_type == XQ_BATTERY_FACTORY:
+            if not builtin:
+                raise DomainError(
+                    "unsupported_capability",
+                    "BatteryLifeXQDateset does not yet support BatteryLand custom splits; "
+                    "select a provider built-in split instead",
+                )
+            if parameters.get("split_file") is not None:
+                raise DomainError(
+                    "invalid_input", "BatteryLifeXQDateset does not support split_file"
+                )
         if factory_type == CUSTOM_BATTERY_FACTORY:
             split_file = parameters.get("split_file")
             if expected_split_path is None:
@@ -531,6 +543,51 @@ class DeeplatformGateway:
                     "A staged battery file differs from its source",
                 )
 
+    def _materialize_xq_raw(self, experiment_root: Path, selected: Record) -> Path:
+        """Stage the selected split as the two-level pool BatteryLifeXQDateset globs."""
+        raw_root = experiment_root / "workspace" / "xq-raw"
+        cells = raw_root / "cells"
+        cells.mkdir(parents=True, exist_ok=True)
+        if raw_root.is_symlink() or cells.is_symlink():
+            raise DomainError(
+                "integration_precondition_failed", "BatteryLifeXQDateset raw pool is unsafe"
+            )
+        members = selected.get("batteries")
+        if not isinstance(members, list) or not members:
+            raise DomainError("integration_precondition_failed", "Training split has no file map")
+        for member in members:
+            name = member.get("file_name")
+            source_path = member.get("source_path")
+            if (
+                not isinstance(name, str)
+                or Path(name).name != name
+                or not isinstance(source_path, str)
+            ):
+                raise DomainError(
+                    "integration_precondition_failed", "Training split file map is invalid"
+                )
+            try:
+                source = Path(source_path).resolve(strict=True)
+            except OSError as exc:
+                raise DomainError(
+                    "integration_precondition_failed", "A staged battery file is missing"
+                ) from exc
+            link = cells / name
+            if link.is_symlink():
+                if link.resolve() != source:
+                    raise DomainError(
+                        "integration_precondition_failed",
+                        "A staged BatteryLifeXQDateset file differs from its source",
+                    )
+            elif link.exists():
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "BatteryLifeXQDateset raw pool member is unsafe",
+                )
+            else:
+                link.symlink_to(source)
+        return raw_root
+
     def prepare(self, materialized: Record) -> Record:
         self._ensure_runtime()
         snapshot = materialized["snapshot"]
@@ -564,11 +621,18 @@ class DeeplatformGateway:
         config["mate"]["experiment"] = materialized["experiment_id"]
         experiment_root = experiment_directory(self.experiment_root, materialized["experiment_id"])
         config["mate"]["experiment_root"] = str(experiment_root / "runs")
+        resources = snapshot.get("resources")
+        splits = resources.get("splits") if isinstance(resources, dict) else None
+        selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
+        if not isinstance(selected, dict):
+            selected = {}
+        xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
         for factory in factories if isinstance(factories, list) else [factories]:
             if not isinstance(factory, dict) or str(factory.get("type", "")).casefold() not in {
                 BUILTIN_BATTERY_FACTORY,
                 CUSTOM_BATTERY_FACTORY,
+                XQ_BATTERY_FACTORY,
             }:
                 continue
             workspace = experiment_root / "workspace"
@@ -578,7 +642,13 @@ class DeeplatformGateway:
                     target = workspace / folder / path.name
                     if not target.exists():
                         shutil.copyfile(path, target)
-            factory.setdefault("params", {})["root_path"] = str(workspace)
+            parameters = factory.setdefault("params", {})
+            parameters["root_path"] = str(workspace)
+            if str(factory.get("type", "")).casefold() == XQ_BATTERY_FACTORY:
+                cache = (self.settings.data_dir / "cache" / "xq").resolve()
+                cache.mkdir(parents=True, exist_ok=True)
+                parameters["cache_dir"] = str(cache)
+                xq_raw_root = self._materialize_xq_raw(experiment_root, selected)
         path = Path(materialized["config_path"]).with_name("provider-input.yaml")
         publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
         prepared = cast(
@@ -593,7 +663,6 @@ class DeeplatformGateway:
             raise DomainError(
                 "needs_reconciliation", "Provider output directory is outside the managed root"
             )
-        selected = snapshot["resources"]["splits"]["split"]
         source_aliases = selected.get("source_roots")
         if not isinstance(source_aliases, list) or not source_aliases:
             raise DomainError(
@@ -616,6 +685,7 @@ class DeeplatformGateway:
             "provider_commit": PROVIDER_COMMIT,
             "data_source_root": selected["data_pool"],
             "allowed_source_roots": allowed_source_roots,
+            "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
         }
 
     def spawn(self, prepared: Record) -> Record:
@@ -641,6 +711,18 @@ class DeeplatformGateway:
                     "integration_precondition_failed", "Training data source allowlist is invalid"
                 )
             environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed_source_roots)
+        if prepared.get("xq_raw_root"):
+            xq_root = Path(str(prepared["xq_raw_root"])).resolve()
+            if (
+                not xq_root.is_relative_to(self.experiment_root)
+                or xq_root.is_symlink()
+                or not xq_root.is_dir()
+            ):
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "BatteryLifeXQDateset raw pool is outside its managed root",
+                )
+            environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
         receipt = self.supervisor.start(
             [
                 str(self.worker.python),

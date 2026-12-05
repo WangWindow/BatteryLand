@@ -18,6 +18,7 @@ _SOURCE_ROOTS = ("components", "task", "utils", "tools")
 _DATA_FOLDERS = ("Life labels", "seen_unseen_labels", "data_split")
 _LOCAL_SEEDS = (
     Path("components/datafactory/batterylife_custom.py"),
+    Path("components/datafactory/batteryland_xq_raw_root.py"),
     Path("utils/sync_flat_symlinks.py"),
 )
 _UPLOADED = Path("components/uploaded")
@@ -259,6 +260,8 @@ def _refresh_local_seeds(runtime: Path, recorded: dict[str, object]) -> bool:
         destination = runtime / relative
         entry = next((item for item in files if item.get("path") == str(destination)), None)
         if entry is None:
+            files.append(cast(dict[str, object], _publish(local_seed / relative, destination)))
+            changed = True
             continue
 
         source = local_seed / relative

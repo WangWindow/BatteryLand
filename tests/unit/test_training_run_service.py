@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ datafactory:
   params:
     dataset: custom
 """
+XQ_CONFIG = CONFIG.replace("BatteryLandBatteryLifeDatasetFactory", "BatteryLifeXQDateset")
 COMPONENTS = [
     {
         "scope": "datafactory",
@@ -76,7 +78,7 @@ class GatewayStub:
         }
 
 
-def create_service(tmp_path: Path):
+def create_service(tmp_path: Path, *, dataset: str = "custom", builtin: bool = False):
     root = tmp_path / "pool"
     root.mkdir()
     for name in ("a.pkl", "b.pkl", "c.pkl"):
@@ -99,7 +101,7 @@ def create_service(tmp_path: Path):
     splits = SplitService(database.unit_of_work, SQLiteDocumentStore(database.unit_of_work))
     split = splits.create(
         {
-            "name": "custom",
+            "name": dataset,
             "source_selections": [
                 {
                     "source_id": source["id"],
@@ -115,6 +117,20 @@ def create_service(tmp_path: Path):
             },
         }
     )
+    if builtin:
+        folder = settings.data_dir / "plugins/datasets/batteryLife/data_split"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{dataset}.json").write_text(
+            json.dumps(
+                {
+                    "dataset": dataset,
+                    "train": ["a.pkl"],
+                    "val": ["b.pkl"],
+                    "test": ["c.pkl"],
+                }
+            ),
+            encoding="utf-8",
+        )
     gateway = GatewayStub(settings)
     return TrainingRunService(settings, gateway, splits), gateway, split
 
@@ -156,6 +172,41 @@ def test_custom_split_requires_matching_config_dataset(tmp_path: Path):
         service.validate(mismatched, split["id"], split["version"])
 
     assert error.value.symbol == "invalid_input"
+
+
+def test_xq_factory_refuses_a_custom_split_for_validation_and_submission(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+
+    result = service.validate(XQ_CONFIG, split["id"], split["version"])
+
+    assert result["execution_supported"] is False
+    assert result["limitations"] == ["xq_dataset_factory_requires_builtin_split"]
+    assert result["receipt"]["execution_supported"] is False
+    with pytest.raises(DomainError) as error:
+        service.start(
+            StartCommand(
+                experiment_id="experiment-1",
+                intent_id="intent-1",
+                resolved_device="cuda:0",
+                config_text=XQ_CONFIG,
+                split_text=result["split_text"],
+                split_id=split["id"],
+                split_version=split["version"],
+                receipt=result["receipt"],
+            )
+        )
+    assert error.value.symbol == "unsupported_capability"
+    assert "BatteryLand custom splits" in error.value.message
+
+
+def test_xq_factory_accepts_the_exact_builtin_split(tmp_path: Path):
+    service, _, split = create_service(tmp_path, dataset="demo", builtin=True)
+    config = XQ_CONFIG.replace("dataset: custom", "dataset: demo")
+
+    result = service.validate(config, split["id"], split["version"])
+
+    assert result["execution_supported"] is True
+    assert result["limitations"] == []
 
 
 def test_start_materializes_the_custom_split_path_for_one_experiment(tmp_path: Path):

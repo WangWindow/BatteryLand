@@ -13,6 +13,15 @@ BatteryLand 从固定版本的 DeepPlatform 子模块加载 `core` 和 runner。
   runner、后端校验和数据工厂都使用这份实验级文件，不检查其是否等于内置划分。
 - 原有 `BatteryLifeDatasetFactory` 仍可读取随默认组件复制的内置划分，以支持已有配置；新建或自定义划分不依赖它。
 
+## BatteryLifeXQDateset（THCBatteryV2_6）
+
+- 该工厂只接受与 provider 内置划分完全一致的选定 split；BatteryLand 自定义划分会在校验和提交时被拒绝。
+- 执行时后端把所选成员平铺到实验 workspace 的 `xq-raw/cells/`，注入 `root_path`，并把 `cache_dir` 固定到
+  训练数据目录下可写的 `cache/xq/`。模块级 `RAW_ROOT` 由 runtime seed 通过 `BATTERYLAND_XQ_RAW_ROOT` 覆盖，
+  缓存键按解析后的原始文件计算，因此不同实验可以复用观测缓存。
+- 结果收集会用 `metrics.jsonl` 和 earlystop 的 `monitor`/`which_is_better` 复算真实最优 epoch；当
+  `save_stopping_checkpoint` 覆盖 `best_result.json` 时，仍报告最优 epoch 的指标，并标注预测来自哪个 epoch。
+
 ## 文件身份与数据源
 
 划分成员继续使用文件名。解析内置或导入的划分时，若同名候选的内容完全一致，后端自动选择一个稳定的来源。

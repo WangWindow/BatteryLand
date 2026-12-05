@@ -8,6 +8,7 @@ from batteryland.db.contracts import Record
 
 BUILTIN_BATTERY_FACTORY = "batterylifedatasetfactory"
 CUSTOM_BATTERY_FACTORY = "batterylandbatterylifedatasetfactory"
+XQ_BATTERY_FACTORY = "batterylifexqdateset"
 
 
 def factories(config: Record) -> list[Record]:
@@ -25,7 +26,8 @@ def battery_factory(config: Record) -> Record | None:
     matches = [
         item
         for item in factories(config)
-        if str(item.get("type", "")).casefold() in {BUILTIN_BATTERY_FACTORY, CUSTOM_BATTERY_FACTORY}
+        if str(item.get("type", "")).casefold()
+        in {BUILTIN_BATTERY_FACTORY, CUSTOM_BATTERY_FACTORY, XQ_BATTERY_FACTORY}
     ]
     if len(matches) > 1:
         raise DomainError("invalid_input", "Configure only one BatteryLife data factory")
@@ -65,13 +67,23 @@ def execution_support(config: Record, split: Record, runtime_root: Path) -> tupl
     if not isinstance(parameters, dict):
         raise DomainError("invalid_input", "Factory params must be an object")
 
-    if str(factory.get("type", "")).casefold() == CUSTOM_BATTERY_FACTORY:
+    factory_type = str(factory.get("type", "")).casefold()
+    if factory_type == CUSTOM_BATTERY_FACTORY:
         if parameters.get("split_file") is not None:
             raise DomainError(
                 "invalid_input", "split_file is assigned by the platform during execution"
             )
         if any(not split[partition] for partition in ("train", "val", "test")):
             return False, ["empty_training_partition"]
+        return True, []
+
+    if factory_type == XQ_BATTERY_FACTORY:
+        if parameters.get("split_file") is not None:
+            raise DomainError("invalid_input", "BatteryLifeXQDateset does not support split_file")
+        if any(not split[partition] for partition in ("train", "val", "test")):
+            return False, ["empty_training_partition"]
+        if not builtin:
+            return False, ["xq_dataset_factory_requires_builtin_split"]
         return True, []
 
     if builtin:
