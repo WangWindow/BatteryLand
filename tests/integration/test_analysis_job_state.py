@@ -229,10 +229,15 @@ def test_forced_rebuild_replaces_membership_and_normal_recheck_is_up_to_date(
         assert recheck["job"] == {"total": 0, "done": 0, "up_to_date": 3}
         assert set(membership(database, "job-recheck").values()) == {"skipped"}
 
+        # Pause first: the runner answers instantly, so a worker could otherwise
+        # settle a task before enqueue_index returns and the two assertions below
+        # would race against it.
+        service.pause()
         rebuilt = service.enqueue_index(force=True, job_id="job-force")
         assert rebuilt["job"] == {"total": 3, "done": 0, "up_to_date": 0}
         # The forced job replaced the previous membership for every battery.
         assert set(membership(database, "job-force").values()) == {"pending"}
+        service.resume()
         wait_for(lambda: service.index_status()["job"]["done"] == 3)
         assert service.index_status()["job"] == {"total": 3, "done": 3, "up_to_date": 0}
     finally:

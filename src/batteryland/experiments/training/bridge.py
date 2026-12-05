@@ -453,7 +453,13 @@ def serve() -> int:
 
 def main() -> int:
     if "--serve" in sys.argv[1:]:
-        return serve()
+        try:
+            return serve()
+        except BrokenPipeError:
+            # The parent closed the protocol pipe: it is stopping or restarting this
+            # worker. Point stdout at nothing so the interpreter's final flush is quiet.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            return 0
     try:
         request = json.load(sys.stdin)
         with redirect_stdout(sys.stderr):
