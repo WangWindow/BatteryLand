@@ -39,6 +39,10 @@ const router = createBrowserRouter([
         path: "data/trends",
         lazy: async () => ({ Component: (await import("./pages/trends")).default }),
       },
+      {
+        path: "data/federated",
+        lazy: async () => ({ Component: (await import("./pages/federated-splits")).default }),
+      },
       { path: "batteries", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "splits", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "components", lazy: async () => ({ Component: (await import("./pages/components")).default }) },

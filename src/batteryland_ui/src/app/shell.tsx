@@ -9,6 +9,7 @@ import {
   FlaskConical,
   GitCompareArrows,
   Moon,
+  Network,
   Package,
   Settings,
   Sun,
@@ -33,6 +34,7 @@ const nav = [
       { to: "/battery-detail", name: "电池详情", icon: BatteryMedium },
       { to: "/data/overview", name: "数据概览", icon: ChartLine },
       { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
+      { to: "/data/federated", name: "联邦划分", icon: Network },
     ],
   },
   {

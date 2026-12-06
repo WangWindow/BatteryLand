@@ -15,6 +15,10 @@ import type {
   DomainShiftModelOption,
   Experiment,
   ExperimentSummary,
+  FederatedSplit,
+  FederatedSplitGenerate,
+  FederatedSplitPreview,
+  FederatedSplitWrite,
   Job,
   NodeResources,
   Page,
@@ -28,13 +32,18 @@ import type {
 
 const root = "/api/v1"
 
-/** A failed API response, retaining the status for retry decisions. */
+/** A field-level request error, addressed by the dotted request path (e.g. "body.client_count"). */
+export type ApiFieldError = { path: string; message: string }
+
+/** A failed API response, retaining the status and validation fields for retry and form decisions. */
 export class ApiError extends Error {
   readonly status: number
+  readonly fields: ApiFieldError[]
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, fields: ApiFieldError[] = []) {
     super(message)
     this.status = status
+    this.fields = fields
     this.name = "ApiError"
   }
 }
@@ -71,14 +80,15 @@ async function responseError(response: Response, prefix = "请求失败"): Promi
       : typeof body?.detail === "string"
         ? body.detail
         : `${prefix}（${response.status}）`
-  const fields: unknown[] = Array.isArray(body?.data?.fields) ? body.data.fields : []
-  const details = fields.flatMap((field) => {
+  const rawFields: unknown[] = Array.isArray(body?.data?.fields) ? body.data.fields : []
+  const fields = rawFields.flatMap((field) => {
     const data = field as { path?: unknown; message?: unknown } | null
     return typeof data?.path === "string" && typeof data.message === "string"
-      ? [`${data.path} ${data.message}`]
+      ? [{ path: data.path, message: data.message }]
       : []
   })
-  return new ApiError(response.status, details.length ? `${message}：${details.join("；")}` : message)
+  const details = fields.map((field) => `${field.path} ${field.message}`)
+  return new ApiError(response.status, details.length ? `${message}：${details.join("；")}` : message, fields)
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -215,6 +225,20 @@ export const api = {
     form.set("member_bindings", JSON.stringify(bindings))
     return file<Split>("/splits/import", form)
   },
+  federatedSplits: (params: { page?: number; page_size?: number; q?: string } = {}, signal?: AbortSignal) =>
+    get<Page<FederatedSplit>>(`/federated-splits${qs({ page_size: 30, ...params })}`, signal),
+  federatedSplit: (id: string, signal?: AbortSignal) =>
+    get<FederatedSplit>(`/federated-splits/${encodeURIComponent(id)}`, signal),
+  previewFederatedSplit: (body: FederatedSplitGenerate) =>
+    send<FederatedSplitPreview>("/federated-splits/preview", body),
+  createFederatedSplit: (body: FederatedSplitWrite) => send<FederatedSplit>("/federated-splits", body),
+  deleteFederatedSplit: (id: string) =>
+    request<{ deleted: boolean }>(`/federated-splits/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  federatedSplitMembers: (id: string, client: string, page = 1, q?: string, signal?: AbortSignal) =>
+    get<Page<Battery>>(
+      `/federated-splits/${encodeURIComponent(id)}/members${qs({ client, q, page, page_size: 100 })}`,
+      signal,
+    ),
   components: (signal?: AbortSignal) => get<Component[]>("/components", signal),
   tasks: (signal?: AbortSignal) => get<Schema["TaskDescriptor"][]>("/training/tasks", signal),
   componentSchema: (scope: string, type: string, signal?: AbortSignal) =>
