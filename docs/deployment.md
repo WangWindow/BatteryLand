@@ -1,0 +1,203 @@
+# 部署与配置
+
+本文是 BatteryLand 的部署与配置参考：安装细节、数据位置、`.env` 的每一项、启动选项、日志和资源
+限制。第一次运行只需要 [README](../README.md) 里的快速开始。
+
+## 环境要求
+
+- Linux
+- Python 3.14 或更高版本、[uv](https://docs.astral.sh/uv/)
+- [Bun](https://bun.sh/) 1.4 或更高版本
+- 实际运行 GPU 训练或导出模型时，需要 NVIDIA GPU 和兼容驱动
+
+## 安装
+
+克隆时带上 DeepPlatform 子模块：
+
+```bash
+git clone --recurse-submodules https://github.com/WangWindow/BatteryLand.git
+cd BatteryLand
+```
+
+后端和开发依赖：
+
+```bash
+uv python install 3.14
+uv sync --python 3.14
+```
+
+前端依赖：先确认 `bun --version` 为 1.4 或更高，旧版无法读取当前锁文件。
+
+```bash
+cd src/batteryland_ui
+bun install --frozen-lockfile
+cd ../..
+```
+
+训练与 ONNX 导出使用独立的训练环境（包含 PyTorch，下载时间较长）：
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv-training uv sync --python 3.14 \
+  --only-group training --only-group deploy
+```
+
+## 数据位置
+
+数据文件不随仓库克隆。BatteryLife 数据默认从 `/data/BatteryLife_Processed` 读取；若实际目录不同，
+在 `.env` 中修改：
+
+```dotenv
+BATTERYLAND_DATASET_ROOTS=/绝对路径/数据目录
+```
+
+多个目录用英文逗号分隔，别名取每个文件夹名。需要显式别名时使用高级形式：
+
+```dotenv
+BATTERYLAND_SOURCE_ROOTS={"battery_life":"/绝对路径/数据目录"}
+```
+
+平台原有的电池目录会在启动后自动扫描数据文件；这项扫描只读取文件清单，不解析电池内容。未配置
+BatteryLife 数据时，平台的其他功能仍可启动。
+
+电池详情、数据概览和多曲线对比使用平台的分析服务按需读取数据。首次打开某块电池通常几秒内
+完成；仍未就绪时页面会轮询。在“数据概览”点击“建立分析索引”会创建持久化的后台任务，可暂停、
+继续或取消，服务重启后保留为暂停状态；相同内容的副本只分析一次，原始数据目录只读。计算口径、
+接口与存储见[电池分析服务](integrations/battery-analysis.md)。
+
+### 数据集描述文件（可选）
+
+新增数据集只需把数据文件夹放到服务器上，并让 `BATTERYLAND_DATASET_ROOTS`（或
+`BATTERYLAND_SOURCE_ROOTS`）指向它；平台在下次目录扫描时自动发现，不需要改代码或在数据库中登记。
+每个根目录的顶层可以放一个可选的 `batteryland.datasets.json`，用来描述寿命标签目录、seen/unseen
+标签目录和内置切分清单目录；没有这个文件时行为与以前完全一致。文件格式、字段和问题检查见
+[电池分析服务](integrations/battery-analysis.md#数据集描述文件可选)，示例见
+[`batteryland.datasets.json`](examples/batteryland.datasets.json)。
+
+## 部署配置（.env）
+
+所有位置和限制都来自项目根目录的 `.env`。首次运行 `./scripts/run.sh` 时会自动从
+`.env.example` 创建 `.env`；也可以手动执行：
+
+```bash
+cp .env.example .env
+# 编辑 BATTERYLAND_DATASET_ROOTS 指向本机数据目录
+./scripts/run.sh
+```
+
+优先级为：真实环境变量 > `.env` > 内置默认值。`.env` 只支持每行一个 `KEY=VALUE`，
+`#` 开头的行为注释，值可以用单引号或双引号包围；不做变量展开，也不会被当作 shell 代码执行。
+启动脚本每次启动前都会打印实际使用的位置；配置有问题时会停下并指出要修改的行。
+
+使用 `--doctor` 检查机器而不启动服务（每一项同时标出来自环境变量、`.env` 还是默认值）：
+
+```bash
+./scripts/run.sh --doctor
+# 或
+.venv/bin/python -m batteryland.main doctor
+```
+
+| 设置 | 环境变量 | 默认值 |
+| --- | --- | --- |
+| 数据目录 | `BATTERYLAND_DATA_DIR` | `var` |
+| 数据集位置（逗号分隔；别名取文件夹名，默认目录的别名固定为 `battery_life`） | `BATTERYLAND_DATASET_ROOTS` | `/data/BatteryLife_Processed` |
+| 数据集别名映射（高级，JSON） | `BATTERYLAND_SOURCE_ROOTS` | 未设置 |
+| 训练 provider 插件 | `BATTERYLAND_PROVIDER` | `deeplatform` |
+| DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
+| 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
+| BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
+| API 和 UI 监听地址 | `BATTERYLAND_BACKEND_HOST` | `0.0.0.0`（无身份验证） |
+| API 和 UI 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
+| 构建好的 UI 目录 | `BATTERYLAND_UI_DIST` | `src/batteryland_ui/dist` |
+| Vite 开发地址（仅 `--dev`） | `BATTERYLAND_UI_HOST` | `0.0.0.0` |
+| Vite 开发端口（仅 `--dev`） | `BATTERYLAND_UI_PORT` | `5173` |
+| 分析并发进程数 | `BATTERYLAND_ANALYSIS_WORKERS` | `4`（1–16） |
+| 每块 GPU 并发训练数 | `BATTERYLAND_MAX_JOBS_PER_GPU` | `1` |
+| 训练任务最小空闲显存（字节） | `BATTERYLAND_MIN_FREE_GPU_BYTES` | `2147483648` |
+| 分析等待时间（秒） | `BATTERYLAND_ANALYSIS_WAIT_SECONDS` | `20` |
+| 分析硬超时（秒） | `BATTERYLAND_ANALYSIS_TIMEOUT_SECONDS` | `900` |
+| 单个分析进程内存上限（字节） | `BATTERYLAND_ANALYSIS_MEMORY_LIMIT_BYTES` | `8589934592` |
+| 组件上传上限（字节） | `BATTERYLAND_COMPONENT_LIMIT` | `1048576` |
+| 检查点上限（字节） | `BATTERYLAND_CHECKPOINT_LIMIT` | `1073741824` |
+| 目录扫描间隔（秒） | `BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS` | `120`（≥15） |
+| 启动时自动扫描目录 | `BATTERYLAND_AUTO_INDEX_CATALOG` | `1` |
+| 日志级别 | `BATTERYLAND_LOG_LEVEL` | `INFO` |
+| 日志目录 | `BATTERYLAND_LOG_DIR` | `<数据目录>/logs` |
+| 滚动日志保留份数 | `BATTERYLAND_LOG_BACKUPS` | `5`（0–50） |
+| 校验回执签名密钥 | `BATTERYLAND_VALIDATION_SECRET` | 空；启动脚本会在数据目录生成 |
+| 使用其他 `.env` 文件 | `BATTERYLAND_ENV_FILE` | 项目根目录 `.env` |
+
+任何变量的值无效时，启动会失败并指出变量名以及期望的类型或范围，不会再静默回退。
+
+## 启动
+
+在项目根目录运行：
+
+```bash
+./scripts/run.sh
+```
+
+默认是生产模式：首次启动会在需要时构建前端，然后只启动一个后端进程，由它直接提供构建好的
+UI 和 API。界面地址是 <http://localhost:8000/>（或配置的
+`BATTERYLAND_BACKEND_HOST`:`BATTERYLAND_BACKEND_PORT`）；从其他电脑访问服务器时，将
+`localhost` 换成服务器地址。后端 API 文档位于同一个地址下的 `/docs`。按 `Ctrl+C` 停止服务。
+
+默认监听 `0.0.0.0`，目前还没有身份验证，局域网内可以访问界面和 API。只允许本机访问时，把
+`BATTERYLAND_BACKEND_HOST` 改成 `127.0.0.1`，再通过 SSH 隧道转发端口。
+
+开发时使用 Vite 开发服务器（地址为 `BATTERYLAND_UI_HOST:BATTERYLAND_UI_PORT`，默认
+<http://localhost:5173>）：
+
+```bash
+./scripts/run.sh --dev
+```
+
+`--no-build` 跳过自动构建，`--rebuild` 强制重新构建；只启动后端可运行
+`./scripts/run.sh --services-only`，已有构建时它也会提供 UI。
+
+如果默认端口已被占用，脚本会在启动前说明是哪个进程占用的，并给出处理方式；加 `--auto-port`
+会自动改用空闲端口。同时运行第二个实例时，还要用 `BATTERYLAND_DATA_DIR` 指定另一个数据目录，
+因为一个数据目录同一时间只由一个后端管理。全部选项见 `./scripts/run.sh --help`。
+
+## 运行文件与日志
+
+数据库、运行状态、日志和实验产物默认保存在项目的 `var/` 目录。
+
+后端日志同时写到 stderr 和 `<数据目录>/logs/backend.log`（可用 `BATTERYLAND_LOG_DIR` 改目录）。
+包内日志按 `BATTERYLAND_LOG_LEVEL` 输出，第三方库保持 WARNING；uvicorn 的生命周期日志使用同一组
+处理器，访问日志只留在 stderr，避免请求行把日志文件淹没。`backend.log` 单文件 10 MiB 后滚动，
+保留份数由 `BATTERYLAND_LOG_BACKUPS` 控制。日志目录不可写时后端只在 stderr 提示并继续启动，不会
+因此停止服务；`doctor` 会显示实际日志目录以及是否可写。调度器和目录扫描遇到相同故障时不会每轮
+打印完整堆栈：首次记录一次，之后最多每十分钟汇总一次持续时间，恢复时再记录一次。
+
+## 资源限制
+
+调度器按队列顺序为实验分配 GPU 槽位，默认每块 GPU 同时运行 1 个训练任务，并要求至少 2 GiB 空闲
+显存；可用 `BATTERYLAND_MAX_JOBS_PER_GPU` 和 `BATTERYLAND_MIN_FREE_GPU_BYTES` 调整。调度器只管理
+当前这一台机器，不抢占、不迁移运行中的任务；资源契约和准入规则见
+[任务调度器](architecture/scheduler.md)。
+
+分析索引是独立的 CPU 单槽任务，可与训练任务同时运行。分析并发数默认 4，可用
+`BATTERYLAND_ANALYSIS_WORKERS` 调整（1–16）；每个任务独立进程，默认内存上限 8 GiB。
+
+## 升级
+
+DeepPlatform 子模块的修订号随内容清单记录在
+`src/batteryland/providers/deeplatform/provider_manifest.json`：平台读取的 provider 文件路径和
+SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能运行，provider 处于相同内容的另一个
+提交也不会被误判。
+
+升级 provider 时更新子模块或检出目录，然后：
+
+```bash
+.venv/bin/python -m batteryland.providers.deeplatform.provider_manifest --update
+# 提交更新后的清单
+.venv/bin/python -m batteryland.providers.deeplatform.provider_manifest --check
+```
+
+`batteryland doctor` 也按同一份清单校验。升级后会使用独立的运行时目录，已上传组件会迁移，旧实验
+记录不改写。provider 的接入方式、任务参数和进一步说明见
+[自定义划分训练接入](integrations/deeplatform-custom-split.md)与
+[编写训练 provider](integrations/writing-a-provider.md)。
+
+数据库迁移在后端启动时自动应用。已应用的迁移文件如果被修改，启动会拒绝继续并指出文件，避免旧的
+数据库结构被静默带偏；恢复原文件或在数据副本上重新迁移。
