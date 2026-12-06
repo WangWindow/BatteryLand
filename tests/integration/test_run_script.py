@@ -10,6 +10,14 @@ from pathlib import Path
 
 import pytest
 
+# Before the first service starts, the launcher runs the shared env parser a few
+# times and the preflight, which imports the application.  On a shared machine
+# those take several seconds.  These waits only bound liveness: they return as
+# soon as the services record their start or the launcher exits, so no test
+# depends on how fast that is, and short deadlines only produced false failures
+# under load.
+START_TIMEOUT = 60
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/run.sh"
 EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 SERVICE = """#!/usr/bin/env python3
@@ -144,7 +152,7 @@ def test_launcher_uses_project_paths_and_cleans_service_groups_on_interrupt(
     project, tmp_path, overrides
 ):
     with launch(project, tmp_path, overrides, ("--dev",)) as process:
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + START_TIMEOUT
         while len(service_records(project)) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         assert len(service_records(project)) == 2, "The backend and UI must start"
@@ -174,7 +182,7 @@ def test_launcher_uses_project_paths_and_cleans_service_groups_on_interrupt(
 @pytest.mark.parametrize("role", ["backend", "bun"])
 def test_a_service_failure_is_propagated_and_stops_the_other(project, tmp_path, role):
     with launch(project, tmp_path, {"FAIL_ROLE": role}, ("--dev",)) as process:
-        output, _ = process.communicate(timeout=4)
+        output, _ = process.communicate(timeout=START_TIMEOUT)
         assert process.returncode == 7, output
         assert len(service_records(project)) == 2
         assert all(
@@ -196,7 +204,7 @@ def test_a_busy_port_stops_before_any_service_or_data_directory_is_created(proje
     listener, port = occupy_port()
     try:
         with launch(project, tmp_path, {"BATTERYLAND_BACKEND_PORT": str(port)}) as process:
-            output, _ = process.communicate(timeout=5)
+            output, _ = process.communicate(timeout=START_TIMEOUT)
     finally:
         listener.close()
     assert process.returncode == 2, output
@@ -211,7 +219,7 @@ def test_auto_port_moves_a_busy_port_to_the_next_free_one(project, tmp_path):
     try:
         overrides = {"BATTERYLAND_BACKEND_PORT": str(port)}
         with launch(project, tmp_path, overrides, ("--auto-port", "--dev")) as process:
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + START_TIMEOUT
             while len(service_records(project)) < 2 and time.monotonic() < deadline:
                 time.sleep(0.02)
             assert len(service_records(project)) == 2, "The backend and UI must start"
@@ -229,7 +237,7 @@ def test_auto_port_moves_a_busy_port_to_the_next_free_one(project, tmp_path):
 
 
 def wait_for_records(project, count=1):
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + START_TIMEOUT
     while len(service_records(project)) < count and time.monotonic() < deadline:
         time.sleep(0.02)
     return service_records(project)
@@ -252,7 +260,7 @@ def test_first_run_creates_env_from_example_and_prints_locations(project, tmp_pa
 def test_start_stops_with_a_clear_message_when_no_dataset_root_is_configured(project, tmp_path):
     overrides = {"BATTERYLAND_SOURCE_ROOTS": "{}"}
     with launch(project, tmp_path, overrides) as process:
-        output, _ = process.communicate(timeout=10)
+        output, _ = process.communicate(timeout=START_TIMEOUT)
     assert process.returncode == 1, output
     assert "no dataset root configured" in output
     assert "BATTERYLAND_DATASET_ROOTS" in output and "BATTERYLAND_SOURCE_ROOTS" in output
@@ -263,7 +271,7 @@ def test_start_stops_when_the_configured_dataset_root_does_not_exist(project, tm
     missing = tmp_path / "not-there"
     overrides = {"BATTERYLAND_SOURCE_ROOTS": json.dumps({"demo": str(missing)})}
     with launch(project, tmp_path, overrides) as process:
-        output, _ = process.communicate(timeout=10)
+        output, _ = process.communicate(timeout=START_TIMEOUT)
     assert process.returncode == 1, output
     assert str(missing) in output and "does not exist" in output
     assert service_records(project) == []
