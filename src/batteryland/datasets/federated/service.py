@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 from uuid import uuid4
 
+from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
 from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.federated.generation import FederatedMember, generate_clients
@@ -35,7 +36,7 @@ class FederatedSplitService:
             existing = unit.federated_splits.find_by_content_hash(prepared["content_hash"])
             if existing is not None:
                 return existing
-            return unit.federated_splits.add(
+            record = unit.federated_splits.add(
                 str(uuid4()),
                 name=prepared["name"],
                 dataset=prepared["dataset"],
@@ -49,6 +50,21 @@ class FederatedSplitService:
                 ratio=prepared["ratio"],
                 alpha=prepared["alpha"],
             )
+            record_operation(
+                unit,
+                category="federated_split",
+                action="创建联邦划分",
+                target_kind="federated_split",
+                target_id=record["id"],
+                target_name=prepared["name"],
+                summary=f"创建联邦划分「{prepared['name']}」",
+                detail={
+                    "dataset": prepared["dataset"],
+                    "method": prepared["method"],
+                    "client_count": prepared["client_count"],
+                },
+            )
+            return record
 
     def preview(self, body: Record) -> Record:
         prepared = self._prepare(body, require_name=False)
@@ -100,8 +116,18 @@ class FederatedSplitService:
 
     def delete(self, identity: str) -> Record:
         with self.units() as unit:
-            unit.federated_splits.get(identity)
+            record = unit.federated_splits.get(identity)
             unit.federated_splits.delete(identity)
+            record_operation(
+                unit,
+                category="federated_split",
+                action="删除联邦划分",
+                target_kind="federated_split",
+                target_id=identity,
+                target_name=record["name"],
+                summary=f"删除联邦划分「{record['name']}」",
+                detail={"client_count": record["client_count"]},
+            )
         return {"deleted": True}
 
     def execution_binding(self, identity: str) -> Record:

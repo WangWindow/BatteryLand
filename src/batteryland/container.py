@@ -7,6 +7,7 @@ from batteryland.analysis.comparisons.service import AnalysisService
 from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.analysis.domain_shift.service import DomainShiftService
 from batteryland.analysis.single_model.service import SingleModelService
+from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
@@ -61,6 +62,7 @@ class Container:
 
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
+        self.operation_logs = OperationLogService(self.database.unit_of_work)
         training_settings = replace(settings, data_dir=settings.data_dir / "training")
         experiment_root = settings.data_dir / "experiments"
         self.provider = load_provider(

@@ -52,6 +52,17 @@ STOPPING_STATE = "stopping"
 STOPPED_STATE = "stopped"
 NEEDS_RECONCILIATION_STATE = "needs_reconciliation"
 
+# Clearing a queue row is only ever an allow-list of terminal states.  Anything
+# live (queued/starting/running/stopping/paused) is deliberately absent.
+CLEAR_FINISHED_STATES = frozenset({"succeeded"})
+CLEAR_ABNORMAL_STATES = frozenset(
+    {"failed", NEEDS_RECONCILIATION_STATE, STOPPED_STATE, "cancelled"}
+)
+CLEAR_CATEGORIES: dict[str, frozenset[str]] = {
+    "finished": CLEAR_FINISHED_STATES,
+    "abnormal": CLEAR_ABNORMAL_STATES,
+}
+
 DEVICE_PATTERN = re.compile(r"(?:auto|cpu|cuda:\d+)")
 
 STARTED_EVENT = "started"
@@ -454,6 +465,8 @@ class JobBackend(Protocol):
 
 class JobStore(Protocol):
     """The core-facing store: node heartbeats plus every registered backend."""
+
+    def clear(self, states: set[str]) -> dict[str, int]: ...
 
     def heartbeat(self, node_id: str, resources: NodeResources) -> NodeRecord: ...
 

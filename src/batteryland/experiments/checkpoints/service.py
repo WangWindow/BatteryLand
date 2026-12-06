@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
+from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import contained_path
 from batteryland.db.contracts import Record, UnitOfWorkFactory
@@ -79,10 +80,21 @@ class CheckpointService:
             raise DomainError("invalid_input", "Provide a name or description to update")
         with self.units() as unit:
             value = unit.checkpoints.update_metadata(identity, fields)
+            record_operation(
+                unit,
+                category="checkpoint",
+                action="编辑权重",
+                target_kind="checkpoint",
+                target_id=identity,
+                target_name=value["name"],
+                summary=f"编辑权重「{value['name']}」",
+                detail={"fields": sorted(fields)},
+            )
         return self.public(value)
 
     def delete(self, identity: str) -> Record:
         with self.units() as unit:
+            value = unit.checkpoints.get(identity)
             blockers = unit.checkpoints.blocking_experiments(identity)
             if blockers:
                 names = ", ".join(item["name"] for item in blockers[:5])
@@ -92,6 +104,16 @@ class CheckpointService:
                     details={"experiments": blockers},
                 )
             unit.checkpoints.delete(identity)
+            record_operation(
+                unit,
+                category="checkpoint",
+                action="删除权重",
+                target_kind="checkpoint",
+                target_id=identity,
+                target_name=value["name"],
+                summary=f"删除权重「{value['name']}」",
+                detail={"file_count": len(value["files"])},
+            )
         self.files.remove(identity)
         return {"deleted": True}
 
@@ -221,6 +243,20 @@ class CheckpointService:
                             "is_directory": False,
                         }
                     )
+                record_operation(
+                    unit,
+                    category="checkpoint",
+                    action="上传权重",
+                    target_kind="checkpoint",
+                    target_id=identity,
+                    target_name=resolved_name,
+                    summary=f"上传权重「{resolved_name}」",
+                    detail={
+                        "model_type": component["type"],
+                        "source_experiment_id": source_experiment_id,
+                        "roles": [item["role"] for item in files],
+                    },
+                )
                 value = unit.checkpoints.get(identity)
         except BaseException:
             self.files.remove(identity)

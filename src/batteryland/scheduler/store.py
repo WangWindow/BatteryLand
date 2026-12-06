@@ -5,11 +5,18 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.db.models import ResourceSnapshotRow, WorkerNodeRow, utc_now
+from batteryland.db.models import (
+    ExecutionRow,
+    ExperimentRow,
+    ResourceSnapshotRow,
+    SchedulerJobRow,
+    WorkerNodeRow,
+    utc_now,
+)
 from batteryland.scheduler.contract import (
     Allocation,
     Claim,
@@ -123,6 +130,37 @@ class LocalJobStore(JobStore):
 
     def jobs(self) -> list[JobRecord]:
         return [job for backend in self.backends for job in backend.jobs()]
+
+    def clear(self, states: set[str]) -> dict[str, int]:
+        """Archive terminal rows of both persisted job kinds in one transaction.
+
+        The experiment and the analysis-index records stay untouched; only the
+        queue rows receive ``cleared_at``.  Rows already archived are skipped so
+        repeating the request is idempotent.
+        """
+        now = utc_now()
+        with self.units() as unit:
+            session = unit.session
+            train_filter = (
+                ExecutionRow.cleared_at.is_(None),
+                ExecutionRow.experiment_id.in_(
+                    select(ExperimentRow.id).where(ExperimentRow.state.in_(states))
+                ),
+            )
+            analysis_filter = (
+                SchedulerJobRow.kind == "analysis_index",
+                SchedulerJobRow.state.in_(states),
+                SchedulerJobRow.cleared_at.is_(None),
+            )
+            train = session.scalar(
+                select(func.count()).select_from(ExecutionRow).where(*train_filter)
+            )
+            analysis = session.scalar(
+                select(func.count()).select_from(SchedulerJobRow).where(*analysis_filter)
+            )
+            session.execute(update(ExecutionRow).where(*train_filter).values(cleared_at=now))
+            session.execute(update(SchedulerJobRow).where(*analysis_filter).values(cleared_at=now))
+        return {"train": int(train or 0), "analysis_index": int(analysis or 0)}
 
     def sweep(self) -> list[JobRecord]:
         swept: list[JobRecord] = []

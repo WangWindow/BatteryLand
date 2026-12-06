@@ -94,6 +94,25 @@ class UnitOfWork(Protocol):
     @property
     def analysis(self) -> AnalysisRepository: ...
 
+    @property
+    def operation_logs(self) -> OperationLogRepository: ...
+
+
+class OperationLogRepository(Protocol):
+    def add(
+        self,
+        *,
+        category: str,
+        action: str,
+        target_kind: str,
+        target_id: str | None = None,
+        target_name: str | None = None,
+        summary: str,
+        detail: Record | None = None,
+        actor: str | None = None,
+    ) -> Record: ...
+    def list(self, *, q: str | None, category: str | None, page: int, page_size: int) -> Record: ...
+
 
 class CatalogRepository(Protocol):
     def status(self) -> Record: ...

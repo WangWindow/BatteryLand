@@ -16,6 +16,7 @@ src/batteryland/
     federated/      联邦划分：纯生成函数、载荷校验、存储和 HTTP 接口
     analysis/       按需电池分析、核验、分类和交付清单
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick 和节点/作业存储
+  audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
@@ -65,6 +66,17 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 `serve` 和 `init` 启动时记录一条事实块：Python 版本、平台、本检出的 `git describe`、provider
 清单修订号、数据库迁移 head、数据目录和实际日志文件。`doctor` 另外把日志目录作为一项检查输出。
 
+## 操作日志
+
+`audit/` 是面向页面的操作审计，不是运行日志。每次成功改变实验、数据集、联邦划分、权重、组件或
+调度队列的操作，都在同一个工作单元里写一条 `operation_logs` 行；带计数的队列清理等没有现成事务的
+HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类、中文动作与摘要、目标类型/ID/名称、
+小型 `detail`（修订号、计数、设备、模型类型、文件角色等），不记录配置正文、划分正文或文件内容。
+`actor` 目前恒为空，等登录功能出现后再填；日志只追加，可独立清理，不引用或级联任何业务表。
+分类标签由 `GET /api/v1/operation-logs/meta` 提供，页面不需要硬编码；列表按时间倒序并支持摘要/
+目标名搜索和分类过滤。数据库里的 `operation_logs` 表、`db/contracts.py` 的
+`OperationLogRepository` 和 `db/unit_of_work.py` 的 `operation_logs` 属性是这一层的存取边界。
+
 调度器 tick 和目录扫描共用一个 `FailureReporter`：相同类型和消息的故障首次带完整堆栈记录，
 之后最多每十分钟用一条汇总说明已持续多久；第一次恢复也记录一次。不同类型或消息的新故障会
 立即重新记录完整堆栈。
@@ -112,6 +124,9 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
   其 worker 仍与调用方放在一起（next-lane 清单）。
+- **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过
+  `audit/record.py` 的 `record_operation(unit, ...)` 在既有事务内写日志；页面读取
+  `GET /api/v1/operation-logs` 和 `/meta`。
 
 FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只定义 ORM 映射，不作为 API DTO。
 调度器属于后端进程，训练在独立解释器执行。前端只调用公开 HTTP API。
@@ -127,9 +142,10 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 调度器状态、队列、任务和资源分别由 `/scheduler/status`、`/scheduler/queue`、
 `/scheduler/jobs` 与 `/scheduler/resources` 提供。分析和训练任务共用 `/scheduler/jobs`
 视图和同一个准入核心，但各自有独立的存储适配器和执行器；索引任务通过 `/jobs/analysis-index`
-创建、暂停、继续和取消。内部认领和进程事件由本地调度器直接调用服务，不暴露 worker HTTP
-协议。调度器契约、状态机和新增作业类型的步骤见[任务调度器](scheduler.md)。固定数据源只提供
-浏览接口，逻辑数据集划分由 `/splits` 管理。
+创建、暂停、继续和取消，终态队列项由 `/scheduler/jobs/clear` 归档（只设置 `cleared_at`，
+不删除实验或索引记录），清理动作写入操作日志。内部认领和进程事件由本地调度器直接调用服务，
+不暴露 worker HTTP 协议。调度器契约、状态机和新增作业类型的步骤见[任务调度器](scheduler.md)。
+固定数据源只提供浏览接口，逻辑数据集划分由 `/splits` 管理。
 
 API 字段以 FastAPI 生成的 `/openapi.json` 为准。在 `src/batteryland_ui` 运行
 `bun run generate:api` 更新前端类型，或运行 `bun run generate:api --check` 检查漂移。

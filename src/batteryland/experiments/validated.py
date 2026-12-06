@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from uuid import uuid4
 
+from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
 from batteryland.datasets.federated.service import FederatedSplitService
@@ -133,6 +134,21 @@ class ValidatedExperimentService:
                     claims,
                     checkpoint_id,
                 ),
+            )
+            record_operation(
+                unit,
+                category="experiment",
+                action="创建实验",
+                target_kind="experiment",
+                target_id=identity,
+                target_name=name,
+                summary=f"创建实验「{name}」",
+                detail={
+                    "revision": 1,
+                    "device": config["mate"]["device"],
+                    "split_id": split_id,
+                    "federated_split_id": federated_split_id,
+                },
             )
         return self.get(identity)
 
@@ -309,6 +325,21 @@ class ValidatedExperimentService:
                     checkpoint_id,
                 ),
             )
+            record_operation(
+                unit,
+                category="experiment",
+                action="编辑实验",
+                target_kind="experiment",
+                target_id=identity,
+                target_name=name,
+                summary=f"编辑实验「{name}」",
+                detail={
+                    "revision": expected_revision + 1,
+                    "device": config["mate"]["device"],
+                    "split_id": split_id,
+                    "federated_split_id": federated_split_id,
+                },
+            )
         return self.get(identity)
 
     def get(self, identity: str, version: int | None = None) -> Record:
@@ -329,7 +360,18 @@ class ValidatedExperimentService:
 
     def delete(self, identity: str) -> Record:
         with self.units() as unit:
+            header = unit.experiments.get(identity)
             unit.experiments.delete(identity)
+            record_operation(
+                unit,
+                category="experiment",
+                action="删除实验",
+                target_kind="experiment",
+                target_id=identity,
+                target_name=header["name"],
+                summary=f"删除实验「{header['name']}」",
+                detail={"state": header["state"]},
+            )
         return {"deleted": True}
 
     def status(self, identity: str) -> Record:
@@ -446,6 +488,19 @@ class ValidatedExperimentService:
                     value["config"]["mate"]["device"],
                     str(uuid4()),
                 )
+                record_operation(
+                    unit,
+                    category="experiment",
+                    action="提交训练",
+                    target_kind="experiment",
+                    target_id=identity,
+                    target_name=header["name"],
+                    summary=f"提交训练「{header['name']}」",
+                    detail={
+                        "revision": header["revision"],
+                        "device": value["config"]["mate"]["device"],
+                    },
+                )
             elif header["state"] not in {
                 "queued",
                 "starting",
@@ -461,13 +516,16 @@ class ValidatedExperimentService:
             header = unit.experiments.get(identity)
             state = header["state"]
             requested_at = datetime.now(UTC).isoformat()
+            target: str | None = None
             if state == "queued":
+                target = "cancelled"
                 changed = unit.experiments.transition(
-                    identity, {state}, "cancelled", {"stop_requested_at": requested_at}
+                    identity, {state}, target, {"stop_requested_at": requested_at}
                 )
             elif state in {"starting", "running"}:
+                target = "stopping"
                 changed = unit.experiments.transition(
-                    identity, {state}, "stopping", {"stop_requested_at": requested_at}
+                    identity, {state}, target, {"stop_requested_at": requested_at}
                 )
             elif state == "stopping":
                 changed = True
@@ -479,4 +537,15 @@ class ValidatedExperimentService:
                 raise DomainError("conflict", "Only queued or active experiments can be stopped")
             if not changed:
                 raise DomainError("conflict", "Experiment state changed while stopping")
+            if target is not None:
+                record_operation(
+                    unit,
+                    category="experiment",
+                    action="停止训练",
+                    target_kind="experiment",
+                    target_id=identity,
+                    target_name=header["name"],
+                    summary=f"停止训练「{header['name']}」",
+                    detail={"from": state, "to": target},
+                )
         return self.get(identity)

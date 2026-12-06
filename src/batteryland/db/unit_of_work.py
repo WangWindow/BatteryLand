@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from batteryland.audit.repository import SqlOperationLogRepository
 from batteryland.datasets.analysis.repository import SqlAnalysisRepository
 from batteryland.datasets.assets.repository import SqlResourceRepository
 from batteryland.datasets.catalog.repository import (
@@ -33,3 +34,4 @@ class SqlUnitOfWork:
         self.components = SqlComponentRepository(session)
         self.results = SqlResultRepository(session)
         self.analysis = SqlAnalysisRepository(session)
+        self.operation_logs = SqlOperationLogRepository(session)

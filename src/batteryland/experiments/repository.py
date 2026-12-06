@@ -295,6 +295,7 @@ class SqlExperimentRepository:
             .outerjoin(ExperimentQueryRow, ExperimentQueryRow.experiment_id == ExperimentRow.id)
             .where(ExperimentRow.state.in_(states))
             .where(ExperimentRow.id.in_(select(ValidatedInputRow.experiment_id).distinct()))
+            .where(ExecutionRow.cleared_at.is_(None))
             .order_by(ExecutionRow.queue_order, ExperimentRow.id)
         )
         return [

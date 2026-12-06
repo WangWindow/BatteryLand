@@ -6,7 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from batteryland.api.schemas import Envelope, RequestModel
+from batteryland.audit.service import OperationLogService
 from batteryland.common.errors import DomainError
+from batteryland.container import Container
 from batteryland.experiments.schemas import ExperimentSummary
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.scheduler.contract import (
@@ -84,8 +86,23 @@ class AnalysisIndexRequest(RequestModel):
     force: bool = False
 
 
+class ClearJobsRequest(RequestModel):
+    category: Literal["finished", "abnormal"]
+
+
+class ClearJobsResult(RequestModel):
+    category: Literal["finished", "abnormal"]
+    train: int
+    analysis_index: int
+    total: int
+
+
 def service(request: Request) -> ValidatedExperimentService:
     return cast(ValidatedExperimentService, request.app.state.container.validated_experiments)
+
+
+def _operations(request: Request) -> OperationLogService:
+    return cast(Container, request.app.state.container).operation_logs
 
 
 def _core(request: Request) -> SchedulerCore:
@@ -214,6 +231,19 @@ def start_analysis_index_job(
         requested_device="cpu",
         min_free_bytes=0,
     )
+    name = REBUILD_ANALYSIS_NAME if force else ANALYSIS_NAME
+    _operations(request).record(
+        category="scheduler",
+        action="启动分析索引",
+        target_kind="analysis_index",
+        target_id=row.id,
+        target_name=name,
+        summary=f"启动{name}",
+        detail={
+            "force": force,
+            "source_count": len(source_ids) if source_ids is not None else None,
+        },
+    )
     return {"data": _analysis_job(row, scheduler)}
 
 
@@ -253,5 +283,36 @@ def cancel_analysis_index_job(job_id: str, request: Request) -> dict[str, Any]:
     scheduler = _core(request)
     row = scheduler.job(job_id)
     if row.state not in TERMINAL_JOB_STATES:
+        previous = row.state
+        force = bool(row.payload.get("force"))
         row = scheduler.cancel_job(job_id)
+        name = REBUILD_ANALYSIS_NAME if force else ANALYSIS_NAME
+        _operations(request).record(
+            category="scheduler",
+            action="取消分析索引",
+            target_kind="analysis_index",
+            target_id=job_id,
+            target_name=name,
+            summary=f"取消{name}",
+            detail={"previous_state": previous},
+        )
     return {"data": _analysis_job(row, scheduler)}
+
+
+@router.post(
+    "/jobs/clear",
+    response_model=Envelope[ClearJobsResult],
+)
+def clear_scheduler_jobs(body: ClearJobsRequest, request: Request) -> dict[str, Any]:
+    counts = _core(request).clear_jobs(body.category)
+    total = counts["train"] + counts["analysis_index"]
+    label = "已完成" if body.category == "finished" else "异常"
+    _operations(request).record(
+        category="scheduler",
+        action="清理任务队列",
+        target_kind="scheduler_jobs",
+        target_name="任务队列",
+        summary=f"清理{label}任务 {total} 个",
+        detail={"category": body.category, **counts},
+    )
+    return {"data": {"category": body.category, **counts, "total": total}}

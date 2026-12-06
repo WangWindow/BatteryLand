@@ -24,6 +24,7 @@ from batteryland.api.compression import (
 from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
 from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
+from batteryland.audit.routes import router as operation_logs_router
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.container import Container
@@ -204,6 +205,7 @@ def create_app(
     # Static battery analysis paths must match before /batteries/{battery_id}.
     app.include_router(battery_analysis_router)
     app.include_router(battery_audit_router)
+    app.include_router(operation_logs_router)
     app.include_router(resources_router)
     app.include_router(catalog_status_router)
     app.include_router(logical_datasets_router)

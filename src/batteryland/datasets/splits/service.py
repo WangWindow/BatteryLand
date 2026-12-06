@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.datasets.splits.rules import PARTITIONS, make_split
@@ -477,6 +478,16 @@ class SplitService:
                 )
                 unit.splits.add_members(document.id, {name: payload[name] for name in PARTITIONS})
                 unit.splits.add_statistics(document.id, statistics)
+                record_operation(
+                    unit,
+                    category="dataset",
+                    action="创建数据集",
+                    target_kind="split",
+                    target_id=identity,
+                    target_name=body["name"],
+                    summary=f"创建数据集「{body['name']}」",
+                    detail={"revision": 1, "counts": counts},
+                )
         return self._view(header, 1, payload, statistics)
 
     def preview(self, body: Record) -> Record:
@@ -531,6 +542,16 @@ class SplitService:
                 )
                 unit.splits.add_members(document.id, {name: payload[name] for name in PARTITIONS})
                 unit.splits.add_statistics(document.id, statistics)
+                record_operation(
+                    unit,
+                    category="dataset",
+                    action="编辑数据集",
+                    target_kind="split",
+                    target_id=identity,
+                    target_name=body["name"],
+                    summary=f"编辑数据集「{body['name']}」",
+                    detail={"revision": revision + 1, "counts": counts},
+                )
         return self._view(header, revision + 1, payload, statistics)
 
     def get(self, identity: str, version: int | None = None) -> Record:
@@ -734,6 +755,16 @@ class SplitService:
                 )
                 unit.splits.add_members(document.id, resolved["partitions"])
                 unit.splits.add_statistics(document.id, statistics)
+                record_operation(
+                    unit,
+                    category="dataset",
+                    action="导入数据集",
+                    target_kind="split",
+                    target_id=identity,
+                    target_name=resolved["name"],
+                    summary=f"导入数据集「{resolved['name']}」",
+                    detail={"revision": 1, "counts": resolved["counts"]},
+                )
         return self._view(header, 1, payload, statistics)
 
     def sync_provider_manifests(self, manifests: Sequence[SplitManifest]) -> None:
@@ -808,7 +839,18 @@ class SplitService:
 
     def delete(self, identity: str) -> Record:
         with self.units() as unit:
-            if unit.splits.get(identity)["read_only"]:
+            record = unit.splits.get(identity)
+            if record["read_only"]:
                 raise DomainError("conflict", "Built-in training datasets cannot be deleted")
             unit.splits.delete(identity)
+            record_operation(
+                unit,
+                category="dataset",
+                action="删除数据集",
+                target_kind="split",
+                target_id=identity,
+                target_name=record["name"],
+                summary=f"删除数据集「{record['name']}」",
+                detail={"revision": record["revision"]},
+            )
         return {"deleted": True}

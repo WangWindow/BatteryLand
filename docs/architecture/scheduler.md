@@ -94,6 +94,18 @@ queued -> starting -> running -> succeeded / failed
 暂停/继续/取消由 HTTP 调用核心，核心再调用分析执行器；重启清扫把 `starting/running/pausing`
 改为 `paused`，并把分析状态行的 `running` 重新排队。
 
+## 队列清理与历史
+
+`/scheduler/jobs` 是当前队列视图，不是历史。终态项会一直保留到用户主动清理：
+`POST /api/v1/scheduler/jobs/clear` 接受 `finished`（仅 `succeeded`）或 `abnormal`
+（`failed`、`needs_reconciliation`、`stopped`、`cancelled`），在同一个事务里给两类作业的
+队列表打上 `cleared_at`。它只做归档，不删除 `experiments`、`executions`、`jobs` 或分析索引
+状态，因此结果、日志、权重和索引状态仍可读取；已归档项不再出现在 `/scheduler/jobs` 和
+`/scheduler/queue` 中，重复清理是幂等的。`queued`、`starting`、`running`、`stopping`、
+`pausing`、`paused` 永远不会被清理；分析索引的暂停/继续/取消语义不变（归档只发生在终态）。
+每次清理都会把分类和两类作业的计数写入只追加的操作日志
+（`GET /api/v1/operation-logs`）。操作日志尚无登录，`actor` 为空，之后可以独立清理。
+
 ## 新增一种作业
 
 1. 在 `contract.py` 之外实现一个 `JobBackend`：定义自己的表/事务、`queued`、`occupancy`、

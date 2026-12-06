@@ -260,7 +260,10 @@ class AnalysisIndexStore:
         with self.units() as unit:
             rows = unit.session.scalars(
                 select(SchedulerJobRow)
-                .where(SchedulerJobRow.kind == ANALYSIS_KIND)
+                .where(
+                    SchedulerJobRow.kind == ANALYSIS_KIND,
+                    SchedulerJobRow.cleared_at.is_(None),
+                )
                 .order_by(SchedulerJobRow.created_at, SchedulerJobRow.id)
             )
             return [_job_value(row) for row in rows]

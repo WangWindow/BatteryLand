@@ -308,6 +308,7 @@ class ExecutionRow(Base):
     claim_token: Mapped[str | None] = mapped_column(unique=True)
     actual_device: Mapped[str | None]
     actual_gpu_uuid: Mapped[str | None]
+    cleared_at: Mapped[str | None]
 
 
 class WorkerNodeRow(Base):
@@ -350,6 +351,29 @@ class SchedulerJobRow(Identity, Base):
     error: Mapped[str | None]
     started_at: Mapped[str | None]
     finished_at: Mapped[str | None]
+    cleared_at: Mapped[str | None]
+
+
+class OperationLogRow(Identity, Base):
+    """Append-only record of user-visible operations.
+
+    There is no login yet, so ``actor`` stays null; rows can be pruned later
+    without affecting any source record.
+    """
+
+    __tablename__ = "operation_logs"
+    __table_args__ = (
+        Index("ix_operation_log_created_at", "created_at"),
+        Index("ix_operation_log_category", "category", "created_at"),
+    )
+    category: Mapped[str]
+    action: Mapped[str]
+    target_kind: Mapped[str]
+    target_id: Mapped[str | None]
+    target_name: Mapped[str | None]
+    summary: Mapped[str]
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    actor: Mapped[str | None]
 
 
 class ExecutionEventRow(Base):

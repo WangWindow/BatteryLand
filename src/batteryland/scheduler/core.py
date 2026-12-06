@@ -20,6 +20,7 @@ from batteryland.common.errors import DomainError
 from batteryland.db.models import utc_now
 from batteryland.scheduler.contract import (
     CANCELLED_EVENT,
+    CLEAR_CATEGORIES,
     FAILED_EVENT,
     FINISHED_EVENT,
     JOB_STATES,
@@ -295,6 +296,13 @@ class SchedulerCore:
 
     def jobs(self) -> list[JobRecord]:
         return self.store.jobs()
+
+    def clear_jobs(self, category: str) -> dict[str, int]:
+        """Archive terminal jobs for ``finished`` or ``abnormal`` categories."""
+        states = CLEAR_CATEGORIES.get(category)
+        if states is None:
+            raise DomainError("invalid_input", f"Unknown job cleanup category: {category}")
+        return self.store.clear(set(states))
 
     def job(self, job_id: str) -> JobRecord:
         return self.store.job(job_id)
