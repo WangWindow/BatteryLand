@@ -21,6 +21,8 @@ import type {
   FederatedSplitWrite,
   Job,
   NodeResources,
+  OperationLogEntry,
+  OperationLogMeta,
   Page,
   Result,
   Schema,
@@ -357,6 +359,13 @@ export const api = {
     ),
   queue: (signal?: AbortSignal) => get<Schema["Queue"]>("/scheduler/queue", signal),
   schedulerJobs: (signal?: AbortSignal) => get<Job[]>("/scheduler/jobs", signal),
+  clearJobs: (category: Schema["ClearJobsRequest"]["category"]) =>
+    send<Schema["ClearJobsResult"]>("/scheduler/jobs/clear", { category }),
+  operationLogs: (
+    params: { q?: string; category?: string; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) => get<Page<OperationLogEntry>>(`/operation-logs${qs({ page_size: 50, ...params })}`, signal),
+  operationLogMeta: (signal?: AbortSignal) => get<OperationLogMeta>("/operation-logs/meta", signal),
   resources: (signal?: AbortSignal) => get<NodeResources[]>("/scheduler/resources", signal),
   scheduler: (signal?: AbortSignal) => get<Schema["SchedulerStatus"]>("/scheduler/status", signal),
   compare: (body: Schema["ComparisonRequest"]) => send<Schema["ComparisonData"]>("/comparisons", body),

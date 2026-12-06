@@ -11,6 +11,7 @@ import {
   Moon,
   Network,
   Package,
+  ScrollText,
   Settings,
   Sun,
   Weight,
@@ -53,6 +54,10 @@ const nav = [
       { to: "/analysis/single-model", name: "单模型预测", icon: BrainCircuit },
       { to: "/analysis/multi-model", name: "多模型结果对比", icon: ChartLine },
     ],
+  },
+  {
+    label: "系统",
+    pages: [{ to: "/system/operation-logs", name: "操作日志", icon: ScrollText }],
   },
 ]
 

@@ -252,6 +252,11 @@ export type SohCurvesResult = {
   warnings: string[]
 }
 
+export type ClearJobsResult = Schema["ClearJobsResult"]
+export type OperationLogEntry = Schema["OperationLogEntry"]
+export type OperationCategory = Schema["OperationCategory"]
+export type OperationLogMeta = Schema["OperationLogMeta"]
+
 export type AnalysisIndexStatus = Schema["AnalysisIndexStatus"]
 
 /** States a scheduler job can report; train jobs reuse the experiment states. */

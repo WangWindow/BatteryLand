@@ -12,6 +12,7 @@ vi.mock("../src/api/client", () => ({
     resources: vi.fn(),
     scheduler: vi.fn(),
     stop: vi.fn(),
+    clearJobs: vi.fn(),
     pauseAnalysisIndexJob: vi.fn(),
     resumeAnalysisIndexJob: vi.fn(),
     cancelAnalysisIndexJob: vi.fn(),
@@ -286,6 +287,50 @@ describe("scheduler page", () => {
     expect(api.stop).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole("button", { name: "终止实验" }))
     await waitFor(() => expect(api.stop).toHaveBeenCalledWith("train-running"))
+  })
+
+  it("clears finished jobs only after confirmation and reports the counts", async () => {
+    let current = [
+      job({ id: "train-running", kind: "train", name: "运行训练", state: "running" as const }),
+      job({
+        id: "train-done",
+        kind: "train",
+        name: "已完成训练",
+        state: "succeeded" as const,
+        created_at: "2026-12-05T08:00:00Z",
+        finished_at: "2026-12-05T08:30:00Z",
+      }),
+      job({
+        id: "train-failed",
+        kind: "train",
+        name: "失败训练",
+        state: "failed" as const,
+        created_at: "2026-12-05T07:00:00Z",
+        finished_at: "2026-12-05T07:30:00Z",
+      }),
+    ]
+    vi.mocked(api.schedulerJobs).mockImplementation(async () => current)
+    vi.mocked(api.clearJobs).mockImplementation(async (category) => {
+      const remove =
+        category === "finished" ? ["succeeded"] : ["failed", "stopped", "cancelled", "needs_reconciliation"]
+      current = current.filter((item) => !remove.includes(item.state))
+      return { category, train: 1, analysis_index: 0, total: 1 }
+    })
+    renderPage()
+    expect(await screen.findByText("可清理：已完成 1 ·")).toBeInTheDocument()
+    expect(screen.getByText("异常 1")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "清理已完成" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveTextContent("1 个已完成的任务")
+    expect(dialog).toHaveTextContent("运行中和等待中的任务不受影响")
+    expect(api.clearJobs).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole("button", { name: "清理任务" }))
+    await waitFor(() => expect(api.clearJobs).toHaveBeenCalledWith("finished"))
+    expect(await screen.findByRole("status")).toHaveTextContent("已清理 1 个任务")
+    await waitFor(() => expect(screen.getByRole("button", { name: "清理已完成" })).toBeDisabled())
+    expect(screen.getByRole("button", { name: "清理异常" })).toBeEnabled()
+    expect(screen.queryByText("已完成训练")).not.toBeInTheDocument()
+    expect(screen.getByText("运行训练")).toBeInTheDocument()
   })
 
   it("shows a failed action in the job row", async () => {

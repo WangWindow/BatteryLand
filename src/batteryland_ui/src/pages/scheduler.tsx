@@ -10,6 +10,7 @@ import { api } from "../api/client"
 import type { Job, NodeResources } from "../api/types"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
 import { bytes, date } from "../lib/format"
+import { queueCounts } from "../lib/queue"
 import { cn } from "../lib/utils"
 
 const analysisLiveStates = new Set(["queued", "starting", "running", "pausing", "paused"])
@@ -18,6 +19,13 @@ const runningStates = new Set(["starting", "running", "stopping", "pausing"])
 const autoStates = new Set(["queued", "starting", "running", "stopping", "pausing"])
 const trainStoppableStates = new Set(["queued", "starting", "running", "stopping"])
 const cancellableStates = new Set(["queued", "starting", "running", "pausing", "paused"])
+
+/** Queue slices the cleanup actions can sweep; running and waiting jobs are never offered. */
+const clearCategories = {
+  finished: { title: "清理已完成任务", noun: "已完成的任务" },
+  abnormal: { title: "清理异常任务", noun: "异常任务（失败、已停止、已取消、需检查）" },
+} as const
+type ClearCategory = keyof typeof clearCategories
 
 function autoRefreshJob(job: Job): boolean {
   return autoStates.has(job.state)
@@ -63,6 +71,8 @@ export default function SchedulerPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [stopTarget, setStopTarget] = useState<Job | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Job | null>(null)
+  const [clearTarget, setClearTarget] = useState<ClearCategory | null>(null)
+  const [clearNote, setClearNote] = useState<string | null>(null)
   const jobs = useQuery({
     queryKey: ["scheduler-jobs"],
     queryFn: ({ signal }) => api.schedulerJobs(signal),
@@ -112,6 +122,18 @@ export default function SchedulerPage() {
       void invalidateScheduler()
     },
   })
+  const clear = useMutation({
+    mutationFn: (category: ClearCategory) => api.clearJobs(category),
+    onSuccess: (result) => {
+      setClearTarget(null)
+      setClearNote(
+        result.total
+          ? `已清理 ${result.total} 个任务：训练 ${result.train} 个，分析索引 ${result.analysis_index} 个。`
+          : "队列中没有这一类任务。",
+      )
+      void invalidateScheduler()
+    },
+  })
 
   async function refresh() {
     setRefreshing(true)
@@ -136,6 +158,7 @@ export default function SchedulerPage() {
   }, [jobs.data])
   const waitingCount = rows.filter((job) => job.state === "queued").length
   const activeCount = rows.filter((job) => runningStates.has(job.state)).length
+  const counts = queueCounts(rows)
   const nodes = resources.data ?? []
   const gpuTotals = nodes.reduce(
     (total, node) => {
@@ -188,8 +211,45 @@ export default function SchedulerPage() {
               <h2 className="text-base font-semibold">任务队列</h2>
               <span className="text-xs text-muted-foreground">
                 {autoRefresh ? "每 5 秒自动更新" : "无排队或运行任务 · 手动刷新"}
-                {jobs.data ? ` · 共 ${rows.length} 个任务` : ""}
               </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                可清理：已完成 {counts.finished}
+                {" · "}
+                <span className={cn(counts.abnormal > 0 && "text-destructive")}>异常 {counts.abnormal}</span>
+              </span>
+              {clearNote && (
+                <span role="status" className="text-muted-foreground">
+                  {clearNote}
+                </span>
+              )}
+              <div className="ml-auto flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={counts.finished === 0 || clear.isPending}
+                  onClick={() => {
+                    clear.reset()
+                    setClearNote(null)
+                    setClearTarget("finished")
+                  }}
+                >
+                  清理已完成
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={counts.abnormal === 0 || clear.isPending}
+                  onClick={() => {
+                    clear.reset()
+                    setClearNote(null)
+                    setClearTarget("abnormal")
+                  }}
+                >
+                  清理异常
+                </Button>
+              </div>
             </div>
             {rows.length ? (
               <div className="overflow-hidden rounded-lg border border-border">
@@ -341,6 +401,36 @@ export default function SchedulerPage() {
             取消会清空尚未开始的分析任务；正在读取的文件会完成，已分析的结果会保留。
           </p>
           <ErrorNotice error={cancel.error} />
+        </Modal>
+      )}
+      {clearTarget && (
+        <Modal
+          title={clearCategories[clearTarget].title}
+          onClose={() => {
+            if (!clear.isPending) setClearTarget(null)
+          }}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={clear.isPending} onClick={() => setClearTarget(null)}>
+                返回
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={clear.isPending}
+                onClick={() => clear.mutate(clearTarget)}
+              >
+                {clear.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                清理任务
+              </Button>
+            </div>
+          }
+        >
+          <p>
+            确定清理 {clearTarget === "finished" ? counts.finished : counts.abnormal} 个
+            {clearCategories[clearTarget].noun}吗？任务会从队列移除，实验和分析索引的记录与结果仍保留。
+          </p>
+          <p className="text-muted-foreground">运行中和等待中的任务不受影响。</p>
+          <ErrorNotice error={clear.error} />
         </Modal>
       )}
     </div>
