@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import cast
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training.provider.spec import (
+from batteryland.providers.deeplatform.provider.spec import (
     DATA_FOLDERS,
     LOCAL_SEEDS,
     RUNTIME_PACKAGES,
     SEED_DIRECTORY,
     UPLOADED_SOURCE_ROOT,
 )
-from batteryland.experiments.training.provider_manifest import LOCAL_SEED_OVERRIDES
+from batteryland.providers.deeplatform.provider_manifest import LOCAL_SEED_OVERRIDES
 
 _MANIFEST = ".batteryland-runtime.json"
 _LOCK = ".batteryland-runtime.lock"

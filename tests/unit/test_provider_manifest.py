@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training import bridge, provider_manifest
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
+from batteryland.providers.deeplatform import bridge, provider_manifest
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT, DeeplatformGateway
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = REPO_ROOT / "src/deeplatform"
@@ -30,7 +30,7 @@ def run_manifest_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
         [
             sys.executable,
             "-m",
-            "batteryland.experiments.training.provider_manifest",
+            "batteryland.providers.deeplatform.provider_manifest",
             *arguments,
         ],
         cwd=REPO_ROOT,

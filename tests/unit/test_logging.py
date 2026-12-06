@@ -11,6 +11,7 @@ from batteryland.logging_setup import (
     log_startup_facts,
     reset_logging,
 )
+from batteryland.provider.records import ProviderFacts
 
 
 @pytest.fixture(autouse=True)
@@ -99,7 +100,10 @@ def test_startup_facts_name_every_deployment_fact(tmp_path: Path, monkeypatch, c
     settings = Settings(data_dir=tmp_path / "data", source_roots={})
     configure_logging(settings)
     monkeypatch.setattr("batteryland.logging_setup.checkout_revision", lambda root=None: "rev-1")
-    monkeypatch.setattr("batteryland.logging_setup.provider_revision", lambda: "provider-2")
+    monkeypatch.setattr(
+        "batteryland.logging_setup.provider_facts",
+        lambda *args, **kwargs: ProviderFacts("deeplatform", "provider-2"),
+    )
     database = Database(settings.data_dir / "platform.sqlite")
     database.initialize()
     try:

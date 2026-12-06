@@ -18,8 +18,8 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.paths import experiment_directory
-from batteryland.experiments.training.provider_manifest import provider_revision
 from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.provider.interface import TrainingProvider
 
 PRECISIONS = {"fp32", "fp16", "int8"}
 WEIGHT_SUFFIXES = {".safetensors", ".pth", ".pt", ".bin"}
@@ -72,11 +72,14 @@ class ModelExportService:
         units: UnitOfWorkFactory,
         artifacts: ArtifactService,
         checkpoints: CheckpointService | None = None,
+        *,
+        provider: TrainingProvider,
     ) -> None:
         self.settings = settings
         self.units = units
         self.artifacts = artifacts
         self.checkpoints = checkpoints
+        self.provider = provider
         self.runtime = TrainingRuntime(settings.training_python)
         self.root = settings.data_dir / "exports"
         self._lock = threading.Lock()
@@ -215,7 +218,7 @@ class ModelExportService:
         workspace = experiment_root / "workspace"
         if not workspace.is_dir():
             return None, f"实验 workspace 不存在：{workspace}"
-        runtime_root = self.settings.data_dir / "training" / "plugins" / provider_revision()
+        runtime_root = self.settings.data_dir / "training" / "plugins" / self.provider.revision()
         if runtime_root.is_symlink() or not runtime_root.is_dir():
             return None, f"训练运行时不存在：{runtime_root}"
         data_pool = experiment_root / "data-pool"
@@ -283,7 +286,7 @@ class ModelExportService:
     def _run_worker(self, work: Path, request: Record, cwd: Path | None = None) -> None:
         request_path = work / "request.json"
         request_path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
-        worker = Path(__file__).with_name("worker.py")
+        worker = self.provider.export_script()
         pipeline = request.get("pipeline")
         runtime_root = Path(pipeline["runtime_root"]) if isinstance(pipeline, dict) else None
         python_path = [str(self.settings.provider_root)]

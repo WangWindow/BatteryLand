@@ -43,6 +43,7 @@ def _setting_lines(settings: Settings) -> list[str]:
         "Resolved settings",
         f"  data directory: {settings.data_dir}{source('data_dir')}",
         f"  dataset roots: {roots or '(none)'}{source('source_roots')}",
+        f"  training provider: {settings.provider}{source('provider')}",
         f"  provider checkout: {settings.provider_root}{source('provider_root')}",
         f"  training interpreter: {settings.training_python}{source('training_python')}",
         f"  BatteryLife root: {settings.batterylife_root or '(not configured)'}"
@@ -103,11 +104,11 @@ def _provider_check(settings: Settings) -> Check:
         return Check(WARNING, "provider checkout", f"{root} does not exist")
     if not root.is_dir():
         return Check(WARNING, "provider checkout", f"{root} is not a directory")
-    from batteryland.experiments.training.gateway import DeeplatformGateway
+    from batteryland.provider.registry import ProviderSelectionError, load_provider
 
     try:
-        identity = DeeplatformGateway(settings).identity()
-    except (DomainError, OSError) as exc:
+        identity = load_provider(settings).identity()
+    except (DomainError, OSError, ProviderSelectionError) as exc:
         message = exc.message if isinstance(exc, DomainError) else str(exc)
         return Check(FAILED, "provider identity", f"{root}: {message}")
     return Check(OK, "provider identity", f"{root} at {identity}")

@@ -3,6 +3,21 @@ import pytest
 from batteryland.experiments.artifacts.service import ArtifactService
 
 
+class ProviderStub:
+    @staticmethod
+    def managed_split_factories() -> frozenset[str]:
+        return frozenset({"batterylifedatasetfactory", "batterylifexqdateset"})
+
+
+def editor() -> ArtifactService:
+    return ArtifactService(
+        units=object(),  # type: ignore[arg-type]
+        provider=ProviderStub(),  # type: ignore[arg-type]
+        files=object(),  # type: ignore[arg-type]
+        checkpoint_limit=1,
+    )
+
+
 @pytest.mark.parametrize(
     "factory_type",
     ["BatteryLifeDatasetFactory", "BatteryLifeXQDateset"],
@@ -23,7 +38,7 @@ def test_managed_factory_schema_hides_platform_managed_split_file(factory_type: 
         "injected_params": [],
     }
 
-    component = ArtifactService._component_for_editor(
+    component = editor()._component_for_editor(
         {
             "scope": "datafactory",
             "type": factory_type,
@@ -46,4 +61,4 @@ def test_unrelated_component_schema_is_returned_unchanged():
         "schema": schema,
     }
 
-    assert ArtifactService._component_for_editor(component) == component
+    assert editor()._component_for_editor(component) == component

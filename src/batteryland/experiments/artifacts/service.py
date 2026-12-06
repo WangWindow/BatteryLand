@@ -8,8 +8,7 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.experiments.training.contracts import ComponentGateway
-from batteryland.experiments.training.provider.policy import MANAGED_SPLIT_FACTORIES
+from batteryland.provider.interface import TrainingProvider
 
 TEXT_PREVIEW_LIMIT = 1024 * 1024
 TEXT_PREVIEW_SUFFIXES = frozenset(
@@ -36,7 +35,7 @@ class ArtifactService:
     def __init__(
         self,
         units: UnitOfWorkFactory,
-        provider: ComponentGateway,
+        provider: TrainingProvider,
         files: ArtifactFiles,
         checkpoint_limit: int,
         checkpoints: CheckpointService | None = None,
@@ -101,9 +100,11 @@ class ArtifactService:
             self._schema_cache[key] = (identity, descriptor)
         return deepcopy(descriptor)
 
-    @staticmethod
-    def _schema_for_editor(scope: str, name: str, schema: Record) -> Record:
-        if scope.casefold() != "datafactory" or name.casefold() not in MANAGED_SPLIT_FACTORIES:
+    def _schema_for_editor(self, scope: str, name: str, schema: Record) -> Record:
+        if (
+            scope.casefold() != "datafactory"
+            or name.casefold() not in self.provider.managed_split_factories()
+        ):
             return schema
 
         parameters = schema.get("params")
@@ -137,11 +138,12 @@ class ArtifactService:
         result["injected_params"] = injected
         return result
 
-    @classmethod
-    def _component_for_editor(cls, value: Record) -> Record:
+    def _component_for_editor(self, value: Record) -> Record:
         schema = value.get("schema")
         if isinstance(schema, dict):
-            return value | {"schema": cls._schema_for_editor(value["scope"], value["type"], schema)}
+            return value | {
+                "schema": self._schema_for_editor(value["scope"], value["type"], schema)
+            }
         return value
 
     def upload_component(self, scope: str, filename: str, content: bytes) -> Record:

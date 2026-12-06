@@ -3,8 +3,8 @@
 import os
 from pathlib import Path
 
-from batteryland.experiments.scheduler import processes
-from batteryland.experiments.scheduler.processes import ProcessSupervisor
+from batteryland.common import processes
+from batteryland.common.processes import ProcessSupervisor
 
 
 def receipt_for(boot_id: str, directory: Path) -> dict:

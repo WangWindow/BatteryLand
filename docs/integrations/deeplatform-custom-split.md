@@ -2,7 +2,7 @@
 
 BatteryLand 从固定内容的 DeepPlatform provider 加载 `core` 和 runner。固定的修订号是
 `12fb1951e015a3ee279b4e61778d2e916e762d35`，但后端不再用 git 判断 provider 是否可用，而是读取
-提交在 `src/batteryland/experiments/training/provider_manifest.json` 里的内容清单：
+提交在 `src/batteryland/providers/deeplatform/provider_manifest.json` 里的内容清单：
 修订号加每个受控文件的路径和 SHA-256。因此一个没有 `.git` 目录的普通副本也能通过校验，
 provider 目录处于相同内容的另一个提交时也不会被误判为已修改。
 
@@ -28,10 +28,10 @@ provider 目录处于相同内容的另一个提交时也不会被误判为已�
 采用新的 provider 版本时：
 
 1. 更新子模块/检出目录到目标内容；
-2. 运行 `python -m batteryland.experiments.training.provider_manifest --update`，并把更新后的
+2. 运行 `python -m batteryland.providers.deeplatform.provider_manifest --update`，并把更新后的
    `provider_manifest.json` 提交到仓库。
 
-`python -m batteryland.experiments.training.provider_manifest --check` 只校验不写文件，内容不一致时以非零状态退出；
+`python -m batteryland.providers.deeplatform.provider_manifest --check` 只校验不写文件，内容不一致时以非零状态退出；
 `batteryland doctor` 的 `provider identity` 检查使用同一套逻辑。
 
 ## 配置与划分
@@ -102,7 +102,7 @@ provider 的 `datasets/batteryLife/data_split/*.json`：只要该根目录（扫
 
 ## 任务类型与配置 Schema 接口
 
-后端只维护一张任务语义表（`experiments/training/constants.py`），任务的校验、提交、回执和产物登记都由它决定：
+后端只维护一张任务语义表（`providers/deeplatform/constants.py`），任务的校验、提交、回执和产物登记都由它决定：
 
 | 任务 | `kind` | `requires_checkpoint` | `evaluation_only` |
 | --- | --- | --- | --- |

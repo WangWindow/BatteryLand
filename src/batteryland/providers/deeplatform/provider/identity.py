@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training.provider_manifest import (
+from batteryland.providers.deeplatform.provider_manifest import (
     ManifestError,
     provider_revision,
     verify,

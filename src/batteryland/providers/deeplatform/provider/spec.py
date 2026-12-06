@@ -8,7 +8,7 @@ BatteryLand-owned runtime seeds without repeating those folder names.
 from dataclasses import dataclass
 from pathlib import Path
 
-from batteryland.experiments.training.provider_manifest import (
+from batteryland.providers.deeplatform.provider_manifest import (
     COPIED_SOURCE_FOLDERS,
     DATA_FOLDERS,
     IMPORTED_SOURCE_FOLDERS,

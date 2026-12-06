@@ -12,8 +12,8 @@ from typing import cast
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
-from batteryland.experiments.training.provider import operations
-from batteryland.experiments.training.provider.spec import (
+from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform.provider.spec import (
     CATALOG_SOURCE_FOLDERS,
     UPLOADED_SOURCE_ROOT,
 )

@@ -1,31 +1,46 @@
-"""Thin facade over the pinned DeepPlatform provider integration.
+"""DeepPlatform's training-provider plugin behind the backend contract.
 
-Each responsibility lives in :mod:`batteryland.experiments.training.provider`:
+Each responsibility lives in :mod:`batteryland.providers.deeplatform.provider`:
 identity verification, runtime seeds, the control channel, the component
-catalog, warm validation and execution preparation.  This class only wires them
-together and keeps the public surface used by routes, runs, the scheduler and
-the doctor.
+catalog, warm validation and execution preparation.  This class wires them
+together and implements :class:`batteryland.provider.interface.TrainingProvider`
+on top of the pinned DeepPlatform integration.
 """
 
 import logging
 import os
 import threading
+from copy import deepcopy
 from pathlib import Path
 
 from batteryland.common.errors import DomainError
+from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
-from batteryland.experiments.scheduler.processes import ProcessSupervisor
-from batteryland.experiments.training.provider.catalog import ComponentCatalog
-from batteryland.experiments.training.provider.control import ControlChannel
-from batteryland.experiments.training.provider.execution import ExecutionCoordinator
-from batteryland.experiments.training.provider.identity import PROVIDER_COMMIT, verify_identity
-from batteryland.experiments.training.provider.seeds import RuntimeSeeder, runtime_directory
-from batteryland.experiments.training.provider.validation import ProviderValidation
 from batteryland.experiments.training.runtime import TrainingRuntime
-from batteryland.experiments.training.validation_worker import ValidationWorker
+from batteryland.provider.records import (
+    Decision,
+    PreparedRun,
+    ProcessReceipt,
+    ProviderFacts,
+    TaskDescriptor,
+)
+from batteryland.providers.deeplatform import constants
+from batteryland.providers.deeplatform.provider import policy
+from batteryland.providers.deeplatform.provider.catalog import ComponentCatalog
+from batteryland.providers.deeplatform.provider.control import ControlChannel
+from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from batteryland.providers.deeplatform.provider.identity import (
+    PROVIDER_COMMIT,
+    verify_identity,
+)
+from batteryland.providers.deeplatform.provider.seeds import RuntimeSeeder, runtime_directory
+from batteryland.providers.deeplatform.provider.validation import ProviderValidation
+from batteryland.providers.deeplatform.provider_manifest import provider_revision
+from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 
 _BRIDGE = Path(__file__).with_name("bridge.py")
+_EXPORT_SCRIPT = Path(__file__).resolve().parent / "export" / "worker.py"
 
 
 class DeeplatformGateway:
@@ -40,7 +55,7 @@ class DeeplatformGateway:
         self.storage_root = (storage_root or settings.data_dir).resolve()
         self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
         self.plugin_root = settings.data_dir.resolve() / "plugins"
-        self.runtime = runtime_directory(self.plugin_root, PROVIDER_COMMIT)
+        self._runtime = runtime_directory(self.plugin_root, PROVIDER_COMMIT)
         self.supervisor = ProcessSupervisor()
         self.worker = TrainingRuntime(settings.training_python)
         self._lifecycle_lock = threading.Lock()
@@ -106,9 +121,66 @@ class DeeplatformGateway:
             environment=lambda: self.environment(),
         )
 
+    # ---- identity and policy ----
+
+    @property
+    def runtime(self) -> Path:
+        """The revision-scoped DeepPlatform runtime directory."""
+        return self._runtime
+
+    def revision(self) -> str:
+        """The pinned revision id used in validation receipts."""
+        return provider_revision()
+
+    def facts(self) -> ProviderFacts:
+        return ProviderFacts(name="deeplatform", revision=self.revision())
+
     def identity(self) -> str:
         """Verify the provider by content and return its pinned revision id."""
         return verify_identity(self.settings.provider_root)
+
+    def normalize_config(self, config: Record) -> Record:
+        return policy.normalize_config(config)
+
+    def task_descriptor(self, task_type: str | None) -> TaskDescriptor:
+        return constants.task_kind(task_type)
+
+    def task_for(self, config: Record) -> TaskDescriptor:
+        return constants.kind_for_config(config)
+
+    def managed_split_factories(self) -> frozenset[str]:
+        return policy.MANAGED_SPLIT_FACTORIES
+
+    def evaluate(self, config: Record, split: Record) -> Decision:
+        decision = policy.evaluate(
+            config,
+            split,
+            policy.SplitFacts(builtin=policy.is_builtin_split(self.runtime, split)),
+        )
+        return Decision(supported=decision.supported, limitations=decision.limitations)
+
+    def structure_config(self, config: Record) -> Record:
+        return constants.with_pretrain_placeholder(config)
+
+    def bind_managed_split(self, config: Record, split_file: Path) -> Record:
+        bound = deepcopy(config)
+        factory = policy.battery_factory(bound)
+        if (
+            factory is not None
+            and str(factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
+        ):
+            factory.setdefault("params", {})["split_file"] = str(Path(split_file).resolve())
+        return bound
+
+    def normalize_claimed_versions(
+        self, versions: list[str], components: list[Record]
+    ) -> list[str]:
+        return policy.normalize_claimed_versions(versions, components)
+
+    def export_script(self) -> Path:
+        return _EXPORT_SCRIPT
+
+    # ---- public provider surface ----
 
     def environment(self) -> dict[str, str]:
         return {
@@ -212,14 +284,28 @@ class DeeplatformGateway:
     def write_pretrain(self, source: Path, target: Path) -> Record:
         return self._validation_api.write_pretrain(source, target)
 
-    def prepare(self, materialized: Record) -> Record:
+    def prepare(self, materialized: Record) -> PreparedRun:
         return self._execution.prepare(materialized)
 
-    def spawn(self, prepared: Record) -> Record:
+    def spawn(self, prepared: PreparedRun) -> ProcessReceipt:
         return self._execution.spawn(prepared)
 
-    def observe(self, receipt: Record) -> Record:
+    def observe(self, receipt: ProcessReceipt) -> Record:
         return self._execution.observe(receipt)
 
-    def signal(self, receipt: Record, stage: str) -> Record:
+    def signal(self, receipt: ProcessReceipt, stage: str) -> Record:
         return self._execution.signal(receipt, stage)
+
+
+def create_provider(
+    settings: Settings,
+    *,
+    experiment_root: Path | None = None,
+    storage_root: Path | None = None,
+) -> DeeplatformGateway:
+    """Plugin entry point used by :func:`batteryland.provider.registry.load_provider`."""
+    return DeeplatformGateway(
+        settings,
+        experiment_root=experiment_root,
+        storage_root=storage_root,
+    )

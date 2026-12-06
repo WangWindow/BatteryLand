@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from sklearn.preprocessing import StandardScaler
 
-from batteryland.experiments.artifacts.export.bundle import (
+from batteryland.providers.deeplatform.export.bundle import (
     ExportVerificationError,
     forward_input_names,
     scaler_plan,

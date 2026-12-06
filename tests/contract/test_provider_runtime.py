@@ -12,8 +12,8 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT, DeeplatformGateway
-from batteryland.experiments.training.provider.seeds import initialize_runtime, runtime_directory
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT, DeeplatformGateway
+from batteryland.providers.deeplatform.provider.seeds import initialize_runtime, runtime_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = {

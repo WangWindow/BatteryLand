@@ -1,0 +1,211 @@
+"""Architecture boundary between the core, the contract and provider plugins.
+
+The backend core may import :mod:`batteryland.provider` but never a concrete
+plugin under :mod:`batteryland.providers`.  A plugin may use the framework-
+agnostic infrastructure listed below but must not grow a dependency on an
+application service.  The remaining next-lane coupling is explicit and can only
+shrink: a resolved exception must be deleted from the allowlist.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterable
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2] / "src" / "batteryland"
+PROVIDERS = ROOT / "providers"
+CONTRACT = ROOT / "provider"
+
+# The composition root selects the plugin through the registry.  The registry
+# itself owns the only lazy import of ``batteryland.providers.<name>``; no other
+# core module may name the plugin package.
+ALLOWED_PROVIDER_CALLERS = {
+    "container.py": "composition root",
+    "provider/registry.py": "plugin registry lazy import",
+}
+
+FORBIDDEN_PLUGIN_ROOTS = (
+    "batteryland.experiments",
+    "batteryland.scheduler",
+    "batteryland.datasets",
+    "batteryland.analysis",
+    "batteryland.api",
+)
+
+# Framework-agnostic helpers the adapter legitimately shares with the core.
+# They contain no application state and no use-case logic.  ``descriptor`` is
+# the deliberate dataset-format knowledge left for the next lane.
+PLUGIN_SHARED_MODULES = {
+    "batteryland.experiments.training.runtime": "training interpreter probe",
+    "batteryland.experiments.training.paths": "managed experiment path helpers",
+    "batteryland.experiments.training.materializer": "atomic execution-file publisher",
+    "batteryland.datasets.descriptor": "dataset split/label format knowledge (next lane)",
+}
+
+# DeepPlatform coupling that deliberately remains outside the plugin for the
+# next lane.  Each entry is (module path, imported module) -> reason.
+NEXT_LANE_TRAINING_COUPLING = {
+    (
+        "analysis/domain_shift/model_features.py",
+        "batteryland.experiments.training.paths",
+    ): "experiment paths used by model feature extraction",
+    (
+        "analysis/domain_shift/model_features.py",
+        "batteryland.experiments.training.runtime",
+    ): "training runtime used by model feature extraction",
+}
+
+# Knowledge the import scanner cannot see; listed so a failure names it and so
+# the next lane has an explicit checklist.  Keep this list shrinking too.
+NEXT_LANE_KNOWLEDGE = (
+    ("analysis/domain_shift/worker.py", "reads DeepPlatform model/checkpoint formats"),
+    ("datasets/descriptor.py", "understands DeepPlatform split and label formats"),
+    ("datasets/catalog/indexer.py", "reads provider data_split records"),
+    ("datasets/analysis/labels.py", "reads provider Life labels"),
+    ("datasets/splits/service.py", "validates provider split documents"),
+)
+
+COUPLED_TRAINING_MODULES = frozenset(
+    {
+        "batteryland.experiments.training.bridge",
+        "batteryland.experiments.training.constants",
+        "batteryland.experiments.training.gateway",
+        "batteryland.experiments.training.materializer",
+        "batteryland.experiments.training.paths",
+        "batteryland.experiments.training.provider",
+        "batteryland.experiments.training.provider_manifest",
+        "batteryland.experiments.training.resources",
+        "batteryland.experiments.training.runtime",
+        "batteryland.experiments.training.validation_worker",
+    }
+)
+
+
+def _modules() -> list[Path]:
+    return sorted(
+        path for path in ROOT.rglob("*.py") if "__pycache__" not in path.parts and path.is_file()
+    )
+
+
+def _relative(path: Path) -> str:
+    return path.relative_to(ROOT).as_posix()
+
+
+def _imports(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            found.append(node.module)
+    return found
+
+
+def _within(module: str, root: str) -> bool:
+    return module == root or module.startswith(f"{root}.")
+
+
+def _format_failure(
+    title: str,
+    offenders: Iterable[str],
+    allowlist: Iterable[str] = (),
+) -> str:
+    lines = [title]
+    lines.extend(f"  {item}" for item in offenders)
+    lines.extend(f"  allowlisted: {item}" for item in allowlist)
+    for path, reason in NEXT_LANE_KNOWLEDGE:
+        lines.append(f"  next lane: {path} ({reason})")
+    return "\n".join(lines)
+
+
+def test_core_imports_the_contract_not_a_plugin() -> None:
+    offenders: list[str] = []
+    for path in _modules():
+        relative = _relative(path)
+        if relative.startswith("providers/"):
+            continue
+        for module in _imports(path):
+            if _within(module, "batteryland.providers"):
+                if relative not in ALLOWED_PROVIDER_CALLERS:
+                    offenders.append(f"{relative} imports {module}")
+    assert not offenders, _format_failure(
+        "Core modules importing a provider plugin:",
+        offenders,
+        (f"{path} ({reason})" for path, reason in ALLOWED_PROVIDER_CALLERS.items()),
+    )
+
+
+def test_plugins_do_not_import_application_services() -> None:
+    offenders: list[str] = []
+    observed: set[tuple[str, str]] = set()
+    for path in _modules():
+        relative = _relative(path)
+        if not relative.startswith("providers/"):
+            continue
+        for module in _imports(path):
+            if module in PLUGIN_SHARED_MODULES:
+                observed.add((relative, module))
+                continue
+            if any(_within(module, root) for root in FORBIDDEN_PLUGIN_ROOTS):
+                offenders.append(f"{relative} imports {module}")
+    assert not offenders, _format_failure(
+        "Provider plugin importing application services:",
+        offenders,
+        (f"{module} ({reason})" for module, reason in PLUGIN_SHARED_MODULES.items()),
+    )
+    stale = set(PLUGIN_SHARED_MODULES) - {module for _, module in observed}
+    assert not stale, (
+        "Remove resolved shared-module exceptions from PLUGIN_SHARED_MODULES: "
+        + ", ".join(sorted(stale))
+    )
+
+
+def test_training_coupling_outside_experiments_is_allowlisted() -> None:
+    offenders: list[str] = []
+    observed: set[tuple[str, str]] = set()
+    for path in _modules():
+        relative = _relative(path)
+        if relative.startswith(("experiments/", "providers/")):
+            continue
+        for module in _imports(path):
+            if module not in COUPLED_TRAINING_MODULES:
+                continue
+            key = (relative, module)
+            if key in NEXT_LANE_TRAINING_COUPLING:
+                observed.add(key)
+            else:
+                offenders.append(f"{relative} imports {module}")
+    assert not offenders, _format_failure(
+        "Training coupling outside experiments/ and providers/:",
+        offenders,
+        (
+            f"{path} imports {module} ({reason})"
+            for (path, module), reason in NEXT_LANE_TRAINING_COUPLING.items()
+        ),
+    )
+    stale = set(NEXT_LANE_TRAINING_COUPLING) - observed
+    assert not stale, (
+        "Remove resolved next-lane exceptions from NEXT_LANE_TRAINING_COUPLING: "
+        + ", ".join(sorted(f"{path} -> {module}" for path, module in stale))
+    )
+
+
+def test_contract_package_is_framework_agnostic() -> None:
+    forbidden = (*FORBIDDEN_PLUGIN_ROOTS, "batteryland.providers")
+    offenders = [
+        f"{_relative(path)} imports {module}"
+        for path in sorted(CONTRACT.rglob("*.py"))
+        if "__pycache__" not in path.parts
+        for module in _imports(path)
+        if any(_within(module, root) for root in forbidden)
+    ]
+    assert not offenders, _format_failure("Contract importing framework code:", offenders)
+
+
+def test_batteryland_has_no_init_files() -> None:
+    offenders = [
+        str(path) for path in sorted(ROOT.rglob("__init__.py")) if "__pycache__" not in path.parts
+    ]
+    assert not offenders, "BatteryLand uses namespace packages; remove: " + ", ".join(offenders)

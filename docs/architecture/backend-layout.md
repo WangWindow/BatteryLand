@@ -6,6 +6,9 @@
 
 ```text
 src/batteryland/
+  provider/         训练 provider 契约：interface.py、records.py、registry.py
+  providers/
+    deeplatform/    DeepPlatform 插件：gateway、bridge、内容清单、任务表、provider/、seed、导出 worker
   datasets/
     assets/         物理数据源和电池文件索引
     catalog/        目录同步、文件选择和逻辑数据集
@@ -15,24 +18,38 @@ src/batteryland/
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      入队后的调度、设备选择、后台任务和停止
       planning.py   纯函数：按队列顺序分配 GPU 槽位，跳过放不下的任务
-    training/       DeepPlatform 适配、内容清单、独立运行时和执行回执
+    training/       框架无关：执行服务、路由、物化、路径、资源、训练解释器探测
     results/        日志、指标和结果收集
     artifacts/      组件、权重、产物下载和预览
-      export/       ONNX 打包及其独立解释器入口
+      export/       ONNX 打包服务；worker 在 deeplatform 插件内
   analysis/
     comparisons/    数据集与实验比较、图表数据
     domain_shift/   域差异及模型特征提取
     single_model/   单模型预测分析
   api/              FastAPI 应用、公共响应和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
-  common/           跨功能的错误、序列化和受控文件操作
-  container.py      依赖装配
+  common/           跨功能的错误、序列化、受控文件操作和进程组
+  container.py      依赖装配和唯一的 provider 选择点
   config.py         部署设置
   env_file.py       .env 解析、优先级和首次创建
   doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、日志目录、端口）
   logging_setup.py  日志处理器、启动事实和周期故障去重
   main.py           CLI 和服务启动入口
 ```
+
+`provider/` 是核心唯一认识的训练接口。`interface.py` 声明 `TrainingProvider`，`records.py` 定义
+`TaskDescriptor`、`Decision`、`ProviderFacts` 等普通记录，`registry.py` 的 `load_provider(settings)`
+按 `BATTERYLAND_PROVIDER` 懒加载 `providers/<name>` 插件。核心服务只接收接口或这些记录；HTTP、
+回执、磁盘布局和校验结果不随插件选择改变。
+
+`providers/deeplatform/` 是 DeepPlatform 的全部实现：gateway 门面、独立校验桥、内容清单、任务表、
+运行时 seed 和 ONNX 导出 worker 都放在一起，因此 bridge 和训练解释器里的路径相对加载保持原样。
+DeepPlatform 变化时只改这个包；新增 provider 时实现同一 `TrainingProvider` 并在 registry 中按名字加载。
+
+`tests/architecture/test_provider_boundary.py` 解析 `src/batteryland` 的全部模块：plugins 目录外的
+模块不能导入 `batteryland.providers`（组合根和 registry 的懒加载除外），插件也不能反向依赖
+`experiments`、`datasets`、`analysis` 或 `api` 的应用服务。测试里保留一份显式的 next-lane 清单，
+列出仍留在插件外的训练运行时/划分格式知识；失败时会打印剩余项，清单只能缩小。
 
 ## 日志
 
@@ -49,13 +66,14 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 之后最多每十分钟用一条汇总说明已持续多久；第一次恢复也记录一次。不同类型或消息的新故障会
 立即重新记录完整堆栈。
 
-`experiments/training/provider_manifest.py` 和同目录的 `provider_manifest.json` 是 provider 的唯一身份来源：
-清单记录修订号和受控文件的 SHA-256，`gateway.identity()`、`doctor` 和校验桥都按内容校验，不要求 provider
-目录里有 `.git`。升级 provider 后运行 `python -m batteryland.experiments.training.provider_manifest --update`
-并提交清单；`--check` 只校验。基于目录列表的缓存在受控文件路径、大小和修改时间不变时跳过重新哈希。
+`providers/deeplatform/provider_manifest.py` 和同目录的 `provider_manifest.json` 是 provider 的唯一
+身份来源：清单记录修订号和受控文件的 SHA-256，`DeeplatformGateway.identity()`、`doctor` 和校验桥
+都按内容校验，不要求 provider 目录里有 `.git`。升级 provider 后运行
+`python -m batteryland.providers.deeplatform.provider_manifest --update` 并提交清单；`--check` 只校验。
+基于目录列表的缓存在受控文件路径、大小和修改时间不变时跳过重新哈希。
 
-`experiments/training/gateway.py` 只是适配器的门面：公开方法保持原签名，具体职责在
-`experiments/training/provider/` 下按文件分开。`identity.py` 校验 provider 内容；`seeds.py` 初始化
+`providers/deeplatform/gateway.py` 只是插件的门面：它实现 `TrainingProvider`，具体职责在
+`providers/deeplatform/provider/` 下按文件分开。`identity.py` 校验 provider 内容；`seeds.py` 初始化
 `<data_dir>/training/plugins/<provider_commit>/` 运行时并在修订号之间沿用上传组件；`spec.py` 是
 copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；`operations.py`
 是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py` 管组件目录和上传；
@@ -64,7 +82,8 @@ copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原
 `BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
 `execution.py` 核验物化事实并完成 prepare/spawn。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
 包运行，bridge 按路径加载 `provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
-会被明确拒绝并提示迁移位置。
+会被明确拒绝并提示迁移位置。`constants.py` 的 DeepPlatform 任务表、`runtime_seed/` 和
+`artifacts/export/worker.py`（现在位于 `providers/deeplatform/export/`）也只属于这个插件。
 
 运行时只有一个 BatteryLife 数据工厂：DeepPlatform 的 `BatteryLifeDatasetFactory`。本地 seed 在
 autodiscovery 之后用同名子类替换它的注册，使工厂可以接收平台注入的 `split_file`；没有该参数时
@@ -84,8 +103,9 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   从同一份结果生成。批量建立索引不再由分析服务直接启动，而是创建 `jobs` 中的
   `analysis_index` 任务，由 `experiments/scheduler/service.py` 作为独立 CPU 单槽任务调度，
   因此重启后仍可恢复。
-- **模型导出和特征提取**：分别看 `experiments/artifacts/export/service.py` 和
-  `analysis/domain_shift/model_features.py`。两个子进程的 `worker.py` 都和自己的调用方放在一起。
+- **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
+  worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
+  其 worker 仍与调用方放在一起（next-lane 清单）。
 
 FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只定义 ORM 映射，不作为 API DTO。
 调度器属于后端进程，训练在独立解释器执行。前端只调用公开 HTTP API。

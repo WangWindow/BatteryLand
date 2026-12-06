@@ -111,6 +111,7 @@ cp .env.example .env
 | 数据目录 | `BATTERYLAND_DATA_DIR` | `var` |
 | 数据集位置（逗号分隔；别名取文件夹名，默认目录的别名固定为 `battery_life`） | `BATTERYLAND_DATASET_ROOTS` | `/data/BatteryLife_Processed` |
 | 数据集别名映射（高级，JSON） | `BATTERYLAND_SOURCE_ROOTS` | 未设置 |
+| 训练 provider 插件 | `BATTERYLAND_PROVIDER` | `deeplatform` |
 | DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
 | 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
 | BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
@@ -154,11 +155,13 @@ cp .env.example .env
 ## DeepPlatform 训练集成
 
 训练 provider 的修订号仍是 `12fb1951e015a3ee279b4e61778d2e916e762d35`，但身份由提交在
-`src/batteryland/experiments/training/provider_manifest.json` 的内容清单决定：平台读取的 provider 文件路径和
+`src/batteryland/providers/deeplatform/provider_manifest.json` 的内容清单决定：平台读取的 provider 文件路径和
 SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能运行，provider 处于相同内容的另一个提交也不会被误判。
 升级 provider 时更新子模块或检出目录，运行
-`python -m batteryland.experiments.training.provider_manifest --update`，然后提交更新后的清单；`--check`
+`python -m batteryland.providers.deeplatform.provider_manifest --update`，然后提交更新后的清单；`--check`
 和 `batteryland doctor` 都会按同一份清单校验。升级后使用独立的运行时目录，已上传组件会迁移，旧实验记录不改写。
+后端核心只依赖 `batteryland.provider` 契约；DeepPlatform 的实现全部在
+`src/batteryland/providers/deeplatform` 插件包内，换 provider 时通过 `BATTERYLAND_PROVIDER` 选择插件。
 任务语义集中在后端一张任务表：普通训练、微调和评估由 `GET /api/v1/training/tasks` 暴露
 （含 `kind`、`requires_checkpoint`、`evaluation_only` 和构造参数描述）。
 `GET /api/v1/training/config-schema` 返回由当前训练运行时生成的 YAML JSON Schema，包含上传组件。

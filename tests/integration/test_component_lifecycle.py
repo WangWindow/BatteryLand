@@ -5,7 +5,7 @@ from dataclasses import replace
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
 CONFIG = """mate:

@@ -6,8 +6,9 @@ through the services.
 """
 
 from copy import deepcopy
-from dataclasses import dataclass
 from typing import Any
+
+from batteryland.provider.records import TaskDescriptor
 
 # Provider components may reference ``@pretrain_path`` while their constructor
 # signature is validated.  The real path is injected at execution time, so
@@ -15,18 +16,12 @@ from typing import Any
 BOUND_CHECKPOINT_PLACEHOLDER = "/batteryland/managed/checkpoint"
 
 
-@dataclass(frozen=True)
-class TaskKind:
-    """What a task needs from the platform and what it produces."""
+# Kept as a local alias so the table reads like the framework record it returns.
+type TaskKind = TaskDescriptor
 
-    kind: str
-    requires_checkpoint: bool
-    evaluation_only: bool
-
-
-TRAIN = TaskKind("train", requires_checkpoint=False, evaluation_only=False)
-FINETUNE = TaskKind("finetune", requires_checkpoint=True, evaluation_only=False)
-EVALUATE = TaskKind("evaluate", requires_checkpoint=True, evaluation_only=True)
+TRAIN = TaskDescriptor("train", requires_checkpoint=False, evaluation_only=False)
+FINETUNE = TaskDescriptor("finetune", requires_checkpoint=True, evaluation_only=False)
+EVALUATE = TaskDescriptor("evaluate", requires_checkpoint=True, evaluation_only=True)
 
 # Tasks whose names are known to BatteryLand.  Any other registered provider task
 # is treated as a neutral training task: it runs without a checkpoint and may

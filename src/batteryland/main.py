@@ -46,7 +46,7 @@ def _execute(
         try:
             for problem in settings.problems():
                 typer.echo(f"warning: {problem}", err=True)
-            log_startup_facts(settings, container.database)
+            log_startup_facts(settings, container.database, container.provider)
             result = {"initialized": True, "data_dir": str(settings.data_dir)}
             typer.echo(json.dumps(result, ensure_ascii=False))
         finally:

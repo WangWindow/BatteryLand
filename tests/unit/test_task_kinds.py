@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.experiments.training.constants import (
+from batteryland.providers.deeplatform.constants import (
     BOUND_CHECKPOINT_PLACEHOLDER,
     DEFAULT_TASK_KIND,
     EVALUATE,

@@ -9,9 +9,9 @@ import pytest
 import yaml
 
 from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
-from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer
 from batteryland.experiments.training.resources import BatteryFileResolver
+from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 from tests.support import calce_config
 
 ROOT = Path(__file__).resolve().parents[2]

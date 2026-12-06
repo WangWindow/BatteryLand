@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training.gateway import DeeplatformGateway
+from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 
 
 @pytest.fixture

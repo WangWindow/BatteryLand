@@ -20,7 +20,7 @@ from batteryland.db.models import (
 )
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.service import LocalScheduler
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
 SPLIT_FILES = ("a.pkl", "b.pkl", "c.pkl")

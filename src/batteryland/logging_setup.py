@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from batteryland.config import Settings
+from batteryland.provider.interface import TrainingProvider
+from batteryland.provider.records import ProviderFacts
 
 LOG_FILENAME = "backend.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -151,16 +153,16 @@ def checkout_revision(root: Path | None = None) -> str:
     return value if completed.returncode == 0 and value else "unknown"
 
 
-def provider_revision() -> str:
-    """Return the provider revision from its committed manifest, or ``unknown``."""
+def provider_facts(settings: Settings, provider: TrainingProvider | None = None) -> ProviderFacts:
+    """Return the selected provider's facts, or ``unknown`` when it cannot load."""
     try:
-        from batteryland.experiments.training.provider_manifest import (
-            provider_revision as committed_provider_revision,
-        )
+        if provider is None:
+            from batteryland.provider.registry import load_provider
 
-        return committed_provider_revision()
+            provider = load_provider(settings)
+        return provider.facts()
     except Exception:  # noqa: BLE001 - startup facts must not stop the backend
-        return "unknown"
+        return ProviderFacts(name=settings.provider, revision="unknown")
 
 
 def migration_head(database: Any | None) -> str:
@@ -175,23 +177,32 @@ def migration_head(database: Any | None) -> str:
     return str(row[0]) if row else "unknown"
 
 
-def startup_facts(settings: Settings, database: Any | None = None) -> dict[str, str]:
+def startup_facts(
+    settings: Settings,
+    database: Any | None = None,
+    provider: TrainingProvider | None = None,
+) -> dict[str, str]:
     """Collect the one-block deployment summary logged when a service starts."""
     log_file = _ACTIVE_LOG_FILE
+    facts = provider_facts(settings, provider)
     return {
         "python": platform.python_version(),
         "platform": platform.platform(),
         "checkout": checkout_revision(),
-        "provider": provider_revision(),
+        "provider": facts.revision,
         "migration head": migration_head(database),
         "data directory": str(settings.data_dir),
         "log file": str(log_file) if log_file is not None else "(unavailable)",
     }
 
 
-def log_startup_facts(settings: Settings, database: Any | None = None) -> None:
+def log_startup_facts(
+    settings: Settings,
+    database: Any | None = None,
+    provider: TrainingProvider | None = None,
+) -> None:
     """Log the startup facts block as a single record."""
-    facts = startup_facts(settings, database)
+    facts = startup_facts(settings, database, provider)
     body = "\n".join(f"  {key}: {value}" for key, value in facts.items())
     logging.getLogger(__name__).info("BatteryLand backend starting\n%s", body)
 

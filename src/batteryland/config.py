@@ -29,6 +29,7 @@ DEFAULT_UI_PORT = 5173
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_BACKUPS = 5
 DEFAULT_LOG_DIRECTORY = "logs"
+DEFAULT_PROVIDER = "deeplatform"
 MIN_LOG_BACKUPS = 0
 MAX_LOG_BACKUPS = 50
 LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
@@ -275,6 +276,7 @@ def _writable_directory_problem(label: str, path: Path) -> str | None:
 class Settings:
     data_dir: Path
     source_roots: dict[str, Path] = field(default_factory=dict)
+    provider: str = DEFAULT_PROVIDER
     provider_root: Path = DEFAULT_PROVIDER_ROOT
     training_python: Path = DEFAULT_TRAINING_PYTHON
     batterylife_root: Path | None = None
@@ -305,6 +307,9 @@ class Settings:
         return self.log_dir if self.log_dir is not None else self.data_dir / DEFAULT_LOG_DIRECTORY
 
     def __post_init__(self) -> None:
+        if not self.provider.strip():
+            raise SettingsError(f"{_env_name('provider')} must not be empty")
+        object.__setattr__(self, "provider", self.provider.strip())
         normalized_level = self.log_level.strip().upper()
         if normalized_level not in LOG_LEVELS:
             raise SettingsError(
@@ -375,6 +380,7 @@ class Settings:
         else:
             _mark_origin(origins, "data_dir", file_values)
         for field_name in (
+            "provider",
             "provider_root",
             "training_python",
             "batterylife_root",
@@ -409,6 +415,7 @@ class Settings:
         return cls(
             data_dir=selected_data_dir,
             source_roots=roots,
+            provider=_text(values, "provider", DEFAULT_PROVIDER),
             # Keep a symlinked provider checkout pointing at its real location; the
             # default lives inside this tree and may itself be a link.
             provider_root=_path(

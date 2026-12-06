@@ -9,9 +9,9 @@ from typing import cast
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
-from batteryland.experiments.training.provider import operations
 from batteryland.experiments.training.runtime import TrainingRuntime
-from batteryland.experiments.training.validation_worker import ValidationWorker
+from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 
 
 class ProviderValidation:

@@ -10,7 +10,7 @@ import pytest
 
 SEED = (
     Path(__file__).resolve().parents[2]
-    / "src/batteryland/experiments/training/runtime_seed/components/datafactory/"
+    / "src/batteryland/providers/deeplatform/runtime_seed/components/datafactory/"
     "batteryland_xq_raw_root.py"
 )
 

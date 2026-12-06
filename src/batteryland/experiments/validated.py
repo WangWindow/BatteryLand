@@ -17,9 +17,7 @@ from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
-from batteryland.experiments.training.constants import evaluation_only, requires_checkpoint
-from batteryland.experiments.training.provider.policy import normalize_config
-from batteryland.experiments.training.provider_manifest import provider_revision
+from batteryland.provider.interface import TrainingProvider
 
 
 def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
@@ -27,7 +25,7 @@ def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
         raise DomainError("invalid_input", "Configuration exceeds 1 MiB")
     if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
         raise DomainError("invalid_input", "Split exceeds 8 MiB")
-    config = normalize_config(load_config(config_text.encode("utf-8")))
+    config = load_config(config_text.encode("utf-8"))
     split = load_json(split_text.encode("utf-8"))
     mate = config.get("mate")
     device = mate.get("device") if isinstance(mate, dict) else None
@@ -65,11 +63,14 @@ class ValidatedExperimentService:
         secret: str,
         splits: SplitService,
         checkpoints: CheckpointService | None = None,
+        *,
+        provider: TrainingProvider,
     ) -> None:
         self.units = units
         self.secret = secret
         self.splits = splits
         self.checkpoints = checkpoints
+        self.provider = provider
 
     def create(
         self,
@@ -165,9 +166,10 @@ class ValidatedExperimentService:
             split_ref={"id": split_id, "version": split_version},
             checkpoint_ref=expected_ref,
         )
-        if claims["provider_commit"] != provider_revision():
+        if claims["provider_commit"] != self.provider.revision():
             raise DomainError("integration_precondition_failed", "Provider revision has changed")
         config, split = parse_inputs(config_text, split_text)
+        config = self.provider.normalize_config(config)
         if split != binding["provider_split"]:
             raise DomainError("invalid_input", "Experiment split differs from its saved version")
         return claims, config, split, binding
@@ -340,7 +342,7 @@ class ValidatedExperimentService:
             header = unit.experiments.get(identity)
             value = unit.validated_inputs.get(identity)
             if header["state"] == "draft":
-                if value["provider_commit"] != provider_revision():
+                if value["provider_commit"] != self.provider.revision():
                     raise DomainError(
                         "integration_precondition_failed",
                         "Provider revision has changed; validate and save the configuration again",
@@ -351,7 +353,8 @@ class ValidatedExperimentService:
                         "unsupported_capability",
                         "The provider cannot execute this task or dataset binding",
                     )
-                if requires_checkpoint(value["config"]):
+                task = self.provider.task_for(value["config"])
+                if task.requires_checkpoint:
                     bundle_id = value.get("checkpoint_id")
                     if bundle_id is None or self.checkpoints is None:
                         raise DomainError(
@@ -369,7 +372,7 @@ class ValidatedExperimentService:
                             "conflict",
                             "The bound checkpoint changed after validation; validate again",
                         )
-                    if evaluation_only(value["config"]):
+                    if task.evaluation_only:
                         missing = self.checkpoints.missing_scalers(bundle_id)
                         if missing:
                             raise DomainError(

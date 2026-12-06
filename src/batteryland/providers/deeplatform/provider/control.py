@@ -10,8 +10,8 @@ from pathlib import Path
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
-from batteryland.experiments.training.provider import operations
 from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.providers.deeplatform.provider import operations
 
 
 class ControlChannel:

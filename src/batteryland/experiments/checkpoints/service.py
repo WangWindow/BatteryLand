@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import BinaryIO
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
@@ -16,7 +16,7 @@ from batteryland.experiments.checkpoints.files import (
     CheckpointFiles,
     weights_name,
 )
-from batteryland.experiments.training.constants import evaluation_only
+from batteryland.provider.interface import TrainingProvider
 
 SAFETENSORS_HEADER_LIMIT = 100 * 1024 * 1024
 
@@ -28,7 +28,7 @@ class CheckpointService:
         root: Path,
         storage_root: Path,
         limit: int,
-        provider: Any | None = None,
+        provider: TrainingProvider | None = None,
     ) -> None:
         self.units = units
         self.files = CheckpointFiles(root)
@@ -321,7 +321,10 @@ class CheckpointService:
         with self.units() as unit:
             experiment = unit.experiments.get(experiment_id)
             original = unit.validated_inputs.get(experiment_id)
-            if evaluation_only(original["config"]):
+            if (
+                self.provider is not None
+                and self.provider.task_for(original["config"]).evaluation_only
+            ):
                 # Evaluation reads its bound bundle and produces no new weights.
                 return None
             artifacts = unit.artifacts.for_experiment(experiment_id)

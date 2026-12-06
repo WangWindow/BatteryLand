@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from batteryland.experiments.training.gateway import DeeplatformGateway
+from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 
 RUNTIME = {"executable": "/training/python", "prefix": "/training", "python_version": "3.14.7"}
 SCHEMA = {

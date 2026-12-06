@@ -16,8 +16,8 @@ import yaml
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
+from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
-from batteryland.experiments.scheduler.processes import ProcessSupervisor
 from batteryland.experiments.scheduler.service import LocalScheduler
 from tests.support import calce_config, register_split
 

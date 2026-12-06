@@ -7,7 +7,7 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
-from batteryland.experiments.training.gateway import DeeplatformGateway
+from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 
 
 def test_static_preview_uses_real_provider_without_training_imports(settings: Settings) -> None:

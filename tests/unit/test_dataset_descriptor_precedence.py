@@ -13,7 +13,7 @@ from batteryland.datasets.descriptor import DESCRIPTOR_FILENAME, DatasetDescript
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
-from batteryland.experiments.training.provider.execution import ExecutionCoordinator
+from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
 
 
 def write_json(path: Path, payload) -> None:

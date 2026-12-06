@@ -3,9 +3,11 @@ from uuid import UUID
 import pytest
 
 from batteryland.common.errors import DomainError
+from batteryland.config import Settings
 from batteryland.db.database import Database
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.experiments.validated_routes import delete as delete_experiment_route
+from batteryland.provider.registry import load_provider
 
 
 def seed_experiment(database: Database, identity: str, state: str = "draft") -> None:
@@ -42,7 +44,9 @@ def test_delete_removes_a_draft_experiment(tmp_path):
     database = Database(tmp_path / "platform.sqlite")
     database.initialize()
     seed_experiment(database, "draft-experiment")
-    service = ValidatedExperimentService(database.unit_of_work, "", None)
+    service = ValidatedExperimentService(
+        database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))
+    )
 
     service.delete("draft-experiment")
 
@@ -55,7 +59,9 @@ def test_delete_rejects_an_active_experiment(tmp_path):
     database = Database(tmp_path / "platform.sqlite")
     database.initialize()
     seed_experiment(database, "running-experiment", "running")
-    service = ValidatedExperimentService(database.unit_of_work, "", None)
+    service = ValidatedExperimentService(
+        database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))
+    )
 
     with pytest.raises(DomainError, match="Active experiment cannot be deleted") as error:
         service.delete("running-experiment")
@@ -71,7 +77,9 @@ def test_delete_route_returns_a_deleted_result(tmp_path):
     database = Database(tmp_path / "platform.sqlite")
     database.initialize()
     seed_experiment(database, identity)
-    service = ValidatedExperimentService(database.unit_of_work, "", None)
+    service = ValidatedExperimentService(
+        database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))
+    )
 
     response = delete_experiment_route(UUID(identity), service)
 

@@ -12,16 +12,16 @@ from typing import cast
 import yaml
 
 from batteryland.common.errors import DomainError
+from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record
-from batteryland.experiments.scheduler.processes import ProcessSupervisor
-from batteryland.experiments.training.constants import requires_checkpoint
 from batteryland.experiments.training.materializer import publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
-from batteryland.experiments.training.provider import operations, policy
-from batteryland.experiments.training.provider.spec import WORKSPACE_DATA_FOLDERS
 from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.providers.deeplatform.constants import requires_checkpoint
+from batteryland.providers.deeplatform.provider import operations, policy
+from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
 
 
 class ExecutionCoordinator:

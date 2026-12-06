@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,11 @@ from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.experiments.receipt import issue_receipt
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
+from batteryland.provider.records import Decision
+from batteryland.providers.deeplatform import constants
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
+from batteryland.providers.deeplatform.provider import policy
 
 SECRET = "local-validation-secret"
 CONFIG = """mate:
@@ -43,6 +47,42 @@ class GatewayStub:
 
     def identity(self):
         return PROVIDER_COMMIT
+
+    def revision(self):
+        return PROVIDER_COMMIT
+
+    def normalize_config(self, config):
+        return policy.normalize_config(config)
+
+    def task_descriptor(self, task_type):
+        return constants.task_kind(task_type)
+
+    def task_for(self, config):
+        return constants.kind_for_config(config)
+
+    def structure_config(self, config):
+        return constants.with_pretrain_placeholder(config)
+
+    def normalize_claimed_versions(self, versions, components):
+        return policy.normalize_claimed_versions(versions, components)
+
+    def evaluate(self, config, split):
+        decision = policy.evaluate(
+            config,
+            split,
+            policy.SplitFacts(builtin=policy.is_builtin_split(self.runtime, split)),
+        )
+        return Decision(decision.supported, decision.limitations)
+
+    def bind_managed_split(self, config, split_file):
+        bound = deepcopy(config)
+        factory = policy.battery_factory(bound)
+        if (
+            factory is not None
+            and str(factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
+        ):
+            factory.setdefault("params", {})["split_file"] = str(Path(split_file).resolve())
+        return bound
 
     def validate_structure(self, config):
         return {"valid": True, "components": COMPONENTS}

@@ -12,7 +12,7 @@ Covered files
     The entry point executed for every training run.
 ``components/``, ``task/``, ``utils/``, ``tools/`` (``*.py``, ``*.json``)
     Seeded into the project-local runtime.  ``utils/sync_flat_symlinks.py`` is
-    excluded because :mod:`batteryland.experiments.training.provider.seeds`
+    excluded because :mod:`batteryland.providers.deeplatform.provider.seeds`
     always publishes BatteryLand's own seed over it.
 ``core/``, ``frame/`` (``*.py``)
     Imported directly from the provider checkout by the bridge and the
@@ -269,7 +269,7 @@ def _mismatch_message(
         f"Training provider content at {root} differs from the committed manifest for "
         f"revision {revision} ({'; '.join(parts)}). To adopt a new provider revision, update "
         "the provider checkout, run `python -m "
-        "batteryland.experiments.training.provider_manifest --update`, and commit the updated "
+        "batteryland.providers.deeplatform.provider_manifest --update`, and commit the updated "
         "manifest."
     )
 

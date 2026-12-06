@@ -142,7 +142,7 @@ def create_app(
         container = Container(configuration)
         app.state.container = container
         app.state.scheduler = None
-        log_startup_facts(configuration, container.database)
+        log_startup_facts(configuration, container.database, container.provider)
         stopped = asyncio.Event()
         scheduler_failures = FailureReporter(logger, "Local scheduler tick")
         catalog_failures = FailureReporter(logger, "Asset catalog synchronization")

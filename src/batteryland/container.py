@@ -26,9 +26,9 @@ from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.processes import RuntimeLease
 from batteryland.experiments.scheduler.state import SchedulerStateService
-from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
+from batteryland.provider.registry import load_provider
 
 
 class Container:
@@ -72,7 +72,7 @@ class Container:
         )
         training_settings = replace(settings, data_dir=settings.data_dir / "training")
         experiment_root = settings.data_dir / "experiments"
-        self.provider = DeeplatformGateway(
+        self.provider = load_provider(
             training_settings,
             experiment_root=experiment_root,
             storage_root=settings.data_dir,
@@ -113,6 +113,7 @@ class Container:
             settings.validation_secret,
             self.splits,
             self.checkpoints,
+            provider=self.provider,
         )
         self.scheduler_state = SchedulerStateService(self.database.unit_of_work)
 
@@ -132,7 +133,11 @@ class Container:
         )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
         self.model_exports = ModelExportService(
-            settings, self.database.unit_of_work, self.artifacts, self.checkpoints
+            settings,
+            self.database.unit_of_work,
+            self.artifacts,
+            self.checkpoints,
+            provider=self.provider,
         )
         self.battery_analysis = BatteryAnalysisService(
             self.database.unit_of_work,

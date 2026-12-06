@@ -1,4 +1,4 @@
-"""DeepPlatform validation and once-only process control in an isolated interpreter."""
+"""Provider validation and once-only process control in an isolated interpreter."""
 
 import fcntl
 import json
@@ -14,25 +14,11 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.training.constants import (
-    evaluation_only,
-    requires_checkpoint,
-    task_kind,
-    with_pretrain_placeholder,
-)
-from batteryland.experiments.training.gateway import DeeplatformGateway
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
-from batteryland.experiments.training.provider.policy import (
-    MANAGED_SPLIT_FACTORIES,
-    SplitFacts,
-    battery_factory,
-    evaluate,
-    is_builtin_split,
-    normalize_claimed_versions,
-)
 from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.experiments.validated import parse_inputs
+from batteryland.provider.interface import TrainingProvider
 
 
 @dataclass(frozen=True)
@@ -52,7 +38,7 @@ class TrainingRunService:
     def __init__(
         self,
         settings: Settings,
-        gateway: DeeplatformGateway,
+        gateway: TrainingProvider,
         splits: SplitService,
         *,
         experiment_root: Path | None = None,
@@ -78,7 +64,7 @@ class TrainingRunService:
             name = schema.get("type")
             if not isinstance(name, str) or not name:
                 continue
-            kind = task_kind(name)
+            kind = self.gateway.task_descriptor(name)
             described.append(
                 {
                     "type": name,
@@ -103,12 +89,13 @@ class TrainingRunService:
         binding = self.splits.execution_binding(split_id, split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         config, split = parse_inputs(config_text, split_text)
+        config = self.gateway.normalize_config(config)
         component_details = (
             self.components.limitation_details(config) if self.components is not None else []
         )
         commit = self.gateway.identity()
         try:
-            provider = self.gateway.validate_structure(with_pretrain_placeholder(config))
+            provider = self.gateway.validate_structure(self.gateway.structure_config(config))
         except DomainError as error:
             if not component_details or error.symbol != "invalid_input":
                 raise
@@ -125,11 +112,7 @@ class TrainingRunService:
             for item in components
             if isinstance(item, dict) and item.get("source_hash")
         ]
-        decision = evaluate(
-            config,
-            split,
-            SplitFacts(builtin=is_builtin_split(self.gateway.runtime, split)),
-        )
+        decision = self.gateway.evaluate(config, split)
         supported = decision.supported
         limitations = list(decision.limitations)
         if component_details:
@@ -137,7 +120,8 @@ class TrainingRunService:
             supported = False
         checkpoint_ref: dict[str, Any] | None = None
         checkpoint_detail: dict[str, Any] | None = None
-        if requires_checkpoint(config):
+        task = self.gateway.task_for(config)
+        if task.requires_checkpoint:
             checkpoint_supported = True
             if checkpoint_id is None:
                 limitations.append("checkpoint_required")
@@ -166,7 +150,7 @@ class TrainingRunService:
                     )
                     missing_scalers = (
                         self.checkpoints.missing_scalers(checkpoint_id)
-                        if evaluation_only(config)
+                        if task.evaluation_only
                         else []
                     )
                     if missing_scalers:
@@ -277,6 +261,7 @@ class TrainingRunService:
 
     def start(self, body: StartCommand) -> dict[str, Any]:
         config, split = parse_inputs(body.config_text, body.split_text)
+        config = self.gateway.normalize_config(config)
         if self.components is not None:
             blocked = self.components.blocked(config)
             if blocked is not None:
@@ -290,7 +275,8 @@ class TrainingRunService:
                     },
                 )
         checkpoint_ref: dict[str, Any] | None = None
-        if requires_checkpoint(config):
+        task = self.gateway.task_for(config)
+        if task.requires_checkpoint:
             if body.checkpoint_id is None or self.checkpoints is None:
                 raise DomainError("unsupported_capability", "This task requires a bound checkpoint")
             try:
@@ -314,11 +300,7 @@ class TrainingRunService:
                 "invalid_input", "Validated split no longer matches its saved version"
             )
         current_components = self.gateway.components()
-        decision = evaluate(
-            config,
-            split,
-            SplitFacts(builtin=is_builtin_split(self.gateway.runtime, split)),
-        )
+        decision = self.gateway.evaluate(config, split)
         supported = decision.supported
         if not claims["execution_supported"] or not supported:
             raise DomainError(
@@ -365,7 +347,7 @@ class TrainingRunService:
             # Drafts saved before the BatteryLand adapter was retired carry its
             # component version in their signed receipt; the execution config is
             # already rewritten to the provider factory.
-            expected_versions = normalize_claimed_versions(
+            expected_versions = self.gateway.normalize_claimed_versions(
                 claims["component_versions"], current_components
             )
             if versions != expected_versions:
@@ -374,16 +356,9 @@ class TrainingRunService:
                 )
             derived = deepcopy(config)
             derived["mate"]["device"] = device
-            factory = battery_factory(derived)
-            if (
-                factory is not None
-                and str(factory.get("type", "")).casefold() in MANAGED_SPLIT_FACTORIES
-            ):
-                factory.setdefault("params", {})["split_file"] = str(
-                    (directory / "split.json").resolve()
-                )
+            derived = self.gateway.bind_managed_split(derived, directory / "split.json")
             checkpoint_info: dict[str, Any] | None = None
-            if requires_checkpoint(derived):
+            if task.requires_checkpoint:
                 if body.checkpoint_id is None or self.checkpoints is None:
                     raise DomainError(
                         "unsupported_capability", "This task requires a bound checkpoint"

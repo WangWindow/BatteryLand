@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.training.validation_worker import ValidationWorker
+from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 
 STUB = """\
 import json

@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from batteryland.api.app import create_app
-from batteryland.experiments.training.gateway import PROVIDER_COMMIT
+from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
 CONFIG = """mate:\n  device: auto\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: demo\n"""
@@ -165,9 +165,7 @@ def test_only_provider_validated_original_documents_are_saved(settings, monkeypa
         assert original_member["file_name"] == "c.pkl"
         assert current_member["file_name"] == "d.pkl"
         with monkeypatch.context() as patch:
-            patch.setattr(
-                "batteryland.experiments.validated.provider_revision", lambda: "new-provider"
-            )
+            patch.setattr(client.app.state.container.provider, "revision", lambda: "new-provider")
             stale = client.post(f"/api/v1/validated-experiments/{identity}/submit")
             assert stale.status_code == 409
             assert stale.json()["data"]["error"] == "integration_precondition_failed"
