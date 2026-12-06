@@ -63,6 +63,7 @@ describe("single model page", () => {
       split_text: "",
       split_id: "split-a",
       split_version: 1,
+      federated_split_id: null,
       config_sha256: "config",
       split_sha256: "split",
       config: {

@@ -3241,6 +3241,8 @@ export interface components {
             revision: number;
             /** Created At */
             created_at: string;
+            /** Federated Split Id */
+            federated_split_id?: string | null;
             /** Requested Device */
             requested_device: string | null;
             /** Effective Device */
@@ -3416,6 +3418,24 @@ export interface components {
             /** Seed */
             seed?: number | null;
         };
+        /** FederatedStrategyDescriptor */
+        FederatedStrategyDescriptor: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
+        /** FederatedTaskSupport */
+        FederatedTaskSupport: {
+            /** Runner */
+            runner: string;
+            /** Strategies */
+            strategies: components["schemas"]["FederatedStrategyDescriptor"][];
+        };
         /** ImportCandidate */
         ImportCandidate: {
             /** Battery Id */
@@ -3515,6 +3535,8 @@ export interface components {
              * @default 0
              */
             job_done: number;
+            /** Unit */
+            unit?: string | null;
         };
         /** LifeLabelRange */
         LifeLabelRange: {
@@ -4330,7 +4352,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "train" | "finetune" | "evaluate";
+            kind: "train" | "finetune" | "evaluate" | "federated";
             /** Requires Checkpoint */
             requires_checkpoint: boolean;
             /** Evaluation Only */
@@ -4339,6 +4361,7 @@ export interface components {
             schema: {
                 [key: string]: unknown;
             };
+            federated?: components["schemas"]["FederatedTaskSupport"] | null;
         };
         /** TrajectoryItem */
         TrajectoryItem: {
@@ -4414,6 +4437,8 @@ export interface components {
             split_id: string | null;
             /** Split Version */
             split_version: number | null;
+            /** Federated Split Id */
+            federated_split_id: string | null;
             /** Config Sha256 */
             config_sha256: string;
             /** Split Sha256 */
@@ -4450,9 +4475,11 @@ export interface components {
             /** Split Text */
             split_text: string;
             /** Split Id */
-            split_id: string;
+            split_id?: string | null;
             /** Split Version */
-            split_version: number;
+            split_version?: number | null;
+            /** Federated Split Id */
+            federated_split_id?: string | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
@@ -4471,9 +4498,11 @@ export interface components {
             /** Split Text */
             split_text: string;
             /** Split Id */
-            split_id: string;
+            split_id?: string | null;
             /** Split Version */
-            split_version: number;
+            split_version?: number | null;
+            /** Federated Split Id */
+            federated_split_id?: string | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
@@ -4486,9 +4515,11 @@ export interface components {
             /** Config Text */
             config_text: string;
             /** Split Id */
-            split_id: string;
+            split_id?: string | null;
             /** Split Version */
-            split_version: number;
+            split_version?: number | null;
+            /** Federated Split Id */
+            federated_split_id?: string | null;
             /** Checkpoint Id */
             checkpoint_id?: string | null;
         };
@@ -4507,9 +4538,11 @@ export interface components {
             /** Split Text */
             split_text: string;
             /** Split Id */
-            split_id: string;
+            split_id: string | null;
             /** Split Version */
-            split_version: number;
+            split_version: number | null;
+            /** Federated Split Id */
+            federated_split_id?: string | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
