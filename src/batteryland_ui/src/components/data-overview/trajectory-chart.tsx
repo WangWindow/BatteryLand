@@ -148,10 +148,9 @@ export function RelativeTrajectory({
         },
         itemStyle: { color: entry.color },
         emphasis: {
-          focus: dense ? "none" : "series",
+          focus: "none",
           lineStyle: { width: 2.4, opacity: 1 },
         },
-        blur: dense ? undefined : { lineStyle: { opacity: 0.05 }, itemStyle: { opacity: 0.05 } },
         z: 2,
       }
     })

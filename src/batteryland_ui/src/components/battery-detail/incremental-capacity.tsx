@@ -70,7 +70,7 @@ function DerivativeChart({
         sampling: currentPoints.length > 2000 ? "lttb" : undefined,
         lineStyle: { color: palette.primary, width: 2 },
         itemStyle: { color: palette.primary },
-        emphasis: { focus: "series" },
+        emphasis: { focus: "none" },
       },
       ...(reference
         ? [
@@ -82,7 +82,7 @@ function DerivativeChart({
               sampling: referencePoints.length > 2000 ? "lttb" : undefined,
               lineStyle: { color: palette.comparison, width: 1.8, type: "dashed" },
               itemStyle: { color: palette.comparison },
-              emphasis: { focus: "series" },
+              emphasis: { focus: "none" },
             },
           ]
         : []),

@@ -130,7 +130,7 @@ export function CapacityTrajectory({
         sampling: points.length > 2000 ? "lttb" : undefined,
         lineStyle: { width: 2, color: palette.primary },
         itemStyle: { color: palette.primary },
-        emphasis: { focus: "series", scale: 1.8 },
+        emphasis: { disabled: true },
         z: 3,
         markLine: (() => {
           const currentLabel = label != null && label > 0 ? label : null
@@ -180,7 +180,7 @@ export function CapacityTrajectory({
         sampling: comparisonPoints.length > 2000 ? "lttb" : undefined,
         lineStyle: { width: 1.7, color: palette.comparison, type: "dashed" },
         itemStyle: { color: palette.comparison },
-        emphasis: { focus: "series", scale: 1.8 },
+        emphasis: { disabled: true },
         z: 2,
       })
     }

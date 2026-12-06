@@ -80,7 +80,7 @@ export function ChartView({ chart }: { chart: ViewChart }) {
           itemStyle: item.color ? { color: item.color } : undefined,
           barGap: chart.overlapBars ? "-100%" : undefined,
           connectNulls: false,
-          emphasis: { focus: "series" },
+          emphasis: { focus: "none" },
         }))
     instance.setOption({
       animation: false,

@@ -144,6 +144,8 @@ export function tooltipStyle(palette: ChartPalette) {
     borderWidth: 1,
     padding: [8, 10] as [number, number],
     textStyle: { color: palette.foreground, fontSize: 12 },
+    // Follow the pointer at once; a fading tooltip reads as flicker on a dense curve.
+    transitionDuration: 0,
     extraCssText: "box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); border-radius: 8px; white-space: pre-wrap;",
   }
 }

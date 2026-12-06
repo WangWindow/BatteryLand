@@ -232,7 +232,7 @@ export function TrajectoryChart({
             opacity: active ? 1 : 0.16,
           },
           itemStyle: { color: item.color, opacity: active ? 1 : 0.16 },
-          emphasis: { focus: "series", lineStyle: { width: 3.2 } },
+          emphasis: { focus: "none", lineStyle: { width: 3.2 } },
           tooltip: { show: active },
           z: focusedPoint ? 10 : 2,
         }

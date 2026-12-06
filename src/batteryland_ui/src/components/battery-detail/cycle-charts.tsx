@@ -151,7 +151,7 @@ function CycleLineChart({
           opacity: item.opacity ?? 1,
         },
         itemStyle: { color: item.color, opacity: item.opacity ?? 1 },
-        emphasis: { focus: "series" },
+        emphasis: { focus: "none" },
         z: 3,
         markLine: index === 0 ? markLine : undefined,
       })),
