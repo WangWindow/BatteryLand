@@ -18,6 +18,7 @@ from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
 from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.provider.federated import FederatedSupport
 from batteryland.provider.records import (
     Decision,
     PreparedRun,
@@ -28,6 +29,9 @@ from batteryland.provider.records import (
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
+from batteryland.providers.deeplatform.federated.support import (
+    federated_support as build_federated_support,
+)
 from batteryland.providers.deeplatform.provider import policy
 from batteryland.providers.deeplatform.provider.catalog import ComponentCatalog
 from batteryland.providers.deeplatform.provider.control import ControlChannel
@@ -189,6 +193,9 @@ class DeeplatformGateway:
 
     def model_features(self) -> DeeplatformModelFeatures:
         return self._model_features
+
+    def federated_support(self) -> FederatedSupport | None:
+        return build_federated_support()
 
     # ---- public provider surface ----
 

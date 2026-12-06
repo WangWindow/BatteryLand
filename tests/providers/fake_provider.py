@@ -530,6 +530,9 @@ class FakeProvider:
     def model_features(self) -> _UnavailableModelFeatures:
         return _UnavailableModelFeatures()
 
+    def federated_support(self) -> None:
+        return None
+
     # ---- internals ----
 
     def _write_sources(self) -> None:
