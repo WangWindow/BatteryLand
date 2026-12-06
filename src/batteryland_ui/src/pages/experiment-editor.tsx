@@ -3,7 +3,15 @@ import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload, X }
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
-import type { CheckpointBundle, Experiment, Schema, Split, TrainingTask, Validation } from "../api/types"
+import type {
+  CheckpointBundle,
+  Experiment,
+  FederatedSplit,
+  Schema,
+  Split,
+  TrainingTask,
+  Validation,
+} from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
 import { CodeEditor } from "../components/code-editor"
 import { ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
@@ -22,6 +30,18 @@ import {
   serializeYaml,
   setDatasetInDocument,
 } from "../lib/config-document"
+import {
+  applyFederatedTask,
+  defaultFederatedForm,
+  federatedFormFromConfig,
+  federatedStrategies,
+  federatedTask,
+  federatedTaskParams,
+  fieldDescription,
+  strategyDescription,
+  strategyFields,
+  strategyLabel,
+} from "../lib/federated"
 import {
   applyFineTuneVariant,
   type FineTuneVariant,
@@ -56,6 +76,7 @@ type ValidationRequest = {
   configText: string
   splitId: string
   version: number
+  federatedSplitId: string | null
   checkpointId: string | null
   fingerprint: string
 }
@@ -103,7 +124,6 @@ export default function ExperimentEditorPage() {
     queryFn: ({ signal }) => api.experiment(editId as string, signal),
     enabled: Boolean(editId),
   })
-
   const entryTask = params.get("task")
   const [taskType, setTaskType] = useState(
     entryTask === "finetune"
@@ -114,6 +134,7 @@ export default function ExperimentEditorPage() {
   )
   const [name, setName] = useState("")
   const [splitId, setSplitId] = useState(params.get("split") ?? "")
+  const [federatedSplitId, setFederatedSplitId] = useState(params.get("federated_split") ?? "")
   const [checkpointId, setCheckpointId] = useState(params.get("checkpoint") ?? "")
   const [configText, setConfigText] = useState("")
   const [draftBaseline, setDraftBaseline] = useState("")
@@ -128,6 +149,23 @@ export default function ExperimentEditorPage() {
   const generatedFor = useRef<string | null>(null)
   const checkpointApplied = useRef<string | null>(null)
   const savedDraft = useRef<Experiment | null>(null)
+
+  // Federated splits are only listed when the provider declares the task, so an
+  // ordinary editor never asks for them.
+  const hasFederatedTask = Boolean(tasksQuery.data?.some((task) => task.kind === "federated"))
+  const federatedQuery = useQuery({
+    queryKey: ["federated-splits", "select"],
+    queryFn: ({ signal }) => api.federatedSplits({ page_size: 100 }, signal),
+    enabled: hasFederatedTask,
+  })
+  const federatedFallback = useQuery({
+    queryKey: ["federated-split", federatedSplitId],
+    queryFn: ({ signal }) => api.federatedSplit(federatedSplitId, signal),
+    enabled:
+      hasFederatedTask &&
+      Boolean(federatedSplitId) &&
+      !federatedQuery.data?.items.some((item) => item.id === federatedSplitId),
+  })
 
   const checkpointQuery = useQuery({
     queryKey: ["checkpoint", checkpointId],
@@ -165,6 +203,30 @@ export default function ExperimentEditorPage() {
   const tasks = tasksQuery.data
   const currentTaskType = taskTypeFromConfig(parsedConfig.value) || taskType
   const draftShape = taskShape(currentTaskType, tasks)
+  const federatedDescriptor = federatedTask(tasks)
+  const federated = draftShape === "federated"
+  const federatedItems = federatedQuery.data?.items ?? []
+  const listFederatedSplit = federatedItems.find((item) => item.id === federatedSplitId)
+  const selectedFederatedSplit: FederatedSplit | undefined =
+    listFederatedSplit ??
+    (federatedFallback.data?.id === federatedSplitId ? federatedFallback.data : undefined)
+  const federatedOptions = useMemo(() => {
+    const items = [...federatedItems]
+    if (selectedFederatedSplit && !items.some((item) => item.id === selectedFederatedSplit.id)) {
+      items.push(selectedFederatedSplit)
+    }
+    return items
+  }, [federatedItems, selectedFederatedSplit])
+  const federatedForm = useMemo(
+    () => federatedFormFromConfig(parsedConfig.value, federatedDescriptor),
+    [parsedConfig.value, federatedDescriptor],
+  )
+  const strategies = federatedStrategies(federatedDescriptor)
+  const selectedStrategy = strategies.find(
+    (item) => item.name.toLowerCase() === federatedForm.strategy.toLowerCase(),
+  )
+  const parameterFields = strategyFields(selectedStrategy)
+  const datasetName = federated ? (selectedFederatedSplit?.dataset ?? "") : (selectedSplit?.name ?? "")
   const options = useMemo(() => taskOptions(tasks, currentTaskType), [tasks, currentTaskType])
   const selectedTaskToken =
     options.find((option) => option.type.toLowerCase() === currentTaskType.toLowerCase())?.token ??
@@ -174,7 +236,7 @@ export default function ExperimentEditorPage() {
   const evaluating = taskEvaluationOnly(currentTaskType, tasks)
   const fineTuning = currentTaskType.toLowerCase() === "batterylifefinetune"
   const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
-  const boundCheckpointId = checkpointRequired ? checkpointId : ""
+  const boundCheckpointId = checkpointRequired || federated ? checkpointId : ""
   const capability = taskCapability(currentTaskType, {
     registered: taskRegistered(currentTaskType, tasks),
     requiresCheckpoint: checkpointRequired,
@@ -205,21 +267,36 @@ export default function ExperimentEditorPage() {
   }, [editId, existingQuery.data])
 
   useEffect(() => {
-    if (editId || !selectedSplit) return
-    setName((current) => current || `${selectedSplit.name} 实验`)
-  }, [editId, selectedSplit])
+    if (editId) return
+    const source = federated ? selectedFederatedSplit?.name : selectedSplit?.name
+    if (!source) return
+    setName((current) => current || `${source} 实验`)
+  }, [editId, federated, selectedFederatedSplit, selectedSplit])
 
   useEffect(() => {
-    if (editId || !selectedSplit || componentsQuery.isPending) return
+    if (editId || !datasetName || componentsQuery.isPending) return
     if (configText.trim()) return
-    const key = `new:${currentTaskType.toLowerCase()}:${draftShape}:${selectedSplit.id}:${selectedSplit.version}`
+    const key = federated
+      ? `new:${currentTaskType.toLowerCase()}:${draftShape}:federated:${federatedSplitId}`
+      : `new:${currentTaskType.toLowerCase()}:${draftShape}:${selectedSplit?.id}:${selectedSplit?.version}`
     if (generatedFor.current === key) return
     generatedFor.current = key
-    const generated = initialConfig(components, selectedSplit.name, {
+    const generated = initialConfig(components, datasetName, {
       shape: draftShape,
       taskType: currentTaskType,
+      taskParams: federated
+        ? federatedTaskParams(defaultFederatedForm(federatedDescriptor), federatedDescriptor)
+        : undefined,
     })
-    const text = checkpoint ? setModelFromCheckpoint(generated, checkpoint.model) : generated
+    const draft = federated
+      ? applyFederatedTask(
+          generated,
+          defaultFederatedForm(federatedDescriptor),
+          currentTaskType,
+          federatedDescriptor,
+        )
+      : generated
+    const text = checkpoint ? setModelFromCheckpoint(draft, checkpoint.model) : draft
     if (checkpoint) checkpointApplied.current = checkpoint.id
     setConfigText(text)
     setDraftBaseline(text)
@@ -230,8 +307,12 @@ export default function ExperimentEditorPage() {
     componentsQuery.isPending,
     configText,
     currentTaskType,
+    datasetName,
     draftShape,
     editId,
+    federated,
+    federatedDescriptor,
+    federatedSplitId,
     selectedSplit,
   ])
 
@@ -248,19 +329,19 @@ export default function ExperimentEditorPage() {
     setValidationState(null)
   }, [checkpoint, configText, draftBaseline, editId])
 
-  const fingerprint = validationFingerprint(
-    configText,
-    splitId,
-    selectedSplit?.version ?? 0,
-    boundCheckpointId,
-  )
+  const splitReference = federated
+    ? `federated:${federatedSplitId}`
+    : `split:${splitId}:${selectedSplit?.version ?? 0}`
+  const fingerprint = validationFingerprint(configText, splitReference, boundCheckpointId)
   const fingerprintRef = useRef(fingerprint)
   fingerprintRef.current = fingerprint
   const validation = currentValidation(validationState, fingerprint)
 
   const validate = useMutation({
     mutationFn: (request: ValidationRequest) =>
-      api.validate(request.configText, request.splitId, request.version, request.checkpointId),
+      request.federatedSplitId
+        ? api.validateFederated(request.configText, request.federatedSplitId, request.checkpointId)
+        : api.validate(request.configText, request.splitId, request.version, request.checkpointId),
     onSuccess: (result: Validation, request: ValidationRequest) => {
       if (request.fingerprint !== fingerprintRef.current) return
       setValidationState({ validation: result, fingerprint: request.fingerprint })
@@ -307,9 +388,13 @@ export default function ExperimentEditorPage() {
   }
 
   function applyTaskType(option: TaskOption) {
-    const text = convertConfigShape(configText, components, selectedSplit?.name, {
-      shape: taskShape(option.type, tasks),
+    const shape = taskShape(option.type, tasks)
+    const target = shape === "federated" ? federatedTask(tasks) : undefined
+    const text = convertConfigShape(configText, components, datasetName, {
+      shape,
       taskType: option.type,
+      taskParams:
+        shape === "federated" ? federatedTaskParams(defaultFederatedForm(target), target) : undefined,
     })
     setTaskType(option.type)
     setConfigText(text)
@@ -325,6 +410,37 @@ export default function ExperimentEditorPage() {
     setConfigText(text)
     setValidationState(null)
     if (pristine) setDraftBaseline(text)
+  }
+
+  function updateFederated(next: Partial<typeof federatedForm>) {
+    const text = applyFederatedTask(
+      configText,
+      { ...federatedForm, ...next },
+      currentTaskType,
+      federatedDescriptor,
+    )
+    if (text === configText) return
+    const pristine = configText === draftBaseline
+    setConfigText(text)
+    setValidationState(null)
+    if (pristine) setDraftBaseline(text)
+  }
+
+  function changeFederatedSplit(id: string) {
+    const wasPristine = configText === draftBaseline
+    setFederatedSplitId(id)
+    setValidationState(null)
+    const splitToUse =
+      federatedItems.find((item) => item.id === id) ??
+      (federatedFallback.data?.id === id ? federatedFallback.data : undefined)
+    if (!splitToUse || !configText) return
+    const parsed = parseYamlDocument(configText)
+    if (parsed.error) return
+    const document = parsed.document.clone()
+    setDatasetInDocument(document, splitToUse.dataset)
+    const next = serializeYaml(document)
+    setConfigText(next)
+    if (wasPristine) setDraftBaseline(next)
   }
 
   function changeSplit(id: string) {
@@ -366,19 +482,23 @@ export default function ExperimentEditorPage() {
   }
 
   function bodyFor(result: Validation): Schema["ValidatedExperimentWrite"] {
-    return {
+    const base = {
       name: name.trim(),
       config_text: configText,
       split_text: result.split_text,
-      split_id: splitId,
-      split_version: result.split_version,
       receipt: result.receipt,
       checkpoint_id: boundCheckpointId || null,
     }
+    return federated
+      ? { ...base, federated_split_id: federatedSplitId }
+      : { ...base, split_id: splitId, split_version: result.split_version }
   }
 
   async function writeDraft(result: Validation): Promise<Experiment> {
-    if (!splitId || !name.trim()) throw new Error("请先填写实验名称并选择数据集")
+    const reference = federated ? federatedSplitId : splitId
+    if (!reference || !name.trim()) {
+      throw new Error(federated ? "请先填写实验名称并选择联邦划分" : "请先填写实验名称并选择数据集")
+    }
     if (!result.valid) throw new Error("请先通过配置校验")
     const body = bodyFor(result)
     const saved = savedDraft.current
@@ -451,17 +571,25 @@ export default function ExperimentEditorPage() {
       : "保存前需要校验配置。"
   const validateBlocked = !name.trim()
     ? "请填写实验名称"
-    : !splitId
-      ? "请选择数据集"
-      : !configText
-        ? "请先导入或生成配置"
-        : yamlError
-          ? "请先修复 YAML"
-          : !selectedSplit
-            ? "数据集尚未加载"
-            : selectedSplit.execution_ready === false
-              ? "数据集尚未就绪"
-              : undefined
+    : federated
+      ? !federatedSplitId
+        ? "请选择联邦划分"
+        : !configText
+          ? "请先导入或生成配置"
+          : yamlError
+            ? "请先修复 YAML"
+            : undefined
+      : !splitId
+        ? "请选择数据集"
+        : !configText
+          ? "请先导入或生成配置"
+          : yamlError
+            ? "请先修复 YAML"
+            : !selectedSplit
+              ? "数据集尚未加载"
+              : selectedSplit.execution_ready === false
+                ? "数据集尚未就绪"
+                : undefined
   const saveBlocked = !name.trim()
     ? "请填写实验名称"
     : !validation
@@ -511,7 +639,7 @@ export default function ExperimentEditorPage() {
             aria-label="实验基本信息"
             className={cn(
               "grid gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-2",
-              checkpointRequired ? "xl:grid-cols-4" : "xl:grid-cols-3",
+              checkpointRequired || federated ? "xl:grid-cols-4" : "xl:grid-cols-3",
             )}
           >
             <Field>
@@ -563,6 +691,77 @@ export default function ExperimentEditorPage() {
                 {variant !== "standard" && <FieldDescription>教师为上方所选源模型。</FieldDescription>}
               </Field>
             )}
+            {federated && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="experiment-federated-strategy">算法</FieldLabel>
+                  <NativeSelect
+                    id="experiment-federated-strategy"
+                    aria-label="算法"
+                    className="w-full"
+                    value={federatedForm.strategy}
+                    onChange={(event) => updateFederated({ strategy: event.target.value, parameters: {} })}
+                  >
+                    <NativeSelectOption value="">选择算法</NativeSelectOption>
+                    {strategies.map((item) => (
+                      <NativeSelectOption key={item.name} value={item.name}>
+                        {strategyLabel(item.name)}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  <FieldDescription>
+                    {strategyDescription(federatedForm.strategy, selectedStrategy) ?? "算法由训练插件提供。"}
+                  </FieldDescription>
+                </Field>
+                {parameterFields.map((field) => (
+                  <Field key={field.name}>
+                    <FieldLabel htmlFor={`experiment-federated-${field.name}`}>
+                      {field.name}
+                      {field.required ? "" : "（可选）"}
+                    </FieldLabel>
+                    <Input
+                      id={`experiment-federated-${field.name}`}
+                      aria-label={`参数 ${field.name}`}
+                      inputMode={field.kind === "number" || field.kind === "integer" ? "decimal" : undefined}
+                      value={federatedForm.parameters[field.name] ?? ""}
+                      onChange={(event) =>
+                        updateFederated({
+                          parameters: {
+                            ...federatedForm.parameters,
+                            [field.name]: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                    <FieldDescription>
+                      {fieldDescription(federatedForm.strategy, field) ?? "算法参数。"}
+                    </FieldDescription>
+                  </Field>
+                ))}
+                <Field>
+                  <FieldLabel htmlFor="experiment-federated-rounds">轮数</FieldLabel>
+                  <Input
+                    id="experiment-federated-rounds"
+                    aria-label="轮数"
+                    inputMode="numeric"
+                    value={federatedForm.rounds}
+                    onChange={(event) => updateFederated({ rounds: event.target.value })}
+                  />
+                  <FieldDescription>所有客户端训练一次并聚合一次记为一轮。</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="experiment-federated-local-epochs">本地轮数</FieldLabel>
+                  <Input
+                    id="experiment-federated-local-epochs"
+                    aria-label="本地轮数"
+                    inputMode="numeric"
+                    value={federatedForm.localEpochs}
+                    onChange={(event) => updateFederated({ localEpochs: event.target.value })}
+                  />
+                  <FieldDescription>每个客户端在每轮中本地训练的遍数。</FieldDescription>
+                </Field>
+              </>
+            )}
             {tasksQuery.error && (
               <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
@@ -574,40 +773,67 @@ export default function ExperimentEditorPage() {
                 </AlertDescription>
               </Alert>
             )}
-            <Field className="sm:col-span-2 xl:col-span-1">
-              <FieldLabel htmlFor="experiment-split">数据集</FieldLabel>
-              <NativeSelect
-                id="experiment-split"
-                aria-label="数据集"
-                aria-required="true"
-                className="w-full"
-                disabled={splitsQuery.isPending}
-                value={splitId}
-                onChange={(event) => changeSplit(event.target.value)}
-              >
-                <NativeSelectOption value="">选择已保存的数据集</NativeSelectOption>
-                {splitOptions.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
-                    {item.name} · v{item.version} ·{" "}
-                    {Object.values(item.counts ?? {})
-                      .reduce((sum, value) => sum + value, 0)
-                      .toLocaleString()}{" "}
-                    个电池
-                    {!item.execution_ready ? " · 未就绪" : ""}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <FieldDescription>
-                {selectedSplit
-                  ? `训练 ${selectedSplit.counts.train ?? 0} · 验证 ${selectedSplit.counts.val ?? 0} · 测试 ${
-                      selectedSplit.counts.test ?? 0
-                    }`
-                  : "用于校验和运行的数据集划分。"}
-              </FieldDescription>
-            </Field>
-            {checkpointRequired && (
+            {federated ? (
               <Field className="sm:col-span-2 xl:col-span-1">
-                <FieldLabel htmlFor="experiment-checkpoint">源模型</FieldLabel>
+                <FieldLabel htmlFor="experiment-federated-split">联邦划分</FieldLabel>
+                <NativeSelect
+                  id="experiment-federated-split"
+                  aria-label="联邦划分"
+                  aria-required="true"
+                  className="w-full"
+                  disabled={federatedQuery.isPending}
+                  value={federatedSplitId}
+                  onChange={(event) => changeFederatedSplit(event.target.value)}
+                >
+                  <NativeSelectOption value="">选择已保存的联邦划分</NativeSelectOption>
+                  {federatedOptions.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.name} · {item.dataset} · {item.counts.clients} 个客户端
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <FieldDescription>
+                  {selectedFederatedSplit
+                    ? `训练成员 ${selectedFederatedSplit.counts.members.toLocaleString()} · 验证 ${selectedFederatedSplit.counts.val} · 测试 ${selectedFederatedSplit.counts.test}`
+                    : "训练成员分给多个客户端，验证集和测试集共用。"}
+                </FieldDescription>
+              </Field>
+            ) : (
+              <Field className="sm:col-span-2 xl:col-span-1">
+                <FieldLabel htmlFor="experiment-split">数据集</FieldLabel>
+                <NativeSelect
+                  id="experiment-split"
+                  aria-label="数据集"
+                  aria-required="true"
+                  className="w-full"
+                  disabled={splitsQuery.isPending}
+                  value={splitId}
+                  onChange={(event) => changeSplit(event.target.value)}
+                >
+                  <NativeSelectOption value="">选择已保存的数据集</NativeSelectOption>
+                  {splitOptions.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.name} · v{item.version} ·{" "}
+                      {Object.values(item.counts ?? {})
+                        .reduce((sum, value) => sum + value, 0)
+                        .toLocaleString()}{" "}
+                      个电池
+                      {!item.execution_ready ? " · 未就绪" : ""}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <FieldDescription>
+                  {selectedSplit
+                    ? `训练 ${selectedSplit.counts.train ?? 0} · 验证 ${selectedSplit.counts.val ?? 0} · 测试 ${
+                        selectedSplit.counts.test ?? 0
+                      }`
+                    : "用于校验和运行的数据集划分。"}
+                </FieldDescription>
+              </Field>
+            )}
+            {(checkpointRequired || federated) && (
+              <Field className="sm:col-span-2 xl:col-span-1">
+                <FieldLabel htmlFor="experiment-checkpoint">{federated ? "初始权重" : "源模型"}</FieldLabel>
                 <div className="flex items-center gap-1">
                   <Button
                     id="experiment-checkpoint"
@@ -642,18 +868,54 @@ export default function ExperimentEditorPage() {
                 </div>
                 <FieldDescription>
                   {checkpoint
-                    ? evaluating
-                      ? "评估只使用所选数据集的测试集。"
-                      : "已绑定权重；模型可在下方修改。"
+                    ? federated
+                      ? "已绑定初始权重；第一轮从这份权重开始。"
+                      : evaluating
+                        ? "评估只使用所选数据集的测试集。"
+                        : "已绑定权重；模型可在下方修改。"
                     : checkpointQuery.isError
                       ? "所选权重已不存在，请重新选择。"
-                      : evaluating
-                        ? "必选；评估只使用所选数据集的测试集。"
-                        : "必选；微调从这份权重开始训练。"}
+                      : federated
+                        ? "可选；不绑定则从随机初始化开始。"
+                        : evaluating
+                          ? "必选；评估只使用所选数据集的测试集。"
+                          : "必选；微调从这份权重开始训练。"}
                 </FieldDescription>
               </Field>
             )}
-            {splitsQuery.error && (
+            {federated && federatedQuery.error && (
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription className="flex flex-wrap items-center gap-2">
+                  <span>联邦划分列表加载失败。</span>
+                  <Button variant="outline" size="sm" onClick={() => federatedQuery.refetch()}>
+                    重试
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {federated && federatedFallback.error && (
+              <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription className="flex flex-wrap items-center gap-2">
+                  <span>当前联邦划分读取失败。</span>
+                  <Button variant="outline" size="sm" onClick={() => federatedFallback.refetch()}>
+                    重试
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {federated && !federatedItems.length && federatedQuery.isSuccess && (
+              <Alert className="sm:col-span-2 xl:col-span-full">
+                <AlertDescription className="flex flex-wrap items-center gap-2">
+                  <span>需要先建立一个联邦划分。</span>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/data/federated?create=1">前往创建</Link>
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {!federated && splitsQuery.error && (
               <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -664,7 +926,7 @@ export default function ExperimentEditorPage() {
                 </AlertDescription>
               </Alert>
             )}
-            {splitFallback.error && (
+            {!federated && splitFallback.error && (
               <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -675,13 +937,13 @@ export default function ExperimentEditorPage() {
                 </AlertDescription>
               </Alert>
             )}
-            {selectedSplit && selectedSplit.execution_ready === false && (
+            {!federated && selectedSplit && selectedSplit.execution_ready === false && (
               <Alert variant="destructive" className="sm:col-span-2 xl:col-span-full">
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription>该数据集尚未就绪，不能用于新实验。请先修正数据集划分。</AlertDescription>
               </Alert>
             )}
-            {!runnableSplits.length && splitsQuery.isSuccess && (
+            {!federated && !runnableSplits.length && splitsQuery.isSuccess && (
               <Alert className="sm:col-span-2 xl:col-span-full">
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   <span>需要先保存一个可运行的数据集。</span>
@@ -844,6 +1106,7 @@ export default function ExperimentEditorPage() {
                     configText,
                     splitId,
                     version: selectedSplit?.version ?? 0,
+                    federatedSplitId: federated ? federatedSplitId : null,
                     checkpointId: boundCheckpointId || null,
                     fingerprint,
                   })

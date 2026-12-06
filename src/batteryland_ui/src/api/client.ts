@@ -321,6 +321,12 @@ export const api = {
     get<Experiment>(`/validated-experiments/${encodeURIComponent(id)}`, signal),
   experimentStatus: (id: string, signal?: AbortSignal) =>
     get<Schema["ExperimentStatus"]>(`/validated-experiments/${encodeURIComponent(id)}/status`, signal),
+  validateFederated: (config_text: string, federated_split_id: string, checkpoint_id?: string | null) =>
+    send<Validation>("/training/validation", {
+      config_text,
+      federated_split_id,
+      checkpoint_id: checkpoint_id || null,
+    }),
   validate: (config_text: string, split_id: string, split_version: number, checkpoint_id?: string | null) =>
     send<Validation>("/training/validation", {
       config_text,

@@ -20,7 +20,7 @@ export function componentStateLabel(component: Component): string | null {
   return state === "enabled" ? null : state === "disabled" ? "已禁用" : "已删除"
 }
 
-export type TaskShape = "train" | "finetune" | "evaluate" | "lpft"
+export type TaskShape = "train" | "finetune" | "evaluate" | "lpft" | "federated"
 
 export type TaskOption = {
   token: string
@@ -34,6 +34,7 @@ const taskLabels: Record<string, string> = {
   batteryliferun: "训练",
   batterylifefinetune: "微调",
   batterylifeevaluate: "评估",
+  batterylifefederated: "联邦训练",
   lpft: "LPFT 微调",
 }
 
@@ -41,6 +42,7 @@ const taskTokens: Record<string, string> = {
   batteryliferun: "run",
   batterylifefinetune: "finetune",
   batterylifeevaluate: "evaluate",
+  batterylifefederated: "federated",
   lpft: "lpft",
 }
 
@@ -70,7 +72,13 @@ export const fallbackTasks: TrainingTask[] = [
   },
 ]
 
-const preferredOrder = ["batteryliferun", "batterylifefinetune", "lpft", "batterylifeevaluate"]
+const preferredOrder = [
+  "batteryliferun",
+  "batterylifefinetune",
+  "lpft",
+  "batterylifefederated",
+  "batterylifeevaluate",
+]
 
 function key(value: string): string {
   return value.trim().toLocaleLowerCase()
@@ -106,6 +114,7 @@ export function taskShape(type: string, tasks?: TrainingTask[]): TaskShape {
   const kind = descriptor(type, tasks)?.kind ?? fallback(type)?.kind
   if (kind === "finetune") return "finetune"
   if (kind === "evaluate") return "evaluate"
+  if (kind === "federated") return "federated"
   return "train"
 }
 

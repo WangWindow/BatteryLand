@@ -22,19 +22,20 @@ function componentValidation(
 }
 
 describe("validation fingerprints", () => {
-  it("changes when the config text, split, split version, or checkpoint changes", () => {
-    const base = validationFingerprint("config", "split", 1, "checkpoint-a")
+  it("changes when the config text, split reference, or checkpoint changes", () => {
+    const base = validationFingerprint("config", "split:split:1", "checkpoint-a")
 
-    expect(validationFingerprint("config", "split", 1, "checkpoint-a")).toBe(base)
-    expect(validationFingerprint("config changed", "split", 1, "checkpoint-a")).not.toBe(base)
-    expect(validationFingerprint("config", "other-split", 1, "checkpoint-a")).not.toBe(base)
-    expect(validationFingerprint("config", "split", 1, "checkpoint-b")).not.toBe(base)
-    expect(validationFingerprint("config", "split", 1, "checkpoint-a")).toBe(base)
+    expect(validationFingerprint("config", "split:split:1", "checkpoint-a")).toBe(base)
+    expect(validationFingerprint("config changed", "split:split:1", "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "split:other-split:1", "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "federated:fed-a", "checkpoint-a")).not.toBe(base)
+    expect(validationFingerprint("config", "split:split:1", "checkpoint-b")).not.toBe(base)
+    expect(validationFingerprint("config", "split:split:1", "checkpoint-a")).toBe(base)
   })
 
   it("rejects a stale success response after the edited state changes", () => {
-    const current = validationFingerprint("config-v2", "split", 1)
-    const state = { validation, fingerprint: validationFingerprint("config-v1", "split", 1) }
+    const current = validationFingerprint("config-v2", "split:split:1")
+    const state = { validation, fingerprint: validationFingerprint("config-v1", "split:split:1") }
 
     expect(currentValidation(state, current)).toBeNull()
     expect(currentValidation(state, state.fingerprint)).toBe(validation)
@@ -73,6 +74,21 @@ describe("limitation messages", () => {
     )
 
     expect(limitationLines(result)).toHaveLength(1)
+  })
+
+  it("labels the federated limitations in Chinese", () => {
+    const result = {
+      ...validation,
+      valid: false,
+      execution_supported: false,
+      limitations: ["federated_split_missing", "federated_rounds_invalid"],
+      limitation_details: [],
+    }
+
+    expect(limitationLines(result)).toEqual([
+      { code: "federated_split_missing", text: "所选联邦划分已不存在，请重新选择。" },
+      { code: "federated_rounds_invalid", text: "轮数必须是正整数。" },
+    ])
   })
 
   it("keeps other server limitations in the same list", () => {

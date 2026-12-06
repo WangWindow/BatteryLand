@@ -17,6 +17,8 @@ export type InitialConfigOptions = {
   shape?: DraftShape
   /** Override the task type, used for tasks registered by the training provider. */
   taskType?: string
+  /** Task-level params for a draft whose task reads them (LPFT, federated). */
+  taskParams?: Record<string, unknown>
 }
 
 function componentType(components: Component[], scope: string, preferred: string): string {
@@ -41,7 +43,7 @@ export function initialConfig(
 ): string {
   const shape = options.shape ?? "train"
   const taskType = options.taskType ?? componentType(components, "task", defaultTaskType(shape))
-  return defaultConfig(components, splitName, shape, taskType)
+  return defaultConfig(components, splitName, shape, taskType, options.taskParams)
 }
 
 /**
@@ -100,6 +102,7 @@ export function convertConfigShape(
 function taskShapeOf(type: string): DraftShape {
   const key = type.toLowerCase()
   if (key === "lpft") return "lpft"
+  if (key === "batterylifefederated") return "federated"
   if (key === "batterylifeevaluate") return "evaluate"
   if (key === "batterylifefinetune") return "finetune"
   return "train"
@@ -109,6 +112,7 @@ const taskScopes = new Set(["optimizers", "schedulers", "loss", "others", "hook"
 
 function defaultTaskType(shape: DraftShape): string {
   if (shape === "lpft") return "LPFT"
+  if (shape === "federated") return "BatteryLifeFederated"
   if (shape === "finetune") return "BatteryLifeFinetune"
   if (shape === "evaluate") return "BatteryLifeEvaluate"
   return "BatteryLifeRun"
@@ -121,7 +125,7 @@ function mergeMate(sourceMate: unknown, targetMate: unknown, shape: DraftShape):
     // Evaluate does not train, so epochs and lr are not part of its shape.
     if (shape === "evaluate" && (key === "epochs" || key === "lr")) continue
     // Only checkpoint-based tasks read a pretrained weight path.
-    if (shape === "train" && key === "pretrain_path") continue
+    if ((shape === "train" || shape === "federated") && key === "pretrain_path") continue
     merged[key] = value
   }
   return merged
@@ -132,6 +136,7 @@ function defaultConfig(
   splitName: string,
   shape: DraftShape,
   taskType: string,
+  taskParams?: Record<string, unknown>,
 ): string {
   const type = (scope: string, preferred: string) => componentType(components, scope, preferred)
   const available = enabledComponents(components)
@@ -157,7 +162,9 @@ function defaultConfig(
     task:
       shape === "lpft"
         ? { type: taskType, params: { lp_epochs: 10, ft_epochs: "@epochs" } }
-        : { type: taskType },
+        : shape === "federated"
+          ? { type: taskType, params: taskParams ?? {} }
+          : { type: taskType },
     runtime: { type: type("runtime", "accelerator"), name: "accelerator", params: { device: "@device" } },
     datafactory: {
       type: datafactoryType,

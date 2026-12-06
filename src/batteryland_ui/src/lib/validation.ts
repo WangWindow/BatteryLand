@@ -22,15 +22,20 @@ const limitationLabels: Record<string, string> = {
   empty_training_partition: "训练、验证或测试分组不能为空。",
   source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
   ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",
+  federated_unsupported: "当前训练插件不支持联邦训练。",
+  federated_parameters_invalid: "联邦任务参数不完整：需要算法、轮数和本地轮数。",
+  federated_strategy_unknown: "所选联邦算法不可用。",
+  federated_strategy_parameters_invalid: "联邦算法的参数不正确。",
+  federated_rounds_invalid: "轮数必须是正整数。",
+  federated_local_epochs_invalid: "本地轮数必须是正整数。",
+  federated_split_missing: "所选联邦划分已不存在，请重新选择。",
+  federated_split_unusable: "所选联邦划分不能用于训练：成员文件缺失或不可读。",
+  federated_split_requires_federated_task: "联邦划分只能用于联邦训练任务。",
+  federated_task_requires_federated_split: "联邦训练需要选择一个联邦划分。",
 }
 
-export function validationFingerprint(
-  configText: string,
-  splitId: string,
-  splitVersion: number,
-  checkpointId = "",
-): string {
-  return `${splitId}\u0000${splitVersion}\u0000${checkpointId}\u0000${configText}`
+export function validationFingerprint(configText: string, splitReference: string, checkpointId = ""): string {
+  return `${splitReference}\u0000${checkpointId}\u0000${configText}`
 }
 
 export function currentValidation(state: ValidationState | null, fingerprint: string): Validation | null {

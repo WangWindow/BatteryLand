@@ -18,11 +18,83 @@ import {
 } from "../components/ui/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table"
 import { groupArtifacts, isTextPreviewable, previewLanguage } from "../lib/artifact-tree"
+import {
+  type FederatedClientsFile,
+  type FederatedRoundMetrics,
+  parseFederatedClients,
+} from "../lib/federated"
 import { date, partitions } from "../lib/format"
 import { cn } from "../lib/utils"
 
 const activeStates = new Set(["queued", "starting", "running", "stopping"])
 const terminal = new Set(["succeeded", "failed", "stopped", "cancelled", "needs_reconciliation"])
+
+function metricText(value: number | null): string {
+  return value === null ? "—" : value.toLocaleString("zh-CN", { maximumFractionDigits: 4 })
+}
+
+/** The best and the last round's per-client metrics, when the run wrote them. */
+function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
+  const rounds: Array<{ key: string; title: string; round: FederatedRoundMetrics }> = []
+  if (data.best) {
+    rounds.push({
+      key: "best",
+      title: `最佳轮次${data.best.round === null ? "" : `（第 ${data.best.round} 轮）`}`,
+      round: data.best,
+    })
+  }
+  if (data.last) {
+    rounds.push({
+      key: "last",
+      title: `最后一轮${data.last.round === null ? "" : `（第 ${data.last.round} 轮）`}`,
+      round: data.last,
+    })
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {rounds.map(({ key, title, round }) => (
+        <div key={key} className="flex flex-col gap-1">
+          <h3 className="text-sm font-medium">{title}</h3>
+          <div className="overflow-hidden rounded-lg border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  {["客户端", "样本", "训练损失", "MAPE", "Acc@15%", "RMSE"].map((head) => (
+                    <TableHead key={head} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                      {head}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {round.clients.map((client) => (
+                  <TableRow key={client.name}>
+                    <TableCell className="px-3 py-2">{client.name}</TableCell>
+                    <TableCell className="px-3 py-2 tabular-nums">
+                      {client.samples === null ? "—" : client.samples.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                      {metricText(client.loss)}
+                    </TableCell>
+                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                      {metricText(client.mape)}
+                    </TableCell>
+                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                      {metricText(client.acc15)}
+                    </TableCell>
+                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                      {metricText(client.rmse)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function displayLogText(text: string): string {
   return text
@@ -75,6 +147,18 @@ export default function ExperimentDetailPage() {
     queryFn: ({ signal }) => api.checkpoint(row?.checkpoint_id ?? "", signal),
     enabled: Boolean(row?.checkpoint_id),
   })
+  const federatedSplit = useQuery({
+    queryKey: ["federated-split", row?.federated_split_id],
+    queryFn: ({ signal }) => api.federatedSplit(row?.federated_split_id ?? "", signal),
+    enabled: Boolean(row?.federated_split_id),
+  })
+  const clientsArtifact = (artifacts.data ?? []).find((item) => item.name === "federated_clients.json")
+  const clientsFile = useQuery({
+    queryKey: ["artifact-preview", clientsArtifact?.id],
+    queryFn: ({ signal }) => api.artifactText(clientsArtifact?.id ?? "", signal),
+    enabled: Boolean(clientsArtifact),
+  })
+  const federatedClients = useMemo(() => parseFederatedClients(clientsFile.data), [clientsFile.data])
   useEffect(() => {
     if (status.data && terminal.has(status.data.state)) {
       void client.invalidateQueries({ queryKey: ["artifacts", id] })
@@ -152,8 +236,23 @@ export default function ExperimentDetailPage() {
         },
         { label: "创建时间", content: date(row.created_at) },
         {
-          label: "数据集",
-          content: row.split_id ? (
+          label: row.federated_split_id ? "联邦划分" : "数据集",
+          content: row.federated_split_id ? (
+            <span>
+              <Link
+                to={`/data/federated?open=${encodeURIComponent(row.federated_split_id)}`}
+                className="text-primary hover:underline"
+              >
+                {federatedSplit.data?.name ?? row.federated_split_id}
+              </Link>
+              {federatedSplit.data && (
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {federatedSplit.data.dataset} · {federatedSplit.data.counts.clients} 个客户端
+                </span>
+              )}
+            </span>
+          ) : row.split_id ? (
             <Link to={`/data?view=datasets&open=${row.split_id}`} className="text-primary hover:underline">
               {row.split_id} · v{row.split_version}
             </Link>
@@ -364,8 +463,18 @@ export default function ExperimentDetailPage() {
               <section className="overflow-hidden rounded-lg border border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
                   <h2 className="text-base font-semibold">实验结果</h2>
-                  <span className="text-xs text-muted-foreground">
-                    {result.data?.available ? `结果版本 v${result.data.version}` : "运行结束后读取"}
+                  <span className="flex items-center gap-3">
+                    {row.federated_split_id && result.data?.available && (
+                      <Link
+                        to={`/weights?q=${encodeURIComponent(row.name)}`}
+                        className="text-xs text-primary hover:underline"
+                      >
+                        轮次权重
+                      </Link>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {result.data?.available ? `结果版本 v${result.data.version}` : "运行结束后读取"}
+                    </span>
                   </span>
                 </div>
                 <div className="flex flex-col gap-4 p-4">
@@ -414,6 +523,7 @@ export default function ExperimentDetailPage() {
                       ) : (
                         <p className="text-sm text-muted-foreground">结果文件中没有登记指标。</p>
                       )}
+                      {federatedClients && <FederatedClientsTables data={federatedClients} />}
                       {result.data.predictions.length > 0 && (
                         <Collapsible open={predictionsOpen} onOpenChange={setPredictionsOpen}>
                           <CollapsibleTrigger asChild>
