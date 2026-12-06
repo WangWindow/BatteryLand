@@ -149,6 +149,37 @@ class SplitMemberRow(Base):
     ordinal: Mapped[int]
 
 
+class FederatedSplitRow(Identity, Base):
+    """One versioned federated client partition with its shared val/test sets.
+
+    ``base_split_id`` deliberately has no foreign key: a stored federated split
+    is a materialized artifact and must remain readable after its source split
+    is removed.  The pair is nullable because later imports need no base split.
+    """
+
+    __tablename__ = "federated_splits"
+    __table_args__ = (
+        UniqueConstraint("content_hash"),
+        Index("ix_federated_split_dataset", "dataset"),
+        Index("ix_federated_split_base", "base_split_id", "base_split_version"),
+    )
+    name: Mapped[str]
+    dataset: Mapped[str]
+    base_split_id: Mapped[str | None] = mapped_column(String(36))
+    base_split_version: Mapped[int | None]
+    content_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    method: Mapped[str]
+    seed: Mapped[int]
+    client_count: Mapped[int]
+    ratio: Mapped[float | None]
+    alpha: Mapped[float | None]
+    revision: Mapped[int] = mapped_column(default=1, server_default="1")
+    updated_at: Mapped[str] = mapped_column(
+        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    )
+
+
 class DatasetStatisticsRow(Base):
     __tablename__ = "dataset_statistics"
     document_id: Mapped[str] = mapped_column(

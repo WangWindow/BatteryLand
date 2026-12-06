@@ -16,6 +16,7 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.descriptor import DatasetDescriptors
+from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
@@ -166,6 +167,11 @@ class Container:
             workers=settings.analysis_workers,
         )
         self.battery_analysis.start()
+        self.federated_splits = FederatedSplitService(
+            self.database.unit_of_work,
+            self.splits,
+            self.battery_analysis.labels,
+        )
         self.battery_audits = AnalysisAuditService(
             self.database.unit_of_work,
             self.battery_analysis.labels,

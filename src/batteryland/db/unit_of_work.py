@@ -6,6 +6,7 @@ from batteryland.datasets.catalog.repository import (
     SqlCatalogRepository,
     SqlLogicalDatasetRepository,
 )
+from batteryland.datasets.federated.repository import SqlFederatedSplitRepository
 from batteryland.datasets.splits.repository import SqlSplitRepository
 from batteryland.db.documents.repository import SqlDocumentRepository
 from batteryland.experiments.artifacts.repository import SqlArtifactRepository
@@ -25,6 +26,7 @@ class SqlUnitOfWork:
         self.validated_inputs = SqlValidatedInputRepository(session)
         self.documents = SqlDocumentRepository(session)
         self.splits = SqlSplitRepository(session)
+        self.federated_splits = SqlFederatedSplitRepository(session)
         self.experiments = SqlExperimentRepository(session)
         self.artifacts = SqlArtifactRepository(session)
         self.checkpoints = SqlCheckpointRepository(session)

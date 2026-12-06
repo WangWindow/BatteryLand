@@ -1,6 +1,6 @@
 # 联邦学习设计
 
-状态：方案已确认，待实现。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
+状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）已实现，其余待实现。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
 
 ## 结论
 
@@ -28,8 +28,47 @@
   - 按数据集：每个数据集作为一个客户端
   - 按数据集加比例：每个数据集留一定比例在自己名下，其余重新分配
   - 按 Dirichlet 分布
-- **校验**：成员文件存在；每个文件只属于一个客户端；客户端成员和共用的验证集、测试集不重叠；至少两个客户端。
-- **接口**：列表、详情、创建、删除，以及按客户端预览成员数量和标签分布。路径在 `/api/v1/federated-splits` 下。
+- **校验**：成员文件存在；每个文件只属于一个客户端；客户端成员和共用的验证集、测试集不重叠；至少两个客户端；客户端名称唯一且每个客户端非空。
+
+### 存储字段
+
+表 `federated_splits` 一行保存一个不可变的划分产物：
+
+| 字段 | 说明 |
+|---|---|
+| `id` | UUID 主键 |
+| `name` | 显示名称 |
+| `dataset` | 数据集名称，来自基础划分 |
+| `base_split_id` / `base_split_version` | 生成时使用的基础划分及版本；后续导入可为空，且不设外键，基础划分删除后产物仍可读 |
+| `content_hash` | 载荷的规范 JSON SHA-256，唯一约束；相同内容返回已有行 |
+| `payload` | `dataset`、`clients`（`name` 和 `files` 文件名列表）、`val`、`test` |
+| `method` | `random`、`by_dataset`、`by_dataset_ratio`、`dirichlet` |
+| `seed` | 随机种子；请求省略时生成并记录 |
+| `client_count` | 实际客户端数量 |
+| `ratio` / `alpha` | 按数据集加比例时记录 ratio，Dirichlet 时记录 alpha，其余为空 |
+| `revision` / `created_at` / `updated_at` | 修订号和创建、更新时间 |
+
+生成规则：
+
+- `random`：按文件名排序后用种子洗牌，再切成数量至多相差 1 的客户端，名称 `client-1`…`client-N`。
+- `by_dataset`：按成员所属数据源分组，一个数据源一个客户端，客户端名称即数据源名称；可选 `client_count` 必须等于数据源数量。
+- `by_dataset_ratio`：仍按数据源建客户端，每个数据源用种子洗牌后保留 `floor(成员数 × ratio)` 个成员，其余集中洗牌后逐个分给当前成员最少的客户端（同数时按客户端顺序）。客户端不会为空。
+- `dirichlet`：按 `alpha` 为每个客户端抽取比例，用最大余数法分配整数人数。默认最小客户端大小为 `min(2, floor(训练成员数 / 客户端数))`，最多重试 32 次；仍不满足时从最大客户端逐个转移到不满足者。显式最小大小无法满足时返回 422。
+
+### 接口
+
+路径在 `/api/v1/federated-splits` 下，使用平台统一的 Envelope 和错误格式。
+
+| 方法 | 路径 | 请求 | 响应 |
+|---|---|---|---|
+| GET | `` | `q`、`page`、`page_size` | 分页摘要，不含 `payload` |
+| POST | `` | `name`、`base_split_id`、`base_split_version`、`method`、`client_count`、`ratio`、`alpha`、`seed` | 201 详情；内容相同返回已有行 |
+| POST | `/preview` | 同创建请求体的生成参数，`name` 可省略 | 每客户端 `member_count`、`labelled_count` 和标签的 `minimum`/`median`/`maximum` |
+| GET | `/{split_id}` | — | 详情，含 `payload` |
+| GET | `/{split_id}/members` | `client`（必填）、`q`、`page`、`page_size` | 该客户端的电池分页 |
+| DELETE | `/{split_id}` | — | `{"deleted": true}` |
+
+`client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览统计使用现有标签解析器（`datasets/analysis/labels.py`），同时读取数据源描述符和 provider 自带的标签。
 
 ## 运行
 

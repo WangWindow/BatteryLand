@@ -13,6 +13,7 @@ src/batteryland/
     assets/         物理数据源和电池文件索引
     catalog/        目录同步、文件选择和逻辑数据集
     splits/         版本化划分、导入和统计
+    federated/      联邦划分：纯生成函数、载荷校验、存储和 HTTP 接口
     analysis/       按需电池分析、核验、分类和交付清单
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick 和节点/作业存储
   experiments/      草稿、已校验输入和状态
@@ -95,6 +96,7 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 ## 从哪里读起
 
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
+- **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
   `scheduler/core.py` 调度，`experiments/scheduler/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/scheduler/training_store.py` 管理。

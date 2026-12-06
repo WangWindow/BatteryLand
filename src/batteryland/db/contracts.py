@@ -65,6 +65,9 @@ class UnitOfWork(Protocol):
     def splits(self) -> SplitRepository: ...
 
     @property
+    def federated_splits(self) -> FederatedSplitRepository: ...
+
+    @property
     def experiments(self) -> ExperimentRepository: ...
 
     @property
@@ -232,6 +235,37 @@ class SplitRepository(Protocol):
         self,
         document_id: str,
         partition: str | None,
+        query: str | None,
+        page: int,
+        page_size: int,
+    ) -> Record: ...
+    def delete(self, identity: str) -> None: ...
+
+
+class FederatedSplitRepository(Protocol):
+    def add(
+        self,
+        identity: str,
+        *,
+        name: str,
+        dataset: str,
+        base_split_id: str | None,
+        base_split_version: int | None,
+        content_hash: str,
+        payload: Record,
+        method: str,
+        seed: int,
+        client_count: int,
+        ratio: float | None,
+        alpha: float | None,
+    ) -> Record: ...
+    def get(self, identity: str) -> Record: ...
+    def find_by_content_hash(self, digest: str) -> Record | None: ...
+    def list(self, query: str | None, page: int, page_size: int) -> Record: ...
+    def members(
+        self,
+        source_ids: Sequence[str] | None,
+        file_names: Sequence[str],
         query: str | None,
         page: int,
         page_size: int,

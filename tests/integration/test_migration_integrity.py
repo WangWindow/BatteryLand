@@ -57,7 +57,7 @@ def test_baseline_is_recorded_once_then_unchanged_files_pass(tmp_path: Path) -> 
     first = verify(engine, config)
     assert first["baseline"] is True
     baseline = recorded(engine)
-    assert first["head"] == "0020_analysis_job_membership"
+    assert first["head"] == "0021_federated_splits"
     assert len(baseline) == len(list((migrations / "versions").glob("*.py")))
 
     second = verify(engine, config)
@@ -94,11 +94,11 @@ def test_a_newly_appended_migration_is_recorded_when_first_seen(tmp_path: Path) 
     upgrade(engine, config)
     verify(engine, config)
 
-    appended = migrations / "versions/0021_test_append.py"
+    appended = migrations / "versions/0022_test_append.py"
     appended.write_text(
         '"""Test-only appended migration."""\n'
-        "revision = '0021_test_append'\n"
-        "down_revision = '0020_analysis_job_membership'\n"
+        "revision = '0022_test_append'\n"
+        "down_revision = '0021_federated_splits'\n"
         "branch_labels = None\n"
         "depends_on = None\n\n"
         "def upgrade() -> None:\n"
@@ -109,9 +109,9 @@ def test_a_newly_appended_migration_is_recorded_when_first_seen(tmp_path: Path) 
     upgrade(engine, config)
 
     summary = verify(engine, config)
-    assert summary["head"] == "0021_test_append"
+    assert summary["head"] == "0022_test_append"
     assert summary["new"] == 1
-    assert "0021_test_append" in recorded(engine)
+    assert "0022_test_append" in recorded(engine)
     engine.dispose()
 
 
