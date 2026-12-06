@@ -170,6 +170,10 @@ SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能�
 微调、LPFT、知识蒸馏和 L2SP 都使用受管 checkpoint bundle；详见
 [自定义划分训练接入](docs/integrations/deeplatform-custom-split.md)。
 
+需要接入新的训练框架时，插件契约、运行文件要求和选择方式见
+[编写训练 provider](docs/integrations/writing-a-provider.md)；`tests/providers/fake_provider.py`
+是一个可运行的最小参考实现。
+
 ## 启动
 
 在项目根目录运行：
