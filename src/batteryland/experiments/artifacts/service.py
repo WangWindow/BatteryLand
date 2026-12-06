@@ -9,6 +9,7 @@ from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.provider.interface import TrainingProvider
+from batteryland.provider.records import PROCESS_ORIGIN
 
 TEXT_PREVIEW_LIMIT = 1024 * 1024
 TEXT_PREVIEW_SUFFIXES = frozenset(
@@ -231,7 +232,7 @@ class ArtifactService:
                 {
                     "experiment_id": experiment_id,
                     "component_id": None,
-                    "origin": "deeplatform_process",
+                    "origin": PROCESS_ORIGIN,
                     "kind": kind,
                     "name": filename,
                     "relative_key": relative_key,

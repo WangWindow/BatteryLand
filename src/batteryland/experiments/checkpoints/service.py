@@ -17,6 +17,7 @@ from batteryland.experiments.checkpoints.files import (
     weights_name,
 )
 from batteryland.provider.interface import TrainingProvider
+from batteryland.provider.records import is_process_origin
 
 SAFETENSORS_HEADER_LIMIT = 100 * 1024 * 1024
 
@@ -260,7 +261,7 @@ class CheckpointService:
         for artifact in artifacts:
             if (
                 artifact.get("name") == role
-                and artifact.get("origin") == "deeplatform_process"
+                and is_process_origin(artifact.get("origin"))
                 and artifact.get("availability") == "available"
             ):
                 source = contained_path(self.storage_root, artifact["relative_key"])
@@ -386,7 +387,7 @@ class CheckpointService:
             item
             for item in artifacts
             if item.get("kind") == "checkpoint"
-            and item.get("origin") == "deeplatform_process"
+            and is_process_origin(item.get("origin"))
             and item.get("availability") == "available"
             and Path(str(item.get("name"))).suffix.casefold() in WEIGHT_SUFFIXES
         ]
@@ -406,7 +407,7 @@ class CheckpointService:
                     item
                     for item in artifacts
                     if item.get("kind") == "checkpoint"
-                    and item.get("origin") == "deeplatform_process"
+                    and is_process_origin(item.get("origin"))
                     and item.get("name") == role
                     and str(Path(item["relative_key"]).parent) == parent
                 ),

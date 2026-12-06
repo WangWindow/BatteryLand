@@ -7,6 +7,7 @@ from batteryland.common.errors import DomainError
 from batteryland.datasets.assets.repository import page_of
 from batteryland.db.contracts import Record
 from batteryland.db.models import ArtifactRow, ComponentRow
+from batteryland.provider.records import is_process_origin
 
 
 def artifact_value(row: ArtifactRow) -> Record:
@@ -54,9 +55,10 @@ class SqlArtifactRepository:
         )
         if row is None:
             return self.add(value)
-        if any(
-            getattr(row, key) != value.get(key)
-            for key in ("kind", "origin", "name", "component_id")
+        if any(getattr(row, key) != value.get(key) for key in ("kind", "name", "component_id")):
+            raise DomainError("conflict", "Artifact identity already has different metadata")
+        if row.origin != value.get("origin") and not (
+            is_process_origin(row.origin) and is_process_origin(value.get("origin"))
         ):
             raise DomainError("conflict", "Artifact identity already has different metadata")
         for key in ("sha256", "size", "availability"):

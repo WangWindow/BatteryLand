@@ -10,6 +10,7 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
 from batteryland.experiments.results.metrics import normalize_metrics, number
 from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
+from batteryland.provider.records import PROCESS_ORIGIN
 
 
 def _earlystop_monitor(config: Record) -> tuple[str, str, float] | None:
@@ -219,7 +220,7 @@ class ResultService:
         return {
             "experiment_id": identity,
             "component_id": None,
-            "origin": "deeplatform_process",
+            "origin": PROCESS_ORIGIN,
             "kind": source["kind"],
             "name": source["name"],
             "relative_key": source["relative_key"],

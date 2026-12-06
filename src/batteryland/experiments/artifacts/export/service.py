@@ -20,6 +20,7 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.paths import experiment_directory
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.interface import TrainingProvider
+from batteryland.provider.records import is_process_origin
 
 PRECISIONS = {"fp32", "fp16", "int8"}
 WEIGHT_SUFFIXES = {".safetensors", ".pth", ".pt", ".bin"}
@@ -263,7 +264,7 @@ class ModelExportService:
     ) -> tuple[Path, str | None] | None:
         """Trust only run-produced scalers or scalers in a registered bundle."""
         for item in files:
-            if item.get("name") == name and item.get("origin") == "deeplatform_process":
+            if item.get("name") == name and is_process_origin(item.get("origin")):
                 return self._artifact_path(item), item.get("sha256")
         if self.checkpoints is None:
             return None

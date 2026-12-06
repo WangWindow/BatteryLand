@@ -51,6 +51,21 @@ NEXT_LANE_KNOWLEDGE: tuple[tuple[str, str], ...] = ()
 # Provider data-layout strings may appear in the plugin, docs and tests only.
 PROVIDER_DATA_STRINGS = ("datasets/batteryLife", "data_split", "Life labels")
 
+# Provider-run artifacts carry a neutral origin.  The contract module owns both
+# the stored value and the compatibility helper; every other core module must
+# import one of those symbols instead of spelling an origin.  Resolved users
+# must be deleted from this allowlist, or the stale check below fails.
+PROCESS_ORIGIN_MODULE = "provider/records.py"
+PROCESS_ORIGIN_VALUE = "provider_process"
+LEGACY_PROCESS_ORIGIN_VALUE = "deeplatform_process"
+PROCESS_ORIGIN_USERS: dict[str, frozenset[str]] = {
+    "experiments/results/service.py": frozenset({"PROCESS_ORIGIN"}),
+    "experiments/artifacts/service.py": frozenset({"PROCESS_ORIGIN"}),
+    "experiments/artifacts/repository.py": frozenset({"is_process_origin"}),
+    "experiments/checkpoints/service.py": frozenset({"is_process_origin"}),
+    "experiments/artifacts/export/service.py": frozenset({"is_process_origin"}),
+}
+
 COUPLED_TRAINING_MODULES = frozenset(
     {
         "batteryland.experiments.training.bridge",
@@ -86,6 +101,16 @@ def _imports(path: Path) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             found.append(node.module)
     return found
+
+
+def _names_imported_from(path: Path, module: str) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    return {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == module
+        for alias in node.names
+    }
 
 
 def _within(module: str, root: str) -> bool:
@@ -201,6 +226,63 @@ def test_provider_data_layout_stays_in_the_plugin() -> None:
                 offenders.append(f"{relative} contains {value!r}")
     assert not offenders, _format_failure(
         "Provider data layout outside batteryland/providers:", offenders
+    )
+
+
+def test_provider_process_origin_is_neutral_and_compatible() -> None:
+    contract = ROOT / PROCESS_ORIGIN_MODULE
+    contract_text = contract.read_text(encoding="utf-8")
+    assert contract_text.count(LEGACY_PROCESS_ORIGIN_VALUE) == 1, (
+        "Keep the legacy process origin only in the compatibility helper: " + PROCESS_ORIGIN_MODULE
+    )
+    assert contract_text.count(PROCESS_ORIGIN_VALUE) == 1, (
+        "Define the neutral process origin once in " + PROCESS_ORIGIN_MODULE
+    )
+
+    offenders: list[str] = []
+    observed: set[str] = set()
+    contract_symbols = {"PROCESS_ORIGIN", "LEGACY_PROCESS_ORIGIN", "is_process_origin"}
+    for path in _modules():
+        relative = _relative(path)
+        if relative == PROCESS_ORIGIN_MODULE:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if LEGACY_PROCESS_ORIGIN_VALUE in text:
+            offenders.append(f"{relative} contains the legacy process origin")
+        if PROCESS_ORIGIN_VALUE in text:
+            offenders.append(f"{relative} contains the process origin literal")
+        imported = _names_imported_from(path, "batteryland.provider.records")
+        expected = PROCESS_ORIGIN_USERS.get(relative)
+        if expected is None:
+            leaked = imported & contract_symbols
+            if leaked:
+                offenders.append(
+                    f"{relative} uses {', '.join(sorted(leaked))} without an allowlist entry"
+                )
+            continue
+        observed.add(relative)
+        unexpected = (imported & contract_symbols) - expected
+        if unexpected:
+            offenders.append(
+                f"{relative} imports unused {', '.join(sorted(unexpected))} "
+                "from batteryland.provider.records"
+            )
+        missing = expected - imported
+        if missing:
+            offenders.append(
+                f"{relative} does not import {', '.join(sorted(missing))} "
+                "from batteryland.provider.records"
+            )
+        unused = {name for name in expected if name not in text}
+        if unused:
+            offenders.append(f"{relative} does not use {', '.join(sorted(unused))}")
+    assert not offenders, _format_failure(
+        "Process origin leaking outside batteryland.provider.records:", offenders
+    )
+    stale = set(PROCESS_ORIGIN_USERS) - observed
+    assert not stale, (
+        "Remove resolved process origin users from PROCESS_ORIGIN_USERS: "
+        + ", ".join(sorted(stale))
     )
 
 

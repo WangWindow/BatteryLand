@@ -11,6 +11,20 @@ from dataclasses import dataclass
 
 from batteryland.db.contracts import Record
 
+# Origin stored on artifacts produced by a provider run.  It is deliberately
+# framework-neutral: the core database must not name the training backend.
+PROCESS_ORIGIN = "provider_process"
+
+# Rows written before the adapter split named the framework directly.  They
+# still describe provider output, so reads accept them; nothing writes them.
+LEGACY_PROCESS_ORIGIN = "deeplatform_process"
+
+
+def is_process_origin(origin: object) -> bool:
+    """Whether a stored artifact origin identifies provider-run output."""
+    return origin == PROCESS_ORIGIN or origin == LEGACY_PROCESS_ORIGIN
+
+
 # A provider-owned execution record.  BatteryLand writes it to a receipt and
 # passes it back to the provider, so it intentionally stays a mapping with the
 # same on-disk shape as before the adapter split.
