@@ -198,6 +198,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operation-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Operation Logs */
+        get: operations["list_operation_logs_api_v1_operation_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operation-logs/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operation Log Meta */
+        get: operations["operation_log_meta_api_v1_operation_logs_meta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources": {
         parameters: {
             query?: never;
@@ -675,6 +709,23 @@ export interface paths {
         get: operations["scheduler_jobs_api_v1_scheduler_jobs_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scheduler/jobs/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Scheduler Jobs */
+        post: operations["clear_scheduler_jobs_api_v1_scheduler_jobs_clear_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1997,6 +2048,28 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** ClearJobsRequest */
+        ClearJobsRequest: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "finished" | "abnormal";
+        };
+        /** ClearJobsResult */
+        ClearJobsResult: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "finished" | "abnormal";
+            /** Train */
+            train: number;
+            /** Analysis Index */
+            analysis_index: number;
+            /** Total */
+            total: number;
+        };
         /** ComparisonData */
         ComparisonData: {
             /**
@@ -2478,6 +2551,21 @@ export interface components {
             message: string;
             data: components["schemas"]["ClassificationPage"];
         };
+        /** Envelope[ClearJobsResult] */
+        Envelope_ClearJobsResult_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["ClearJobsResult"];
+        };
         /** Envelope[ComparisonData] */
         Envelope_ComparisonData_: {
             /**
@@ -2658,6 +2746,21 @@ export interface components {
             message: string;
             data: components["schemas"]["LogicalDataset"];
         };
+        /** Envelope[OperationLogMeta] */
+        Envelope_OperationLogMeta_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["OperationLogMeta"];
+        };
         /** Envelope[Page[Battery]] */
         Envelope_Page_Battery__: {
             /**
@@ -2792,6 +2895,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["Page_Metric_"];
+        };
+        /** Envelope[Page[OperationLogEntry]] */
+        Envelope_Page_OperationLogEntry__: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["Page_OperationLogEntry_"];
         };
         /** Envelope[Page[SplitMember]] */
         Envelope_Page_SplitMember__: {
@@ -3723,6 +3841,43 @@ export interface components {
              */
             layer: "embedding";
         };
+        /** OperationCategory */
+        OperationCategory: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+        };
+        /** OperationLogEntry */
+        OperationLogEntry: {
+            /** Id */
+            id: string;
+            /** Created At */
+            created_at: string;
+            /** Category */
+            category: string;
+            /** Action */
+            action: string;
+            /** Target Kind */
+            target_kind: string;
+            /** Target Id */
+            target_id: string | null;
+            /** Target Name */
+            target_name: string | null;
+            /** Summary */
+            summary: string;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Actor */
+            actor: string | null;
+        };
+        /** OperationLogMeta */
+        OperationLogMeta: {
+            /** Categories */
+            categories: components["schemas"]["OperationCategory"][];
+        };
         /** Page[Battery] */
         Page_Battery_: {
             /** Items */
@@ -3815,6 +3970,17 @@ export interface components {
         Page_Metric_: {
             /** Items */
             items: components["schemas"]["Metric"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** Page[OperationLogEntry] */
+        Page_OperationLogEntry_: {
+            /** Items */
+            items: components["schemas"]["OperationLogEntry"][];
             /** Total */
             total: number;
             /** Page */
@@ -5574,6 +5740,177 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_operation_logs_api_v1_operation_logs_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                category?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_OperationLogEntry__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    operation_log_meta_api_v1_operation_logs_meta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OperationLogMeta_"];
                 };
             };
             /** @description Unauthorized */
@@ -8605,6 +8942,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_list_SchedulerJob__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    clear_scheduler_jobs_api_v1_scheduler_jobs_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearJobsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ClearJobsResult_"];
                 };
             };
             /** @description Unauthorized */
