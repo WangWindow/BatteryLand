@@ -19,7 +19,7 @@ from batteryland.db.models import (
     ValidatedInputRow,
 )
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
@@ -419,14 +419,11 @@ def test_successful_run_registers_a_bundle_and_copies_scalers_on_upload(settings
         container = client.app.state.container
         sampler = GpuSampler()
         training = CheckpointTrainingStub(configured.data_dir)
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            training,
-            container.results,
-            container.artifacts,
-            configured.data_dir,
+        scheduler = build_scheduler(
+            container,
+            data_dir=configured.data_dir,
             sampler=sampler,
+            training=training,
         )
         scheduler.tick()
         sampler.available = True

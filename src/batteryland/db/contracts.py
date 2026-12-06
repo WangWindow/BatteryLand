@@ -4,6 +4,8 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
+from sqlalchemy.orm import Session
+
 from batteryland.db.documents.types import DocumentRef
 
 type Record = dict[str, Any]
@@ -52,6 +54,9 @@ class DocumentRepository(Protocol):
 
 class UnitOfWork(Protocol):
     @property
+    def session(self) -> Session: ...
+
+    @property
     def resources(self) -> ResourceRepository: ...
     @property
     def documents(self) -> DocumentRepository: ...
@@ -76,9 +81,6 @@ class UnitOfWork(Protocol):
 
     @property
     def validated_inputs(self) -> ValidatedInputRepository: ...
-
-    @property
-    def workers(self) -> WorkerRepository: ...
 
     @property
     def catalog(self) -> CatalogRepository: ...
@@ -166,41 +168,6 @@ class ValidatedInputRepository(Protocol):
         partition: str | None,
         page: int,
         page_size: int,
-    ) -> Record: ...
-
-
-class WorkerRepository(Protocol):
-    def heartbeat(self, node_id: str, resources: Record) -> Record: ...
-    def nodes(self) -> list[Record]: ...
-    def claim(
-        self,
-        identity: str,
-        revision: int,
-        node_id: str,
-        device: str,
-        request_id: str,
-        max_jobs_per_gpu: int,
-        min_free_bytes: int,
-    ) -> tuple[Record, bool]: ...
-    def active(self, node_id: str) -> list[Record]: ...
-    def occupancy(self) -> dict[str, int]: ...
-    def start_analysis_index(
-        self, source_ids: list[str] | None, force: bool = False
-    ) -> tuple[Record, bool]: ...
-    def jobs(self) -> list[Record]: ...
-    def job(self, identity: str) -> Record: ...
-    def live_analysis_index(self) -> Record | None: ...
-    def update_job(self, identity: str, state: str, fields: Record) -> Record: ...
-    def sweep_jobs(self) -> list[Record]: ...
-    def ensure_owner(self, identity: str, claim_token: str) -> None: ...
-    def event(
-        self,
-        identity: str,
-        event_id: str,
-        claim_token: str,
-        expected_revision: int,
-        kind: str,
-        data: Record,
     ) -> Record: ...
 
 

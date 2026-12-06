@@ -1,0 +1,183 @@
+"""Training executor: isolated process launch, observation, stop and outputs."""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+from batteryland.common.errors import DomainError
+from batteryland.experiments.artifacts.service import ArtifactService
+from batteryland.experiments.results.service import ResultService
+from batteryland.experiments.scheduler.training_store import TrainingJobStore
+from batteryland.experiments.training.runs import StartCommand
+from batteryland.scheduler.contract import (
+    FINISHED_EVENT,
+    STARTED_EVENT,
+    UNCERTAIN_EVENT,
+    Claim,
+    JobEvent,
+    JobObservation,
+    JobProgress,
+    JobRecord,
+    NodeResources,
+)
+
+if TYPE_CHECKING:
+    from batteryland.experiments.training.runs import TrainingRunService
+
+logger = logging.getLogger(__name__)
+
+
+class TrainingJobExecutor:
+    kind = "train"
+
+    def __init__(
+        self,
+        training: TrainingRunService,
+        results: ResultService,
+        artifacts: ArtifactService,
+        store: TrainingJobStore,
+    ) -> None:
+        self.training = training
+        self.results = results
+        self.artifacts = artifacts
+        self.store = store
+
+    def launch(self, claim: Claim) -> list[JobEvent]:
+        identity = claim.job.id
+        current = self.store.job(identity)
+        if current.state == "stopping":
+            return [
+                JobEvent(
+                    FINISHED_EVENT,
+                    {"result": "stopped", "exit_code": None},
+                )
+            ]
+        original = claim.payload["input"]
+        try:
+            process = self.training.start(
+                StartCommand(
+                    experiment_id=identity,
+                    intent_id=str(claim.payload["intent_id"]),
+                    resolved_device=claim.allocation.device,
+                    config_text=original["config_text"],
+                    split_text=original["split_text"],
+                    split_id=original["split_id"],
+                    split_version=original["split_version"],
+                    receipt=original["receipt"],
+                    checkpoint_id=original.get("checkpoint_id"),
+                )
+            )
+        except Exception as exc:
+            # A failed start may have launched a process. Observe once; never call start again.
+            try:
+                process = self.training.status(identity)["receipt"]
+            except Exception:
+                return [JobEvent(UNCERTAIN_EVENT, {"reason": str(exc)})]
+        return [JobEvent(STARTED_EVENT, {"receipt": process})]
+
+    def observe(self, job: JobRecord, resources: NodeResources) -> JobObservation:
+        identity = job.id
+        try:
+            current = self.training.status(identity)
+        except DomainError as exc:
+            if job.state in {"starting", "stopping"}:
+                return JobObservation(events=(JobEvent(UNCERTAIN_EVENT, {"reason": exc.message}),))
+            return JobObservation(error=exc.message)
+        observation = current["observation"]
+        if not observation.get("identity_matches"):
+            return JobObservation(
+                events=(
+                    JobEvent(
+                        UNCERTAIN_EVENT,
+                        {"reason": "Process identity cannot be verified"},
+                    ),
+                )
+            )
+        if job.state == "starting":
+            return JobObservation(
+                events=(JobEvent(STARTED_EVENT, {"receipt": current["receipt"]}),)
+            )
+        if observation["alive"]:
+            try:
+                self.collect(job, terminal=False)
+            except Exception:
+                logger.exception("Failed to collect live outputs for experiment %s", identity)
+            events: list[JobEvent] = []
+            if job.payload.get("actual_device") is None:
+                pid = current["receipt"].get("pid")
+                gpu = next(
+                    (
+                        item
+                        for item in resources.gpus
+                        if f"cuda:{item.cuda_index}" == job.assigned_device
+                        and isinstance(pid, int)
+                        and item.process_pids is not None
+                        and pid in item.process_pids
+                    ),
+                    None,
+                )
+                if gpu is not None and gpu.uuid is not None:
+                    events.append(JobEvent("device_observed", {"gpu_uuid": gpu.uuid}))
+            return JobObservation(events=tuple(events), alive=True)
+        code = observation.get("exit_code")
+        status = observation.get("provider_status")
+        if code == 0 or status == "completed":
+            result = "succeeded"
+        elif job.state == "stopping":
+            result = "stopped"
+        elif code is not None or status in {"failed", "interrupted"}:
+            result = "failed"
+        else:
+            return JobObservation(
+                events=(JobEvent(UNCERTAIN_EVENT, {"reason": "No terminal process evidence"}),)
+            )
+        try:
+            self.collect(job, terminal=True)
+        except Exception:
+            logger.exception("Failed to collect final outputs for experiment %s", identity)
+        if result == "succeeded":
+            try:
+                self.artifacts.register_run_checkpoint(identity)
+            except Exception:
+                logger.exception("Failed to register the checkpoint bundle for %s", identity)
+        return JobObservation(
+            events=(JobEvent(FINISHED_EVENT, {"result": result, "exit_code": code}),),
+            alive=False,
+        )
+
+    def stop(self, job: JobRecord, stage: str) -> None:
+        self.training.stop(job.id, stage)
+
+    def collect(self, job: JobRecord, *, terminal: bool) -> None:
+        identity = job.id
+        output = self.training.outputs(identity)
+        for artifact in output["artifacts"]:
+            kind = artifact.get("kind")
+            if kind == "metrics":
+                self.results.ingest_external_metrics(identity, artifact)
+            elif kind == "result" and terminal:
+                self.results.ingest_external_result(identity, artifact)
+            elif kind in {"checkpoint", "config", "file", "status", "input_manifest"}:
+                if artifact.get("sha256"):
+                    self.artifacts.register_execution_artifact(identity, artifact)
+
+    def progress(self, job: JobRecord) -> JobProgress | None:
+        return None
+
+    def _unsupported(self) -> None:
+        raise DomainError(
+            "unsupported_capability", "Training jobs are stopped by the experiment workflow"
+        )
+
+    def pause(self, job: JobRecord) -> list[JobEvent]:
+        self._unsupported()
+        return []
+
+    def resume(self, job: JobRecord) -> list[JobEvent]:
+        self._unsupported()
+        return []
+
+    def cancel(self, job: JobRecord) -> list[JobEvent]:
+        self._unsupported()
+        return []

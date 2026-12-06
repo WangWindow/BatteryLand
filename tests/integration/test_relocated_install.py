@@ -71,7 +71,7 @@ def test_relocated_install_indexes_data_and_reports_honest_gaps(
         monkeypatch.setenv(key, value)
 
     # A data-only host has no NVIDIA management library available.
-    from batteryland.experiments.scheduler import resources
+    from batteryland.scheduler import resources
 
     monkeypatch.setattr(resources, "pynvml", None)
 

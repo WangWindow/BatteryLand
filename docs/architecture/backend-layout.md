@@ -14,10 +14,10 @@ src/batteryland/
     catalog/        目录同步、文件选择和逻辑数据集
     splits/         版本化划分、导入和统计
     analysis/       按需电池分析、核验、分类和交付清单
+  scheduler/        独立调度器包：契约、规划、资源探测、核心 tick 和节点/作业存储
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
-    scheduler/      入队后的调度、设备选择、后台任务和停止
-      planning.py   纯函数：按队列顺序分配 GPU 槽位，跳过放不下的任务
+    scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
     training/       框架无关：执行服务、路由、物化、路径、资源、训练解释器探测
     results/        日志、指标和结果收集
     artifacts/      组件、权重、产物下载和预览
@@ -26,7 +26,7 @@ src/batteryland/
     comparisons/    数据集与实验比较、图表数据
     domain_shift/   域差异及模型特征提取
     single_model/   单模型预测分析
-  api/              FastAPI 应用、公共响应和 OpenAPI 入口
+  api/              FastAPI 应用、公共响应、调度器 HTTP 适配和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
   common/           跨功能的错误、序列化、受控文件操作和进程组
   container.py      依赖装配和唯一的 provider 选择点
@@ -50,6 +50,8 @@ DeepPlatform 变化时只改这个包；新增 provider 时实现同一 `Trainin
 模块不能导入 `batteryland.providers`（组合根和 registry 的懒加载除外），插件也不能反向依赖
 `experiments`、`datasets`、`analysis` 或 `api` 的应用服务。测试里保留一份显式的 next-lane 清单，
 列出仍留在插件外的训练运行时/划分格式知识；失败时会打印剩余项，清单只能缩小。
+`tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`config`
+和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract` 或 `scheduler.core`。
 
 ## 日志
 
@@ -94,15 +96,16 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
-  `experiments/scheduler/service.py` 调度，再由 `experiments/training/runs.py` 交给独立训练解释器。
+  `scheduler/core.py` 调度，`experiments/scheduler/training_executor.py` 再交给独立训练解释器；
+  训练表和回执仍由 `experiments/scheduler/training_store.py` 管理。
 - **组件库**：`experiments/components/routes.py` → `service.py`。目录来自 provider 运行时扫描，
   生命周期状态（启用、禁用、删除）保存在 `component_states` 表，不重写 provider 运行时文件。
   禁用或删除的组件仍会出现在校验结果中并阻止提交；上传组件的删除会移除运行时源码。
 - **电池分析**：`datasets/analysis/routes.py` → `service.py`。只读 Worker 在独立子进程解包
   文件，结果按内容哈希存入 SQLite；概览、核验和清单由 `audit_routes.py` → `audit_service.py`
   从同一份结果生成。批量建立索引不再由分析服务直接启动，而是创建 `jobs` 中的
-  `analysis_index` 任务，由 `experiments/scheduler/service.py` 作为独立 CPU 单槽任务调度，
-  因此重启后仍可恢复。
+  `analysis_index` 任务，由 `scheduler/core.py` 作为独立 CPU 单槽任务调度；
+  `datasets/analysis/jobs.py` 是它的存储适配器和执行器，因此重启后仍可恢复。
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
   其 worker 仍与调用方放在一起（next-lane 清单）。
@@ -120,9 +123,10 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 轮询设备和执行状态，不重复读取配置、划分或校验回执。
 调度器状态、队列、任务和资源分别由 `/scheduler/status`、`/scheduler/queue`、
 `/scheduler/jobs` 与 `/scheduler/resources` 提供。分析和训练任务共用 `/scheduler/jobs`
-视图，但独立调度；索引任务通过 `/jobs/analysis-index` 创建、暂停、继续和取消。内部认领和
-进程事件由本地调度器直接调用服务，不暴露 worker HTTP 协议。固定数据源只提供浏览接口，
-逻辑数据集划分由 `/splits` 管理。
+视图和同一个准入核心，但各自有独立的存储适配器和执行器；索引任务通过 `/jobs/analysis-index`
+创建、暂停、继续和取消。内部认领和进程事件由本地调度器直接调用服务，不暴露 worker HTTP
+协议。调度器契约、状态机和新增作业类型的步骤见[任务调度器](scheduler.md)。固定数据源只提供
+浏览接口，逻辑数据集划分由 `/splits` 管理。
 
 API 字段以 FastAPI 生成的 `/openapi.json` 为准。在 `src/batteryland_ui` 运行
 `bun run generate:api` 更新前端类型，或运行 `bun run generate:api --check` 检查漂移。

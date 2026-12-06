@@ -10,6 +10,7 @@ from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
+from batteryland.datasets.analysis.jobs import AnalysisIndexExecutor, AnalysisIndexStore
 from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
@@ -24,11 +25,18 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.processes import RuntimeLease
-from batteryland.experiments.scheduler.state import SchedulerStateService
+from batteryland.experiments.scheduler.training_executor import TrainingJobExecutor
+from batteryland.experiments.scheduler.training_store import TrainingJobStore
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.provider.registry import load_provider
+from batteryland.scheduler.core import (
+    LocalJobStore,
+    PlanningConfig,
+    ResourceSampler,
+    RuntimeLease,
+    SchedulerCore,
+)
 
 
 class Container:
@@ -121,8 +129,6 @@ class Container:
             self.checkpoints,
             provider=self.provider,
         )
-        self.scheduler_state = SchedulerStateService(self.database.unit_of_work)
-
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
         )
@@ -164,6 +170,31 @@ class Container:
             self.database.unit_of_work,
             self.battery_analysis.labels,
             dataset_roots=sorted({path.resolve() for path in settings.source_roots.values()}),
+        )
+
+        training_store = TrainingJobStore(self.database.unit_of_work)
+        analysis_store = AnalysisIndexStore(self.database.unit_of_work)
+        self.scheduler = SchedulerCore(
+            data_dir=settings.data_dir,
+            probe=ResourceSampler(),
+            store=LocalJobStore(
+                self.database.unit_of_work,
+                [training_store, analysis_store],
+            ),
+            executors=[
+                TrainingJobExecutor(
+                    self.training_runs,
+                    self.results,
+                    self.artifacts,
+                    training_store,
+                ),
+                AnalysisIndexExecutor(self.battery_analysis),
+            ],
+            planning=PlanningConfig(
+                max_jobs_per_gpu=settings.max_jobs_per_gpu,
+                min_free_bytes=settings.min_free_gpu_bytes,
+            ),
+            queue_view=self.validated_experiments.queue,
         )
 
     def close(self) -> None:

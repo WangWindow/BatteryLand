@@ -22,7 +22,7 @@ from batteryland.db.models import (
     ExperimentRow,
     ValidatedInputRow,
 )
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler
 from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
@@ -181,18 +181,11 @@ SOURCE = Path("/data/BatteryLife_Processed")
 
 
 @contextmanager
-def platform(settings: Settings) -> Iterator[tuple[TestClient, Any, LocalScheduler]]:
+def platform(settings: Settings) -> Iterator[tuple[TestClient, Any, Any]]:
     app = create_app(settings, start_monitor=False)
     with TestClient(app) as client:
         container = app.state.container
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            container.training_runs,
-            container.results,
-            container.artifacts,
-            settings.data_dir,
-        )
+        scheduler = build_scheduler(container, data_dir=settings.data_dir)
         yield client, container, scheduler
 
 
@@ -238,7 +231,7 @@ def _submit(client: TestClient, name: str, config: dict, split: dict) -> str:
     return identity
 
 
-def _wait(client: TestClient, scheduler: LocalScheduler, identity: str, timeout: float) -> None:
+def _wait(client: TestClient, scheduler: Any, identity: str, timeout: float) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         scheduler.tick()

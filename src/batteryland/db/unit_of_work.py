@@ -14,16 +14,15 @@ from batteryland.experiments.components.repository import SqlComponentRepository
 from batteryland.experiments.input_repository import SqlValidatedInputRepository
 from batteryland.experiments.repository import SqlExperimentRepository
 from batteryland.experiments.results.repository import SqlResultRepository
-from batteryland.experiments.scheduler.repository import SqlWorkerRepository
 
 
 class SqlUnitOfWork:
     def __init__(self, session: Session) -> None:
+        self.session = session
         self.resources = SqlResourceRepository(session)
         self.catalog = SqlCatalogRepository(session)
         self.logical_datasets = SqlLogicalDatasetRepository(session)
         self.validated_inputs = SqlValidatedInputRepository(session)
-        self.workers = SqlWorkerRepository(session)
         self.documents = SqlDocumentRepository(session)
         self.splits = SqlSplitRepository(session)
         self.experiments = SqlExperimentRepository(session)

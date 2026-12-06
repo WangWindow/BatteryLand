@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
@@ -186,14 +186,11 @@ def test_one_backend_port_validates_and_runs_once_with_local_coordinator(setting
         assert client.post(f"/api/v1/validated-experiments/{identity}/submit").status_code == 202
         sampler = GpuSampler()
         training = TrainingStub(configured.data_dir)
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            training,
-            container.results,
-            container.artifacts,
-            configured.data_dir,
+        scheduler = build_scheduler(
+            container,
+            data_dir=configured.data_dir,
             sampler=sampler,
+            training=training,
         )
         scheduler.tick()
         assert scheduler.last_action == "waiting-for-gpu"
@@ -304,14 +301,11 @@ def test_stopping_checkpoint_result_reports_the_metrics_best_epoch(settings):
         training = TrainingStub(
             configured.data_dir, metrics_text=metrics_text, best_result=best_result
         )
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            training,
-            container.results,
-            container.artifacts,
-            configured.data_dir,
+        scheduler = build_scheduler(
+            container,
+            data_dir=configured.data_dir,
             sampler=sampler,
+            training=training,
         )
         scheduler.tick()
         sampler.available = True
@@ -370,14 +364,11 @@ def test_local_stop_never_restarts_an_experiment(settings):
         sampler = GpuSampler()
         sampler.available = True
         training = TrainingStub(configured.data_dir)
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            training,
-            container.results,
-            container.artifacts,
-            configured.data_dir,
+        scheduler = build_scheduler(
+            container,
+            data_dir=configured.data_dir,
             sampler=sampler,
+            training=training,
         )
         scheduler.tick()
         assert training.starts == 1

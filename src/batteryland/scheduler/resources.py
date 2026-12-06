@@ -1,9 +1,10 @@
 """Sample host resources and map CUDA logical indices to NVML devices."""
 
 import os
-from typing import Any
 
 import psutil
+
+from batteryland.scheduler.contract import GpuResources, NodeResources
 
 try:
     import pynvml
@@ -13,33 +14,33 @@ except ImportError:  # NVIDIA tools are optional for data-only deployments.
 NVML_UNAVAILABLE = "NVIDIA management library (pynvml) is not installed"
 
 
-def choose_device(requested: str, snapshot: dict[str, Any]) -> str | None:
+def choose_device(requested: str, snapshot: NodeResources) -> str | None:
     available = {
-        f"cuda:{gpu['cuda_index']}": gpu
-        for gpu in snapshot.get("gpus", [])
-        if isinstance(gpu.get("free_bytes"), int) and gpu["free_bytes"] > 0
+        f"cuda:{gpu.cuda_index}": gpu
+        for gpu in snapshot.gpus
+        if isinstance(gpu.free_bytes, int) and gpu.free_bytes > 0
     }
     if requested == "auto":
         if not available:
             return None
-        return max(available, key=lambda key: available[key]["free_bytes"])
+        return max(available, key=lambda key: available[key].free_bytes)
     return requested if requested in available else None
 
 
 class ResourceSampler:
-    def sample(self) -> dict[str, Any]:
+    def sample(self) -> NodeResources:
         memory = psutil.virtual_memory()
-        snapshot: dict[str, Any] = {
-            "cpu_percent": psutil.cpu_percent(interval=None),
-            "memory_total": memory.total,
-            "memory_available": memory.available,
-            "gpus": [],
-            "reason": None,
-        }
+        gpus: list[GpuResources] = []
+        reason: str | None = None
         library = pynvml
         if library is None:
-            snapshot["reason"] = NVML_UNAVAILABLE
-            return snapshot
+            return NodeResources(
+                cpu_percent=psutil.cpu_percent(interval=None),
+                memory_total=memory.total,
+                memory_available=memory.available,
+                gpus=(),
+                reason=NVML_UNAVAILABLE,
+            )
         try:
             library.nvmlInit()
             count = library.nvmlDeviceGetCount()
@@ -69,30 +70,36 @@ class ResourceSampler:
                 mem = library.nvmlDeviceGetMemoryInfo(handle)
                 utilization = library.nvmlDeviceGetUtilizationRates(handle)
                 try:
-                    process_pids = [
+                    process_pids = tuple(
                         int(process.pid)
                         for process in library.nvmlDeviceGetComputeRunningProcesses(handle)
-                    ]
+                    )
                 except library.NVMLError:
                     process_pids = None
-                snapshot["gpus"].append(
-                    {
-                        "cuda_index": logical_index,
-                        "uuid": uuid,
-                        "total_bytes": mem.total,
-                        "free_bytes": mem.free,
-                        "memory_used_bytes": mem.used,
-                        "utilization_percent": float(utilization.gpu),
-                        "process_pids": process_pids,
-                        "reason": None,
-                    }
+                gpus.append(
+                    GpuResources(
+                        cuda_index=logical_index,
+                        uuid=uuid,
+                        total_bytes=mem.total,
+                        free_bytes=mem.free,
+                        used_bytes=mem.used,
+                        utilization_percent=float(utilization.gpu),
+                        process_pids=process_pids,
+                        reason=None,
+                    )
                 )
         except (library.NVMLError, ValueError) as exc:
-            snapshot["gpus"] = []
-            snapshot["reason"] = str(exc)
+            gpus = []
+            reason = str(exc)
         finally:
             try:
                 library.nvmlShutdown()
             except library.NVMLError:
                 pass
-        return snapshot
+        return NodeResources(
+            cpu_percent=psutil.cpu_percent(interval=None),
+            memory_total=memory.total,
+            memory_available=memory.available,
+            gpus=tuple(gpus),
+            reason=reason,
+        )

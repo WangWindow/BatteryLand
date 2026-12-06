@@ -1,25 +1,19 @@
 """Shared typed HTTP envelope and request defaults."""
 
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from batteryland.common.http import Envelope, Page, RequestModel
 
-class RequestModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-
-
-class Envelope[T](BaseModel):
-    code: Literal[0] = 0
-    message: str = "ok"
-    data: T
-
-
-class Page[T](BaseModel):
-    items: list[T]
-    total: int
-    page: int
-    page_size: int
+__all__ = [
+    "Envelope",
+    "ErrorData",
+    "ErrorEnvelope",
+    "ErrorField",
+    "Page",
+    "RequestModel",
+]
 
 
 class ErrorField(BaseModel):

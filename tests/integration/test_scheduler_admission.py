@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler as build_local_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
@@ -163,30 +163,41 @@ def submit(client: TestClient, registered: dict, config: str, name: str) -> str:
     return identity
 
 
-def build_scheduler(
+def scheduler_fixture(
     client: TestClient,
     data_dir: Path,
     sampler,
     *,
     analysis=None,
     max_jobs_per_gpu: int = 1,
-) -> LocalScheduler:
+) -> tuple[object, MultiTrainingStub]:
     container = client.app.state.container
-    return LocalScheduler(
-        container.scheduler_state,
-        container.validated_experiments,
-        MultiTrainingStub(data_dir),
-        container.results,
-        container.artifacts,
-        data_dir,
+    training = MultiTrainingStub(data_dir)
+    scheduler = build_local_scheduler(
+        container,
+        data_dir=data_dir,
         sampler=sampler,
+        training=training,
         analysis=analysis,
         max_jobs_per_gpu=max_jobs_per_gpu,
     )
+    return scheduler, training
 
 
 def state(client: TestClient, identity: str) -> str:
     return client.get(f"/api/v1/validated-experiments/{identity}").json()["data"]["state"]
+
+
+def update_job(container, identity: str, state: str, **fields) -> None:
+    from batteryland.db.models import SchedulerJobRow
+
+    with container.database.unit_of_work() as unit:
+        row = unit.session.get(SchedulerJobRow, identity)
+        assert row is not None
+        row.state = state
+        for key, value in fields.items():
+            setattr(row, key, value)
+        unit.session.flush()
 
 
 def setup(settings):
@@ -207,9 +218,9 @@ def test_two_experiments_start_concurrently_on_two_gpus(settings):
         configure(client)
         first = submit(client, registered, CONFIG_AUTO, "first")
         second = submit(client, registered, CONFIG_AUTO, "second")
-        scheduler = build_scheduler(client, configured.data_dir, MultiGpuSampler(2))
+        scheduler, training = scheduler_fixture(client, configured.data_dir, MultiGpuSampler(2))
         scheduler.tick()
-        assert dict(scheduler.training.starts) == {first: "cuda:0", second: "cuda:1"}
+        assert dict(training.starts) == {first: "cuda:0", second: "cuda:1"}
         assert state(client, first) == "running"
         assert state(client, second) == "running"
         nodes = client.get("/api/v1/scheduler/resources").json()["data"]
@@ -223,15 +234,15 @@ def test_a_job_pinned_to_a_busy_gpu_waits_while_auto_proceeds(settings):
     with TestClient(create_app(configured)) as client:
         configure(client)
         first = submit(client, registered, CONFIG_CUDA0, "pinned-first")
-        scheduler = build_scheduler(client, configured.data_dir, MultiGpuSampler(2))
+        scheduler, training = scheduler_fixture(client, configured.data_dir, MultiGpuSampler(2))
         scheduler.tick()
-        assert dict(scheduler.training.starts) == {first: "cuda:0"}
+        assert dict(training.starts) == {first: "cuda:0"}
 
         waiting = submit(client, registered, CONFIG_CUDA0, "pinned-second")
         automatic = submit(client, registered, CONFIG_AUTO, "auto-second")
         scheduler.tick()
 
-        assert dict(scheduler.training.starts) == {
+        assert dict(training.starts) == {
             first: "cuda:0",
             automatic: "cuda:1",
         }
@@ -244,7 +255,7 @@ def test_the_per_gpu_slot_limit_holds(settings):
     with TestClient(create_app(configured)) as client:
         configure(client)
         identities = [submit(client, registered, CONFIG_AUTO, f"job-{index}") for index in range(3)]
-        scheduler = build_scheduler(
+        scheduler, training = scheduler_fixture(
             client,
             configured.data_dir,
             MultiGpuSampler(1),
@@ -252,7 +263,7 @@ def test_the_per_gpu_slot_limit_holds(settings):
         )
         scheduler.tick()
 
-        started = {identity for identity, _ in scheduler.training.starts}
+        started = {identity for identity, _ in training.starts}
         assert started == {identities[0], identities[1]}
         assert state(client, identities[2]) == "queued"
 
@@ -261,18 +272,18 @@ def test_an_index_job_is_admitted_alongside_a_training_job(settings):
     configured, registered = setup(settings)
     with TestClient(create_app(configured)) as client:
         configure(client)
-        training = submit(client, registered, CONFIG_AUTO, "train")
+        train_job = submit(client, registered, CONFIG_AUTO, "train")
         created = client.post("/api/v1/jobs/analysis-index", json={})
         assert created.status_code == 202
         assert created.json()["data"]["state"] == "queued"
         analysis = AnalysisStub()
-        scheduler = build_scheduler(
+        scheduler, training = scheduler_fixture(
             client, configured.data_dir, MultiGpuSampler(2), analysis=analysis
         )
         scheduler.tick()
 
         assert analysis.enqueued == [None]
-        assert [identity for identity, _ in scheduler.training.starts] == [training]
+        assert [identity for identity, _ in training.starts] == [train_job]
         listed = client.get("/api/v1/scheduler/jobs").json()["data"]
         assert {item["kind"] for item in listed} == {"train", "analysis_index"}
         index_job = next(item for item in listed if item["kind"] == "analysis_index")
@@ -280,9 +291,10 @@ def test_an_index_job_is_admitted_alongside_a_training_job(settings):
         assert index_job["force"] is False
         assert index_job["name"] == "建立分析索引"
         assert {"job_total", "job_done"} <= set(index_job["progress"])
-        persisted = client.app.state.container.scheduler_state.job(index_job["id"])
-        assert persisted["progress"]["job_total"] == 2
-        assert persisted["progress"]["job_done"] == 1
+        persisted = client.app.state.container.scheduler.job(index_job["id"])
+        assert persisted.progress is not None
+        assert persisted.progress.job_total == 2
+        assert persisted.progress.job_done == 1
 
 
 def test_starting_the_same_index_job_twice_returns_the_live_job(settings):
@@ -318,7 +330,7 @@ def test_startup_sweep_pauses_a_stale_running_job(settings):
     with TestClient(create_app(configured)) as client:
         container = client.app.state.container
         job = client.post("/api/v1/jobs/analysis-index", json={}).json()["data"]
-        container.scheduler_state.update_job(job["id"], "running", {"started_at": "2026-01-01"})
+        update_job(container, job["id"], "running", started_at="2026-01-01")
         source = container.resources.create_source("demo", "demo")
         container.resources.import_batteries(
             source["id"], [{"file_name": "a.pkl", "relative_key": "a.pkl"}]
@@ -347,7 +359,7 @@ def test_a_forced_job_is_named_rebuild_and_keeps_its_flag_after_a_restart(settin
         assert job["force"] is True
         assert job["name"] == "重建分析索引"
         container = client.app.state.container
-        container.scheduler_state.update_job(job["id"], "running", {"started_at": "2026-01-01"})
+        update_job(container, job["id"], "running", started_at="2026-01-01")
 
     with TestClient(create_app(configured)) as client:
         jobs = client.get("/api/v1/scheduler/jobs").json()["data"]

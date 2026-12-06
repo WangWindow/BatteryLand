@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.experiments.training.runs import StartCommand
 from tests.support import calce_config, register_split
 
@@ -74,16 +74,9 @@ def test_real_gpu_experiment_uses_a_fresh_id_and_returns_results(tmp_path, reque
         assert created.status_code == 201, created.text
         identity = created.json()["data"]["id"]
         assert client.post(f"/api/v1/validated-experiments/{identity}/submit").status_code == 202
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            container.training_runs,
-            container.results,
-            container.artifacts,
-            settings.data_dir,
-        )
+        scheduler = build_scheduler(container, data_dir=settings.data_dir)
         scheduler.tick()
-        active = container.scheduler_state.active(scheduler.node_id)
+        active = scheduler.active()
         assert len(active) == 1
         claim = active[0]
         first = container.training_runs.status(identity)["receipt"]

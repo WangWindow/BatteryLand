@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from batteryland.api.app import create_app
 from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
-from batteryland.experiments.scheduler.service import LocalScheduler
+from batteryland.experiments.scheduler.factory import build_scheduler
 from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
@@ -48,14 +48,7 @@ def platform(settings):
     app = create_app(settings, start_monitor=False)
     with TestClient(app) as client:
         container = app.state.container
-        scheduler = LocalScheduler(
-            container.scheduler_state,
-            container.validated_experiments,
-            container.training_runs,
-            container.results,
-            container.artifacts,
-            settings.data_dir,
-        )
+        scheduler = build_scheduler(container, data_dir=settings.data_dir)
         yield client, container, scheduler
 
 

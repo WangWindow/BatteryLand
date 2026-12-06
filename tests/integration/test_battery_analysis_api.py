@@ -915,7 +915,7 @@ def test_classification_pages_split_duplicates_and_allow_a_thousand_rows(
 def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
     analysis_client, settings
 ) -> None:
-    from batteryland.experiments.scheduler.service import LocalScheduler
+    from batteryland.experiments.scheduler.factory import build_scheduler
 
     root = settings.source_roots["demo"]
     write_battery_cell(root / "MICH" / "a.pkl")
@@ -930,11 +930,14 @@ def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
 
     job = analysis_client.post("/api/v1/jobs/analysis-index", json={"force": True}).json()["data"]
     # The startup sweep pauses a running forced job; started_at proves it already ran.
-    container.scheduler_state.update_job(
-        job["id"],
-        "paused",
-        {"started_at": "2026-01-01T00:00:00Z", "error": "The analysis service restarted"},
-    )
+    from batteryland.db.models import SchedulerJobRow
+
+    with container.database.unit_of_work() as unit:
+        row = unit.session.get(SchedulerJobRow, job["id"])
+        assert row is not None
+        row.state = "paused"
+        row.started_at = "2026-01-01T00:00:00Z"
+        row.error = "The analysis service restarted"
     assert (
         analysis_client.post(f"/api/v1/jobs/analysis-index/{job['id']}/resume").status_code == 200
     )
@@ -942,23 +945,15 @@ def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
     gate = threading.Event()
     gated = FakeRunner(gate)
     install_runner(analysis_client, gated)
-    scheduler = LocalScheduler(
-        container.scheduler_state,
-        container.validated_experiments,
-        container.training_runs,
-        container.results,
-        container.artifacts,
-        settings.data_dir,
-        analysis=service,
-    )
-    scheduler._tick_analysis_index()
+    scheduler = build_scheduler(container, data_dir=settings.data_dir, analysis=service)
+    scheduler.tick()
 
     status = service.index_status()
     assert status["job"] == {"total": 1, "done": 0, "up_to_date": 1}
-    row = container.scheduler_state.job(job["id"])
-    assert row["state"] == "running"
-    assert row["force"] is True
-    assert row["progress"]["job_total"] == 1
+    row = container.scheduler.job(job["id"])
+    assert row.state == "running"
+    assert row.payload["force"] is True
+    assert row.progress is not None and row.progress.job_total == 1
 
     gate.set()
     wait_for_index(

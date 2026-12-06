@@ -178,13 +178,13 @@ def _training_check(settings: Settings) -> Check:
 
 
 def _gpu_check() -> Check:
-    from batteryland.experiments.scheduler.resources import ResourceSampler
+    from batteryland.scheduler.core import ResourceSampler
 
     snapshot = ResourceSampler().sample()
-    gpus = snapshot.get("gpus") or []
+    gpus = snapshot.gpus
     if gpus:
         return Check(OK, "GPU", f"{len(gpus)} GPU(s) visible")
-    reason = snapshot.get("reason") or "no NVIDIA GPU is visible"
+    reason = snapshot.reason or "no NVIDIA GPU is visible"
     return Check(WARNING, "GPU", str(reason))
 
 

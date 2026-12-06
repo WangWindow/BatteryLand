@@ -4,6 +4,7 @@ import mimetypes
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,6 +21,8 @@ from batteryland.api.compression import (
     accepts_gzip,
     is_compressible_path,
 )
+from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
+from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
@@ -36,9 +39,6 @@ from batteryland.experiments.artifacts.routes import router as artifacts_router
 from batteryland.experiments.checkpoints.routes import router as checkpoints_router
 from batteryland.experiments.components.routes import router as components_router
 from batteryland.experiments.results.routes import router as results_router
-from batteryland.experiments.scheduler.routes import jobs_router as scheduler_jobs_router
-from batteryland.experiments.scheduler.routes import router as scheduler_router
-from batteryland.experiments.scheduler.service import LocalScheduler
 from batteryland.experiments.training.routes import router as training_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
 from batteryland.logging_setup import FailureReporter, log_startup_facts
@@ -141,13 +141,14 @@ def create_app(
             logger.warning("Configuration problem: %s", problem)
         container = Container(configuration)
         app.state.container = container
+        app.state.scheduler_core = container.scheduler
         app.state.scheduler = None
         log_startup_facts(configuration, container.database, container.provider)
         stopped = asyncio.Event()
         scheduler_failures = FailureReporter(logger, "Local scheduler tick")
         catalog_failures = FailureReporter(logger, "Asset catalog synchronization")
 
-        async def schedule_local(scheduler: LocalScheduler) -> None:
+        async def schedule_local(scheduler: Any) -> None:
             while not stopped.is_set():
                 try:
                     await run_in_threadpool(scheduler.tick)
@@ -178,23 +179,12 @@ def create_app(
         tasks: list[asyncio.Task[None]] = []
         try:
             # Recover persisted background jobs before the first scheduler tick.
-            container.scheduler_state.sweep_jobs()
+            container.scheduler.sweep()
             if configuration.auto_index_catalog:
                 tasks.append(asyncio.create_task(synchronize_catalog()))
             if start_monitor:
-                scheduler = LocalScheduler(
-                    container.scheduler_state,
-                    container.validated_experiments,
-                    container.training_runs,
-                    container.results,
-                    container.artifacts,
-                    configuration.data_dir,
-                    analysis=container.battery_analysis,
-                    max_jobs_per_gpu=configuration.max_jobs_per_gpu,
-                    min_free_bytes=configuration.min_free_gpu_bytes,
-                )
-                app.state.scheduler = scheduler
-                tasks.append(asyncio.create_task(schedule_local(scheduler)))
+                app.state.scheduler = container.scheduler
+                tasks.append(asyncio.create_task(schedule_local(container.scheduler)))
             yield
         finally:
             stopped.set()

@@ -1,16 +1,7 @@
 from typing import Any
 
-from batteryland.experiments.scheduler.service import LocalScheduler
-
-
-class SchedulerStateStub:
-    def __init__(self) -> None:
-        self.events: list[tuple[str, dict[str, Any]]] = []
-
-    def event(self, *args: Any) -> dict[str, Any]:
-        kind, data = args[-2:]
-        self.events.append((kind, data))
-        return {}
+from batteryland.experiments.scheduler.training_executor import TrainingJobExecutor
+from batteryland.scheduler.contract import JobRecord, NodeResources, ResourceRequest
 
 
 class TrainingStub:
@@ -53,50 +44,57 @@ class ResultsStub:
         self.results.append({"epoch": result["epoch"]})
 
 
-def running_scheduler(
-    *, fail_result: bool = False
-) -> tuple[LocalScheduler, dict[str, Any], dict[str, list[Any]]]:
-    scheduler = LocalScheduler.__new__(LocalScheduler)
-    scheduler.scheduler_state = SchedulerStateStub()
-    scheduler.training = TrainingStub()
-    scheduler.results = ResultsStub(fail_result)
-    scheduler.artifacts = object()
-    scheduler.stop_stages = {}
-    scheduler.last_action = "initialized"
+class ArtifactsStub:
+    def register_execution_artifact(self, experiment_id: str, artifact: dict[str, Any]) -> None:
+        return None
 
-    record = {
-        "experiment_id": "experiment-1",
-        "claim_token": "claim-1",
-        "revision": 3,
-        "state": "running",
-    }
-    snapshot = {"gpus": []}
-    return scheduler, record, snapshot
+    def register_run_checkpoint(self, identity: str) -> None:
+        return None
+
+
+def running_executor(*, fail_result: bool = False) -> tuple[TrainingJobExecutor, JobRecord]:
+    executor = TrainingJobExecutor(
+        TrainingStub(),
+        ResultsStub(fail_result),
+        ArtifactsStub(),
+        object(),  # observation does not consult the store
+    )
+    job = JobRecord(
+        id="experiment-1",
+        kind="train",
+        state="running",
+        request=ResourceRequest(kind="train", requested_device="auto"),
+        revision=3,
+        claim_token="claim-1",
+        assigned_device="cuda:0",
+        payload={"intent_id": "intent-1", "actual_device": None},
+    )
+    return executor, job
 
 
 def test_scheduler_imports_mutable_result_only_after_process_exit() -> None:
-    scheduler, record, snapshot = running_scheduler()
+    executor, job = running_executor()
 
-    scheduler._observe(record, snapshot)
+    first = executor.observe(job, NodeResources())
 
-    assert scheduler.results.results == []
-    assert scheduler.scheduler_state.events == []
+    assert executor.results.results == []
+    assert first.events == ()
 
-    scheduler.training.alive = False
-    scheduler._observe(record, snapshot)
+    executor.training.alive = False
+    second = executor.observe(job, NodeResources())
 
-    assert scheduler.results.results == [{"epoch": 2}]
-    assert scheduler.scheduler_state.events == [
+    assert executor.results.results == [{"epoch": 2}]
+    assert [(event.kind, event.data) for event in second.events] == [
         ("finished", {"result": "succeeded", "exit_code": 0})
     ]
 
 
 def test_output_collection_error_does_not_block_terminal_state_update() -> None:
-    scheduler, record, snapshot = running_scheduler(fail_result=True)
-    scheduler.training.alive = False
+    executor, job = running_executor(fail_result=True)
+    executor.training.alive = False
 
-    scheduler._observe(record, snapshot)
+    observation = executor.observe(job, NodeResources())
 
-    assert scheduler.scheduler_state.events == [
+    assert [(event.kind, event.data) for event in observation.events] == [
         ("finished", {"result": "succeeded", "exit_code": 0})
     ]

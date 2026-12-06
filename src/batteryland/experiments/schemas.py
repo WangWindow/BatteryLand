@@ -1,8 +1,8 @@
 """Public experiment response models."""
 
-from typing import Any
+from batteryland.common.http import ExperimentSummary, RequestModel
 
-from batteryland.api.schemas import RequestModel
+__all__ = ["ExperimentStatus", "ExperimentSummary"]
 
 
 class ExperimentStatus(RequestModel):
@@ -12,18 +12,3 @@ class ExperimentStatus(RequestModel):
     resolved_device: str | None
     actual_device: str | None
     actual_gpu_uuid: str | None
-
-
-class ExperimentSummary(RequestModel):
-    id: str
-    name: str
-    kind: str
-    state: str
-    revision: int
-    created_at: str
-    requested_device: str | None
-    effective_device: str | None
-    actual_device: str | None
-    actual_gpu_uuid: str | None
-    execution: dict[str, Any] | None
-    collection: dict[str, Any]
