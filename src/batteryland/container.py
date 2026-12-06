@@ -172,6 +172,10 @@ class Container:
             self.splits,
             self.battery_analysis.labels,
         )
+        # The analysis labels this service needs are composed after the training
+        # services; wire the capability once it exists.
+        self.training_runs.federated_splits = self.federated_splits
+        self.validated_experiments.federated_splits = self.federated_splits
         self.battery_audits = AnalysisAuditService(
             self.database.unit_of_work,
             self.battery_analysis.labels,

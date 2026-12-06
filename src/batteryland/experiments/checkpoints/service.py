@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
@@ -318,20 +318,32 @@ class CheckpointService:
         }
 
     def register_run(self, experiment_id: str) -> Record | None:
-        """Create or refresh the output bundle for a successful training run."""
+        """Create or refresh the output bundles for a successful training run.
+
+        An ordinary run produces one checkpoint directory and therefore one
+        bundle.  A federated run writes both the best and the last global model,
+        so each directory becomes its own bundle with a distinct Chinese name.
+        """
         with self.units() as unit:
             experiment = unit.experiments.get(experiment_id)
             original = unit.validated_inputs.get(experiment_id)
-            if (
-                self.provider is not None
-                and self.provider.task_for(original["config"]).evaluation_only
-            ):
+            task = self.provider.task_for(original["config"]) if self.provider else None
+            if task is not None and task.evaluation_only:
                 # Evaluation reads its bound bundle and produces no new weights.
                 return None
+            federated = task is not None and task.kind == "federated"
             artifacts = unit.artifacts.for_experiment(experiment_id)
-            existing = unit.checkpoints.for_experiment(experiment_id)
-        files = self._run_checkpoint_files(artifacts)
-        if files is None:
+            existing = (
+                unit.checkpoints.run_bundles(experiment_id)
+                if federated
+                else ([found] if (found := unit.checkpoints.for_experiment(experiment_id)) else [])
+            )
+        if federated:
+            groups = self._run_checkpoint_groups(artifacts)
+        else:
+            files = self._run_checkpoint_files(artifacts)
+            groups = [("", files)] if files is not None else []
+        if not groups:
             return None
         model = original["config"].get("model")
         model_spec = model if isinstance(model, dict) else {}
@@ -341,49 +353,68 @@ class CheckpointService:
         )
         with self.units() as unit:
             component = unit.checkpoints.component_for_model(model_type) if model_type else None
-        identity = existing["id"] if existing is not None else str(uuid4())
-        directory = self.files.directory(identity)
-        try:
-            if directory.is_dir():
-                self.files.remove(identity)
-            directory.mkdir(parents=True)
-            saved = []
-            for item in files:
-                output = directory / item["name"]
-                if output.exists():
-                    output.unlink()
-                copied = self.files.copy_file(Path(item["source"]), directory, str(item["name"]))
-                saved.append(copied | {"role": item["role"]})
-            reference = f"checkpoints/{identity}"
-            values = {
-                "model_type": model_type,
-                "model_params": model_params,
-                "component_id": component["id"] if component else None,
-            }
-            with self.units() as unit:
-                if existing is None:
-                    value = unit.checkpoints.add(
-                        {
-                            "id": identity,
-                            "name": f"{experiment['name']} 的权重"[:200],
-                            "description": f"来自实验「{experiment['name']}」的权重产出",
-                            "origin": "run",
-                            "source_experiment_id": experiment_id,
-                            "relative_key": reference,
-                            **values,
-                        },
-                        saved,
+        by_name = {bundle["name"]: bundle for bundle in existing}
+        values = {
+            "model_type": model_type,
+            "model_params": model_params,
+            "component_id": component["id"] if component else None,
+        }
+        results: list[Record] = []
+        for suffix, files in groups:
+            if files is None:
+                continue
+            if federated:
+                label = {"best": "最佳轮次", "last": "最后一轮"}.get(suffix, suffix or "训练")
+                name = f"{experiment['name']} 的{label}权重"[:200]
+                description = f"来自实验「{experiment['name']}」的{label}权重产出"
+            else:
+                name = f"{experiment['name']} 的权重"[:200]
+                description = f"来自实验「{experiment['name']}」的权重产出"
+            current = by_name.get(name)
+            if not federated and existing:
+                current = existing[0]
+            identity = current["id"] if current is not None else str(uuid4())
+            directory = self.files.directory(identity)
+            try:
+                if directory.is_dir():
+                    self.files.remove(identity)
+                directory.mkdir(parents=True)
+                saved = []
+                for item in files:
+                    output = directory / item["name"]
+                    if output.exists():
+                        output.unlink()
+                    copied = self.files.copy_file(
+                        Path(item["source"]), directory, str(item["name"])
                     )
-                else:
-                    value = unit.checkpoints.replace_files(identity, saved, values)
-        except BaseException:
-            if existing is None:
-                self.files.remove(identity)
-            raise
-        return self.public(value)
+                    saved.append(copied | {"role": item["role"]})
+                reference = f"checkpoints/{identity}"
+                with self.units() as unit:
+                    if current is None:
+                        value = unit.checkpoints.add(
+                            {
+                                "id": identity,
+                                "name": name,
+                                "description": description,
+                                "origin": "run",
+                                "source_experiment_id": experiment_id,
+                                "relative_key": reference,
+                                **values,
+                            },
+                            saved,
+                        )
+                    else:
+                        value = unit.checkpoints.replace_files(identity, saved, values)
+            except BaseException:
+                if current is None:
+                    self.files.remove(identity)
+                raise
+            results.append(self.public(value))
+        return results[0] if results else None
 
-    def _run_checkpoint_files(self, artifacts: list[Record]) -> list[Record] | None:
-        candidates = [
+    @staticmethod
+    def _weight_candidates(artifacts: list[Record]) -> list[Record]:
+        return [
             item
             for item in artifacts
             if item.get("kind") == "checkpoint"
@@ -391,15 +422,17 @@ class CheckpointService:
             and item.get("availability") == "available"
             and Path(str(item.get("name"))).suffix.casefold() in WEIGHT_SUFFIXES
         ]
-        if not candidates:
-            return None
+
+    def _select_checkpoint_group(
+        self, artifacts: list[Record], candidates: list[Record]
+    ) -> list[Record]:
         for preferred in ("model.safetensors", "model.pth", "model.pt"):
             match = next((item for item in candidates if item.get("name") == preferred), None)
             if match is not None:
                 break
         else:
             match = candidates[0]
-        parent = str(Path(match["relative_key"]).parent)
+        parent = str(PurePosixPath(match["relative_key"]).parent)
         selected = [match]
         for role in SCALER_ROLES:
             scaler = next(
@@ -409,7 +442,7 @@ class CheckpointService:
                     if item.get("kind") == "checkpoint"
                     and is_process_origin(item.get("origin"))
                     and item.get("name") == role
-                    and str(Path(item["relative_key"]).parent) == parent
+                    and str(PurePosixPath(item["relative_key"]).parent) == parent
                 ),
                 None,
             )
@@ -419,3 +452,21 @@ class CheckpointService:
             item["role"] = "weights" if item is match else str(item["name"])
             item["source"] = contained_path(self.storage_root, item["relative_key"])
         return selected
+
+    def _run_checkpoint_files(self, artifacts: list[Record]) -> list[Record] | None:
+        candidates = self._weight_candidates(artifacts)
+        if not candidates:
+            return None
+        return self._select_checkpoint_group(artifacts, candidates)
+
+    def _run_checkpoint_groups(self, artifacts: list[Record]) -> list[tuple[str, list[Record]]]:
+        """One selected checkpoint file set per run-produced weights directory."""
+        groups: dict[str, list[Record]] = {}
+        for item in self._weight_candidates(artifacts):
+            parent = str(PurePosixPath(item["relative_key"]).parent)
+            groups.setdefault(parent, []).append(item)
+        result = []
+        for parent in sorted(groups):
+            suffix = PurePosixPath(parent).name
+            result.append((suffix, self._select_checkpoint_group(artifacts, groups[parent])))
+        return result

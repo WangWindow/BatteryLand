@@ -19,7 +19,7 @@ src/batteryland/
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
-    training/       框架无关：执行服务、路由、物化、路径、资源、训练解释器探测
+    training/       框架无关：执行服务、路由、物化、路径、资源、训练解释器探测、联邦参数校验
     results/        日志、指标和结果收集
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
@@ -96,7 +96,8 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 ## 从哪里读起
 
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
-- **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。
+- **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。`execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、数据源和联合 provider 划分。
+- **联邦实验**：`experiments/training/runs.py` 的校验和启动分支引用 `federated_split_id`；`experiments/training/federated.py` 是不加载训练框架的策略/轮数校验（against provider 声明的 JSON Schema）。`providers/deeplatform/federated/` 的 `support.py` 声明任务类型、任务参数 schema 和策略，`registry.py` 是 runner 与校验桥共用的进程内任务注册函数，`runner.py` 是独立入口，`task.py` 是轮循环和结果文件。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
   `scheduler/core.py` 调度，`experiments/scheduler/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/scheduler/training_store.py` 管理。

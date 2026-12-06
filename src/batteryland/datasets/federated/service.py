@@ -104,6 +104,89 @@ class FederatedSplitService:
             unit.federated_splits.delete(identity)
         return {"deleted": True}
 
+    def execution_binding(self, identity: str) -> Record:
+        """Resolve one immutable federated split into execution documents.
+
+        A federated split stores only file names; execution needs the indexed
+        battery rows (for the data pool and label metadata) and the shared
+        val/test partitions.  The returned ``provider_split`` is the union
+        document the ordinary managed-split materializer publishes, while
+        ``clients`` carries each client's own split document with the shared
+        val/test partitions attached.
+        """
+        split = self.get(identity)
+        payload = split["payload"]
+        clients = payload["clients"]
+        val = payload["val"]
+        test = payload["test"]
+        names = [name for client in clients for name in client["files"]] + list(val) + list(test)
+        if len(names) != len(set(names)):
+            raise DomainError(
+                "conflict", "This federated split repeats a battery file across partitions"
+            )
+        source_ids = self._base_source_ids(split)
+        with self.units() as unit:
+            rows = unit.resources.find_batteries_by_names(names)
+            if source_ids is not None:
+                allowed = set(source_ids)
+                rows = [row for row in rows if row["source_id"] in allowed]
+            sources = unit.resources.get_sources(sorted({row["source_id"] for row in rows}))
+        by_name: dict[str, list[Record]] = {}
+        for row in rows:
+            by_name.setdefault(row["file_name"], []).append(row)
+        missing = [name for name in names if not by_name.get(name)]
+        if missing:
+            raise DomainError(
+                "integration_precondition_failed",
+                "Federated split members are missing or unavailable",
+                details={"file_names": sorted(set(missing))},
+            )
+        duplicated = sorted(name for name in names if len(by_name[name]) > 1)
+        if duplicated:
+            raise DomainError(
+                "conflict",
+                "Federated split file names span multiple data sources",
+                details={"file_names": duplicated},
+            )
+        members = [by_name[name][0] for name in names]
+        dataset = payload["dataset"]
+        provider_split = {
+            "dataset": dataset,
+            "train": [name for client in clients for name in client["files"]],
+            "val": list(val),
+            "test": list(test),
+        }
+        return {
+            "ref": {"federated_id": identity},
+            "federated_split_id": identity,
+            "payload": payload,
+            "provider_split": provider_split,
+            "sources": list(sources.values()),
+            "members": [
+                {
+                    "id": member["id"],
+                    "source_id": member["source_id"],
+                    "root_alias": member["root_alias"],
+                    "file_name": member["file_name"],
+                    "relative_key": member["relative_key"],
+                }
+                for member in members
+            ],
+            "clients": [
+                {
+                    "name": client["name"],
+                    "files": list(client["files"]),
+                    "provider_split": {
+                        "dataset": dataset,
+                        "train": list(client["files"]),
+                        "val": list(val),
+                        "test": list(test),
+                    },
+                }
+                for client in clients
+            ],
+        }
+
     def _base_source_ids(self, split: Record) -> Sequence[str] | None:
         if not split["base_split_id"] or split["base_split_version"] is None:
             return None

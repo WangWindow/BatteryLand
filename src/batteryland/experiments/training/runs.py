@@ -10,15 +10,17 @@ from typing import Any
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
+from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
+from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.resources import BatteryFileResolver
-from batteryland.experiments.validated import parse_inputs
+from batteryland.experiments.validated import parse_config_text, parse_inputs
 from batteryland.provider.interface import TrainingProvider
 
 
@@ -29,10 +31,11 @@ class StartCommand:
     resolved_device: str
     config_text: str
     split_text: str
-    split_id: str
-    split_version: int
+    split_id: str | None
+    split_version: int | None
     receipt: dict[str, Any]
     checkpoint_id: str | None = None
+    federated_split_id: str | None = None
 
 
 class TrainingRunService:
@@ -47,10 +50,12 @@ class TrainingRunService:
         checkpoints: CheckpointService | None = None,
         components: ComponentService | None = None,
         descriptors: DatasetDescriptors | None = None,
+        federated_splits: FederatedSplitService | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
         self.splits = splits
+        self.federated_splits = federated_splits
         self.checkpoints = checkpoints
         self.components = components
         self.descriptors = descriptors
@@ -77,6 +82,31 @@ class TrainingRunService:
                     "schema": schema,
                 }
             )
+        support = self.gateway.federated_support()
+        if support is not None:
+            # The federated task is registered in-process by the runner and the
+            # validation bridge, so the provider's task catalog never lists it.
+            # The provider capability declares its name, schema and strategies.
+            described.append(
+                {
+                    "type": support.task_type,
+                    "kind": "federated",
+                    "requires_checkpoint": False,
+                    "evaluation_only": False,
+                    "schema": support.parameters,
+                    "federated": {
+                        "runner": support.runner,
+                        "strategies": [
+                            {
+                                "name": strategy.name,
+                                "description": strategy.description,
+                                "parameters": strategy.parameters,
+                            }
+                            for strategy in support.strategies
+                        ],
+                    },
+                }
+            )
         return described
 
     def config_schema(self) -> dict[str, Any]:
@@ -85,26 +115,95 @@ class TrainingRunService:
     def validate(
         self,
         config_text: str,
-        split_id: str,
-        split_version: int,
+        split_id: str | None = None,
+        split_version: int | None = None,
         checkpoint_id: str | None = None,
+        federated_split_id: str | None = None,
     ) -> dict[str, Any]:
-        binding = self.splits.execution_binding(split_id, split_version)
-        split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
-        config, split = parse_inputs(config_text, split_text)
+        ordinary = split_id is not None or split_version is not None
+        federated = federated_split_id is not None
+        if ordinary == federated or (ordinary and (split_id is None or split_version is None)):
+            raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
+        details: list[dict[str, Any]] = []
+        if federated:
+            assert federated_split_id is not None
+            config = parse_config_text(config_text)
+            binding: dict[str, Any] | None
+            try:
+                binding = self._federated_binding(federated_split_id)
+            except DomainError as error:
+                binding = None
+                details.append(
+                    {
+                        "code": (
+                            "federated_split_missing"
+                            if error.symbol == "not_found"
+                            else "federated_split_unusable"
+                        ),
+                        "message": error.message,
+                    }
+                )
+            split = binding["payload"] if binding is not None else {}
+            split_text = json.dumps(split, ensure_ascii=False)
+            split_ref = {"federated_id": federated_split_id}
+        else:
+            assert split_id is not None and split_version is not None
+            binding = self.splits.execution_binding(split_id, split_version)
+            split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
+            config, split = parse_inputs(config_text, split_text)
+            split_ref = {"id": split_id, "version": split_version}
         config = self.gateway.normalize_config(config)
+        task = self.gateway.task_for(config)
+        support = (
+            self.gateway.federated_support() if federated or task.kind == "federated" else None
+        )
+        federated_supported = True
+        if federated:
+            if support is None:
+                details.append(
+                    {
+                        "code": federated_rules.UNSUPPORTED,
+                        "message": "This provider has no federated training runner",
+                    }
+                )
+                federated_supported = False
+            if task.kind != "federated":
+                details.append(
+                    {
+                        "code": "federated_split_requires_federated_task",
+                        "message": "A federated split requires the federated training task",
+                    }
+                )
+                federated_supported = False
+            elif support is not None:
+                checked = federated_rules.validate(config, support)
+                details.extend(detail.as_detail() for detail in checked.limitations)
+                federated_supported = federated_supported and checked.supported
+        elif task.kind == "federated":
+            details.append(
+                {
+                    "code": "federated_task_requires_federated_split",
+                    "message": "Federated training requires a federated split reference",
+                }
+            )
+            federated_supported = False
         component_details = (
             self.components.limitation_details(config) if self.components is not None else []
         )
         commit = self.gateway.identity()
-        try:
-            provider = self.gateway.validate_structure(self.gateway.structure_config(config))
-        except DomainError as error:
-            if not component_details or error.symbol != "invalid_input":
-                raise
-            # A deleted uploaded component is no longer installed, so provider
-            # structure validation fails before the lifecycle limitation is reported.
+        if federated and (task.kind != "federated" or support is None):
+            # The provider cannot resolve this task type, so there is no
+            # meaningful structure check; the limitations explain why.
             provider = {"valid": True, "components": self.gateway.components()}
+        else:
+            try:
+                provider = self.gateway.validate_structure(self.gateway.structure_config(config))
+            except DomainError as error:
+                if not component_details or error.symbol != "invalid_input":
+                    raise
+                # A deleted uploaded component is no longer installed, so provider
+                # structure validation fails before the lifecycle limitation is reported.
+                provider = {"valid": True, "components": self.gateway.components()}
         if not provider.get("valid"):
             raise DomainError("invalid_input", "Provider rejected the configuration")
         components = provider.get("components")
@@ -115,86 +214,43 @@ class TrainingRunService:
             for item in components
             if isinstance(item, dict) and item.get("source_hash")
         ]
-        decision = self.gateway.evaluate(config, split)
-        supported = decision.supported
-        limitations = list(decision.limitations)
+        supported = federated_supported
+        limitations: list[str] = []
+        if binding is not None:
+            decision = self.gateway.evaluate(
+                config, binding["provider_split"] if federated else split
+            )
+            supported = supported and decision.supported
+            limitations.extend(decision.limitations)
+            try:
+                self._resources(binding)
+            except DomainError as error:
+                supported = False
+                if federated:
+                    details.append(
+                        {
+                            "code": "federated_split_unusable",
+                            "message": error.message,
+                        }
+                    )
+                else:
+                    code = (
+                        "ambiguous_member_file_names"
+                        if "disambiguate identical file names" in error.message
+                        else "source_files_missing_or_unreadable"
+                    )
+                    limitations.append(code)
+        else:
+            supported = False
+        checkpoint_supported, checkpoint_ref, checkpoint_detail, checkpoint_codes = (
+            self._checkpoint_validation(task, config, checkpoint_id)
+        )
+        supported = supported and checkpoint_supported
+        limitations.extend(checkpoint_codes)
+        limitations.extend(detail["code"] for detail in details)
         if component_details:
             limitations.extend(detail["code"] for detail in component_details)
             supported = False
-        checkpoint_ref: dict[str, Any] | None = None
-        checkpoint_detail: dict[str, Any] | None = None
-        task = self.gateway.task_for(config)
-        if task.requires_checkpoint:
-            checkpoint_supported = True
-            if checkpoint_id is None:
-                limitations.append("checkpoint_required")
-                checkpoint_supported = False
-            elif self.checkpoints is None:
-                limitations.append("checkpoint_missing")
-                checkpoint_supported = False
-            else:
-                checkpoint_detail = {
-                    "id": checkpoint_id,
-                    "matches": False,
-                    "differences": [],
-                    "missing_scalers": [],
-                }
-                checkpoint_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
-                try:
-                    bundle = self.checkpoints.get(checkpoint_id)
-                except DomainError:
-                    bundle = None
-                if bundle is None:
-                    limitations.append("checkpoint_missing")
-                    checkpoint_supported = False
-                else:
-                    weights = next(
-                        (item for item in bundle["files"] if item["role"] == "weights"), None
-                    )
-                    missing_scalers = (
-                        self.checkpoints.missing_scalers(checkpoint_id)
-                        if task.evaluation_only
-                        else []
-                    )
-                    if missing_scalers:
-                        limitations.append("checkpoint_missing_scalers")
-                        checkpoint_supported = False
-                    if weights is None:
-                        limitations.append("checkpoint_missing")
-                        checkpoint_supported = False
-                    else:
-                        try:
-                            outcome = self.gateway.check_checkpoint(
-                                config, self.checkpoints.weights_path(checkpoint_id)
-                            )
-                        except DomainError as error:
-                            if error.symbol == "provider_unavailable":
-                                raise
-                            outcome = {
-                                "matches": False,
-                                "differences": [{"name": "", "reason": error.message}],
-                            }
-                        matches = bool(outcome.get("matches"))
-                        if not matches:
-                            limitations.append("checkpoint_model_mismatch")
-                            checkpoint_supported = False
-                        checkpoint_detail = {
-                            "id": checkpoint_id,
-                            "matches": matches,
-                            "differences": outcome.get("differences") or [],
-                            "missing_scalers": missing_scalers,
-                        }
-            supported = supported and checkpoint_supported
-        try:
-            self._resources(binding)
-        except DomainError as error:
-            supported = False
-            code = (
-                "ambiguous_member_file_names"
-                if "disambiguate identical file names" in error.message
-                else "source_files_missing_or_unreadable"
-            )
-            limitations.append(code)
         if not self.settings.validation_secret:
             raise DomainError("provider_unavailable", "Validation signing is not configured")
         receipt = issue_receipt(
@@ -204,7 +260,7 @@ class TrainingRunService:
             versions,
             self.settings.validation_secret,
             execution_supported=supported,
-            split_ref={"id": split_id, "version": split_version},
+            split_ref=split_ref,
             checkpoint_ref=checkpoint_ref,
         )
         return {
@@ -214,12 +270,78 @@ class TrainingRunService:
             "split_text": split_text,
             "split_id": split_id,
             "split_version": split_version,
+            "federated_split_id": federated_split_id,
             "receipt": receipt,
             "execution_supported": supported,
             "limitations": limitations,
-            "limitation_details": component_details,
+            "limitation_details": details + component_details,
             "checkpoint": checkpoint_detail,
         }
+
+    def _federated_binding(self, federated_split_id: str) -> dict[str, Any]:
+        if self.federated_splits is None:
+            raise DomainError("unsupported_capability", "Federated split binding is not configured")
+        return self.federated_splits.execution_binding(federated_split_id)
+
+    def _checkpoint_validation(
+        self,
+        task: Any,
+        config: dict[str, Any],
+        checkpoint_id: str | None,
+    ) -> tuple[bool, dict[str, Any] | None, dict[str, Any] | None, list[str]]:
+        """Check an optional federated initial model or a required task checkpoint."""
+        required = task.requires_checkpoint
+        optional = task.kind == "federated" and checkpoint_id is not None
+        if not required and not optional:
+            return True, None, None, []
+        if checkpoint_id is None:
+            return False, None, None, ["checkpoint_required"]
+        if self.checkpoints is None:
+            return False, None, None, ["checkpoint_missing"]
+        limitations: list[str] = []
+        detail: dict[str, Any] = {
+            "id": checkpoint_id,
+            "matches": False,
+            "differences": [],
+            "missing_scalers": [],
+        }
+        reference = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
+        try:
+            bundle = self.checkpoints.get(checkpoint_id)
+        except DomainError:
+            bundle = None
+        if bundle is None:
+            return False, reference, detail, ["checkpoint_missing"]
+        weights = next((item for item in bundle["files"] if item["role"] == "weights"), None)
+        missing_scalers = (
+            self.checkpoints.missing_scalers(checkpoint_id) if task.evaluation_only else []
+        )
+        if missing_scalers:
+            limitations.append("checkpoint_missing_scalers")
+        if weights is None:
+            limitations.append("checkpoint_missing")
+            return False, reference, detail, limitations
+        try:
+            outcome = self.gateway.check_checkpoint(
+                config, self.checkpoints.weights_path(checkpoint_id)
+            )
+        except DomainError as error:
+            if error.symbol == "provider_unavailable":
+                raise
+            outcome = {
+                "matches": False,
+                "differences": [{"name": "", "reason": error.message}],
+            }
+        matches = bool(outcome.get("matches"))
+        if not matches:
+            limitations.append("checkpoint_model_mismatch")
+        detail = {
+            "id": checkpoint_id,
+            "matches": matches,
+            "differences": outcome.get("differences") or [],
+            "missing_scalers": missing_scalers,
+        }
+        return matches and not missing_scalers, reference, detail, limitations
 
     def _resources(
         self, binding: dict[str, Any], experiment_id: str | None = None
@@ -265,7 +387,8 @@ class TrainingRunService:
             "kind": "train",
             "splits": {
                 "split": {
-                    "ref": {
+                    "ref": binding.get("ref")
+                    or {
                         "id": binding["split_id"],
                         "version": binding["split_version"],
                     },
@@ -279,7 +402,25 @@ class TrainingRunService:
         }
 
     def start(self, body: StartCommand) -> dict[str, Any]:
-        config, split = parse_inputs(body.config_text, body.split_text)
+        ordinary = body.split_id is not None or body.split_version is not None
+        federated = body.federated_split_id is not None
+        if ordinary == federated or (
+            ordinary and (body.split_id is None or body.split_version is None)
+        ):
+            raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
+        if federated:
+            assert body.federated_split_id is not None
+            config = parse_config_text(body.config_text)
+            binding = self._federated_binding(body.federated_split_id)
+            split = binding["payload"]
+            split_ref = {"federated_id": body.federated_split_id}
+            expected_split_text = json.dumps(split, ensure_ascii=False)
+        else:
+            assert body.split_id is not None and body.split_version is not None
+            config, split = parse_inputs(body.config_text, body.split_text)
+            binding = self.splits.execution_binding(body.split_id, body.split_version)
+            split_ref = {"id": body.split_id, "version": body.split_version}
+            expected_split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         config = self.gateway.normalize_config(config)
         if self.components is not None:
             blocked = self.components.blocked(config)
@@ -295,7 +436,7 @@ class TrainingRunService:
                 )
         checkpoint_ref: dict[str, Any] | None = None
         task = self.gateway.task_for(config)
-        if task.requires_checkpoint:
+        if task.requires_checkpoint or (task.kind == "federated" and body.checkpoint_id):
             if body.checkpoint_id is None or self.checkpoints is None:
                 raise DomainError("unsupported_capability", "This task requires a bound checkpoint")
             try:
@@ -310,16 +451,19 @@ class TrainingRunService:
             body.split_text,
             self.settings.validation_secret,
             max_age_seconds=None,
-            split_ref={"id": body.split_id, "version": body.split_version},
+            split_ref=split_ref,
             checkpoint_ref=checkpoint_ref,
         )
-        binding = self.splits.execution_binding(body.split_id, body.split_version)
-        if json.dumps(binding["provider_split"], ensure_ascii=False) != body.split_text:
+        if expected_split_text != body.split_text:
             raise DomainError(
                 "invalid_input", "Validated split no longer matches its saved version"
             )
+        if federated and task.kind != "federated":
+            raise DomainError(
+                "unsupported_capability", "Federated splits require the federated task"
+            )
         current_components = self.gateway.components()
-        decision = self.gateway.evaluate(config, split)
+        decision = self.gateway.evaluate(config, binding["provider_split"] if federated else split)
         supported = decision.supported
         if not claims["execution_supported"] or not supported:
             raise DomainError(
@@ -377,7 +521,7 @@ class TrainingRunService:
             derived["mate"]["device"] = device
             derived = self.gateway.bind_managed_split(derived, directory / "split.json")
             checkpoint_info: dict[str, Any] | None = None
-            if task.requires_checkpoint:
+            if task.requires_checkpoint or (task.kind == "federated" and body.checkpoint_id):
                 if body.checkpoint_id is None or self.checkpoints is None:
                     raise DomainError(
                         "unsupported_capability", "This task requires a bound checkpoint"
@@ -388,7 +532,8 @@ class TrainingRunService:
                         "integration_precondition_failed", "Checkpoint directory is unsafe"
                     )
                 checkpoint_info = self.checkpoints.materialize(body.checkpoint_id, pretrain)
-                derived["mate"]["pretrain_path"] = str(pretrain.resolve())
+                if task.requires_checkpoint:
+                    derived["mate"]["pretrain_path"] = str(pretrain.resolve())
             execution_check = self.gateway.validate_structure(derived)
             if not execution_check.get("valid"):
                 raise DomainError(
@@ -396,6 +541,12 @@ class TrainingRunService:
                     "Resolved execution input is no longer valid",
                 )
             resources = self._resources(binding, identity)
+            if federated:
+                resources["federated"] = {
+                    "federated_split_id": binding["federated_split_id"],
+                    "payload": binding["payload"],
+                    "clients": binding["clients"],
+                }
             if checkpoint_info is not None:
                 resources = resources | {"checkpoint": checkpoint_info}
             publish_file(marker_path, json.dumps(marker, sort_keys=True).encode())

@@ -269,6 +269,12 @@ def _prepare_environment(provider: Path, runtime: Path) -> None:
     for folder in ["components", "task"]:
         (runtime / folder).mkdir(parents=True, exist_ok=True)
     paths = [str(runtime), str(provider)]
+    # The federated task and the shared registration helper live in the
+    # BatteryLand package that ships this bridge.  Keep that source root
+    # importable just as runner.py does for execution.
+    source_root = Path(__file__).resolve().parents[3]
+    if (source_root / "batteryland").is_dir():
+        paths.append(str(source_root))
     for path in paths:
         while path in sys.path:
             sys.path.remove(path)
@@ -320,6 +326,10 @@ def dispatch(request: dict[str, Any]) -> Any:
         config = request["config"]
         frame.check(config, validate_registry=False)
         importlib.import_module("core.register.autodiscover").autodiscover_components()
+        # The federated task is not in the provider task table; the runner and
+        # this bridge install it through the same in-process helper.
+        registry = importlib.import_module("batteryland.providers.deeplatform.federated.registry")
+        registry.install_federated_task_for(config)
         frame.check(config)
         torch = importlib.import_module("torch")
         device = config["mate"]["device"]

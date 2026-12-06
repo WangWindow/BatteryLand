@@ -49,6 +49,18 @@ def issue_receipt(
     return claims | {"signature": _signature(claims, secret)}
 
 
+def _valid_split_ref(value: Any) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, dict):
+        return False
+    if set(value) == {"id", "version"}:
+        return isinstance(value.get("id"), str) and isinstance(value.get("version"), int)
+    if set(value) == {"federated_id"}:
+        return isinstance(value.get("federated_id"), str) and bool(value["federated_id"])
+    return False
+
+
 def _valid_checkpoint_ref(value: Any) -> bool:
     if value is None:
         return True
@@ -106,13 +118,7 @@ def verify_receipt(
         or not isinstance(claims.get("provider_commit"), str)
         or not isinstance(claims.get("execution_supported"), bool)
         or claims.get("split_ref") != split_ref
-        or claims.get("split_ref") is not None
-        and (
-            not isinstance(claims["split_ref"], dict)
-            or set(claims["split_ref"]) != {"id", "version"}
-            or not isinstance(claims["split_ref"].get("id"), str)
-            or not isinstance(claims["split_ref"].get("version"), int)
-        )
+        or not _valid_split_ref(claims.get("split_ref"))
         or not _valid_checkpoint_ref(claims.get("checkpoint_ref"))
         or claims.get("checkpoint_ref") != checkpoint_ref
         or not isinstance(claims.get("config_sha256"), str)

@@ -19,8 +19,9 @@ class ValidatedExperimentWrite(RequestModel):
     name: str = Field(min_length=1, max_length=200)
     config_text: str = Field(min_length=1, max_length=1024 * 1024)
     split_text: str = Field(min_length=1, max_length=8 * 1024 * 1024)
-    split_id: str = Field(min_length=1)
-    split_version: int = Field(ge=1)
+    split_id: str | None = Field(default=None, min_length=1)
+    split_version: int | None = Field(default=None, ge=1)
+    federated_split_id: str | None = Field(default=None, min_length=1)
     receipt: dict[str, Any]
     checkpoint_id: UUID | None = None
 
@@ -44,6 +45,7 @@ class ValidatedExperiment(RequestModel):
     split_text: str
     split_id: str | None
     split_version: int | None
+    federated_split_id: str | None
     config_sha256: str
     split_sha256: str
     config: dict[str, Any]
@@ -98,6 +100,7 @@ def create(
             body.split_version,
             body.receipt,
             str(body.checkpoint_id) if body.checkpoint_id else None,
+            body.federated_split_id,
         )
     }
 
@@ -161,6 +164,7 @@ def update(
             body.split_version,
             body.receipt,
             str(body.checkpoint_id) if body.checkpoint_id else None,
+            body.federated_split_id,
         )
     }
 

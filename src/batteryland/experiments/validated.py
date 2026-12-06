@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from uuid import uuid4
 
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
+from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
@@ -20,17 +22,23 @@ from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.provider.interface import TrainingProvider
 
 
-def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
+def parse_config_text(config_text: str) -> Record:
+    """Parse the experiment config text and its execution device."""
     if len(config_text.encode("utf-8")) > 1024 * 1024:
         raise DomainError("invalid_input", "Configuration exceeds 1 MiB")
-    if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
-        raise DomainError("invalid_input", "Split exceeds 8 MiB")
     config = load_config(config_text.encode("utf-8"))
-    split = load_json(split_text.encode("utf-8"))
     mate = config.get("mate")
     device = mate.get("device") if isinstance(mate, dict) else None
     if not isinstance(device, str) or re.fullmatch(r"auto|cuda:\d+", device) is None:
         raise DomainError("unsupported_device", "Only auto or explicit cuda:N is supported")
+    return config
+
+
+def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
+    if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
+        raise DomainError("invalid_input", "Split exceeds 8 MiB")
+    config = parse_config_text(config_text)
+    split = load_json(split_text.encode("utf-8"))
     if set(split) != {"dataset", "train", "val", "test"}:
         raise DomainError("invalid_input", "Split must contain only dataset, train, val and test")
     if not isinstance(split.get("dataset"), str) or not split["dataset"].strip():
@@ -65,25 +73,34 @@ class ValidatedExperimentService:
         checkpoints: CheckpointService | None = None,
         *,
         provider: TrainingProvider,
+        federated_splits: FederatedSplitService | None = None,
     ) -> None:
         self.units = units
         self.secret = secret
         self.splits = splits
         self.checkpoints = checkpoints
         self.provider = provider
+        self.federated_splits = federated_splits
 
     def create(
         self,
         name: str,
         config_text: str,
         split_text: str,
-        split_id: str,
-        split_version: int,
+        split_id: str | None,
+        split_version: int | None,
         receipt: Record,
         checkpoint_id: str | None = None,
+        federated_split_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
-            config_text, split_text, split_id, split_version, receipt, checkpoint_id
+            config_text,
+            split_text,
+            split_id,
+            split_version,
+            receipt,
+            checkpoint_id,
+            federated_split_id,
         )
         identity = str(uuid4())
         query = self._query(config, split_id)
@@ -98,7 +115,7 @@ class ValidatedExperimentService:
                 identity,
                 {"name": name, "kind": "train"},
                 document.id,
-                self._references(binding["split_document_id"]),
+                self._references(binding.get("split_document_id"), federated_split_id),
                 query,
             )
             unit.validated_inputs.add(
@@ -109,6 +126,7 @@ class ValidatedExperimentService:
                     split_text,
                     split_id,
                     split_version,
+                    federated_split_id,
                     config,
                     split,
                     receipt,
@@ -119,7 +137,7 @@ class ValidatedExperimentService:
         return self.get(identity)
 
     @staticmethod
-    def _query(config: Record, split_id: str) -> Record:
+    def _query(config: Record, split_id: str | None) -> Record:
         return {
             "source_id": None,
             "split_id": split_id,
@@ -135,9 +153,10 @@ class ValidatedExperimentService:
         }
 
     @staticmethod
-    def _references(split_document_id: str) -> Record:
+    def _references(split_document_id: str | None, federated_split_id: str | None) -> Record:
         return {
             "split_document_id": split_document_id,
+            "federated_split_id": federated_split_id,
             "source_split_document_id": None,
             "target_split_document_id": None,
             "checkpoint_id": None,
@@ -147,39 +166,71 @@ class ValidatedExperimentService:
         self,
         config_text: str,
         split_text: str,
-        split_id: str,
-        split_version: int,
+        split_id: str | None,
+        split_version: int | None,
         receipt: Record,
         checkpoint_id: str | None,
+        federated_split_id: str | None = None,
     ) -> tuple[Record, Record, Record, Record]:
-        binding = self.splits.execution_binding(split_id, split_version)
+        ordinary = split_id is not None or split_version is not None
+        if ordinary == (federated_split_id is not None) or (
+            ordinary and (split_id is None or split_version is None)
+        ):
+            raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
         expected_ref = None
         if checkpoint_id is not None:
             if self.checkpoints is None:
                 raise DomainError("unsupported_capability", "Checkpoint binding is not configured")
             expected_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
-        claims = verify_receipt(
-            receipt,
-            config_text,
-            split_text,
-            self.secret,
-            split_ref={"id": split_id, "version": split_version},
-            checkpoint_ref=expected_ref,
-        )
+        if federated_split_id is not None:
+            if self.federated_splits is None:
+                raise DomainError(
+                    "unsupported_capability", "Federated split binding is not configured"
+                )
+            binding = self.federated_splits.execution_binding(federated_split_id)
+            config = parse_config_text(config_text)
+            split = binding["payload"]
+            expected_text = json.dumps(split, ensure_ascii=False)
+            if split_text != expected_text:
+                raise DomainError(
+                    "invalid_input", "Experiment split differs from its saved version"
+                )
+            claims = verify_receipt(
+                receipt,
+                config_text,
+                split_text,
+                self.secret,
+                split_ref={"federated_id": federated_split_id},
+                checkpoint_ref=expected_ref,
+            )
+        else:
+            assert split_id is not None and split_version is not None
+            binding = self.splits.execution_binding(split_id, split_version)
+            config, split = parse_inputs(config_text, split_text)
+            claims = verify_receipt(
+                receipt,
+                config_text,
+                split_text,
+                self.secret,
+                split_ref={"id": split_id, "version": split_version},
+                checkpoint_ref=expected_ref,
+            )
+            if split != binding["provider_split"]:
+                raise DomainError(
+                    "invalid_input", "Experiment split differs from its saved version"
+                )
         if claims["provider_commit"] != self.provider.revision():
             raise DomainError("integration_precondition_failed", "Provider revision has changed")
-        config, split = parse_inputs(config_text, split_text)
         config = self.provider.normalize_config(config)
-        if split != binding["provider_split"]:
-            raise DomainError("invalid_input", "Experiment split differs from its saved version")
         return claims, config, split, binding
 
     @staticmethod
     def _input_value(
         config_text: str,
         split_text: str,
-        split_id: str,
-        split_version: int,
+        split_id: str | None,
+        split_version: int | None,
+        federated_split_id: str | None,
         config: Record,
         split: Record,
         receipt: Record,
@@ -191,6 +242,7 @@ class ValidatedExperimentService:
             "split_text": split_text,
             "split_id": split_id,
             "split_version": split_version,
+            "federated_split_id": federated_split_id,
             "config_sha256": claims["config_sha256"],
             "split_sha256": claims["split_sha256"],
             "config": config,
@@ -207,13 +259,20 @@ class ValidatedExperimentService:
         name: str,
         config_text: str,
         split_text: str,
-        split_id: str,
-        split_version: int,
+        split_id: str | None,
+        split_version: int | None,
         receipt: Record,
         checkpoint_id: str | None = None,
+        federated_split_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
-            config_text, split_text, split_id, split_version, receipt, checkpoint_id
+            config_text,
+            split_text,
+            split_id,
+            split_version,
+            receipt,
+            checkpoint_id,
+            federated_split_id,
         )
         with self.units() as unit:
             header = unit.experiments.get(identity)
@@ -231,7 +290,7 @@ class ValidatedExperimentService:
                 expected_revision,
                 {"name": name, "kind": "train"},
                 document.id,
-                self._references(binding["split_document_id"]),
+                self._references(binding.get("split_document_id"), federated_split_id),
                 self._query(config, split_id),
             )
             unit.validated_inputs.add(
@@ -242,6 +301,7 @@ class ValidatedExperimentService:
                     split_text,
                     split_id,
                     split_version,
+                    federated_split_id,
                     config,
                     split,
                     receipt,
@@ -354,7 +414,7 @@ class ValidatedExperimentService:
                         "The provider cannot execute this task or dataset binding",
                     )
                 task = self.provider.task_for(value["config"])
-                if task.requires_checkpoint:
+                if task.requires_checkpoint or value["receipt"].get("checkpoint_ref") is not None:
                     bundle_id = value.get("checkpoint_id")
                     if bundle_id is None or self.checkpoints is None:
                         raise DomainError(

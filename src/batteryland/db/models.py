@@ -198,6 +198,7 @@ class ExperimentRow(Identity, Base):
             "'cancelled','stopped','needs_reconciliation')"
         ),
         Index("ix_experiment_state_created", "state", "created_at"),
+        Index("ix_experiment_federated_split", "federated_split_id"),
     )
     name: Mapped[str]
     kind: Mapped[str] = mapped_column(default="train", server_default="train")
@@ -206,6 +207,7 @@ class ExperimentRow(Identity, Base):
     draft_document_id: Mapped[str] = mapped_column(ForeignKey("document_versions.id"))
     frozen_document_id: Mapped[str | None] = mapped_column(ForeignKey("document_versions.id"))
     split_document_id: Mapped[str | None] = mapped_column(ForeignKey("document_versions.id"))
+    federated_split_id: Mapped[str | None] = mapped_column(String(36))
     source_split_document_id: Mapped[str | None] = mapped_column(ForeignKey("document_versions.id"))
     target_split_document_id: Mapped[str | None] = mapped_column(ForeignKey("document_versions.id"))
     checkpoint_id: Mapped[str | None] = mapped_column(
@@ -238,6 +240,7 @@ class ValidatedInputRow(Base):
     __table_args__ = (
         Index("ix_validated_input_head", "experiment_id", "version"),
         Index("ix_validated_input_checkpoint", "checkpoint_bundle_id"),
+        Index("ix_validated_input_federated_split", "federated_split_id"),
     )
     experiment_id: Mapped[str] = mapped_column(
         ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True
@@ -249,6 +252,9 @@ class ValidatedInputRow(Base):
     split_sha256: Mapped[str]
     split_id: Mapped[str | None]
     split_version: Mapped[int | None]
+    # Deliberately not a foreign key: federated splits stay immutable and may be
+    # deleted without rewriting an experiment draft, which then fails validation.
+    federated_split_id: Mapped[str | None] = mapped_column(String(36))
     config: Mapped[dict[str, Any]] = mapped_column(JSON)
     split: Mapped[dict[str, Any]] = mapped_column(JSON)
     split_counts: Mapped[dict[str, int] | None] = mapped_column(JSON)

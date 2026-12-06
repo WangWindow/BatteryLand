@@ -12,9 +12,27 @@ class SqlValidatedInputRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    @staticmethod
+    def _partitions(split: Record) -> dict[str, list[str]]:
+        """Return train/val/test names for an ordinary or federated payload."""
+        clients = split.get("clients")
+        if isinstance(clients, list):
+            return {
+                "train": [
+                    file_name
+                    for client in clients
+                    if isinstance(client, dict)
+                    for file_name in client.get("files", [])
+                ],
+                "val": list(split.get("val", [])),
+                "test": list(split.get("test", [])),
+            }
+        return {partition: list(split[partition]) for partition in ("train", "val", "test")}
+
     def add(self, experiment_id: str, version: int, value: Record) -> None:
         split = value["split"]
-        counts = {partition: len(split[partition]) for partition in ("train", "val", "test")}
+        partitions = self._partitions(split)
+        counts = {partition: len(partitions[partition]) for partition in ("train", "val", "test")}
         self.session.add(
             ValidatedInputRow(
                 experiment_id=experiment_id,
@@ -23,8 +41,8 @@ class SqlValidatedInputRepository:
                 **value,
             )
         )
-        for partition in ("train", "val", "test"):
-            for ordinal, file_name in enumerate(split[partition]):
+        for partition, members in partitions.items():
+            for ordinal, file_name in enumerate(members):
                 self.session.add(
                     ValidatedSplitMemberRow(
                         experiment_id=experiment_id,
@@ -61,6 +79,7 @@ class SqlValidatedInputRepository:
                     "split_sha256",
                     "split_id",
                     "split_version",
+                    "federated_split_id",
                     "config",
                     "split",
                     "receipt",
@@ -74,7 +93,7 @@ class SqlValidatedInputRepository:
             | {
                 "split_counts": row.split_counts
                 or {
-                    partition: len(row.split.get(partition, []))
+                    partition: len(self._partitions(row.split)[partition])
                     for partition in ("train", "val", "test")
                 }
             }

@@ -22,6 +22,9 @@ type TaskKind = TaskDescriptor
 TRAIN = TaskDescriptor("train", requires_checkpoint=False, evaluation_only=False)
 FINETUNE = TaskDescriptor("finetune", requires_checkpoint=True, evaluation_only=False)
 EVALUATE = TaskDescriptor("evaluate", requires_checkpoint=True, evaluation_only=True)
+# The federated task optionally starts from a bound checkpoint but produces new
+# weights, so it is neither checkpoint-required nor evaluation-only.
+FEDERATED = TaskDescriptor("federated", requires_checkpoint=False, evaluation_only=False)
 
 # Tasks whose names are known to BatteryLand.  Any other registered provider task
 # is treated as a neutral training task: it runs without a checkpoint and may
@@ -31,6 +34,7 @@ TASK_KINDS: dict[str, TaskKind] = {
     "batteryliferun": TRAIN,
     "batterylifefinetune": FINETUNE,
     "batterylifeevaluate": EVALUATE,
+    "batterylifefederated": FEDERATED,
     "lpft": FINETUNE,
 }
 DEFAULT_TASK_KIND = TRAIN

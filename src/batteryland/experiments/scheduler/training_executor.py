@@ -66,6 +66,7 @@ class TrainingJobExecutor:
                     split_version=original["split_version"],
                     receipt=original["receipt"],
                     checkpoint_id=original.get("checkpoint_id"),
+                    federated_split_id=original.get("federated_split_id"),
                 )
             )
         except Exception as exc:
@@ -163,7 +164,13 @@ class TrainingJobExecutor:
                     self.artifacts.register_execution_artifact(identity, artifact)
 
     def progress(self, job: JobRecord) -> JobProgress | None:
-        return None
+        rounds = self.results.round_progress(job.id)
+        if rounds is None:
+            return None
+        done, total = rounds
+        # ``epoch`` in a federated metrics row is the round number; report rounds
+        # against the configured round count, never local epochs.
+        return JobProgress(analyzed=done, total=total, extra={"unit": "round"})
 
     def _unsupported(self) -> None:
         raise DomainError(

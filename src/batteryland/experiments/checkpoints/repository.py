@@ -236,6 +236,18 @@ class SqlCheckpointRepository:
         )
         return self._value(row) if row is not None else None
 
+    def run_bundles(self, identity: str) -> list[Record]:
+        """All run-produced bundles of one experiment, oldest first."""
+        rows = self.session.scalars(
+            select(CheckpointBundleRow)
+            .where(
+                CheckpointBundleRow.source_experiment_id == identity,
+                CheckpointBundleRow.origin == "run",
+            )
+            .order_by(CheckpointBundleRow.created_at, CheckpointBundleRow.id)
+        ).all()
+        return [self._value(row) for row in rows]
+
     def bound_for_experiment(self, identity: str) -> Record | None:
         latest = self.session.scalar(
             select(ValidatedInputRow)

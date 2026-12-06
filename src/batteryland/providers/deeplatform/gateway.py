@@ -110,6 +110,7 @@ class DeeplatformGateway:
             component_fingerprint=self._catalog.fingerprint,
             validation_worker=lambda: self._validation(),
         )
+        self._data_formats = DeeplatformDataFormats(settings.provider_root)
         self._execution = ExecutionCoordinator(
             settings,
             storage_root=self.storage_root,
@@ -125,8 +126,8 @@ class DeeplatformGateway:
             ensure_runtime=lambda: self._ensure_runtime(),
             components=lambda: self.components(),
             environment=lambda: self.environment(),
+            data_formats=self._data_formats,
         )
-        self._data_formats = DeeplatformDataFormats(settings.provider_root)
         self._model_features = DeeplatformModelFeatures(settings.training_python)
 
     # ---- identity and policy ----

@@ -208,9 +208,13 @@ class FederatedSupport:
     """A provider's federated capability.
 
     ``runner`` identifies the worker entry point and its protocol revision, for
-    example ``deeplatform/federated-runner/v1``.  A provider with no federated
-    runner returns ``None`` from ``TrainingProvider.federated_support``.
+    example ``deeplatform/federated-runner/v1``.  ``task_type`` is the provider
+    task name the runner installs, and ``parameters`` is the JSON Schema of that
+    task's ``params`` (strategy, rounds and local epochs).  A provider with no
+    federated runner returns ``None`` from ``TrainingProvider.federated_support``.
     """
 
     runner: str
     strategies: tuple[FederatedStrategySupport, ...]
+    task_type: str = ""
+    parameters: Record = field(default_factory=dict)

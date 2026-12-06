@@ -1,4 +1,4 @@
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
@@ -104,6 +104,14 @@ class SqlResultRepository:
             setattr(row, key, cursor[key])
         row.revision = (row.revision or 0) + 1
         self.session.flush()
+
+    def latest_epoch(self, identity: str) -> int | None:
+        """The highest ingested epoch (federated round) for one experiment."""
+        return self.session.scalar(
+            select(func.max(MetricRow.epoch)).where(
+                MetricRow.experiment_id == identity, MetricRow.record_type == "epoch"
+            )
+        )
 
     def metrics(self, identity: str, filters: Record, page: int, page_size: int) -> Record:
         query = select(MetricRow).where(

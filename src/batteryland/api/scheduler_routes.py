@@ -60,6 +60,7 @@ class JobProgress(RequestModel):
     total: int
     job_total: int = 0
     job_done: int = 0
+    unit: str | None = None
 
 
 class SchedulerJob(RequestModel):
@@ -120,7 +121,12 @@ def _analysis_job(record: JobRecord, scheduler: SchedulerCore) -> dict[str, Any]
     }
 
 
-def _train_job(record: JobRecord) -> dict[str, Any]:
+def _train_job(record: JobRecord, scheduler: SchedulerCore) -> dict[str, Any]:
+    progress = record.progress
+    if record.state not in {"queued", "paused"}:
+        live = scheduler.progress(record)
+        if live is not None:
+            progress = live
     return {
         "id": record.id,
         "kind": "train",
@@ -131,7 +137,7 @@ def _train_job(record: JobRecord) -> dict[str, Any]:
         "created_at": record.created_at,
         "started_at": record.started_at,
         "finished_at": record.finished_at,
-        "progress": None,
+        "progress": _progress(progress),
         "error": record.error,
         "experiment_id": record.id,
     }
@@ -168,7 +174,7 @@ def scheduler_jobs(request: Request) -> dict[str, Any]:
     finished: list[dict[str, Any]] = []
     for record in scheduler.jobs():
         if record.kind == "train":
-            job = _train_job(record)
+            job = _train_job(record, scheduler)
         else:
             job = _analysis_job(record, scheduler)
         order = record.request.queue_order

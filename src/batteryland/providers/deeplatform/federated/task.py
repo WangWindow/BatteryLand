@@ -201,9 +201,24 @@ class _ClientTrainer:
 
 
 class FederatedTask(BatteryLifeRun):
-    """Run rounds of local training, aggregation and shared evaluation."""
+    """Run rounds of local training, aggregation and shared evaluation.
 
-    def __init__(self, context: Any, hook_manager: Any) -> None:
+    ``strategy``, ``rounds`` and ``local_epochs`` are the framework's
+    ``task.params`` (validated by :func:`Frame.check`); they must agree with the
+    engine contract ``federated.json`` the platform wrote into the run
+    directory.  The parameters stay optional so an engine-level runner test can
+    prepare only ``federated.json``.
+    """
+
+    def __init__(
+        self,
+        context: Any,
+        hook_manager: Any,
+        *,
+        strategy: Record | None = None,
+        rounds: int | None = None,
+        local_epochs: int | None = None,
+    ) -> None:
         super().__init__(context, hook_manager)
         config_path = Path(self.path) / "config.yaml"
         self.config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -212,6 +227,30 @@ class FederatedTask(BatteryLifeRun):
         self.federated = load_federated_config(Path(self.path) / "federated.json")
         if self.federated.version != 1:
             raise ValueError("Federated configuration version is unsupported")
+        self._check_task_parameters(strategy, rounds, local_epochs)
+
+    def _check_task_parameters(
+        self,
+        strategy: Record | None,
+        rounds: int | None,
+        local_epochs: int | None,
+    ) -> None:
+        if strategy is not None:
+            if not isinstance(strategy, dict):
+                raise ValueError("task.params.strategy must be an object")
+            name = strategy.get("name")
+            parameters = strategy.get("parameters", {})
+            if not isinstance(name, str) or not isinstance(parameters, dict):
+                raise ValueError("task.params.strategy requires a name and parameter object")
+            if (
+                name.casefold() != self.federated.strategy.name
+                or parameters != self.federated.strategy.parameters
+            ):
+                raise ValueError("task.params.strategy differs from federated.json")
+        if rounds is not None and rounds != self.federated.rounds:
+            raise ValueError("task.params.rounds differs from federated.json")
+        if local_epochs is not None and local_epochs != self.federated.local_epochs:
+            raise ValueError("task.params.local_epochs differs from federated.json")
 
     def run(self) -> None:
         self._require_task_type()

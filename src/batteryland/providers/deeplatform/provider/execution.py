@@ -18,7 +18,10 @@ from batteryland.db.contracts import Record
 from batteryland.experiments.training.materializer import publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.provider.data_formats import ProviderDataFormats
 from batteryland.providers.deeplatform.constants import requires_checkpoint
+from batteryland.providers.deeplatform.federated.config import TASK_TYPE
+from batteryland.providers.deeplatform.federated.registry import is_federated_config
 from batteryland.providers.deeplatform.provider import operations, policy
 from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
 
@@ -41,8 +44,10 @@ class ExecutionCoordinator:
         ensure_runtime: Callable[[], None],
         components: Callable[[], list[Record]],
         environment: Callable[[], dict[str, str]],
+        data_formats: ProviderDataFormats,
     ) -> None:
         self.settings = settings
+        self.data_formats = data_formats
         self.storage_root = storage_root
         self.experiment_root = experiment_root
         self.runtime = runtime_root
@@ -119,13 +124,15 @@ class ExecutionCoordinator:
         self, config: Record, resources: Record, expected_experiment_id: str | None
     ) -> None:
         checkpoint = resources.get("checkpoint")
+        federated = is_federated_config(config)
         if not requires_checkpoint(config):
-            if checkpoint is not None:
+            if checkpoint is None:
+                return
+            if not federated:
                 raise DomainError(
                     "integration_precondition_failed",
                     "A checkpoint was staged for a task that does not read one",
                 )
-            return
         if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("bundle_id"), str):
             raise DomainError(
                 "integration_precondition_failed", "Checkpoint inputs were not materialized"
@@ -140,7 +147,12 @@ class ExecutionCoordinator:
             / "pretrain"
         )
         declared = config.get("mate", {}).get("pretrain_path")
-        if declared != str(expected) or expected.is_symlink() or not expected.is_dir():
+        if requires_checkpoint(config) and declared != str(expected):
+            raise DomainError(
+                "integration_precondition_failed",
+                "Execution config does not reference its managed checkpoint directory",
+            )
+        if expected.is_symlink() or not expected.is_dir():
             raise DomainError(
                 "integration_precondition_failed",
                 "Execution config does not reference its managed checkpoint directory",
@@ -410,6 +422,22 @@ class ExecutionCoordinator:
         selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
         if not isinstance(selected, dict):
             selected = {}
+        federated = is_federated_config(config)
+        federated_info = resources.get("federated") if isinstance(resources, dict) else None
+        federated_parameters: Record | None = None
+        if federated:
+            if not isinstance(federated_info, dict):
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "Federated split inputs were not materialized",
+                )
+            federated_parameters = self._federated_parameters(config)
+            # The framework builds the one-cycle scheduler with mate.epochs; a
+            # federated run needs exactly one local epoch set per round, so the
+            # platform owns this value instead of asking the user to keep two
+            # numbers equal.
+            config["mate"]["epochs"] = federated_parameters["local_epochs"]
+            config["task"]["type"] = TASK_TYPE
         xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
         for factory in factories if isinstance(factories, list) else [factories]:
@@ -444,6 +472,14 @@ class ExecutionCoordinator:
             raise DomainError(
                 "needs_reconciliation", "Provider output directory is outside the managed root"
             )
+        if federated:
+            assert federated_parameters is not None and isinstance(federated_info, dict)
+            self._write_federated_inputs(
+                directory,
+                federated_info,
+                federated_parameters,
+                checkpoint_info,
+            )
         source_aliases = selected.get("source_roots")
         if not isinstance(source_aliases, list) or not source_aliases:
             raise DomainError(
@@ -468,7 +504,143 @@ class ExecutionCoordinator:
             "allowed_source_roots": allowed_source_roots,
             "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
             "checkpoint": checkpoint_info,
+            "federated": federated,
         }
+
+    @staticmethod
+    def _federated_parameters(config: Record) -> Record:
+        task = config.get("task")
+        params = task.get("params") if isinstance(task, dict) else None
+        if not isinstance(params, dict):
+            raise DomainError("invalid_input", "Federated training requires task.params")
+        strategy = params.get("strategy")
+        if (
+            not isinstance(strategy, dict)
+            or not isinstance(strategy.get("name"), str)
+            or not strategy["name"].strip()
+            or not isinstance(strategy.get("parameters", {}), dict)
+        ):
+            raise DomainError("invalid_input", "Federated strategy parameters are invalid")
+        rounds = params.get("rounds")
+        local_epochs = params.get("local_epochs")
+        if type(rounds) is not int or rounds <= 0:
+            raise DomainError("invalid_input", "Federated rounds must be a positive integer")
+        if type(local_epochs) is not int or local_epochs <= 0:
+            raise DomainError("invalid_input", "Federated local_epochs must be a positive integer")
+        return {
+            "strategy": {
+                "name": strategy["name"],
+                "parameters": strategy.get("parameters", {}),
+            },
+            "rounds": rounds,
+            "local_epochs": local_epochs,
+        }
+
+    def _split_document(self, document: Record) -> bytes:
+        content = json.dumps(document, ensure_ascii=False, allow_nan=False).encode()
+        manifest = self.data_formats.read_split(content)
+        return json.dumps(manifest.document(), ensure_ascii=False, allow_nan=False).encode()
+
+    def _write_federated_inputs(
+        self,
+        directory: Path,
+        info: Record,
+        parameters: Record,
+        checkpoint_info: Record | None,
+    ) -> None:
+        """Write the client/shared split documents and ``federated.json`` v1."""
+        payload = info.get("payload")
+        clients = info.get("clients")
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(clients, list)
+            or not clients
+            or not isinstance(payload.get("val"), list)
+            or not isinstance(payload.get("test"), list)
+        ):
+            raise DomainError(
+                "integration_precondition_failed", "Federated split payload is invalid"
+            )
+        folder = directory / "federated"
+        folder.mkdir(parents=True, exist_ok=True)
+        if folder.is_symlink():
+            raise DomainError("integration_precondition_failed", "Federated split folder is unsafe")
+        dataset = payload.get("dataset")
+        if not isinstance(dataset, str) or not dataset:
+            raise DomainError(
+                "integration_precondition_failed", "Federated split dataset is invalid"
+            )
+        val = payload["val"]
+        test = payload["test"]
+        clients_config = []
+        for index, client in enumerate(clients, start=1):
+            if not isinstance(client, dict) or not isinstance(client.get("name"), str):
+                raise DomainError("integration_precondition_failed", "Federated client is invalid")
+            document = {
+                "dataset": dataset,
+                "train": client.get("files"),
+                "val": val,
+                "test": test,
+            }
+            path = folder / f"client-{index:04d}.json"
+            publish_file(path, self._split_document(document))
+            clients_config.append({"name": client["name"], "split_file": str(path)})
+        val_path = folder / "val.json"
+        publish_file(
+            val_path,
+            self._split_document({"dataset": dataset, "train": [], "val": val, "test": []}),
+        )
+        test_path = folder / "test.json"
+        publish_file(
+            test_path,
+            self._split_document({"dataset": dataset, "train": [], "val": [], "test": test}),
+        )
+        initial_weights: str | None = None
+        if checkpoint_info is not None:
+            files = checkpoint_info.get("files")
+            weights = (
+                next(
+                    (
+                        item
+                        for item in files
+                        if isinstance(item, dict) and item.get("role") == "weights"
+                    ),
+                    None,
+                )
+                if isinstance(files, list)
+                else None
+            )
+            if weights is None or not isinstance(weights.get("name"), str):
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "The bound checkpoint has no weights file",
+                )
+            target = (Path(str(checkpoint_info["directory"])) / weights["name"]).resolve()
+            if target.is_symlink() or not target.is_file():
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "The bound checkpoint weights are unavailable",
+                )
+            initial_weights = str(target)
+        document = {
+            "version": 1,
+            "strategy": parameters["strategy"],
+            "rounds": parameters["rounds"],
+            "local_epochs": parameters["local_epochs"],
+            "clients": clients_config,
+            "val": str(val_path),
+            "test": str(test_path),
+            "initial_weights": initial_weights,
+            "selection": {
+                "stage": "validation",
+                "metric": "mape",
+                "direction": "lowest",
+            },
+        }
+        publish_file(
+            directory / "federated.json",
+            json.dumps(document, ensure_ascii=False, allow_nan=False, indent=2).encode() + b"\n",
+        )
 
     def spawn(self, prepared: Record) -> Record:
         if self.identity() != prepared["provider_commit"]:
@@ -505,14 +677,29 @@ class ExecutionCoordinator:
                     "BatteryLifeXQDateset raw pool is outside its managed root",
                 )
             environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
-        receipt = self.supervisor.start(
-            [
+        if prepared.get("federated"):
+            runner = Path(__file__).resolve().parents[1] / "federated" / "runner.py"
+            command = [
+                str(self.worker.python),
+                "-u",
+                str(runner),
+                "--experiment-dir",
+                str(directory),
+                "--provider-root",
+                str(self.settings.provider_root.resolve()),
+                "--runtime-root",
+                str(self.runtime),
+            ]
+        else:
+            command = [
                 str(self.worker.python),
                 "-u",
                 str(self.settings.provider_root.resolve() / "main.py"),
                 "--experiment-dir",
                 str(directory),
-            ],
+            ]
+        receipt = self.supervisor.start(
+            command,
             directory,
             prepared["experiment_id"],
             cwd=self.runtime,

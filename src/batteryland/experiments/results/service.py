@@ -10,6 +10,7 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
 from batteryland.experiments.results.metrics import normalize_metrics, number
 from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
+from batteryland.experiments.training import federated as federated_rules
 from batteryland.provider.records import PROCESS_ORIGIN
 
 
@@ -290,6 +291,21 @@ class ResultService:
         with self.units() as unit:
             unit.experiments.get(identity)
             return unit.results.metrics(identity, filters, page, page_size)
+
+    def round_progress(self, identity: str) -> tuple[int, int] | None:
+        """Completed rounds and total rounds for a federated experiment.
+
+        ``metrics.jsonl`` stores one row per round with ``epoch`` equal to the
+        round number, so the latest ingested epoch is the completed-round count.
+        Ordinary training has no round semantics and returns ``None``.
+        """
+        with self.units() as unit:
+            original = unit.validated_inputs.get(identity)
+            total = federated_rules.round_total(original["config"])
+            if total is None:
+                return None
+            done = unit.results.latest_epoch(identity) or 0
+        return min(done, total), total
 
     def logs(self, identity: str, stream: str, cursor: str | None, limit: int) -> Record:
         with self.units() as unit:

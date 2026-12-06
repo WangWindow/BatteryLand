@@ -29,6 +29,7 @@ class ExperimentSummary(RequestModel):
     state: str
     revision: int
     created_at: str
+    federated_split_id: str | None = None
     requested_device: str | None
     effective_device: str | None
     actual_device: str | None

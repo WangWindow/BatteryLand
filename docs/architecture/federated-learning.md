@@ -1,6 +1,6 @@
 # 联邦学习设计
 
-状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）已实现，其余待实现。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
+状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）和第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）已实现。第 3 步（结果界面）和第 4 步（FedOpt、SCAFFOLD、续跑）待实现。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
 
 ## 结论
 
@@ -106,11 +106,53 @@
 
 ## 实验：校验与提交
 
-- **配置里的任务类型**是联邦训练，参数包括 `strategy`、`rounds`、`local_epochs`。
-- **实验引用一个联邦划分**，由平台保存和解析，用户不需要在配置里写路径。
+- **配置里的任务类型**是联邦训练，参数包括 `strategy`、`rounds`、`local_epochs`，都写在
+  `task.params` 里，和普通任务共享同一套回执绑定和结构校验。
+- **实验引用一个联邦划分**（`federated_split_id`，不可变，只按 id 引用），由平台保存和解析，
+  用户不需要在配置里写路径。普通划分和联邦划分二选一。
 - **初始模型可选**：绑定一个已有的权重包时，第一轮从它开始；不绑定时随机初始化。
-- **校验**检查联邦划分存在且可用、算法已注册、轮数和本地轮数为正整数、绑定权重与模型定义匹配。
-- **提交**时平台为每个客户端生成划分文件，准备数据目录和标签，写入算法和轮数参数，然后像普通训练一样启动。
+- **校验**检查联邦划分存在且可用、算法已注册、策略参数符合 schema、轮数和本地轮数为正整数、
+  绑定权重与模型定义匹配。问题以 `federated_*` limitation code 返回，不改变普通训练的行为。
+- **提交**时平台为每个客户端生成划分文件，准备数据目录和标签，写入算法和轮数参数，然后像普通
+  训练一样启动。
+
+最终配置形状：
+
+```yaml
+mate:
+  seed: 7
+  device: auto
+  experiment: federated-demo
+  epochs: 1          # 用户值；prepare 会强制改成 local_epochs
+task:
+  type: BatteryLifeFederated
+  params:
+    strategy:
+      name: fedprox
+      parameters: {mu: 0.1}
+    rounds: 2
+    local_epochs: 1
+datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一致
+# model / optimizer / scheduler / loss / metric / validate 与普通训练相同
+```
+
+`GET /api/v1/training/tasks` 为联邦任务返回 `kind: federated`、任务参数 schema，以及
+`federated.runner` 和每个策略的 `parameters` schema；没有联邦能力的 provider 不列出该任务。
+`POST /api/v1/training/validation` 与 `/api/v1/validated-experiments` 接受
+`federated_split_id`，与 `split_id` + `split_version` 互斥；校验结果的 `split` / `split_text`
+是联邦划分载荷，回执以 `{"federated_id": ...}` 绑定它。列表和详情都暴露该引用。
+
+## 执行与结果收集
+
+- `prepare` 把联邦划分写成每个客户端一份 provider 划分文档（共享 val/test 也附在客户端文档里），
+  另写共享的 `val.json`、`test.json` 和 `federated.json` v1；绑定权重写入 `initial_weights`，
+  并保持其文件身份。`spawn` 对这个任务启动 `providers/deeplatform/federated/runner.py`，
+  仍由同一个进程监督器写 `console.log`、处理停止信号。
+- 结构校验桥在解释器内用和 runner 相同的注册函数安装 `BatteryLifeFederated`，provider 的任务表
+  保持不变。
+- 每轮一条 `metrics.jsonl`（`epoch` = 轮次）。结果收集把 `checkpoint/best` 和
+  `checkpoint/last` 分别登记为权重包（中文名区分“最佳轮次”和“最后一轮”），
+  `federated_clients.json` 作为普通产物登记；调度器的训练进度按已完成轮数 / 总轮数报告。
 
 ## 界面
 

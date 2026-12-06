@@ -83,18 +83,14 @@ def _verify_experiment(directory: Path) -> None:
 
 def _run(directory: Path) -> None:
     from core.register.autodiscover import autodiscover_components
-    from core.register.registryhub import R
     from frame.frame import Frame
 
-    from batteryland.providers.deeplatform.federated.config import TASK_TYPE
-    from batteryland.providers.deeplatform.federated.task import FederatedTask
+    from batteryland.providers.deeplatform.federated.registry import install_federated_task
 
     autodiscover_components()
-    # Execution must always use the engine, even when the next lane seeds a
-    # placeholder task into the runtime only so Frame.check can validate the
-    # task type.  The provider task table remains untouched; this is the
-    # in-process execution registry.
-    R.task._store[TASK_TYPE.casefold()] = FederatedTask
+    # Execution must always use the engine.  The warm validation bridge calls
+    # the same helper, so the class Frame.check resolves is this class.
+    install_federated_task()
     Frame().run_prepared(directory)
 
 

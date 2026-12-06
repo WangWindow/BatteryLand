@@ -15,8 +15,15 @@ def test_training_task_and_config_schema_routes_are_declared(settings):
     assert {"get"} <= set(paths["/api/v1/training/config-schema"])
 
     task = schema["components"]["schemas"]["TaskDescriptor"]["properties"]
-    assert {"type", "kind", "requires_checkpoint", "evaluation_only", "schema"} <= set(task)
-    assert task["kind"]["enum"] == ["train", "finetune", "evaluate"]
+    assert {
+        "type",
+        "kind",
+        "requires_checkpoint",
+        "evaluation_only",
+        "schema",
+        "federated",
+    } <= set(task)
+    assert task["kind"]["enum"] == ["train", "finetune", "evaluate", "federated"]
 
 
 def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
@@ -26,6 +33,7 @@ def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
         constructor = {"scope": "task", "type": "LPFT", "params": [], "required": ["lp_epochs"]}
         empty = {"scope": "task", "type": "SomeFutureTask", "params": [], "required": []}
         service.gateway.tasks = lambda: [empty, constructor]
+        service.gateway.federated_support = lambda: None
 
         response = client.get("/api/v1/training/tasks")
         assert response.status_code == 200, response.text
@@ -37,6 +45,7 @@ def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
                 "requires_checkpoint": False,
                 "evaluation_only": False,
                 "schema": empty,
+                "federated": None,
             },
             {
                 "type": "LPFT",
@@ -44,8 +53,45 @@ def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
                 "requires_checkpoint": True,
                 "evaluation_only": False,
                 "schema": constructor,
+                "federated": None,
             },
         ]
+
+
+def test_federated_reference_and_round_progress_are_part_of_the_contract(settings):
+    schema = create_app(settings).openapi()
+    schemas = schema["components"]["schemas"]
+
+    request = schemas["ValidationRequest"]["properties"]
+    assert {"federated_split_id", "split_id", "split_version"} <= set(request)
+    assert "federated_split_id" in schemas["ValidatedExperimentWrite"]["properties"]
+    assert "federated_split_id" in schemas["ValidatedExperiment"]["properties"]
+    assert "federated_split_id" in schemas["ExperimentSummary"]["properties"]
+    assert "federated" in schemas["TaskDescriptor"]["properties"]
+    assert "unit" in schemas["JobProgress"]["properties"]
+
+
+def test_federated_task_describes_its_strategies_and_parameter_schema(settings):
+    configured = replace(settings, training_python=settings.data_dir / "absent/bin/python")
+    with TestClient(create_app(configured, start_monitor=False)) as client:
+        service = client.app.state.container.training_runs
+        service.gateway.tasks = lambda: []
+
+        data = client.get("/api/v1/training/tasks").json()["data"]
+
+        assert len(data) == 1
+        task = data[0]
+        assert task["type"] == "BatteryLifeFederated"
+        assert task["kind"] == "federated"
+        assert task["requires_checkpoint"] is False
+        assert task["evaluation_only"] is False
+        assert task["schema"]["required"] == ["strategy", "rounds", "local_epochs"]
+        assert task["schema"]["properties"]["rounds"]["minimum"] == 1
+        assert task["federated"]["runner"] == "deeplatform/federated-runner/v1"
+        strategies = {item["name"]: item for item in task["federated"]["strategies"]}
+        assert set(strategies) == {"fedavg", "fedprox"}
+        assert strategies["fedprox"]["parameters"]["required"] == ["mu"]
+        assert strategies["fedprox"]["parameters"]["properties"]["mu"]["minimum"] == 0
 
 
 def test_config_schema_route_returns_the_generated_document(settings):

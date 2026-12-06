@@ -17,6 +17,7 @@ from batteryland.experiments.states import ensure_transition
 
 REFERENCE_FIELDS = (
     "split_document_id",
+    "federated_split_id",
     "source_split_document_id",
     "target_split_document_id",
     "checkpoint_id",

@@ -9,6 +9,7 @@ from batteryland.providers.deeplatform.constants import (
     BOUND_CHECKPOINT_PLACEHOLDER,
     DEFAULT_TASK_KIND,
     EVALUATE,
+    FEDERATED,
     FINETUNE,
     TRAIN,
     evaluation_only,
@@ -25,7 +26,15 @@ def test_known_tasks_have_explicit_semantics() -> None:
     assert task_kind("BatteryLifeRun") == TRAIN
     assert task_kind("batterylifefinetune") == FINETUNE
     assert task_kind("BatteryLifeEvaluate") == EVALUATE
+    assert task_kind("BatteryLifeFederated") == FEDERATED
     assert task_kind("LPFT") == FINETUNE
+
+
+def test_federated_has_its_own_kind_and_an_optional_checkpoint() -> None:
+    descriptor = kind_for_config({"task": {"type": "BatteryLifeFederated"}})
+    assert descriptor.kind == "federated"
+    assert descriptor.requires_checkpoint is False
+    assert descriptor.evaluation_only is False
 
 
 def test_unknown_tasks_get_the_neutral_training_fallback() -> None:
