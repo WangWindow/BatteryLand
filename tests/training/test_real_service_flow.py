@@ -83,8 +83,8 @@ def test_real_gpu_experiment_uses_a_fresh_id_and_returns_results(tmp_path, reque
         repeated = container.training_runs.start(
             StartCommand(
                 experiment_id=identity,
-                intent_id=claim["intent_id"],
-                resolved_device=claim["resolved_device"],
+                intent_id=str(claim.payload["intent_id"]),
+                resolved_device=str(claim.assigned_device),
                 config_text=config,
                 split_text=validated.json()["data"]["split_text"],
                 split_id=split["id"],
