@@ -19,7 +19,6 @@ vi.mock("../src/api/client", () => ({
     validate: vi.fn(),
     saveExperiment: vi.fn(),
     updateExperiment: vi.fn(),
-    submit: vi.fn(),
   },
 }))
 
@@ -122,12 +121,6 @@ describe("experiment editor", () => {
       state: "draft",
       revision: 1,
     } as never)
-    vi.mocked(api.submit).mockResolvedValue({
-      id: "exp-new",
-      name: "Three batteries 实验",
-      state: "queued",
-      revision: 2,
-    } as never)
   })
 
   it("opens on one screen and drafts the train task", async () => {
@@ -137,13 +130,13 @@ describe("experiment editor", () => {
     expect(await screen.findByDisplayValue("Three batteries 实验")).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
     expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
-    expect(screen.getByText("校验通过后可保存并提交运行。")).toBeInTheDocument()
+    expect(screen.getByText("校验通过后可保存；运行在实验详情页提交。")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "运行设置" })).toBeInTheDocument()
     expect(screen.getByText(/组件目录暂不可用/)).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^训练/ })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "校验配置" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
   })
 
   it("lists every task from the training endpoint and treats a custom task as registered", async () => {
@@ -302,7 +295,7 @@ describe("experiment editor", () => {
     expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
     expect(screen.getByText("需选择权重")).toBeInTheDocument()
     expect(screen.getByText("选择权重后才能运行。")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
   })
 
   it("asks before replacing an edited config and keeps shared values", async () => {
@@ -420,37 +413,22 @@ describe("experiment editor", () => {
       expect(screen.queryByText("配置已通过校验")).not.toBeInTheDocument()
     })
     expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
     expect(await screen.findByText("配置已变更，请重新校验。")).toBeInTheDocument()
   })
 
-  it("enables save and submit only after a runnable validation and submits the saved draft", async () => {
-    const order: string[] = []
-    vi.mocked(api.saveExperiment).mockImplementation(async (body) => {
-      order.push("save")
-      return {
-        id: "exp-new",
-        name: body.name,
-        state: "draft",
-        revision: 1,
-      } as never
-    })
-    vi.mocked(api.submit).mockImplementation(async (id) => {
-      order.push("submit")
-      return { id, name: "Three batteries 实验", state: "queued", revision: 2 } as never
-    })
+  it("saves only after a runnable validation and leaves running to the experiment page", async () => {
     renderPage()
     await screen.findByDisplayValue("Three batteries 实验")
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    const saveButton = screen.getByRole("button", { name: "保存草稿" })
+    expect(saveButton).toBeDisabled()
 
     fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
     expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
-    const submit = screen.getByRole("button", { name: "保存并提交" })
-    expect(submit).toBeEnabled()
-    fireEvent.click(submit)
+    expect(saveButton).toBeEnabled()
+    fireEvent.click(saveButton)
 
     expect(await screen.findByText("实验详情页")).toBeInTheDocument()
-    expect(order).toEqual(["save", "submit"])
     expect(api.saveExperiment).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Three batteries 实验",
@@ -458,10 +436,9 @@ describe("experiment editor", () => {
         config_text: expect.stringContaining("BatteryLifeRun"),
       }),
     )
-    expect(api.submit).toHaveBeenCalledWith("exp-new")
   })
 
-  it("keeps save and submit disabled when validation says the config cannot run", async () => {
+  it("allows saving a valid config that cannot run yet", async () => {
     vi.mocked(api.validate).mockResolvedValue(validation(false))
     renderPage()
     await screen.findByDisplayValue("Three batteries 实验")
@@ -470,7 +447,7 @@ describe("experiment editor", () => {
 
     expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
   })
 
   it("binds a selected checkpoint and fills the model section from it", async () => {
@@ -493,7 +470,7 @@ describe("experiment editor", () => {
     expect(vi.mocked(api.validate).mock.calls.at(-1)?.[3]).toBe("checkpoint-a")
 
     expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "保存并提交" }))
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }))
     expect(await screen.findByText("实验详情页")).toBeInTheDocument()
     expect(api.saveExperiment).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -524,7 +501,7 @@ describe("experiment editor", () => {
     expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
     expect(screen.getByText(/权重与配置中的模型不匹配/)).toBeInTheDocument()
     expect(screen.getByText(/d_model 形状不符/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
   })
 
   it("names disabled and deleted components with a link to the library", async () => {
@@ -547,6 +524,6 @@ describe("experiment editor", () => {
     expect(screen.getByText("组件 评估指标 mape 已删除。")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "前往组件库启用" })).toHaveAttribute("href", "/components")
     expect(screen.getByRole("link", { name: "前往组件库恢复" })).toHaveAttribute("href", "/components")
-    expect(screen.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
   })
 })

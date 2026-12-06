@@ -185,7 +185,7 @@ export function taskCapability(type: unknown, options: CapabilityLookup = {}): T
     return options.checkpointSelected
       ? {
           label,
-          summary: "校验通过后可保存并提交运行。",
+          summary: "校验通过后可保存；运行在实验详情页提交。",
           badge: "可运行",
           tone: "success",
           note: null,
@@ -201,7 +201,7 @@ export function taskCapability(type: unknown, options: CapabilityLookup = {}): T
   if (knownTask(name)) {
     return {
       label,
-      summary: "校验通过后可保存并提交运行。",
+      summary: "校验通过后可保存；运行在实验详情页提交。",
       badge: "可运行",
       tone: "success",
       note: null,

@@ -315,5 +315,5 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await expect(page.getByText("组件 评估指标 mape 已删除。")).toBeVisible()
   await expect(page.getByRole("link", { name: "前往组件库启用" })).toHaveAttribute("href", "/components")
   await expect(page.getByRole("link", { name: "前往组件库恢复" })).toHaveAttribute("href", "/components")
-  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
 })

@@ -107,7 +107,7 @@ describe("task capability copy", () => {
     expect(taskCapability("batteryliferun", { registered: true })).toMatchObject({
       label: "训练",
       badge: "可运行",
-      summary: "校验通过后可保存并提交运行。",
+      summary: "校验通过后可保存；运行在实验详情页提交。",
     })
     expect(taskCapability("mytask", { registered: true })).toMatchObject({
       label: "mytask",

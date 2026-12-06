@@ -157,6 +157,7 @@ async function mockApi(page: Page, mode: "success" | "limitation") {
   const state = {
     validations: [] as Record<string, unknown>[],
     creations: [] as Record<string, unknown>[],
+    submits: 0,
   }
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
@@ -212,8 +213,10 @@ async function mockApi(page: Page, mode: "success" | "limitation") {
       state.creations.push(body)
       return success(route, experiment, 201)
     }
-    if (method === "POST" && path === `/validated-experiments/${experimentId}/submit`)
+    if (method === "POST" && path === `/validated-experiments/${experimentId}/submit`) {
+      state.submits += 1
       return success(route, experiment)
+    }
     if (method === "GET" && path === `/validated-experiments/${experimentId}`)
       return success(route, experiment)
     if (method === "GET" && path === `/experiments/${experimentId}/results`) return success(route, result)
@@ -255,8 +258,9 @@ test("a federated experiment is created from the task the provider declares", as
   expect(config).toContain("local_epochs: 1")
 
   await expect(page.getByText("配置已通过校验")).toBeVisible()
-  await page.getByRole("button", { name: "保存并提交" }).click()
+  await page.getByRole("button", { name: "保存草稿" }).click()
   await expect.poll(() => state.creations.length).toBe(1)
+  expect(state.submits).toBe(0)
   expect(state.creations[0].federated_split_id).toBe(federatedSplitId)
   expect(state.creations[0].split_id ?? null).toBeNull()
   expect(state.creations[0].split_text).toBe('{"dataset":"MIX_large"}')

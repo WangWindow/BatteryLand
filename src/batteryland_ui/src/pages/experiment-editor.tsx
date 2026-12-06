@@ -529,23 +529,6 @@ export default function ExperimentEditorPage() {
       navigate(`/experiments/${experiment.id}`)
     },
   })
-  const saveAndSubmit = useMutation({
-    mutationFn: async () => {
-      if (!validation) throw new Error("请先校验配置")
-      if (!validation.valid || !validation.execution_supported) {
-        throw new Error("当前配置不能提交运行，可保存为草稿")
-      }
-      const experiment = await writeDraft(validation)
-      savedDraft.current = experiment
-      return api.submit(experiment.id)
-    },
-    onSuccess: (experiment: Experiment) => {
-      client.invalidateQueries({ queryKey: ["experiments"] })
-      client.setQueryData(["experiment", experiment.id], experiment)
-      navigate(`/experiments/${experiment.id}`)
-    },
-  })
-
   const validationLimited = Boolean(validation && (!validation.valid || !validation.execution_supported))
   const validationTitle = validation
     ? !validation.valid
@@ -562,10 +545,10 @@ export default function ExperimentEditorPage() {
         ? ""
         : "请修正配置后重新校验。"
       : validation.execution_supported
-        ? "可以保存并提交。"
+        ? "可以保存；运行在实验详情页提交。"
         : validationLines.length
           ? ""
-          : "可保存为草稿，等待后端支持后再提交。"
+          : "可保存为草稿；当前配置暂不可运行。"
     : validationSeen
       ? "配置已变更，请重新校验。"
       : "保存前需要校验配置。"
@@ -599,20 +582,7 @@ export default function ExperimentEditorPage() {
       : !validation.valid
         ? "配置未通过校验"
         : undefined
-  const submitBlocked = !name.trim()
-    ? "请填写实验名称"
-    : !validation
-      ? validationSeen
-        ? "配置已变更，请重新校验"
-        : "请先校验配置"
-      : !validation.valid
-        ? "配置未通过校验"
-        : !validation.execution_supported
-          ? checkpointRequired && !boundCheckpointId
-            ? "请选择源模型（权重）后再提交"
-            : "当前任务暂不可提交，可保存草稿"
-          : undefined
-  const busy = validate.isPending || save.isPending || saveAndSubmit.isPending
+  const busy = validate.isPending || save.isPending
 
   return (
     <div className="ui-root">
@@ -621,7 +591,7 @@ export default function ExperimentEditorPage() {
         description={
           editId
             ? "修改后重新校验，再保存或提交。"
-            : "名称、任务与数据集在同一页完成，微调/评估再绑定源模型。"
+            : "名称、任务与数据集在同一页完成，微调/评估再绑定源模型；保存后在实验详情页提交训练。"
         }
         actions={
           <Button variant="outline" onClick={() => navigate(-1)}>
@@ -1116,7 +1086,6 @@ export default function ExperimentEditorPage() {
                 校验配置
               </Button>
               <Button
-                variant="outline"
                 disabled={Boolean(saveBlocked) || busy}
                 title={saveBlocked}
                 onClick={() => save.mutate()}
@@ -1124,17 +1093,9 @@ export default function ExperimentEditorPage() {
                 {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 保存草稿
               </Button>
-              <Button
-                disabled={Boolean(submitBlocked) || busy}
-                title={submitBlocked}
-                onClick={() => saveAndSubmit.mutate()}
-              >
-                {saveAndSubmit.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                保存并提交
-              </Button>
             </div>
           </footer>
-          <ErrorNotice error={validate.error ?? save.error ?? saveAndSubmit.error} />
+          <ErrorNotice error={validate.error ?? save.error} />
         </div>
       )}
       {pickerOpen && (

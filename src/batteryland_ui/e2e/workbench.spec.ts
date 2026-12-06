@@ -406,12 +406,14 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
   await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
   await expect(page.getByRole("combobox", { name: "数据集" })).toHaveValue(splitId)
-  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect(page.getByText("配置已通过校验")).toBeVisible()
-  await expect(page.getByRole("button", { name: "保存并提交" })).toBeEnabled()
-  await page.getByRole("button", { name: "保存并提交" }).click()
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeEnabled()
+  await page.getByRole("button", { name: "保存草稿" }).click()
   await expect(page.getByRole("heading", { name: "实验数据集 实验" })).toBeVisible()
+  await expect(page.getByText("待提交")).toBeVisible()
+  await page.getByRole("button", { name: "提交训练" }).click()
   await expect(page.getByText("排队中")).toBeVisible()
 
   expect(previewRequest.logical_dataset_id).toBeUndefined()
@@ -540,7 +542,7 @@ test("switches task types and imports YAML on the single creation screen", async
   await page.getByRole("button", { name: "切换为评估" }).click()
   await expect(taskType).toHaveValue("evaluate")
   await expect(seed).toHaveValue("43")
-  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
 
   await page.getByLabel("导入 YAML 配置").setInputFiles({
     name: "evaluate.yaml",
@@ -565,5 +567,5 @@ test("switches task types and imports YAML on the single creation screen", async
   await expect(taskType).toHaveValue("finetune")
   await expect(seed).toHaveValue("9")
   await expect(page.getByText("需选择权重")).toBeVisible()
-  await expect(page.getByRole("button", { name: "保存并提交" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
 })
