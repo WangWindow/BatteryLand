@@ -12,6 +12,7 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
+from tests.waits import LIVENESS_TIMEOUT
 
 STUB = """\
 import json
@@ -156,7 +157,7 @@ def test_timeout_kills_and_restarts_the_process(factory):
 def test_idle_shutdown_and_lazy_restart(factory):
     worker, log = factory(idle_timeout=0.3, idle_poll=0.05)
     first = worker.request({"operation": "validate"})
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + LIVENESS_TIMEOUT
     while worker.is_ready and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not worker.is_ready
@@ -173,7 +174,7 @@ def test_stop_terminates_the_process(factory):
     worker.request({"operation": "validate"})
     assert worker.is_ready
     worker.stop()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + LIVENESS_TIMEOUT
     while worker.pid is not None and time.monotonic() < deadline:
         time.sleep(0.05)
     assert worker.pid is None

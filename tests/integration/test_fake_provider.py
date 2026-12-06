@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from batteryland.api.app import create_app
 from batteryland.experiments.scheduler.factory import build_scheduler
 from tests.support import register_split
+from tests.waits import LIVENESS_TIMEOUT
 
 SELECTOR = "tests.providers.fake_provider:create_provider"
 REVISION = "fake-provider-v1"
@@ -113,7 +114,7 @@ def _run_to_terminal(client: TestClient, identity: str) -> str:
     container = client.app.state.container
     scheduler = build_scheduler(container, sampler=GpuSampler())
     state = "queued"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + LIVENESS_TIMEOUT
     while time.monotonic() < deadline:
         scheduler.tick()
         response = client.get(f"/api/v1/validated-experiments/{identity}")

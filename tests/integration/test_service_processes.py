@@ -10,6 +10,8 @@ from pathlib import Path
 
 import httpx
 
+from tests.waits import LIVENESS_TIMEOUT
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -77,7 +79,7 @@ def test_single_backend_process_exposes_scheduler_and_catalog(tmp_path):
         status = httpx.get(base + "/api/v1/scheduler/status", timeout=2).json()["data"]
         assert status["enabled"] is True
         nodes_url = base + "/api/v1/scheduler/resources"
-        deadline = time.monotonic() + 12
+        deadline = time.monotonic() + LIVENESS_TIMEOUT
         while time.monotonic() < deadline:
             nodes = httpx.get(nodes_url, timeout=2).json()["data"]
             if nodes:

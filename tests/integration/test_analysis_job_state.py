@@ -13,6 +13,7 @@ from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.db.database import Database
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.analysis_support import example_cycle, write_battery_cell
+from tests.waits import LIVENESS_TIMEOUT
 
 
 def _result(request: dict[str, Any]) -> dict[str, Any]:
@@ -59,7 +60,7 @@ class GateRunner:
         return _result(request)
 
     def release(self, name: str) -> None:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + LIVENESS_TIMEOUT
         while True:
             with self.lock:
                 event = self.events.get(name)

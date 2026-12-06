@@ -22,6 +22,7 @@ from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.support import register_split
+from tests.waits import LIVENESS_TIMEOUT
 
 SPLIT_FILES = ("a.pkl", "b.pkl", "c.pkl")
 SPLIT_PARTITIONS = {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)}
@@ -431,7 +432,7 @@ def test_successful_run_registers_a_bundle_and_copies_scalers_on_upload(settings
         scheduler.tick()
         training.alive = False
         scheduler.tick()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + LIVENESS_TIMEOUT
         while time.monotonic() < deadline:
             experiment = client.get(f"/api/v1/validated-experiments/{identity}").json()["data"]
             if experiment["state"] == "succeeded":

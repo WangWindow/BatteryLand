@@ -19,6 +19,7 @@ from batteryland.datasets.analysis.service import (
 )
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.analysis_support import example_cycle, write_battery_cell
+from tests.waits import LIVENESS_TIMEOUT
 
 
 class NoopAnalysis:
@@ -144,7 +145,7 @@ class KeyedRunner:
         return {"content_sha256": request["sha"]}
 
     def release(self, key: str) -> None:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + LIVENESS_TIMEOUT
         while True:
             with self.lock:
                 event = self.events.get(key)

@@ -6,10 +6,11 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
+from tests.waits import LIVENESS_TIMEOUT
 
 
 def wait_for_catalog(client: TestClient) -> None:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + LIVENESS_TIMEOUT
     while time.monotonic() < deadline:
         status = client.get("/api/v1/catalog/status").json()["data"]
         if status["state"] == "ready":
