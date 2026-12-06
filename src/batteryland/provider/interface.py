@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from batteryland.db.contracts import Record
+from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.provider.features import ModelFeatures
 from batteryland.provider.records import (
     Decision,
     PreparedRun,
@@ -153,4 +155,14 @@ class TrainingProvider(Protocol):
 
     def export_script(self) -> Path:
         """Path of the worker the export service runs in the training interpreter."""
+        ...
+
+    # ---- provider-owned data and model formats ----
+
+    def data_formats(self) -> ProviderDataFormats:
+        """Return the split and label format capability used by the dataset core."""
+        ...
+
+    def model_features(self) -> ModelFeatures:
+        """Return the model-source and embedding-worker capability."""
         ...

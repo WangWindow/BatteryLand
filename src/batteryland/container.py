@@ -52,7 +52,15 @@ class Container:
 
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
-        self.dataset_descriptors = DatasetDescriptors(settings.source_roots)
+        training_settings = replace(settings, data_dir=settings.data_dir / "training")
+        experiment_root = settings.data_dir / "experiments"
+        self.provider = load_provider(
+            training_settings,
+            experiment_root=experiment_root,
+            storage_root=settings.data_dir,
+        )
+        formats = self.provider.data_formats()
+        self.dataset_descriptors = DatasetDescriptors(settings.source_roots, formats)
         self.resources = ResourceService(
             self.database.unit_of_work,
             LocalSourceFiles(
@@ -60,22 +68,19 @@ class Container:
                 fingerprint_cache_path=settings.data_dir / "cache" / "fingerprints.json",
             ),
             descriptors=self.dataset_descriptors,
+            formats=formats,
         )
-        self.splits = SplitService(self.database.unit_of_work, self.documents, self.resources.files)
+        self.splits = SplitService(
+            self.database.unit_of_work, self.documents, self.resources.files, formats
+        )
         self.logical_datasets = LogicalDatasetService(self.database.unit_of_work)
         self.catalog_indexer = FixedCatalogIndexer(
             settings,
             self.resources,
             self.database.unit_of_work,
             self.splits,
+            formats,
             descriptors=self.dataset_descriptors,
-        )
-        training_settings = replace(settings, data_dir=settings.data_dir / "training")
-        experiment_root = settings.data_dir / "experiments"
-        self.provider = load_provider(
-            training_settings,
-            experiment_root=experiment_root,
-            storage_root=settings.data_dir,
         )
         self.provider.start()
         self.checkpoints = CheckpointService(
@@ -107,6 +112,7 @@ class Container:
             storage_root=settings.data_dir,
             checkpoints=self.checkpoints,
             components=self.components,
+            descriptors=self.dataset_descriptors,
         )
         self.validated_experiments = ValidatedExperimentService(
             self.database.unit_of_work,
@@ -127,7 +133,9 @@ class Container:
             BasicDifferenceAnalyzer(),
             BasicChartBuilder(),
         )
-        self.model_features = ModelFeatureExtractor(settings, self.database.unit_of_work)
+        self.model_features = ModelFeatureExtractor(
+            settings, self.database.unit_of_work, self.provider.model_features()
+        )
         self.domain_shift = DomainShiftService(
             settings, self.database.unit_of_work, self.model_features
         )
@@ -143,7 +151,7 @@ class Container:
             self.database.unit_of_work,
             self.resources.files,
             source_roots=settings.source_roots,
-            provider_root=settings.provider_root,
+            formats=formats,
             data_dir=settings.data_dir,
             descriptors=self.dataset_descriptors,
             wait_seconds=settings.analysis_wait_seconds,

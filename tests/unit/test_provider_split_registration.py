@@ -10,6 +10,7 @@ from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.support import data_formats
 
 
 def _provider(tmp_path: Path, members: dict[str, str]) -> Path:
@@ -53,7 +54,9 @@ def _index(
         SQLiteDocumentStore(database.unit_of_work),
         resources.files,
     )
-    indexer = FixedCatalogIndexer(settings, resources, database.unit_of_work, splits)
+    indexer = FixedCatalogIndexer(
+        settings, resources, database.unit_of_work, splits, data_formats(settings)
+    )
     return database, splits, indexer
 
 

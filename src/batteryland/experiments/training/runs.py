@@ -9,6 +9,7 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
+from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.splits.service import SplitService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
@@ -45,12 +46,14 @@ class TrainingRunService:
         storage_root: Path | None = None,
         checkpoints: CheckpointService | None = None,
         components: ComponentService | None = None,
+        descriptors: DatasetDescriptors | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
         self.splits = splits
         self.checkpoints = checkpoints
         self.components = components
+        self.descriptors = descriptors
         self.storage_root = (storage_root or settings.data_dir).resolve()
         self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
         self.materializer = ExecutionMaterializer(self.experiment_root, self.storage_root)
@@ -222,6 +225,21 @@ class TrainingRunService:
         self, binding: dict[str, Any], experiment_id: str | None = None
     ) -> dict[str, Any]:
         resolved = self.file_resolver.resolve_members(binding["members"])
+        metadata = {}
+        for alias in resolved["source_roots"]:
+            descriptor = self.descriptors.for_root(alias) if self.descriptors is not None else None
+            metadata[alias] = {
+                "labels": (
+                    str(descriptor.labels_dir)
+                    if descriptor is not None and descriptor.labels_dir is not None
+                    else None
+                ),
+                "seen_unseen": (
+                    str(descriptor.seen_unseen_dir)
+                    if descriptor is not None and descriptor.seen_unseen_dir is not None
+                    else None
+                ),
+            }
         data_pool: Path | None = None
         if experiment_id is not None:
             data_pool = experiment_directory(self.experiment_root, experiment_id) / "data-pool"
@@ -254,6 +272,7 @@ class TrainingRunService:
                     "provider_split": binding["provider_split"],
                     "sources": binding["sources"],
                     **resolved,
+                    "metadata": metadata,
                     "data_pool": str(data_pool) if data_pool else None,
                 }
             },

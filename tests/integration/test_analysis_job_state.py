@@ -11,6 +11,7 @@ import pytest
 from batteryland.datasets.analysis import rules
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.db.database import Database
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.analysis_support import example_cycle, write_battery_cell
 
 
@@ -111,7 +112,7 @@ def make_service(database: Database, root: Path, runner: Any) -> AnalysisService
         database.unit_of_work,
         None,  # type: ignore[arg-type]
         source_roots={"demo": root},
-        provider_root=root / "provider",
+        formats=DeeplatformDataFormats(root / "provider"),
         data_dir=root / "data",
         runner=runner,
         workers=2,

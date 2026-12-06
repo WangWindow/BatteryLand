@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
+from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
 
 
 def test_model_choices_exclude_configuration_files_misclassified_as_checkpoints(
@@ -43,7 +44,9 @@ def test_model_choices_exclude_configuration_files_misclassified_as_checkpoints(
             pass
 
     extractor = ModelFeatureExtractor(
-        SimpleNamespace(data_dir=tmp_path, training_python=tmp_path / "python"), Unit
+        SimpleNamespace(data_dir=tmp_path, training_python=tmp_path / "python"),
+        Unit,
+        DeeplatformModelFeatures(tmp_path / "python"),
     )
     monkeypatch.setattr(extractor, "resolve", lambda _: {"model_type": "CPTransformer"})
     assert [item["name"] for item in extractor.models()[0]["checkpoints"]] == [
@@ -55,7 +58,7 @@ def test_model_choices_exclude_configuration_files_misclassified_as_checkpoints(
 
 def test_saved_lora_flags_construct_the_correct_backbone(monkeypatch):
     torch = pytest.importorskip("torch")
-    from batteryland.analysis.domain_shift import worker as feature_worker
+    from batteryland.providers.deeplatform.features import worker as feature_worker
 
     class PeftModel(torch.nn.Module):
         def __init__(

@@ -34,37 +34,22 @@ FORBIDDEN_PLUGIN_ROOTS = (
 )
 
 # Framework-agnostic helpers the adapter legitimately shares with the core.
-# They contain no application state and no use-case logic.  ``descriptor`` is
-# the deliberate dataset-format knowledge left for the next lane.
+# They contain no application state and no use-case logic.
 PLUGIN_SHARED_MODULES = {
     "batteryland.experiments.training.runtime": "training interpreter probe",
     "batteryland.experiments.training.paths": "managed experiment path helpers",
     "batteryland.experiments.training.materializer": "atomic execution-file publisher",
-    "batteryland.datasets.descriptor": "dataset split/label format knowledge (next lane)",
 }
 
-# DeepPlatform coupling that deliberately remains outside the plugin for the
-# next lane.  Each entry is (module path, imported module) -> reason.
-NEXT_LANE_TRAINING_COUPLING = {
-    (
-        "analysis/domain_shift/model_features.py",
-        "batteryland.experiments.training.paths",
-    ): "experiment paths used by model feature extraction",
-    (
-        "analysis/domain_shift/model_features.py",
-        "batteryland.experiments.training.runtime",
-    ): "training runtime used by model feature extraction",
-}
+# DeepPlatform coupling that deliberately remains outside the plugin.  Resolved
+# entries must be deleted; the next-lane worklist is now empty.
+NEXT_LANE_TRAINING_COUPLING: dict[tuple[str, str], str] = {}
 
-# Knowledge the import scanner cannot see; listed so a failure names it and so
-# the next lane has an explicit checklist.  Keep this list shrinking too.
-NEXT_LANE_KNOWLEDGE = (
-    ("analysis/domain_shift/worker.py", "reads DeepPlatform model/checkpoint formats"),
-    ("datasets/descriptor.py", "understands DeepPlatform split and label formats"),
-    ("datasets/catalog/indexer.py", "reads provider data_split records"),
-    ("datasets/analysis/labels.py", "reads provider Life labels"),
-    ("datasets/splits/service.py", "validates provider split documents"),
-)
+# Knowledge the import scanner cannot see.  Resolved entries must be deleted.
+NEXT_LANE_KNOWLEDGE: tuple[tuple[str, str], ...] = ()
+
+# Provider data-layout strings may appear in the plugin, docs and tests only.
+PROVIDER_DATA_STRINGS = ("datasets/batteryLife", "data_split", "Life labels")
 
 COUPLED_TRAINING_MODULES = frozenset(
     {
@@ -202,6 +187,21 @@ def test_contract_package_is_framework_agnostic() -> None:
         if any(_within(module, root) for root in forbidden)
     ]
     assert not offenders, _format_failure("Contract importing framework code:", offenders)
+
+
+def test_provider_data_layout_stays_in_the_plugin() -> None:
+    offenders: list[str] = []
+    for path in _modules():
+        relative = _relative(path)
+        if relative.startswith("providers/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for value in PROVIDER_DATA_STRINGS:
+            if value in text:
+                offenders.append(f"{relative} contains {value!r}")
+    assert not offenders, _format_failure(
+        "Provider data layout outside batteryland/providers:", offenders
+    )
 
 
 def test_batteryland_has_no_init_files() -> None:

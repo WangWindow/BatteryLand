@@ -176,9 +176,9 @@ def build_model(model_type: str, parameters: dict, module: str | None = None):
 
 def run(request: dict, emit) -> None:
     root = Path(request["root"]).resolve()
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
     sys.path.insert(0, str(root))
-    from batteryland.analysis.domain_shift.cache import save_frame
+    from batteryland.common.feature_cache import save_frame
 
     parameters = request["parameters"]
     device = request["device"]

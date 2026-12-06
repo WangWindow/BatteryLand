@@ -11,6 +11,7 @@ from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.support import data_formats
 
 
 def test_source_file_discovery_is_scoped_searchable_and_paged(tmp_path: Path) -> None:
@@ -103,7 +104,9 @@ def test_resource_service_reads_indexed_files_without_scanning_the_source_root(
     database.initialize()
     service = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     splits = SplitService(database.unit_of_work, SQLiteDocumentStore(database.unit_of_work))
-    indexer = FixedCatalogIndexer(settings, service, database.unit_of_work, splits)
+    indexer = FixedCatalogIndexer(
+        settings, service, database.unit_of_work, splits, data_formats(settings)
+    )
     indexer.index()
     source = service.list_sources(1, 50)["items"][0]
 

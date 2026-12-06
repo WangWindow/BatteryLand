@@ -14,7 +14,6 @@ import yaml
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
 from batteryland.config import Settings
-from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record
 from batteryland.experiments.training.materializer import publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
@@ -48,7 +47,6 @@ class ExecutionCoordinator:
         self.experiment_root = experiment_root
         self.runtime = runtime_root
         self.provider_commit = provider_commit
-        self.descriptors = DatasetDescriptors(settings.source_roots)
         self.worker = worker
         self.supervisor = supervisor
         self.control = control
@@ -329,12 +327,12 @@ class ExecutionCoordinator:
         return raw_root
 
     def _stage_workspace_metadata(self, workspace: Path, selected: Record) -> None:
-        """Copy label metadata a data factory reads from its workspace.
+        """Copy label metadata the core resolved for the split's source roots.
 
-        The split's own root decides: a root with a descriptor stages the
-        descriptor's directories instead of the provider checkout's.  Roots
-        without one keep the provider files; a split spanning roots merges the
-        sources in alias order.
+        The experiment manifest carries the directories chosen from each root's
+        descriptor (or ``None`` when the root has no descriptor directory).  A
+        split spanning roots merges the sources in alias order; a missing
+        directory keeps the provider checkout as the fallback.
         """
         aliases = selected.get("source_roots")
         roots = (
@@ -342,27 +340,30 @@ class ExecutionCoordinator:
             if isinstance(aliases, list)
             else []
         )
+        metadata = selected.get("metadata")
         for folder in WORKSPACE_DATA_FOLDERS:
             target_folder = workspace / folder
             target_folder.mkdir(parents=True, exist_ok=True)
-            for source in self._metadata_directories(folder, roots):
+            for source in self._metadata_directories(folder, roots, metadata):
                 for path in source.glob("*.json"):
                     target = target_folder / path.name
                     if not target.exists():
                         shutil.copyfile(path, target)
 
-    def _metadata_directories(self, folder: str, aliases: list[str]) -> list[Path]:
+    def _metadata_directories(
+        self, folder: str, aliases: list[str], metadata: object
+    ) -> list[Path]:
+        key = "labels" if folder == "Life labels" else "seen_unseen"
+        entries = metadata if isinstance(metadata, dict) else {}
         directories: list[Path] = []
         missing = False
         for alias in aliases:
-            descriptor = self.descriptors.for_root(alias)
-            directory = (
-                descriptor.labels_dir if folder == "Life labels" else descriptor.seen_unseen_dir
-            )
-            if directory is None:
-                missing = True
+            entry = entries.get(alias)
+            value = entry.get(key) if isinstance(entry, dict) else None
+            if isinstance(value, str):
+                directories.append(Path(value))
             else:
-                directories.append(directory)
+                missing = True
         provider_folder = self.runtime / "datasets/batteryLife" / folder
         if not directories:
             return [provider_folder]

@@ -13,6 +13,7 @@ from batteryland.datasets.descriptor import DESCRIPTOR_FILENAME, DatasetDescript
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
 
 
@@ -61,7 +62,8 @@ def test_descriptor_splits_replace_provider_splits_for_that_root(tmp_path: Path)
         splits = SplitService(
             database.unit_of_work, SQLiteDocumentStore(database.unit_of_work), resources.files
         )
-        FixedCatalogIndexer(settings, resources, database.unit_of_work, splits).index()
+        formats = DeeplatformDataFormats(settings.provider_root)
+        FixedCatalogIndexer(settings, resources, database.unit_of_work, splits, formats).index()
 
         items = splits.list(None, None, None, 1, 50)["items"]
         assert [item["name"] for item in items] == ["owner-demo"]
@@ -95,7 +97,8 @@ def test_invalid_descriptor_split_is_skipped_without_failing_the_scan(tmp_path: 
         splits = SplitService(
             database.unit_of_work, SQLiteDocumentStore(database.unit_of_work), resources.files
         )
-        FixedCatalogIndexer(settings, resources, database.unit_of_work, splits).index()
+        formats = DeeplatformDataFormats(settings.provider_root)
+        FixedCatalogIndexer(settings, resources, database.unit_of_work, splits, formats).index()
 
         assert [item["name"] for item in splits.list(None, None, None, 1, 50)["items"]] == ["good"]
     finally:
@@ -126,7 +129,10 @@ def test_dataset_labels_win_and_provider_fallback_keeps_the_tongji_rule(tmp_path
     other = tmp_path / "other"
     other.mkdir()
 
-    resolver = DatasetLabelResolver(DatasetDescriptors({"owned": owned, "other": other}), provider)
+    formats = DeeplatformDataFormats(provider)
+    resolver = DatasetLabelResolver(
+        DatasetDescriptors({"owned": owned, "other": other}, formats), formats
+    )
 
     assert resolver.label("owned", "CALCE", "a.pkl") == 33
     assert resolver.label("owned", "Tongji", "y--2.pkl") == 44
@@ -158,15 +164,16 @@ def test_directory_created_after_first_scan_is_picked_up(tmp_path: Path) -> None
         splits = SplitService(
             database.unit_of_work, SQLiteDocumentStore(database.unit_of_work), resources.files
         )
-        descriptors = DatasetDescriptors({"demo": root})
+        formats = DeeplatformDataFormats(settings.provider_root)
+        descriptors = DatasetDescriptors({"demo": root}, formats)
         indexer = FixedCatalogIndexer(
-            settings, resources, database.unit_of_work, splits, descriptors=descriptors
+            settings, resources, database.unit_of_work, splits, formats, descriptors=descriptors
         )
         indexer.index()
         first = descriptors.for_root("demo")
         assert [issue.code for issue in first.issues] == ["missing_directory"]
         assert first.labels_dir is None
-        resolver = DatasetLabelResolver(descriptors, provider)
+        resolver = DatasetLabelResolver(descriptors, formats)
         assert resolver.label("demo", "CALCE", "a.pkl") == 11
 
         # The administrator creates the directory after the descriptor and scan.
@@ -192,7 +199,8 @@ def test_dataset_owned_labels_reload_when_the_files_change(tmp_path: Path) -> No
     root = tmp_path / "owned"
     labels = make_label_dirs(root, {"CALCE_labels.json": {"a.pkl": 22}})
     descriptor(root, labels="Life labels")
-    resolver = DatasetLabelResolver(DatasetDescriptors({"owned": root}), provider)
+    formats = DeeplatformDataFormats(provider)
+    resolver = DatasetLabelResolver(DatasetDescriptors({"owned": root}, formats), formats)
 
     assert resolver.label("owned", "CALCE", "a.pkl") == 22
 
@@ -205,11 +213,23 @@ def test_dataset_owned_labels_reload_when_the_files_change(tmp_path: Path) -> No
     assert resolver.label("owned", "CALCE", "a.pkl") == 99
 
 
-def make_coordinator(runtime: Path, roots: dict[str, Path]) -> ExecutionCoordinator:
+def make_coordinator(runtime: Path) -> ExecutionCoordinator:
     coordinator = object.__new__(ExecutionCoordinator)
     coordinator.runtime = runtime
-    coordinator.descriptors = DatasetDescriptors(roots)
     return coordinator
+
+
+def resolved_metadata(descriptors: DatasetDescriptors, aliases: list[str]) -> dict:
+    metadata = {}
+    for alias in aliases:
+        descriptor = descriptors.for_root(alias)
+        metadata[alias] = {
+            "labels": str(descriptor.labels_dir) if descriptor.labels_dir is not None else None,
+            "seen_unseen": (
+                str(descriptor.seen_unseen_dir) if descriptor.seen_unseen_dir is not None else None
+            ),
+        }
+    return metadata
 
 
 def test_training_workspace_stages_descriptor_metadata_and_provider_fallback(
@@ -233,10 +253,18 @@ def test_training_workspace_stages_descriptor_metadata_and_provider_fallback(
     other = tmp_path / "other"
     other.mkdir()
 
-    coordinator = make_coordinator(runtime, {"owned": owned, "other": other})
+    formats = DeeplatformDataFormats(tmp_path)
+    descriptors = DatasetDescriptors({"owned": owned, "other": other}, formats)
+    coordinator = make_coordinator(runtime)
 
     owned_workspace = tmp_path / "owned-workspace"
-    coordinator._stage_workspace_metadata(owned_workspace, {"source_roots": ["owned"]})
+    coordinator._stage_workspace_metadata(
+        owned_workspace,
+        {
+            "source_roots": ["owned"],
+            "metadata": resolved_metadata(descriptors, ["owned"]),
+        },
+    )
     assert sorted(p.name for p in (owned_workspace / "Life labels").iterdir()) == [
         "CALCE_labels.json"
     ]
@@ -245,7 +273,13 @@ def test_training_workspace_stages_descriptor_metadata_and_provider_fallback(
     ]
 
     other_workspace = tmp_path / "other-workspace"
-    coordinator._stage_workspace_metadata(other_workspace, {"source_roots": ["other"]})
+    coordinator._stage_workspace_metadata(
+        other_workspace,
+        {
+            "source_roots": ["other"],
+            "metadata": resolved_metadata(descriptors, ["other"]),
+        },
+    )
     assert sorted(p.name for p in (other_workspace / "Life labels").iterdir()) == [
         "CALCE_labels.json",
         "Tongji_labels.json",

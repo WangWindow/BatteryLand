@@ -9,6 +9,7 @@ from batteryland.datasets.descriptor import (
     DatasetDescriptors,
     load_descriptor,
 )
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 
 
 def write_descriptor(root: Path, payload) -> Path:
@@ -150,7 +151,7 @@ def test_invalid_split_manifest_is_reported_as_an_issue(tmp_path: Path) -> None:
     (tmp_path / "splits" / "bad.json").write_text('{"dataset": "demo"}', encoding="utf-8")
     write_descriptor(tmp_path, {"schema": 1, "splits": "splits"})
 
-    descriptor = load_descriptor("demo", tmp_path)
+    descriptor = load_descriptor("demo", tmp_path, DeeplatformDataFormats(tmp_path))
 
     assert descriptor.splits_dir == tmp_path / "splits"
     assert [issue.code for issue in descriptor.issues] == ["invalid_split_manifest"]

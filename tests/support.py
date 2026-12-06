@@ -13,6 +13,12 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
+
+
+def data_formats(settings: Settings) -> DeeplatformDataFormats:
+    """Build the provider's data-format capability for dataset unit tests."""
+    return DeeplatformDataFormats(settings.provider_root)
 
 
 def register_split(

@@ -11,9 +11,9 @@ Schema 1 (all fields except ``schema`` are optional)::
     {
       "schema": 1,
       "name": "...", "description": "...", "owner": "...", "version": "...",
-      "labels": "metadata/Life labels",
-      "seen_unseen_labels": "metadata/seen_unseen_labels",
-      "splits": "metadata/data_split",
+      "labels": "metadata/labels",
+      "seen_unseen_labels": "metadata/seen-unseen",
+      "splits": "metadata/splits",
       "datasets": {"CALCE": {"description": "...", "category": "..."}}
     }
 
@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from batteryland.common.errors import DomainError
-from batteryland.datasets.splits.service import parse_manifest
+from batteryland.provider.data_formats import ProviderDataFormats
 
 DESCRIPTOR_FILENAME = "batteryland.datasets.json"
 DESCRIPTOR_SCHEMA = 1
@@ -253,16 +253,18 @@ def _datasets(payload: dict[str, Any], issues: list[DescriptorIssue]) -> dict[st
     return entries
 
 
-def _split_manifests(folder: Path, issues: list[DescriptorIssue]) -> None:
+def _split_manifests(
+    folder: Path, formats: ProviderDataFormats, issues: list[DescriptorIssue]
+) -> None:
     """Report split files the provider format would reject; never raise."""
     for path in sorted(folder.glob("*.json")):
         try:
-            parse_manifest(path.read_bytes())
+            formats.read_split(path.read_bytes())
         except OSError, DomainError:
             _issue(
                 issues,
                 "invalid_split_manifest",
-                "split manifest is not in the provider data_split format",
+                "split manifest is not in the provider's split format",
                 path.name,
             )
 
@@ -309,6 +311,7 @@ def _materialize(
     root: Path,
     *,
     validate_splits: bool = False,
+    formats: ProviderDataFormats | None = None,
 ) -> RootDescriptor:
     """Resolve the referenced directories and build the public descriptor."""
     issues = list(parsed.issues)
@@ -318,8 +321,8 @@ def _materialize(
         resolved_root, parsed.seen_unseen, "seen_unseen_labels", issues
     )
     splits_dir = _resolve_directory(resolved_root, parsed.splits, "splits", issues)
-    if validate_splits and splits_dir is not None:
-        _split_manifests(splits_dir, issues)
+    if validate_splits and splits_dir is not None and formats is not None:
+        _split_manifests(splits_dir, formats, issues)
     return RootDescriptor(
         alias=alias,
         root=root,
@@ -338,9 +341,16 @@ def _materialize(
     )
 
 
-def parse_descriptor(alias: str, root: Path, payload: Any) -> RootDescriptor:
+def parse_descriptor(
+    alias: str,
+    root: Path,
+    payload: Any,
+    formats: ProviderDataFormats | None = None,
+) -> RootDescriptor:
     """Validate a decoded descriptor; every problem is an issue, never an error."""
-    return _materialize(_parse_payload(root, payload), alias, root, validate_splits=True)
+    return _materialize(
+        _parse_payload(root, payload), alias, root, validate_splits=True, formats=formats
+    )
 
 
 def _read_parsed(root: Path) -> _ParsedDescriptor:
@@ -377,9 +387,17 @@ def _read_parsed(root: Path) -> _ParsedDescriptor:
     return _parse_payload(root, payload)
 
 
-def load_descriptor(alias: str, root: Path) -> RootDescriptor:
+def load_descriptor(
+    alias: str, root: Path, formats: ProviderDataFormats | None = None
+) -> RootDescriptor:
     """Read, validate and resolve one root's descriptor without ever raising."""
-    return _materialize(_read_parsed(root), alias, root, validate_splits=True)
+    return _materialize(
+        _read_parsed(root),
+        alias,
+        root,
+        validate_splits=True,
+        formats=formats,
+    )
 
 
 def _signature(path: Path) -> tuple[Any, ...]:
@@ -407,8 +425,9 @@ class DatasetDescriptors:
     restarting the process.
     """
 
-    def __init__(self, roots: dict[str, Path]) -> None:
+    def __init__(self, roots: dict[str, Path], formats: ProviderDataFormats | None = None) -> None:
         self.roots = dict(roots)
+        self.formats = formats
         self._cache: dict[str, tuple[tuple[Any, ...], _ParsedDescriptor]] = {}
         self._lock = threading.Lock()
 
@@ -431,7 +450,13 @@ class DatasetDescriptors:
             parsed = _read_parsed(root)
             with self._lock:
                 self._cache[key] = (signature, parsed)
-        return _materialize(parsed, alias, root, validate_splits=validate_splits)
+        return _materialize(
+            parsed,
+            alias,
+            root,
+            validate_splits=validate_splits,
+            formats=self.formats,
+        )
 
     def for_roots(self) -> dict[str, RootDescriptor]:
         return {alias: self.for_root(alias) for alias in sorted(self.roots)}

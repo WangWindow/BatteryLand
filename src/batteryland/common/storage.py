@@ -25,6 +25,17 @@ def contained_path(root: Path, key: str) -> Path:
     return target
 
 
+def experiment_directory(experiments_root: Path, identity: str) -> Path:
+    """Return one experiment directory after validating its identity and containment."""
+    if not identity or identity in {".", ".."} or Path(identity).name != identity:
+        raise DomainError("invalid_input", "Experiment identity is invalid")
+    root = experiments_root.resolve()
+    directory = root / identity
+    if directory.is_symlink() or not directory.resolve().is_relative_to(root):
+        raise DomainError("invalid_input", "Experiment directory is unsafe")
+    return directory
+
+
 class LocalSourceFiles:
     def __init__(
         self,

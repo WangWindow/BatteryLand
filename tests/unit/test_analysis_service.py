@@ -17,6 +17,7 @@ from batteryland.datasets.analysis.service import (
     WorkerFailure,
     WorkerRunner,
 )
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.analysis_support import example_cycle, write_battery_cell
 
 
@@ -49,7 +50,7 @@ def make_service(tmp_path: Path, runner: Any, workers: int) -> AnalysisService:
         NoopUnits(),
         cast(Any, None),
         source_roots={},
-        provider_root=tmp_path / "provider",
+        formats=DeeplatformDataFormats(tmp_path / "provider"),
         data_dir=tmp_path / "data",
         runner=runner,
         workers=workers,

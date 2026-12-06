@@ -34,6 +34,7 @@ from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.analysis.rules import MAX_SAMPLE_POINTS, SCHEMA_VERSION
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.provider.data_formats import ProviderDataFormats
 
 LOGGER = logging.getLogger(__name__)
 
@@ -239,7 +240,7 @@ class AnalysisService:
         files: SourceFiles,
         *,
         source_roots: dict[str, Path],
-        provider_root: Path,
+        formats: ProviderDataFormats,
         data_dir: Path,
         descriptors: DatasetDescriptors | None = None,
         runner: WorkerRunner | None = None,
@@ -251,8 +252,8 @@ class AnalysisService:
         self.units = units
         self.files = files
         self.source_roots = source_roots
-        self.descriptors = descriptors or DatasetDescriptors(source_roots)
-        self.labels = DatasetLabelResolver(self.descriptors, provider_root)
+        self.descriptors = descriptors or DatasetDescriptors(source_roots, formats)
+        self.labels = DatasetLabelResolver(self.descriptors, formats)
         self.runner = runner or WorkerRunner(
             data_dir / "analysis" / "tasks",
             timeout_seconds=timeout_seconds,

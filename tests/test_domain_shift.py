@@ -15,6 +15,7 @@ from batteryland.analysis.domain_shift.model_features import ModelFeatureExtract
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import ManagedArtifacts
 from batteryland.db.models import ArtifactRow, ExperimentRow, ValidatedInputRow
+from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
 
 
 def _battery(path: Path, cell_id: str, voltage_offset: float) -> None:
@@ -234,7 +235,11 @@ def _model_fixture(client, settings, tmp_path, weight_format="pt"):
     extraction_settings = replace(
         settings, batterylife_root=root, training_python=Path(sys.executable)
     )
-    extractor = ModelFeatureExtractor(extraction_settings, container.database.unit_of_work)
+    extractor = ModelFeatureExtractor(
+        extraction_settings,
+        container.database.unit_of_work,
+        DeeplatformModelFeatures(extraction_settings.training_python),
+    )
     container.domain_shift.model_features = extractor
     return extractor, identity, weights
 
@@ -307,7 +312,7 @@ def test_in_project_cpmlp_checkpoint_extracts_without_external_batterylife_root(
 ):
     torch = pytest.importorskip("torch")
     safetensors = pytest.importorskip("safetensors.torch")
-    from batteryland.analysis.domain_shift import worker as feature_worker
+    from batteryland.providers.deeplatform.features import worker as feature_worker
 
     _, experiment_id, _ = _model_fixture(client, settings, tmp_path)
     provider = Path(__file__).resolve().parents[1] / "src/deeplatform"
@@ -325,14 +330,16 @@ def test_in_project_cpmlp_checkpoint_extracts_without_external_batterylife_root(
         "model": {"type": "cpmlp", "params": parameters},
         "datafactory": {"params": {"seq_len": 2, "charge_discharge_len": 4}},
     }
+    configured = replace(
+        settings,
+        batterylife_root=None,
+        provider_root=provider,
+        training_python=Path(sys.executable),
+    )
     extractor = ModelFeatureExtractor(
-        replace(
-            settings,
-            batterylife_root=None,
-            provider_root=provider,
-            training_python=Path(sys.executable),
-        ),
+        configured,
         client.app.state.container.database.unit_of_work,
+        DeeplatformModelFeatures(configured.training_python),
     )
     client.app.state.container.domain_shift.model_features = extractor
     with extractor.units() as unit:
@@ -498,7 +505,9 @@ def test_architectures_without_experiments(client, settings, tmp_path):
         encoding="utf-8",
     )
     extractor = ModelFeatureExtractor(
-        replace(settings, batterylife_root=root), client.app.state.container.database.unit_of_work
+        replace(settings, batterylife_root=root),
+        client.app.state.container.database.unit_of_work,
+        DeeplatformModelFeatures(settings.training_python),
     )
     client.app.state.container.domain_shift.model_features = extractor
     assert client.get("/api/v1/domain-shift/models").json()["data"] == []
@@ -532,6 +541,7 @@ def test_random_model_embeddings_without_experiment(client, settings, tmp_path):
     extractor = ModelFeatureExtractor(
         replace(settings, batterylife_root=root, training_python=Path(sys.executable)),
         container.database.unit_of_work,
+        DeeplatformModelFeatures(Path(sys.executable)),
     )
     container.domain_shift.model_features = extractor
     for name, offset in (("source", 0.0), ("target", 0.2)):
@@ -651,6 +661,7 @@ def test_cpmlp_defaults_and_parameter_validation(client, settings, tmp_path):
     extractor = ModelFeatureExtractor(
         replace(settings, batterylife_root=root),
         client.app.state.container.database.unit_of_work,
+        DeeplatformModelFeatures(settings.training_python),
     )
     client.app.state.container.domain_shift.model_features = extractor
     options = client.get("/api/v1/domain-shift/architectures").json()["data"]
@@ -697,7 +708,9 @@ def test_run_main_defaults_and_optional_null_parameters(client, settings, tmp_pa
         encoding="utf-8",
     )
     extractor = ModelFeatureExtractor(
-        replace(settings, batterylife_root=root), client.app.state.container.database.unit_of_work
+        replace(settings, batterylife_root=root),
+        client.app.state.container.database.unit_of_work,
+        DeeplatformModelFeatures(settings.training_python),
     )
     option = next(item for item in extractor.architectures() if item["model_type"] == "TestEncoder")
     assert option["parameters"] == inputs | {"d_model": 17, "optional": None}
@@ -715,6 +728,7 @@ def test_cpmlp_default_parameters_support_real_inference(client, settings, tmp_p
     extractor = ModelFeatureExtractor(
         replace(settings, batterylife_root=root, training_python=Path(sys.executable)),
         container.database.unit_of_work,
+        DeeplatformModelFeatures(Path(sys.executable)),
     )
     container.domain_shift.model_features = extractor
     folder = settings.source_roots["demo"] / "source"

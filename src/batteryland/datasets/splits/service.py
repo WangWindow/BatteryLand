@@ -2,43 +2,16 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Sequence
-from pathlib import PurePosixPath
 from typing import cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
-from batteryland.common.serialization import load_json
 from batteryland.datasets.splits.rules import PARTITIONS, make_split
 from batteryland.datasets.splits.statistics import summarize_dataset
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
-
-
-def parse_manifest(content: bytes) -> Record:
-    """Validate one provider ``data_split`` document and return it."""
-    value = load_json(content)
-    if (
-        not isinstance(value, dict)
-        or set(value) != {"dataset", *PARTITIONS}
-        or not isinstance(value["dataset"], str)
-        or not value["dataset"].strip()
-    ):
-        raise DomainError("invalid_input", "Split import requires dataset, train, val and test")
-    for partition in PARTITIONS:
-        members = value[partition]
-        if not isinstance(members, list) or any(
-            not isinstance(item, str)
-            or not item.strip()
-            or item != item.strip()
-            or "\x00" in item
-            or "\\" in item
-            or PurePosixPath(item).name != item
-            or item in {".", ".."}
-            for item in members
-        ):
-            raise DomainError("invalid_input", f"Split {partition} must contain plain file names")
-    return value
+from batteryland.provider.data_formats import ProviderDataFormats, SplitManifest
 
 
 class SplitService:
@@ -47,14 +20,19 @@ class SplitService:
         units: UnitOfWorkFactory,
         documents: DocumentStore,
         files: SourceFiles | None = None,
+        formats: ProviderDataFormats | None = None,
     ) -> None:
         self.units = units
         self.documents = documents
         self.files = files
+        self.formats = formats
 
-    @staticmethod
-    def _manifest(content: bytes) -> Record:
-        return parse_manifest(content)
+    def _manifest(self, content: bytes) -> Record:
+        if self.formats is None:
+            raise DomainError(
+                "provider_unavailable", "The training provider's split format is unavailable"
+            )
+        return self.formats.read_split(content).document()
 
     @staticmethod
     def _candidate_value(item: Record) -> Record:
@@ -758,13 +736,16 @@ class SplitService:
                 unit.splits.add_statistics(document.id, statistics)
         return self._view(header, 1, payload, statistics)
 
-    def sync_provider_manifests(self, manifests: Sequence[Record]) -> None:
+    def sync_provider_manifests(self, manifests: Sequence[SplitManifest]) -> None:
         seen_refs: set[str] = set()
         for source in manifests:
-            source_ref = source["source_ref"]
-            content = source["content"]
-            root_alias = source.get("root_alias")
-            manifest = self._manifest(content)
+            source_ref = source.source_ref
+            manifest = source.document()
+            content = (
+                source.content
+                or json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode()
+            )
+            root_alias = source.root_alias
             with self.units() as unit:
                 resolved = self._resolve_manifest(unit, manifest, root_alias=root_alias)
             payload = self._provider_payload(manifest, resolved)

@@ -26,6 +26,8 @@ from batteryland.provider.records import (
     TaskDescriptor,
 )
 from batteryland.providers.deeplatform import constants
+from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
+from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
 from batteryland.providers.deeplatform.provider import policy
 from batteryland.providers.deeplatform.provider.catalog import ComponentCatalog
 from batteryland.providers.deeplatform.provider.control import ControlChannel
@@ -120,6 +122,8 @@ class DeeplatformGateway:
             components=lambda: self.components(),
             environment=lambda: self.environment(),
         )
+        self._data_formats = DeeplatformDataFormats(settings.provider_root)
+        self._model_features = DeeplatformModelFeatures(settings.training_python)
 
     # ---- identity and policy ----
 
@@ -179,6 +183,12 @@ class DeeplatformGateway:
 
     def export_script(self) -> Path:
         return _EXPORT_SCRIPT
+
+    def data_formats(self) -> DeeplatformDataFormats:
+        return self._data_formats
+
+    def model_features(self) -> DeeplatformModelFeatures:
+        return self._model_features
 
     # ---- public provider surface ----
 

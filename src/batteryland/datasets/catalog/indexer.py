@@ -1,15 +1,16 @@
 """Index fixed battery assets and their provider-owned training splits."""
 
-import json
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.descriptor import DatasetDescriptors
-from batteryland.datasets.splits.service import SplitService, parse_manifest
+from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.provider.data_formats import ProviderDataFormats, SplitManifest
 
 
 class FixedCatalogIndexer:
@@ -19,6 +20,7 @@ class FixedCatalogIndexer:
         resources: ResourceService,
         units: UnitOfWorkFactory,
         splits: SplitService,
+        formats: ProviderDataFormats,
         *,
         descriptors: DatasetDescriptors | None = None,
     ) -> None:
@@ -26,7 +28,8 @@ class FixedCatalogIndexer:
         self.resources = resources
         self.units = units
         self.splits = splits
-        self.descriptors = descriptors or DatasetDescriptors(settings.source_roots)
+        self.formats = formats
+        self.descriptors = descriptors or DatasetDescriptors(settings.source_roots, formats)
 
     def index(self) -> None:
         with self.units() as unit:
@@ -114,7 +117,7 @@ class FixedCatalogIndexer:
                 unit.catalog.fail_scan(f"{type(exc).__name__}: {exc}")
             raise
 
-    def _split_manifests(self, root_file_names: dict[str, set[str]]) -> list[Record] | None:
+    def _split_manifests(self, root_file_names: dict[str, set[str]]) -> list[SplitManifest] | None:
         """Collect built-in split manifests, honouring per-root descriptors.
 
         A descriptor's ``splits`` directory replaces the provider manifests for
@@ -123,7 +126,7 @@ class FixedCatalogIndexer:
         provider has no split folder and no descriptor asked for splits).
         """
         descriptor_roots: set[str] = set()
-        manifests: list[Record] = []
+        manifests: list[SplitManifest] = []
         for alias in sorted(self.settings.source_roots):
             descriptor = self.descriptors.for_root(alias, validate_splits=True)
             if descriptor.splits_dir is None:
@@ -139,21 +142,22 @@ class FixedCatalogIndexer:
             return None
         return manifests
 
-    def _descriptor_split_manifests(self, folder: Path, alias: str) -> list[Record]:
+    def _descriptor_split_manifests(self, folder: Path, alias: str) -> list[SplitManifest]:
         """Read a root-owned split folder; an invalid manifest is skipped."""
-        manifests: list[Record] = []
+        manifests: list[SplitManifest] = []
         for path in sorted(folder.glob("*.json")):
             try:
                 content = path.read_bytes()
-                parse_manifest(content)
+                manifest = self.formats.read_split(content)
             except OSError, ValueError, DomainError:
                 continue
             manifests.append(
-                {
-                    "source_ref": f"{alias}/dataset-splits/{path.name}",
-                    "content": content,
-                    "root_alias": alias,
-                }
+                replace(
+                    manifest,
+                    source_ref=f"{alias}/dataset-splits/{path.name}",
+                    root_alias=alias,
+                    content=content,
+                )
             )
         return manifests
 
@@ -161,7 +165,7 @@ class FixedCatalogIndexer:
         self,
         root_file_names: dict[str, set[str]],
         excluded_aliases: set[str] | None = None,
-    ) -> list[Record] | None:
+    ) -> list[SplitManifest] | None:
         """Return provider splits that overlap a configured root's scanned files.
 
         A manifest is registered for every configured root in which at least one
@@ -177,27 +181,13 @@ class FixedCatalogIndexer:
         ``excluded_aliases`` are roots whose own descriptor replaced the
         provider manifests; they never receive a provider split.
         """
-        split_folder = self.settings.provider_root / "datasets/batteryLife/data_split"
-        if not split_folder.is_dir():
+        provider = self.formats.split_manifests()
+        if provider is None:
             return None
         excluded = excluded_aliases or set()
-        manifests: list[Record] = []
-        for path in sorted(split_folder.glob("*.json")):
-            content = path.read_bytes()
-            payload = json.loads(content)
-            if not isinstance(payload, dict):
-                raise ValueError(f"{path}: split manifest must be an object")
-            members: set[str] = set()
-            for partition in ("train", "val", "test"):
-                values = payload.get(partition)
-                if not isinstance(values, list) or any(
-                    not isinstance(item, str) for item in values
-                ):
-                    raise ValueError(
-                        f"{path}: split manifest requires plain name lists for train, val and test"
-                    )
-                members.update(values)
-            relative = path.relative_to(self.settings.provider_root)
+        manifests: list[SplitManifest] = []
+        for manifest in provider:
+            members = manifest.file_names()
             aliases = sorted(
                 alias
                 for alias, names in root_file_names.items()
@@ -206,13 +196,13 @@ class FixedCatalogIndexer:
             scoped = len(aliases) > 1
             for alias in aliases:
                 manifests.append(
-                    {
-                        "source_ref": (
-                            f"{alias}/{relative.as_posix()}" if scoped else relative.as_posix()
+                    replace(
+                        manifest,
+                        source_ref=(
+                            f"{alias}/{manifest.source_ref}" if scoped else manifest.source_ref
                         ),
-                        "content": content,
-                        "root_alias": alias,
-                    }
+                        root_alias=alias,
+                    )
                 )
         return manifests
 

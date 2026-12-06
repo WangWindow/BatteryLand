@@ -8,6 +8,7 @@ from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.support import data_formats
 
 
 def _services(root: Path, data_dir: Path):
@@ -17,7 +18,9 @@ def _services(root: Path, data_dir: Path):
     resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     documents = SQLiteDocumentStore(database.unit_of_work)
     splits = SplitService(database.unit_of_work, documents)
-    indexer = FixedCatalogIndexer(settings, resources, database.unit_of_work, splits)
+    indexer = FixedCatalogIndexer(
+        settings, resources, database.unit_of_work, splits, data_formats(settings)
+    )
     return database, resources, indexer, LogicalDatasetService(database.unit_of_work), splits
 
 

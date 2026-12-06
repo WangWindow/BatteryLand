@@ -6,6 +6,7 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.provider.data_formats import ProviderDataFormats
 
 
 class ResourceService:
@@ -15,11 +16,12 @@ class ResourceService:
         files: SourceFiles,
         *,
         descriptors: DatasetDescriptors | None = None,
+        formats: ProviderDataFormats | None = None,
     ) -> None:
         self.units = units
         self.files = files
         roots = getattr(files, "roots", {})
-        self.descriptors = descriptors or DatasetDescriptors(roots)
+        self.descriptors = descriptors or DatasetDescriptors(roots, formats)
 
     def create_source(self, name: str, root_alias: str, group_prefix: str = "") -> Record:
         availability = self.files.inspect(root_alias)
