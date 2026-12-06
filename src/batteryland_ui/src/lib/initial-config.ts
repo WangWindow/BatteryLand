@@ -1,6 +1,12 @@
 import { parseDocument, stringify } from "yaml"
 import type { Component } from "../api/types"
-import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "./config-document"
+import {
+  batteryFactoryType,
+  isRecord,
+  parseYamlDocument,
+  serializeYaml,
+  setDatasetInDocument,
+} from "./config-document"
 import { enabledComponents, type TaskShape } from "./task-support"
 
 type Config = Record<string, unknown>
@@ -87,13 +93,7 @@ export function convertConfigShape(
     result[key] = value
   }
   const document = parseDocument(stringify(result, { lineWidth: 100 }))
-  if (splitName) {
-    const factory = enabledComponents(components).find(
-      (item) =>
-        item.scope === "datafactory" && item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
-    )
-    setDatasetInDocument(document, splitName, factory?.type)
-  }
+  if (splitName) setDatasetInDocument(document, splitName)
   return serializeYaml(document)
 }
 
@@ -147,7 +147,7 @@ function defaultConfig(
   )
   const earlyStopType = earlyStop?.type ?? "earlystop"
   const modelType = type("model", "CPMLP")
-  const datafactoryType = type("datafactory", "BatteryLandBatteryLifeDatasetFactory")
+  const datafactoryType = type("datafactory", batteryFactoryType)
   const baseMate =
     shape === "evaluate"
       ? { seed: 42, device: "auto", experiment: "BatteryLand" }

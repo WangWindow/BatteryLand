@@ -18,7 +18,7 @@ CONFIG_AUTO = """mate:
   device: auto
   experiment: demo
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: demo
 """

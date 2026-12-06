@@ -9,11 +9,11 @@ def test_references_follow_registry_scopes_and_lists() -> None:
         "task": {"type": "BatteryLifeRun"},
         "model": {"type": "CPMLP", "params": {"d_model": 128}},
         "metric": [{"type": "mape"}, {"type": "MAE"}, {"type": "mape"}],
-        "datafactory": {"type": "BatteryLandBatteryLifeDatasetFactory", "params": {}},
+        "datafactory": {"type": "BatteryLifeDatasetFactory", "params": {}},
         "runtime": {"type": "accelerator", "params": {"device": "@device"}},
     }
     assert component_references(config) == [
-        ("datafactory", "batterylandbatterylifedatasetfactory"),
+        ("datafactory", "batterylifedatasetfactory"),
         ("metric", "mae"),
         ("metric", "mape"),
         ("model", "cpmlp"),

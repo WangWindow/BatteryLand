@@ -340,7 +340,7 @@ def test_real_cptransformer_export_uses_pipeline(tmp_path: Path) -> None:
     split = _prefix_split(settings, "MATR_small", "MATR", (6, 2, 2))
     config = yaml.safe_load((PROVIDER / "configs/matr.yaml").read_text(encoding="utf-8"))
     config = _one_epoch(config, "export-cptransformer")
-    config["datafactory"]["type"] = "BatteryLandBatteryLifeDatasetFactory"
+    config["datafactory"]["type"] = "BatteryLifeDatasetFactory"
     config["datafactory"]["params"].update(dataset="MATR_small", batch_size=8, num_workers=0)
     with platform(settings) as (client, _container, scheduler):
         identity = _submit(client, "export-cptransformer", config, split)

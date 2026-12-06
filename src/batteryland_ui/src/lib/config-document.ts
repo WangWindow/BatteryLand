@@ -229,19 +229,47 @@ export function changeComponentType(
   document.deleteIn([...path, "params"])
 }
 
-const batteryFactoryTypes = new Set(["batterylifedatasetfactory", "batterylandbatterylifedatasetfactory"])
+export const batteryFactoryType = "BatteryLifeDatasetFactory"
+const retiredBatteryFactoryType = "batterylandbatterylifedatasetfactory"
+const batteryFactoryTypes = new Set(["batterylifedatasetfactory", retiredBatteryFactoryType])
 
-export function setDatasetInDocument(
-  document: ConfigDocument,
-  dataset: string,
-  customFactoryType?: string,
-): void {
+/** Rewrite the retired BatteryLand factory name to DeepPlatform's factory. */
+export function normalizeDataFactoryAlias(document: ConfigDocument): boolean {
+  const value = document.toJS({ maxAliasCount: 100 }) as Data
+  const factories = value.datafactory
+  let changed = false
+  const update = (factory: unknown, path: Array<string | number>) => {
+    if (!isRecord(factory) || typeof factory.type !== "string") return
+    if (factory.type.toLowerCase() !== retiredBatteryFactoryType) return
+    document.setIn([...path, "type"], batteryFactoryType)
+    changed = true
+  }
+  if (Array.isArray(factories)) {
+    factories.forEach((factory, index) => {
+      update(factory, ["datafactory", index])
+    })
+  } else if (isRecord(factories)) {
+    update(factories, ["datafactory"])
+  }
+  return changed
+}
+
+/** Return the text unchanged unless a saved draft still names the retired factory. */
+export function normalizeConfigText(text: string): string {
+  const parsed = parseYamlDocument(text)
+  if (parsed.error || !isRecord(parsed.value)) return text
+  return normalizeDataFactoryAlias(parsed.document) ? serializeYaml(parsed.document) : text
+}
+
+export function setDatasetInDocument(document: ConfigDocument, dataset: string): void {
   const value = document.toJS({ maxAliasCount: 100 }) as Data
   const factories = value.datafactory
   const update = (factory: unknown, path: Array<string | number>) => {
     if (!isRecord(factory) || typeof factory.type !== "string") return
     if (!batteryFactoryTypes.has(factory.type.toLowerCase())) return
-    if (customFactoryType) document.setIn([...path, "type"], customFactoryType)
+    if (factory.type.toLowerCase() === retiredBatteryFactoryType) {
+      document.setIn([...path, "type"], batteryFactoryType)
+    }
     if (!isRecord(factory.params)) document.setIn([...path, "params"], {})
     document.setIn([...path, "params", "dataset"], dataset)
   }

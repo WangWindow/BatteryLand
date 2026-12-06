@@ -156,7 +156,7 @@ def calce_input(settings, device, epochs=1, early_stopping=True):
 def test_real_catalog_and_mytask_use_the_training_environment(training_settings):
     train_config, split = calce_input(training_settings, "auto")
     datafactory = yaml.safe_load(train_config)["datafactory"] | {
-        "type": "BatteryLandBatteryLifeDatasetFactory",
+        "type": "BatteryLifeDatasetFactory",
     }
     registered = register_split(
         training_settings,

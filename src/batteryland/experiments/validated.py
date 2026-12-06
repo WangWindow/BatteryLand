@@ -18,6 +18,7 @@ from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.experiments.training.constants import evaluation_only, requires_checkpoint
+from batteryland.experiments.training.provider.policy import normalize_config
 from batteryland.experiments.training.provider_manifest import provider_revision
 
 
@@ -26,7 +27,7 @@ def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
         raise DomainError("invalid_input", "Configuration exceeds 1 MiB")
     if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
         raise DomainError("invalid_input", "Split exceeds 8 MiB")
-    config = load_config(config_text.encode("utf-8"))
+    config = normalize_config(load_config(config_text.encode("utf-8")))
     split = load_json(split_text.encode("utf-8"))
     mate = config.get("mate")
     device = mate.get("device") if isinstance(mate, dict) else None

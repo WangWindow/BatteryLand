@@ -6,7 +6,7 @@ import { initialConfig } from "../src/lib/initial-config"
 
 const types: Array<[string, string]> = [
   ["runtime", "accelerator"],
-  ["datafactory", "batterylandbatterylifedatasetfactory"],
+  ["datafactory", "batterylifedatasetfactory"],
   ["model", "cpmlp"],
   ["optimizers", "adambuilder"],
   ["schedulers", "onecyclelrbuilder"],

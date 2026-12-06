@@ -1,4 +1,11 @@
-"""BatteryLife data factory that consumes the split supplied for one run."""
+"""Teach DeepPlatform's BatteryLifeDatasetFactory to read the run's split file.
+
+The provider factory takes its split from the built-in record and requires every
+test file to carry a seen/unseen label.  This seed registers a subclass under the
+provider's own type name after autodiscovery has registered the original, so the
+component catalog still lists exactly one DeepPlatform component.  Without a
+``split_file`` parameter the provider behaviour is unchanged.
+"""
 
 import json
 from pathlib import Path
@@ -19,8 +26,7 @@ def _unique_object(pairs):
     return result
 
 
-@R.dataFactory.register("BatteryLandBatteryLifeDatasetFactory")
-class BatteryLandBatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
+class _BatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
     def __init__(
         self,
         dataset,
@@ -50,8 +56,10 @@ class BatteryLandBatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
         )
 
     def get_split_files(self, dataset):
-        if self.split_file is None or not self.split_file.is_file():
-            raise ValueError("BatteryLand runs require a managed split_file")
+        if self.split_file is None:
+            return super().get_split_files(dataset)
+        if not self.split_file.is_file():
+            raise ValueError(f"BatteryLifeDatasetFactory split file is missing: {self.split_file}")
         with self.split_file.open(encoding="utf-8") as stream:
             split = json.load(stream, object_pairs_hook=_unique_object)
         if not isinstance(split, dict) or set(split) != {"dataset", "train", "val", "test"}:
@@ -93,3 +101,11 @@ class BatteryLandBatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
                 if file_name in unknown_test_files:
                     seen_unseen_ids[index] = -1
         return data
+
+
+# The provider registered the unpatched class at import time; replace that entry
+# so both the runtime and the component catalog see the split_file parameter
+# under DeepPlatform's own type name.
+_registry = R.get("datafactory")
+if _registry is not None and "batterylifedatasetfactory" in _registry._store:
+    _registry._store["batterylifedatasetfactory"] = _BatteryLifeDatasetFactory

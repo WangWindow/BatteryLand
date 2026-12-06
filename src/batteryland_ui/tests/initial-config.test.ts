@@ -8,7 +8,7 @@ const types: Array<[string, string]> = [
   ["task", "batterylifefinetune"],
   ["task", "batterylifeevaluate"],
   ["runtime", "accelerator"],
-  ["datafactory", "batterylandbatterylifedatasetfactory"],
+  ["datafactory", "batterylifedatasetfactory"],
   ["model", "cpmlp"],
   ["optimizers", "adambuilder"],
   ["schedulers", "onecyclelrbuilder"],
@@ -44,7 +44,7 @@ describe("new experiment default config", () => {
   it("includes constructor-required BatteryLife dataset parameters and a matching split name", () => {
     const config = parse(initialConfig(components, "Three batteries")) as DefaultConfig
 
-    expect(config.datafactory.type).toBe("batterylandbatterylifedatasetfactory")
+    expect(config.datafactory.type).toBe("batterylifedatasetfactory")
     expect(config.datafactory.params).toMatchObject({
       dataset: "Three batteries",
       eval_cycle_max: 100,

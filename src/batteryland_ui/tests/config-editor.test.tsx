@@ -11,7 +11,7 @@ vi.mock("../src/api/client", () => ({
   api: {
     componentSchema: vi.fn().mockResolvedValue({
       scope: "datafactory",
-      type: "batterylandbatterylifedatasetfactory",
+      type: "batterylifedatasetfactory",
       params: [
         {
           name: "eval_cycle_max",
@@ -149,7 +149,7 @@ const optimizerChoices: Component[] = [
     scope: "optimizers",
     type: "SGD",
     source_hash: "o2",
-    origin: "batteryland",
+    origin: "provider",
     state: "enabled",
     referenced_by: 0,
     resource_ref: null,
@@ -196,14 +196,12 @@ function OptimizerHarness({ initialType }: { initialType: string }) {
 
 function DatafactoryEditorHarness() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-  const [text, setText] = useState(
-    "datafactory:\n  type: batterylandbatterylifedatasetfactory\n  params: {}\n",
-  )
+  const [text, setText] = useState("datafactory:\n  type: batterylifedatasetfactory\n  params: {}\n")
   const datafactory: Component = {
     id: "datafactory",
     provider_commit: "pinned",
     scope: "datafactory",
-    type: "batterylandbatterylifedatasetfactory",
+    type: "batterylifedatasetfactory",
     source_hash: "d",
     origin: "builtin",
     state: "enabled",

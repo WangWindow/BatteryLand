@@ -61,7 +61,7 @@ const problematicSplit = {
 const components = [
   ["task", "BatteryLifeRun"],
   ["runtime", "accelerator"],
-  ["datafactory", "BatteryLandBatteryLifeDatasetFactory"],
+  ["datafactory", "BatteryLifeDatasetFactory"],
   ["model", "CPMLP"],
   ["optimizers", "adamBuilder"],
   ["schedulers", "oneCycleLRBuilder"],
@@ -419,7 +419,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   expect((previewRequest.source_selections as { battery_ids: string[] }[])[0].battery_ids).toHaveLength(5)
   expect(validationRequest.split_id).toBe(splitId)
   const configText = String(validationRequest.config_text)
-  expect(configText).toContain("BatteryLandBatteryLifeDatasetFactory")
+  expect(configText).toContain("BatteryLifeDatasetFactory")
   expect(configText).toContain("eval_cycle_max: 100")
   expect(configText).toContain("used_metric:")
   expect(configText).not.toContain("split_file")
@@ -553,7 +553,7 @@ test("switches task types and imports YAML on the single creation screen", async
         "task:",
         "  type: BatteryLifeFinetune",
         "datafactory:",
-        "  type: BatteryLandBatteryLifeDatasetFactory",
+        "  type: BatteryLifeDatasetFactory",
         "  params:",
         "    dataset: Three batteries",
         "",

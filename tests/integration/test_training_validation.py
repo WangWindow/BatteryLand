@@ -10,7 +10,7 @@ from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
 
-def test_custom_split_is_supported_by_the_batteryland_data_factory(settings):
+def test_custom_split_is_supported_by_the_provider_data_factory(settings):
     configured = replace(settings, validation_secret="validation-secret")
     registered = register_split(
         configured,
@@ -24,7 +24,7 @@ def test_custom_split_is_supported_by_the_batteryland_data_factory(settings):
   device: auto
   experiment: custom
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: custom
 """
@@ -64,7 +64,7 @@ def test_custom_split_rejects_a_dataset_name_that_differs_from_config(settings):
   device: auto
   experiment: custom
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: configured-name
 """
@@ -100,7 +100,7 @@ def test_checkpoint_tasks_validate_as_drafts_but_cannot_be_submitted(settings, t
     config = f"""mate: {{seed: 7, device: auto, experiment: custom}}
 task: {{type: {task}}}
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params: {{dataset: custom}}
 """
     with TestClient(create_app(configured)) as client:

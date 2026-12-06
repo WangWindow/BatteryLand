@@ -4,6 +4,8 @@ import {
   collectComponentNames,
   collectReferences,
   duplicateComponentNames,
+  normalizeConfigText,
+  normalizeDataFactoryAlias,
   parseYamlDocument,
   renameReferences,
   serializeYaml,
@@ -138,7 +140,7 @@ task:
     params:
       dataset: old
 `)
-    setDatasetInDocument(document, "new", "BatteryLandBatteryLifeDatasetFactory")
+    setDatasetInDocument(document, "new")
     const value = document.toJS() as {
       datafactory: { type: string; params: { dataset: string } }[]
     }
@@ -148,9 +150,40 @@ task:
       params: { dataset: "keep" },
     })
     expect(value.datafactory[1]).toMatchObject({
-      type: "BatteryLandBatteryLifeDatasetFactory",
+      type: "BatteryLifeDatasetFactory",
       params: { dataset: "new" },
     })
+  })
+
+  it("rewrites a retired BatteryLand factory name to DeepPlatform's factory", () => {
+    const text = `datafactory:
+  - type: BatteryLandBatteryLifeDatasetFactory
+    params:
+      dataset: custom
+  - type: BatteryLifeXQDateset
+    params:
+      dataset: custom
+`
+    const { document } = parse(text)
+
+    expect(normalizeDataFactoryAlias(document)).toBe(true)
+    const value = document.toJS() as { datafactory: { type: string }[] }
+    expect(value.datafactory.map((item) => item.type)).toEqual([
+      "BatteryLifeDatasetFactory",
+      "BatteryLifeXQDateset",
+    ])
+    expect(normalizeConfigText(text)).toContain("type: BatteryLifeDatasetFactory")
+    expect(normalizeConfigText(text)).not.toContain("BatteryLandBatteryLifeDatasetFactory")
+  })
+
+  it("keeps config text and provider factories unchanged", () => {
+    const text = `datafactory:
+  type: BatteryLifeDatasetFactory
+  params:
+    dataset: custom
+`
+
+    expect(normalizeConfigText(text)).toBe(text)
   })
 
   it("derives unique names from the effective component names", () => {

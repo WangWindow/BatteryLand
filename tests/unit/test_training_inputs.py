@@ -4,6 +4,20 @@ from batteryland.common.errors import DomainError
 from batteryland.experiments.validated import parse_inputs
 
 CONFIG = "mate:\n  device: auto\n"
+LEGACY_CONFIG = """mate:
+  device: auto
+datafactory:
+  type: BatteryLandBatteryLifeDatasetFactory
+  params:
+    dataset: demo
+"""
+SPLIT = '{"dataset":"demo","train":["a.pkl"],"val":["b.pkl"],"test":["c.pkl"]}'
+
+
+def test_retired_battery_factory_name_is_rewritten_before_the_provider():
+    config, _ = parse_inputs(LEGACY_CONFIG, SPLIT)
+
+    assert config["datafactory"]["type"] == "BatteryLifeDatasetFactory"
 
 
 @pytest.mark.parametrize(

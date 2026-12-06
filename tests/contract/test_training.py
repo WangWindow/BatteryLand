@@ -20,6 +20,22 @@ def test_static_preview_uses_real_provider_without_training_imports(settings: Se
     assert "torch" not in sys.modules
 
 
+def test_component_catalog_lists_only_provider_and_uploaded_components(settings: Settings) -> None:
+    gateway = DeeplatformGateway(settings)
+    components = gateway.components()
+
+    assert {item["origin"] for item in components} <= {"provider", "uploaded"}
+    assert all(
+        item["type"].casefold() != "batterylandbatterylifedatasetfactory" for item in components
+    )
+    factory = next(
+        item
+        for item in components
+        if item["scope"] == "datafactory" and item["type"].casefold() == "batterylifedatasetfactory"
+    )
+    assert factory["origin"] == "provider"
+
+
 def test_upload_checks_seeded_defaults_and_does_not_execute_source(settings: Settings) -> None:
     gateway = DeeplatformGateway(settings)
     conflict = b"from core.register.registryhub import R\n@R.model.register('CPMLP')\nclass Duplicate: pass\n"

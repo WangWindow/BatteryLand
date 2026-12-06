@@ -14,14 +14,25 @@ from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
 
 BUILTIN_BATTERY_FACTORY = "batterylifedatasetfactory"
-CUSTOM_BATTERY_FACTORY = "batterylandbatterylifedatasetfactory"
 XQ_BATTERY_FACTORY = "batterylifexqdateset"
-BATTERY_FACTORIES = frozenset({BUILTIN_BATTERY_FACTORY, CUSTOM_BATTERY_FACTORY, XQ_BATTERY_FACTORY})
+# The BatteryLand adapter is retired.  Configurations saved before the change
+# keep working because they are rewritten to the provider's factory before
+# validation and execution.
+RETIRED_BATTERY_FACTORY = "batterylandbatterylifedatasetfactory"
+RETIRED_BATTERY_FACTORY_NAME = "BatteryLifeDatasetFactory"
+BATTERY_FACTORIES = frozenset({BUILTIN_BATTERY_FACTORY, XQ_BATTERY_FACTORY})
 
-CUSTOM_SPLIT_REQUIRES_ADAPTER = "custom_split_requires_batterylife_adapter"
 EMPTY_TRAINING_PARTITION = "empty_training_partition"
-MANAGED_SPLIT_FACTORIES = frozenset({CUSTOM_BATTERY_FACTORY, XQ_BATTERY_FACTORY})
+MANAGED_SPLIT_FACTORIES = frozenset({BUILTIN_BATTERY_FACTORY, XQ_BATTERY_FACTORY})
 PARTITIONS = ("train", "val", "test")
+
+
+def normalize_config(config: Record) -> Record:
+    """Rewrite the retired BatteryLand factory name to DeepPlatform's factory."""
+    for factory in factories(config):
+        if str(factory.get("type", "")).casefold() == RETIRED_BATTERY_FACTORY:
+            factory["type"] = RETIRED_BATTERY_FACTORY_NAME
+    return config
 
 
 def factories(config: Record) -> list[Record]:
@@ -44,6 +55,26 @@ def battery_factory(config: Record) -> Record | None:
     if len(matches) > 1:
         raise DomainError("invalid_input", "Configure only one BatteryLife data factory")
     return matches[0] if matches else None
+
+
+def normalize_claimed_versions(versions: list[str], components: list[Record]) -> list[str]:
+    """Translate receipts issued for the retired factory to the provider component."""
+    prefix = f"datafactory:{RETIRED_BATTERY_FACTORY}:"
+    if not any(version.startswith(prefix) for version in versions):
+        return versions
+    replacement = next(
+        (
+            f"datafactory:{item['type']}:{item['source_hash']}"
+            for item in components
+            if item.get("scope") == "datafactory"
+            and str(item.get("type", "")).casefold() == BUILTIN_BATTERY_FACTORY
+            and item.get("source_hash")
+        ),
+        None,
+    )
+    if replacement is None:
+        return versions
+    return sorted({replacement if version.startswith(prefix) else version for version in versions})
 
 
 def configured_dataset(config: Record, factory: Record) -> str | None:
@@ -86,13 +117,6 @@ class Decision:
 
     def rejection(self) -> DomainError:
         """Return the execution-time error for an unsupported decision."""
-        if CUSTOM_SPLIT_REQUIRES_ADAPTER in self.limitations:
-            message = (
-                "Custom splits require BatteryLandBatteryLifeDatasetFactory"
-                if self.factory_type == BUILTIN_BATTERY_FACTORY
-                else "Custom BatteryLife splits require BatteryLandBatteryLifeDatasetFactory"
-            )
-            return DomainError("unsupported_capability", message)
         if EMPTY_TRAINING_PARTITION in self.limitations:
             return DomainError(
                 "invalid_input",
@@ -138,7 +162,7 @@ def evaluate(config: Record, split: Record, facts: SplitFacts) -> Decision:
             )
         return _decision(
             supported=False,
-            limitations=(CUSTOM_SPLIT_REQUIRES_ADAPTER,),
+            limitations=(),
             factory_type="",
             builtin=False,
             platform_managed=False,
@@ -177,7 +201,7 @@ def evaluate(config: Record, split: Record, facts: SplitFacts) -> Decision:
     if not builtin:
         return _decision(
             supported=False,
-            limitations=(CUSTOM_SPLIT_REQUIRES_ADAPTER,),
+            limitations=(),
             factory_type=factory_type,
             builtin=False,
             platform_managed=False,

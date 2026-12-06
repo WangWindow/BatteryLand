@@ -19,7 +19,6 @@ const limitationLabels: Record<string, string> = {
   checkpoint_missing: "所选权重已不存在，请重新选择。",
   checkpoint_missing_scalers: "评估需要 label_scaler 和 life_class_scaler；该权重缺少这些文件。",
   checkpoint_model_mismatch: "权重与配置中的模型不匹配。",
-  custom_split_requires_batterylife_adapter: "当前数据集需要 BatteryLife 自定义数据工厂。",
   empty_training_partition: "训练、验证或测试分组不能为空。",
   source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
   ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",

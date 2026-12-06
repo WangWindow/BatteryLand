@@ -5,7 +5,7 @@ from batteryland.experiments.artifacts.service import ArtifactService
 
 @pytest.mark.parametrize(
     "factory_type",
-    ["BatteryLandBatteryLifeDatasetFactory", "BatteryLifeXQDateset"],
+    ["BatteryLifeDatasetFactory", "BatteryLifeXQDateset"],
 )
 def test_managed_factory_schema_hides_platform_managed_split_file(factory_type: str):
     source_schema = {

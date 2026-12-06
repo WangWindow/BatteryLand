@@ -87,7 +87,7 @@ class ExecutionCoordinator:
             ):
                 raise DomainError(
                     "unsupported_capability",
-                    "Custom BatteryLife splits require BatteryLandBatteryLifeDatasetFactory",
+                    "Custom BatteryLife splits require a BatteryLife data factory",
                 )
             return
         if not selected:
@@ -412,11 +412,10 @@ class ExecutionCoordinator:
         xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
         for factory in factories if isinstance(factories, list) else [factories]:
-            if not isinstance(factory, dict) or str(factory.get("type", "")).casefold() not in {
-                policy.BUILTIN_BATTERY_FACTORY,
-                policy.CUSTOM_BATTERY_FACTORY,
-                policy.XQ_BATTERY_FACTORY,
-            }:
+            if (
+                not isinstance(factory, dict)
+                or str(factory.get("type", "")).casefold() not in policy.MANAGED_SPLIT_FACTORIES
+            ):
                 continue
             workspace = experiment_root / "workspace"
             self._stage_workspace_metadata(workspace, selected)

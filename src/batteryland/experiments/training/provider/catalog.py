@@ -14,7 +14,6 @@ from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
 from batteryland.experiments.training.provider import operations
 from batteryland.experiments.training.provider.spec import (
-    BATTERYLAND_COMPONENT_PATHS,
     CATALOG_SOURCE_FOLDERS,
     UPLOADED_SOURCE_ROOT,
 )
@@ -137,8 +136,6 @@ class ComponentCatalog:
         path = str(value.get("path", "")).replace("\\", "/").lstrip("./")
         if "uploaded" in Path(path).parts:
             return "uploaded"
-        if path in BATTERYLAND_COMPONENT_PATHS:
-            return "batteryland"
         return "provider"
 
     def update(self, scope: str, name: str, filename: str, content: bytes) -> Record:

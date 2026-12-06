@@ -41,7 +41,7 @@ def test_custom_batterylife_split_runs_in_isolated_provider(
     split["test"] = split["test"][:1]
     config = calce_config()
     config["mate"].update(device="cpu", epochs=1, experiment="custom-split-acceptance")
-    config["datafactory"].update(type="BatteryLandBatteryLifeDatasetFactory")
+    config["datafactory"].update(type="BatteryLifeDatasetFactory")
     config["datafactory"]["params"].update(batch_size=1, num_workers=0)
     started = time.monotonic()
     assert gateway.validate_structure(config).get("valid")
@@ -116,7 +116,7 @@ def test_custom_batterylife_split_runs_in_isolated_provider(
     assert status.get("status") == "completed", log
     saved_config = yaml.safe_load((run_directory / "config.yaml").read_text())
     assert saved_config["mate"]["device"] == "cpu"
-    assert saved_config["datafactory"]["type"] == "BatteryLandBatteryLifeDatasetFactory"
+    assert saved_config["datafactory"]["type"] == "BatteryLifeDatasetFactory"
     assert saved_config["datafactory"]["params"]["split_file"] == str(
         input_directory / "split.json"
     )

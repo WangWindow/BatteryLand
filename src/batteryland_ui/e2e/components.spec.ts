@@ -36,7 +36,7 @@ function fixtureCatalog(): CatalogComponent[] {
       id: "model-higher",
       scope: "model",
       type: "HigherModel",
-      origin: "batteryland",
+      origin: "uploaded",
       state: "disabled",
       referenced_by: 2,
     }),
@@ -129,7 +129,7 @@ test("manages component state, source, update and deletion from the detail panel
   await expect(page.getByText("CPMLP", { exact: true })).toBeVisible()
   await expect(page.getByText("DeepPlatform").first()).toBeVisible()
   await expect(page.getByRole("button", { name: /HigherModel/ })).toBeVisible()
-  await expect(page.getByRole("button", { name: /HigherModel/ }).getByText("BatteryLand")).toBeVisible()
+  await expect(page.getByRole("button", { name: /HigherModel/ }).getByText("已上传")).toBeVisible()
   await expect(page.getByText("已禁用")).toBeVisible()
   await expect(page.getByText("被 2 个实验引用")).toBeVisible()
   await expect(page.getByText("LegacyModel")).toHaveCount(0)
@@ -206,7 +206,7 @@ test("offers only enabled components and links lifecycle limitations to the libr
     component({
       id: "datafactory",
       scope: "datafactory",
-      type: "BatteryLandBatteryLifeDatasetFactory",
+      type: "BatteryLifeDatasetFactory",
       schema: {
         params: [
           {

@@ -29,6 +29,7 @@ from batteryland.experiments.training.provider.policy import (
     battery_factory,
     evaluate,
     is_builtin_split,
+    normalize_claimed_versions,
 )
 from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.experiments.validated import parse_inputs
@@ -361,7 +362,13 @@ class TrainingRunService:
                 for item in current_components
                 if item.get("source_hash")
             )
-            if versions != claims["component_versions"]:
+            # Drafts saved before the BatteryLand adapter was retired carry its
+            # component version in their signed receipt; the execution config is
+            # already rewritten to the provider factory.
+            expected_versions = normalize_claimed_versions(
+                claims["component_versions"], current_components
+            )
+            if versions != expected_versions:
                 raise DomainError(
                     "integration_precondition_failed", "Provider components have changed"
                 )

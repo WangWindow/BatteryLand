@@ -1,4 +1,4 @@
-"""The shared data-factory policy treats the XQ factory like the BatteryLand adapter."""
+"""The shared policy treats both platform-managed data factories alike."""
 
 from typing import Any
 
@@ -69,12 +69,26 @@ def test_policy_allows_the_platform_assigned_split_file_during_preparation(tmp_p
     assert decision.platform_managed_split is True
 
 
-def test_policy_still_requires_the_adapter_for_the_builtin_factory():
+def test_policy_accepts_a_custom_split_for_the_provider_factory():
     decision = evaluate(
         config(BUILTIN_BATTERY_FACTORY),
         SPLIT,
         SplitFacts(builtin=False),
     )
 
+    assert decision.supported is True
+    assert decision.limitations == ()
+    assert decision.factory_type == BUILTIN_BATTERY_FACTORY
+    assert decision.platform_managed_split is True
+
+
+def test_policy_rejects_an_unmanaged_factory_for_a_custom_split_without_an_adapter_hint():
+    decision = evaluate(
+        config("AnotherDataFactory"),
+        SPLIT,
+        SplitFacts(builtin=False),
+    )
+
     assert decision.supported is False
-    assert decision.limitations == ("custom_split_requires_batterylife_adapter",)
+    assert decision.limitations == ()
+    assert decision.platform_managed_split is False

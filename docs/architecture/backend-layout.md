@@ -60,9 +60,16 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；`operations.py`
 是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py` 管组件目录和上传；
 `validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py` 用一次
-`evaluate(config, split, facts)` 决定 split/factory 兼容性；`execution.py` 核验物化事实并完成
-prepare/spawn。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API 包运行，bridge 按路径加载
-`provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局会被明确拒绝并提示迁移位置。
+`evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入校验和执行前把已退休的
+`BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
+`execution.py` 核验物化事实并完成 prepare/spawn。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
+包运行，bridge 按路径加载 `provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
+会被明确拒绝并提示迁移位置。
+
+运行时只有一个 BatteryLife 数据工厂：DeepPlatform 的 `BatteryLifeDatasetFactory`。本地 seed 在
+autodiscovery 之后用同名子类替换它的注册，使工厂可以接收平台注入的 `split_file`；没有该参数时
+行为与 provider 完全一致。`BatteryLifeXQDateset` 由另一个 seed 做同样的注册替换。组件目录由
+provider 源码静态扫描生成，因此 seed 不会新增组件，目录里只有 `provider` 和 `uploaded` 两种来源。
 
 ## 从哪里读起
 

@@ -10,6 +10,7 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from batteryland.experiments.receipt import issue_receipt
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 
@@ -19,16 +20,17 @@ CONFIG = """mate:
   device: auto
   experiment: custom
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: custom
 """
-XQ_CONFIG = CONFIG.replace("BatteryLandBatteryLifeDatasetFactory", "BatteryLifeXQDateset")
+LEGACY_CONFIG = CONFIG.replace("BatteryLifeDatasetFactory", "BatteryLandBatteryLifeDatasetFactory")
+XQ_CONFIG = CONFIG.replace("BatteryLifeDatasetFactory", "BatteryLifeXQDateset")
 COMPONENTS = [
     {
         "scope": "datafactory",
-        "type": "batterylandbatterylifedatasetfactory",
-        "source_hash": "adapter-hash",
+        "type": "batterylifedatasetfactory",
+        "source_hash": "provider-hash",
     }
 ]
 
@@ -162,6 +164,63 @@ def test_custom_split_validation_signs_execution_supported_inputs(tmp_path: Path
     assert result["execution_supported"] is True
     assert result["limitations"] == []
     assert result["receipt"]["execution_supported"] is True
+
+
+def test_retired_factory_name_is_normalized_for_validation_and_submission(tmp_path: Path):
+    service, gateway, split = create_service(tmp_path)
+
+    validation = service.validate(LEGACY_CONFIG, split["id"], split["version"])
+
+    assert validation["execution_supported"] is True
+    assert validation["limitations"] == []
+    assert validation["config"]["datafactory"]["type"] == "BatteryLifeDatasetFactory"
+    result = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=LEGACY_CONFIG,
+            split_text=validation["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=validation["receipt"],
+        )
+    )
+
+    assert gateway.prepared_config is not None
+    assert gateway.prepared_config["datafactory"]["type"] == "BatteryLifeDatasetFactory"
+    assert result == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
+
+
+def test_receipt_issued_for_the_retired_factory_still_starts_a_saved_draft(tmp_path: Path):
+    service, gateway, split = create_service(tmp_path)
+    validation = service.validate(LEGACY_CONFIG, split["id"], split["version"])
+    legacy_receipt = issue_receipt(
+        LEGACY_CONFIG,
+        validation["split_text"],
+        PROVIDER_COMMIT,
+        ["datafactory:batterylandbatterylifedatasetfactory:adapter-hash"],
+        SECRET,
+        execution_supported=True,
+        split_ref={"id": split["id"], "version": split["version"]},
+    )
+
+    result = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=LEGACY_CONFIG,
+            split_text=validation["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=legacy_receipt,
+        )
+    )
+
+    assert gateway.prepared_config is not None
+    assert gateway.prepared_config["datafactory"]["type"] == "BatteryLifeDatasetFactory"
+    assert result == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
 
 
 def test_custom_split_validation_accepts_empty_platform_managed_split_file(tmp_path: Path):

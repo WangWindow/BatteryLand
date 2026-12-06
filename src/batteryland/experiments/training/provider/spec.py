@@ -16,7 +16,6 @@ from batteryland.experiments.training.provider_manifest import (
 )
 
 __all__ = [
-    "BATTERYLAND_COMPONENT_PATHS",
     "CATALOG_SOURCE_FOLDERS",
     "COPIED_SOURCE_FOLDERS",
     "DATA_FOLDERS",
@@ -38,14 +37,6 @@ UPLOADED_SOURCE_ROOT = Path("components/uploaded")
 # label metadata the factories read from disk.
 WORKSPACE_DATA_FOLDERS = tuple(folder for folder in DATA_FOLDERS if folder != "data_split")
 
-# Provider components that BatteryLand replaces with its own implementation.
-BATTERYLAND_COMPONENT_PATHS = frozenset(
-    {
-        "components/datafactory/batterylife_custom.py",
-        "components/datafactory/batteryland_xq_raw_root.py",
-    }
-)
-
 
 @dataclass(frozen=True, slots=True)
 class LocalSeed:
@@ -61,10 +52,12 @@ LOCAL_SEEDS = (
     LocalSeed(
         source=Path("components/datafactory/batterylife_custom.py"),
         destination=Path("components/datafactory/batterylife_custom.py"),
-        replaces=None,
+        replaces="components/datafactory/BatteryLifeDataset.py (get_split_files)",
         reason=(
-            "adds BatteryLandBatteryLifeDatasetFactory, which reads the split file "
-            "the platform injects and rejects duplicate split keys"
+            "registers the split-file-aware subclass under DeepPlatform's "
+            "BatteryLifeDatasetFactory name, reads the split file the platform injects "
+            "and tolerates test batteries without a seen/unseen label; without a split "
+            "file the provider behaviour is unchanged"
         ),
     ),
     LocalSeed(

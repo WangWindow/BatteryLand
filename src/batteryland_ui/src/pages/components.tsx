@@ -52,7 +52,6 @@ const order = [
 
 const originLabels: Record<string, string> = {
   provider: "DeepPlatform",
-  batteryland: "BatteryLand",
   uploaded: "已上传",
   builtin: "内置",
 }

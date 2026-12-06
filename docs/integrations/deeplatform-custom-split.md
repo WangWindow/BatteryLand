@@ -37,16 +37,22 @@ provider 目录处于相同内容的另一个提交时也不会被误判为已�
 ## 配置与划分
 
 - 调用方仍提交完整 YAML 与 `{ "dataset", "train", "val", "test" }` JSON，不提交本机路径。
-- 自定义 BatteryLife 训练使用组件 `BatteryLandBatteryLifeDatasetFactory`。其 `dataset` 必须与划分 JSON 中的
-  `dataset` 相同；`split_file` 由后端在执行配置中注入，不能由调用方指定。
+- BatteryLife 训练使用 DeepPlatform 的 `BatteryLifeDatasetFactory`。运行时 seed 在 autodiscovery 之后
+  用同名子类替换 provider 注册，使其接收平台注入的 `split_file`；组件目录里仍然只有这一个
+  DeepPlatform 数据工厂。其 `dataset` 必须与划分 JSON 中的 `dataset` 相同；`split_file` 由后端在执行
+  配置中注入，不能由调用方指定。没有 `split_file` 时工厂保持 provider 原来的行为。
+- `BatteryLandBatteryLifeDatasetFactory` 已退休。旧草稿中的这个名称会在校验和执行前改写为
+  `BatteryLifeDatasetFactory`，用户不需要手动修改；编辑器打开旧草稿时显示 DeepPlatform 的名称，
+  下次保存会写回新名称。
 - 划分 JSON 只接受四个规定字段；成员必须是无路径的文件名，不能重复或跨分区重叠。
 - 执行前，后端将规范化 JSON 写入 `experiments/<experiment_id>/inputs/split.json`，权限设为只读。
   runner、后端校验和数据工厂都使用这份实验级文件，不检查其是否等于内置划分。
-- 原有 `BatteryLifeDatasetFactory` 仍可读取随默认组件复制的内置划分，以支持已有配置；新建或自定义划分不依赖它。
+- `BatteryLifeDatasetFactory` 同时用于内置划分和自建划分：两者都会注入同一份实验级 split 文件。
 
 ## BatteryLifeXQDateset（THCBatteryV2_6）
 
-- 该工厂只接受与 provider 内置划分完全一致的选定 split；BatteryLand 自定义划分会在校验和提交时被拒绝。
+- 该工厂与 `BatteryLifeDatasetFactory` 一样由平台管理划分：内置划分和 BatteryLand 自建划分都会在执行时
+  注入 `split_file`；没有该参数时仍读取 provider 的内置划分记录。
 - 执行时后端把所选成员平铺到实验 workspace 的 `xq-raw/cells/`，注入 `root_path`，并把 `cache_dir` 固定到
   训练数据目录下可写的 `cache/xq/`。模块级 `RAW_ROOT` 由 runtime seed 通过 `BATTERYLAND_XQ_RAW_ROOT` 覆盖，
   缓存键按解析后的原始文件计算，因此不同实验可以复用观测缓存。
@@ -73,8 +79,9 @@ provider 的 `datasets/batteryLife/data_split/*.json`：只要该根目录（扫
 
 ## 组件库生命周期
 
-- 组件目录由 provider 运行时中的注册声明生成，记录 `scope`、`type`、来源（`provider`、`batteryland`
-  本地种子或 `uploaded`）、源码哈希和当前状态。
+- 组件目录由 provider 运行时中的注册声明生成，记录 `scope`、`type`、来源（`provider` 或
+  `uploaded`）、源码哈希和当前状态。BatteryLand 的运行时 seed 只替换 provider 的注册，不注册新类型，
+  因此目录里没有 `origin: batteryland` 的组件。
 - 上传组件的源码位于运行时 `components/uploaded/<scope>/`；`PUT /api/v1/components/{scope}/{type}`
   会先按上传同样的规则校验源码，再原子替换原文件，scope/type 变化会被拒绝。
 - 禁用和删除状态保存在平台数据库的 `component_states` 表，不修改 provider 源码。禁用组件仍被 provider

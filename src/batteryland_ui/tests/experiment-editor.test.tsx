@@ -345,7 +345,7 @@ describe("experiment editor", () => {
       "task:",
       "  type: BatteryLifeEvaluate",
       "datafactory:",
-      "  type: BatteryLandBatteryLifeDatasetFactory",
+      "  type: BatteryLifeDatasetFactory",
       "  params:",
       "    dataset: Three batteries",
       "",
@@ -379,6 +379,27 @@ describe("experiment editor", () => {
     expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
     expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
     expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(7)
+  })
+
+  it("shows a draft saved with the retired factory under the DeepPlatform name", async () => {
+    vi.mocked(api.experiment).mockResolvedValue({
+      id: "exp-legacy",
+      name: "旧草稿",
+      state: "draft",
+      revision: 1,
+      config_text:
+        "mate:\n  seed: 7\n  device: auto\ndatafactory:\n  type: BatteryLandBatteryLifeDatasetFactory\n  params:\n    dataset: Three batteries\n",
+      split_id: "split-a",
+    } as never)
+    renderPage("/experiments/new?edit=exp-legacy")
+
+    expect(await screen.findByDisplayValue("旧草稿")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "查看 YAML" }))
+    await waitFor(() => {
+      const shown = document.querySelector(".cm-content")?.textContent ?? ""
+      expect(shown).toContain("BatteryLifeDatasetFactory")
+      expect(shown).not.toContain("BatteryLandBatteryLifeDatasetFactory")
+    })
   })
 
   it("ignores a validation success that arrives after the config changed", async () => {

@@ -7,7 +7,7 @@ from batteryland.api.app import create_app
 from batteryland.experiments.training.gateway import PROVIDER_COMMIT
 from tests.support import register_split
 
-CONFIG = """mate:\n  device: auto\ndatafactory:\n  type: BatteryLandBatteryLifeDatasetFactory\n  params:\n    dataset: demo\n"""
+CONFIG = """mate:\n  device: auto\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: demo\n"""
 
 
 def test_only_provider_validated_original_documents_are_saved(settings, monkeypatch):

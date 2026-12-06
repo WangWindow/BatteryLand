@@ -32,7 +32,7 @@ TRAIN_CONFIG = """mate:
 task:
   type: BatteryLifeRun
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: custom
 model:

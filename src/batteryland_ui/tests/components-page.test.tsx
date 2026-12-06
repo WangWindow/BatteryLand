@@ -44,7 +44,7 @@ const higherModel = component({
   id: "model-higher",
   scope: "model",
   type: "HigherModel",
-  origin: "batteryland",
+  origin: "uploaded",
   state: "disabled",
   referenced_by: 2,
 })
@@ -131,7 +131,7 @@ describe("components page", () => {
     expect(await screen.findByText("CPMLP")).toBeInTheDocument()
     expect(screen.getByText("HigherModel")).toBeInTheDocument()
     expect(screen.getAllByText("DeepPlatform").length).toBeGreaterThan(0)
-    expect(screen.getByText("BatteryLand")).toBeInTheDocument()
+    expect(screen.getAllByText("已上传").length).toBeGreaterThan(0)
     expect(screen.getByText("已禁用")).toBeInTheDocument()
     expect(screen.getByText("被 2 个实验引用")).toBeInTheDocument()
     expect(screen.queryByText("OldModel")).not.toBeInTheDocument()

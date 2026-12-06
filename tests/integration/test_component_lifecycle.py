@@ -17,7 +17,7 @@ model:
   name: model
   params: {{}}
 datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
+  type: BatteryLifeDatasetFactory
   params:
     dataset: custom
 """

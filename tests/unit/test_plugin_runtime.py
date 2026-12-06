@@ -9,15 +9,17 @@ from batteryland.experiments.training.provider.seeds import initialize_runtime
 COMMIT = "provider-test-commit"
 
 
-def test_runtime_seeds_default_code_and_adapter_once_without_overwriting(tmp_path: Path, settings):
+def test_runtime_seeds_default_code_and_factory_seed_once_without_overwriting(
+    tmp_path: Path, settings
+):
     runtime = tmp_path / "plugins"
     initialize_runtime(settings.provider_root, runtime, COMMIT)
 
     base = runtime / "components/datafactory/BatteryLifeDataset.py"
-    adapter = runtime / "components/datafactory/batterylife_custom.py"
+    seed = runtime / "components/datafactory/batterylife_custom.py"
     split = runtime / "datasets/batteryLife/data_split/CALCE.json"
     manifest = json.loads((runtime / ".batteryland-runtime.json").read_text())
-    assert base.is_file() and adapter.is_file() and split.is_file()
+    assert base.is_file() and seed.is_file() and split.is_file()
     assert manifest["provider_commit"] == COMMIT
     assert (runtime / "components/__init__.py").is_file()
     assert (runtime / "tools/component_upload.py").is_file()

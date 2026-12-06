@@ -15,7 +15,13 @@ import { Field, FieldDescription, FieldLabel } from "../components/ui/field"
 import { Input } from "../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select"
 import { setModelFromCheckpoint } from "../lib/checkpoints"
-import { isRecord, parseYamlDocument, serializeYaml, setDatasetInDocument } from "../lib/config-document"
+import {
+  isRecord,
+  normalizeConfigText,
+  parseYamlDocument,
+  serializeYaml,
+  setDatasetInDocument,
+} from "../lib/config-document"
 import {
   applyFineTuneVariant,
   type FineTuneVariant,
@@ -189,11 +195,12 @@ export default function ExperimentEditorPage() {
     setSplitId(existingQuery.data.split_id ?? "")
     setCheckpointId(existingQuery.data.checkpoint_id ?? "")
     checkpointApplied.current = existingQuery.data.checkpoint_id ?? null
-    setConfigText(existingQuery.data.config_text)
-    setDraftBaseline(existingQuery.data.config_text)
-    setTaskType(
-      taskTypeFromConfig(parseYamlDocument(existingQuery.data.config_text).value) || "BatteryLifeRun",
-    )
+    // Drafts saved before the BatteryLand adapter was retired are shown and
+    // saved with DeepPlatform's own factory name.
+    const loaded = normalizeConfigText(existingQuery.data.config_text)
+    setConfigText(loaded)
+    setDraftBaseline(loaded)
+    setTaskType(taskTypeFromConfig(parseYamlDocument(loaded).value) || "BatteryLifeRun")
     initialized.current = key
   }, [editId, existingQuery.data])
 
@@ -330,12 +337,8 @@ export default function ExperimentEditorPage() {
     if (!splitToUse || !configText) return
     const parsed = parseYamlDocument(configText)
     if (parsed.error) return
-    const custom = components.find(
-      (item) =>
-        item.scope === "datafactory" && item.type.toLowerCase() === "batterylandbatterylifedatasetfactory",
-    )
     const document = parsed.document.clone()
-    setDatasetInDocument(document, splitToUse.name, custom?.type)
+    setDatasetInDocument(document, splitToUse.name)
     const next = serializeYaml(document)
     setConfigText(next)
     if (wasPristine) setDraftBaseline(next)
