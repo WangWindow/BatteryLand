@@ -7,6 +7,7 @@ SQLite，前端使用 React；训练由独立 Python 环境运行。
 流程说明见[电池与数据集工作台](docs/architecture/data-workspace.md)。已完成实验可以导出
 ONNX 部署包，说明见[模型导出](docs/architecture/model-export.md)。
 维护后端时，可从[后端目录导航](docs/architecture/backend-layout.md)找到各条业务链路的入口。
+与 DeepPlatform 的协作规范（草案）见[协作规范](docs/integrations/deeplatform-conventions.md)。
 
 ## 环境要求
 
