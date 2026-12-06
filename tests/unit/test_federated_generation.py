@@ -39,11 +39,11 @@ def test_random_split_is_deterministic_and_partitions_the_train_members() -> Non
 
 def test_random_split_requires_enough_members_and_two_clients() -> None:
     population = [FederatedMember("a.pkl", "demo")]
-    with pytest.raises(DomainError, match="fewer train members"):
+    with pytest.raises(DomainError, match="少于客户端数量"):
         generate_clients(
             population, method="random", client_count=2, ratio=None, alpha=None, seed=1
         )
-    with pytest.raises(DomainError, match="two clients"):
+    with pytest.raises(DomainError, match="至少需要两个客户端"):
         generate_clients(
             [FederatedMember("a.pkl", "demo"), FederatedMember("b.pkl", "demo")],
             method="random",
@@ -85,7 +85,7 @@ def test_by_dataset_uses_one_named_client_per_source() -> None:
         alpha=None,
         seed=99,
     )
-    with pytest.raises(DomainError, match="one client per dataset"):
+    with pytest.raises(DomainError, match="每个数据集是一个客户端"):
         generate_clients(
             population,
             method="by_dataset",
@@ -200,7 +200,7 @@ def test_dirichlet_default_minimum_and_impossible_minimum() -> None:
     )
     assert all(len(client["files"]) >= 2 for client in result)
 
-    with pytest.raises(DomainError, match="minimum number of members"):
+    with pytest.raises(DomainError, match="最少成员数"):
         generate_clients(
             members("cell", 6, "demo"),
             method="dirichlet",

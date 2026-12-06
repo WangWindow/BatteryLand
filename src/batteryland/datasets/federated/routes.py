@@ -35,19 +35,19 @@ class FederatedSplitGenerate(RequestModel):
     @model_validator(mode="after")
     def method_parameters(self) -> Self:
         if self.method in {"random", "dirichlet"} and self.client_count is None:
-            raise ValueError("This method requires a client count")
+            raise ValueError("随机等分和 Dirichlet 分布需要填写客户端数量")
         if self.method == "by_dataset_ratio":
             if self.ratio is None:
-                raise ValueError("The by-dataset ratio method requires a ratio")
+                raise ValueError("按数据集加比例需要填写保留比例")
             if self.alpha is not None:
-                raise ValueError("The by-dataset ratio method does not use alpha")
+                raise ValueError("按数据集加比例不使用 Alpha")
         elif self.method == "dirichlet":
             if self.alpha is None:
-                raise ValueError("The Dirichlet method requires alpha")
+                raise ValueError("Dirichlet 分布需要填写 Alpha")
             if self.ratio is not None:
-                raise ValueError("The Dirichlet method does not use a ratio")
+                raise ValueError("Dirichlet 分布不使用保留比例")
         elif self.ratio is not None or self.alpha is not None:
-            raise ValueError("This method does not use a ratio or alpha")
+            raise ValueError("该生成方式不使用保留比例或 Alpha")
         return self
 
 

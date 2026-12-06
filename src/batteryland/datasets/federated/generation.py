@@ -46,15 +46,15 @@ def generate_clients(
     partitions and the member's source name for the by-dataset methods.
     """
     if method not in FEDERATED_METHODS:
-        raise DomainError("invalid_input", "Unknown federated split method")
+        raise DomainError("invalid_input", "未知的生成方式")
     if type(seed) is not int or not 0 <= seed < MAX_SEED:
-        raise DomainError("invalid_input", "A seed between 0 and 2**32-1 is required")
+        raise DomainError("invalid_input", "随机种子需在 0 到 2**32-1 之间")
     ordered = sorted(members, key=lambda member: (member.source, member.file_name))
     if not ordered:
-        raise DomainError("invalid_input", "The base split has no train members")
+        raise DomainError("invalid_input", "基础划分没有训练成员")
     names = [member.file_name for member in ordered]
     if len(names) != len(set(names)):
-        raise DomainError("invalid_input", "Train file names must be unique")
+        raise DomainError("invalid_input", "训练成员的文件名必须唯一")
 
     rng = random.Random(seed)
     if method == "random":
@@ -65,16 +65,14 @@ def generate_clients(
         return _by_dataset_clients(ordered, client_count)
     if method == "by_dataset_ratio":
         if alpha is not None:
-            raise DomainError(
-                "invalid_input", "Only a ratio is used by the by-dataset ratio method"
-            )
+            raise DomainError("invalid_input", "按数据集加比例只使用保留比例，不使用 Alpha")
         if ratio is None or not math.isfinite(ratio) or not 0 <= ratio <= 1:
-            raise DomainError("invalid_input", "A ratio between 0 and 1 is required")
+            raise DomainError("invalid_input", "保留比例需在 0 到 1 之间")
         return _by_dataset_ratio_clients(ordered, client_count, ratio, rng)
     if ratio is not None:
-        raise DomainError("invalid_input", "Only alpha is used by the Dirichlet method")
+        raise DomainError("invalid_input", "Dirichlet 分布只使用 Alpha，不使用保留比例")
     if alpha is None or not math.isfinite(alpha) or alpha <= 0:
-        raise DomainError("invalid_input", "A positive Dirichlet alpha is required")
+        raise DomainError("invalid_input", "Dirichlet 分布的 Alpha 需大于 0")
     return _dirichlet_clients(
         names,
         _required_client_count(client_count),
@@ -86,18 +84,18 @@ def generate_clients(
 
 def _reject_extra_parameters(method: str, ratio: float | None, alpha: float | None) -> None:
     if ratio is not None or alpha is not None:
-        raise DomainError("invalid_input", f"The {method} method does not use ratio or alpha")
+        raise DomainError("invalid_input", f"生成方式 {method} 不使用保留比例或 Alpha")
 
 
 def _required_client_count(client_count: int | None) -> int:
     if type(client_count) is not int or client_count < 2:
-        raise DomainError("invalid_input", "At least two clients are required")
+        raise DomainError("invalid_input", "至少需要两个客户端")
     return client_count
 
 
 def _partition_sizes(total: int, client_count: int) -> list[int]:
     if total < client_count:
-        raise DomainError("invalid_input", "The base split has fewer train members than clients")
+        raise DomainError("invalid_input", "基础划分的训练成员少于客户端数量")
     base, remainder = divmod(total, client_count)
     return [base + (1 if index < remainder else 0) for index in range(client_count)]
 
@@ -122,7 +120,7 @@ def _groups(
     grouped: dict[str, list[str]] = {}
     for member in members:
         if not member.source:
-            raise DomainError("invalid_input", "Every train member needs a dataset/source")
+            raise DomainError("invalid_input", "每个训练成员都需要所属数据集")
         grouped.setdefault(member.source, []).append(member.file_name)
     return [(name, sorted(grouped[name])) for name in sorted(grouped)]
 
@@ -132,11 +130,11 @@ def _by_dataset_clients(
 ) -> list[dict[str, Any]]:
     groups = _groups(members)
     if len(groups) < 2:
-        raise DomainError("invalid_input", "The by-dataset method requires at least two datasets")
+        raise DomainError("invalid_input", "按数据集生成需要基础划分包含至少两个数据集")
     if client_count is not None and client_count != len(groups):
         raise DomainError(
             "invalid_input",
-            "The by-dataset method uses one client per dataset",
+            "按数据集生成时每个数据集是一个客户端，客户端数量须等于数据集数量",
             details={"datasets": len(groups)},
         )
     return [{"name": name, "files": files} for name, files in groups]
@@ -150,13 +148,11 @@ def _by_dataset_ratio_clients(
 ) -> list[dict[str, Any]]:
     groups = _groups(members)
     if len(groups) < 2:
-        raise DomainError(
-            "invalid_input", "The by-dataset ratio method requires at least two datasets"
-        )
+        raise DomainError("invalid_input", "按数据集加比例生成需要基础划分包含至少两个数据集")
     if client_count is not None and client_count != len(groups):
         raise DomainError(
             "invalid_input",
-            "The by-dataset ratio method uses one client per dataset",
+            "按数据集加比例生成时每个数据集是一个客户端，客户端数量须等于数据集数量",
             details={"datasets": len(groups)},
         )
 
@@ -210,7 +206,7 @@ def _repair_minimum(counts: list[int], minimum: int) -> None:
     if sum(counts) < minimum * len(counts):
         raise DomainError(
             "invalid_input",
-            "The base split cannot give every client the minimum number of members",
+            "训练成员不足以让每个客户端达到最少成员数",
             details={"minimum_client_size": minimum, "clients": len(counts)},
         )
     while True:
@@ -234,17 +230,17 @@ def _dirichlet_clients(
 ) -> list[dict[str, Any]]:
     total = len(names)
     if total < client_count:
-        raise DomainError("invalid_input", "The base split has fewer train members than clients")
+        raise DomainError("invalid_input", "基础划分的训练成员少于客户端数量")
     if min_client_size is None:
         minimum = min(DIRICHLET_MIN_CLIENT_SIZE, total // client_count)
     else:
         if type(min_client_size) is not int or min_client_size < 1:
-            raise DomainError("invalid_input", "The minimum client size must be positive")
+            raise DomainError("invalid_input", "最少成员数需为正整数")
         minimum = min_client_size
     if total < minimum * client_count:
         raise DomainError(
             "invalid_input",
-            "The base split cannot give every client the minimum number of members",
+            "训练成员不足以让每个客户端达到最少成员数",
             details={"minimum_client_size": minimum, "clients": client_count},
         )
 

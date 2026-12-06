@@ -86,7 +86,7 @@ class SqlFederatedSplitRepository:
     def get(self, identity: str) -> Record:
         row = self.session.get(FederatedSplitRow, identity)
         if row is None:
-            raise DomainError("not_found", "Federated split not found")
+            raise DomainError("not_found", "未找到联邦划分")
         return federated_split_value(row)
 
     def find_by_content_hash(self, digest: str) -> Record | None:

@@ -91,7 +91,7 @@ class FederatedSplitService:
             (item for item in split["payload"]["clients"] if item["name"] == client_name), None
         )
         if client is None:
-            raise DomainError("not_found", "Federated client not found")
+            raise DomainError("not_found", "未找到该客户端")
         source_ids = self._base_source_ids(split)
         with self.units() as unit:
             return unit.federated_splits.members(
@@ -119,10 +119,10 @@ class FederatedSplitService:
         # A preview is tried before the split is named, so only a create needs one.
         name = str(body.get("name", "")).strip()
         if require_name and not name:
-            raise DomainError("invalid_input", "Federated split name is required")
+            raise DomainError("invalid_input", "请填写联邦划分名称")
         base = self.splits.get(str(body["base_split_id"]), body["base_split_version"])
         if not base.get("execution_ready"):
-            raise DomainError("conflict", "The base split is not ready to use")
+            raise DomainError("conflict", "基础划分暂不可用")
         base_payload = base["payload"]
         sources = {source["id"]: source for source in base["sources"]}
         member_ids = [
@@ -131,9 +131,7 @@ class FederatedSplitService:
         with self.units() as unit:
             records = unit.resources.get_batteries(member_ids)
         if len(records) != len(member_ids):
-            raise DomainError(
-                "storage_corrupt", "The base split references missing battery records"
-            )
+            raise DomainError("storage_corrupt", "基础划分引用了不存在的电池记录")
         by_id = {record["id"]: record for record in records}
 
         try:
@@ -147,15 +145,13 @@ class FederatedSplitService:
             val = [by_id[member]["file_name"] for member in base_payload["val"]]
             test = [by_id[member]["file_name"] for member in base_payload["test"]]
         except KeyError as exc:
-            raise DomainError(
-                "storage_corrupt", "The base split has an unversioned member source"
-            ) from exc
+            raise DomainError("storage_corrupt", "基础划分含有未标注版本的数据源") from exc
 
         seed = body.get("seed")
         if seed is None:
             seed = secrets.randbits(32)
         if type(seed) is not int or not 0 <= seed < MAX_SEED:
-            raise DomainError("invalid_input", "A seed between 0 and 2**32-1 is required")
+            raise DomainError("invalid_input", "随机种子需在 0 到 2**32-1 之间")
 
         clients = generate_clients(
             train,
