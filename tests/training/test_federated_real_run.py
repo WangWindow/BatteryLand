@@ -101,7 +101,9 @@ print(json.dumps({
     return json.loads(completed.stdout.strip().splitlines()[-1])
 
 
-def test_tiny_fedavg_run_writes_ordinary_result_files(tmp_path: Path) -> None:
+def _run_tiny_federated(
+    tmp_path: Path, strategy_name: str, strategy_parameters: dict[str, object]
+) -> None:
     if not SOURCE.is_dir() or not DEFAULT_TRAINING_PYTHON.is_file():
         pytest.skip("Federated acceptance requires BatteryLife data and the training runtime")
     gpu = _least_used_gpu()
@@ -206,7 +208,7 @@ def test_tiny_fedavg_run_writes_ordinary_result_files(tmp_path: Path) -> None:
     )
     federated = {
         "version": 1,
-        "strategy": {"name": "fedavg", "parameters": {}},
+        "strategy": {"name": strategy_name, "parameters": strategy_parameters},
         "rounds": 2,
         "local_epochs": 1,
         "clients": [
@@ -309,3 +311,11 @@ def test_tiny_fedavg_run_writes_ordinary_result_files(tmp_path: Path) -> None:
     assert best_shapes["head_output.weight"] == [1, 16]
     assert len(report["label_mean"]) == 1
     assert len(report["life_mean"]) == 1
+
+
+def test_tiny_fedavg_run_writes_ordinary_result_files(tmp_path: Path) -> None:
+    _run_tiny_federated(tmp_path, "fedavg", {})
+
+
+def test_tiny_scaffold_run_writes_ordinary_result_files(tmp_path: Path) -> None:
+    _run_tiny_federated(tmp_path, "scaffold", {"scaffold_server_lr": 1.0})

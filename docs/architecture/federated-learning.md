@@ -1,12 +1,12 @@
 # 联邦学习设计
 
-状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）和第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）已实现。第 3 步（结果界面）和第 4 步（FedOpt、SCAFFOLD、续跑）待实现。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
+状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）、第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）、第 3 步（结果界面）和第 4 步中的 FedOpt、SCAFFOLD 已实现。原实现顺序中的断点续跑未实现，原因见文末。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
 
 ## 结论
 
 - **范围**：单机模拟。一台机器上，把数据按客户端划分，客户端依次在本地训练，服务器聚合出全局模型。不做加密聚合和差分隐私，不做多机通信。
 - **定位**：联邦实验是一种任务类型，算法是它的一个参数。不新设实验大类，校验、调度、权重管理和导出都沿用普通训练的做法。
-- **算法**：先做 FedAvg 和 FedProx，再做 FedOpt 和 SCAFFOLD，另提供集中式训练基线（即普通训练）。
+- **算法**：FedAvg、FedProx、FedOpt 和 SCAFFOLD，另提供集中式训练基线（即普通训练）。四种联邦算法均已实现。
 - **参考**：`Federal-Plugin-for-SoH-Model`（FedAvg、FedProx、FedOpt、SCAFFOLD）。它的训练流程为每种算法复制了一份，本地训练写死为 Adam 和加权均方误差，并且依赖另一个训练仓库的接口，所以只移植算法逻辑，不直接复用代码。
 
 ## 概念
@@ -98,6 +98,62 @@
 - 接口定义在适配层（`batteryland/provider/`），和框架无关。
 - 算法实现在 DeepPlatform 插件里。以后 DeepPlatform 作者按同样的接口提供算法时，可以直接替换，核心代码和界面不用改。
 
+## FedOpt 与 SCAFFOLD
+
+### FedOpt
+
+本地训练与 FedAvg 相同；算法全部在服务器。每轮服务器保留轮次开始时的全局参数
+`w_start`，用样本数加权平均得到客户端目标 `w_avg`，把二者的差当作伪梯度
+`g = w_start - w_avg`，再用一个服务器优化器走一步。支持的服务端优化器：
+
+- `adam`：一阶矩和二阶矩的指数滑动平均，按步数做偏差修正，分母加 `server_tau`。
+- `sgd`：带动量的 SGD，`m ← server_beta1 · m + g`，步长为 `m`；`server_beta1` 就是动量系数。
+- `yogi`：二阶矩按 `v ← v + (1 - server_beta2) · sign(g² - v) · g²` 更新，其余与 Adam 相同。
+- `adagrad`：`v ← v + g²`，不做偏差修正。
+
+`adam`、`yogi`、`adagrad` 的一阶矩与参考实现一致，使用 `m_hat = m / (1 - beta1^t)`；
+`sgd` 使用标准的 PyTorch 式动量累积。服务器状态 `{t, m, v, parameters}`（`parameters` 即轮次
+开始的 `w_start`）全部保存在策略状态里，`save_state` / `load_state` 深拷贝往返，因此可以从
+恢复的状态继续聚合。
+
+### SCAFFOLD
+
+每个客户端维护控制变量 `c_i`，服务器维护 `c`。客户端每一步在梯度上加入 `c - c_i`；
+实现上用线性损失项 `Σ (c - c_i) · w` 表达，它对参数的梯度恰好就是 `c - c_i`，和参考实现
+直接改梯度等价。客户端跑完 K 步后上报新的控制变量：
+
+```
+c_i⁺ = c_i - c + (w_start - w_i) / (K · lr)
+```
+
+服务器按所有客户端的变差更新 `c`，并按 `scaffold_server_lr` 向客户端均值移动全局参数：
+
+```
+c⁺   = c + mean_i(c_i⁺ - c_i)
+w⁺   = w_start + scaffold_server_lr · (w_avg - w_start)
+```
+
+`K` 是本地批次数（策略在目标函数回调里计数），`lr` 读取实验配置的
+`optimizers.params.lr`。参考实现本身假定固定的本地学习率；若调度器改变实际步长，
+分母仍使用名义学习率，和参考实现的前提一致。每个客户端的控制变量按客户端名称保存在
+策略状态中，`save_state` / `load_state` 往返保留服务器和全部客户端的控制变量。
+
+### 策略参数
+
+界面根据 provider 声明的 JSON Schema 渲染这些字段；所有字段都有默认值，可以省略。
+
+| 策略 | 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|---|
+| fedopt | `server_optimizer` | `adam` / `sgd` / `yogi` / `adagrad` | `yogi` | 服务器优化器；`sgd` 用 `server_beta1` 作动量系数 |
+| fedopt | `server_lr` | number > 0 | `0.01` | 服务器学习率 |
+| fedopt | `server_beta1` | number，[0, 1) | `0.9` | 一阶矩衰减；`sgd` 时为动量 |
+| fedopt | `server_beta2` | number，[0, 1) | `0.99` | 二阶矩衰减（`adam`、`yogi`） |
+| fedopt | `server_tau` | number > 0 | `0.01` | `adam` / `yogi` / `adagrad` 分母下限 |
+| scaffold | `scaffold_server_lr` | number > 0 | `1.0` | 服务器向客户端均值移动的步长；`1` 即普通加权平均 |
+
+SCAFFOLD 的本地学习率不是策略参数，来自实验配置的优化器；本地步数由运行器实际执行时
+计数，用户不需要填写。
+
 ## 本地训练
 
 - 本地训练使用 DeepPlatform 的组件：模型来自配置里的 `model`，优化器、损失、调度器同样来自配置。参考实现写死的 Adam 和均方误差作为默认值，不作为限制。
@@ -158,6 +214,8 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 
 - **数据集页**：新建联邦划分（选择基础划分、生成方式、客户端数量），查看每个客户端的成员数量和标签分布。
 - **新建实验**：任务类型选联邦训练后，选择联邦划分、算法、轮数、本地训练轮数和可选的初始模型。
+  算法下拉列出 provider 声明的 fedavg、fedprox、fedopt 和 scaffold；参数表单按上一节的
+  schema 渲染，FedAvg 没有参数，FedProx 填 `mu`，FedOpt 和 SCAFFOLD 填各自的服务器参数。
 - **实验详情**：按轮次的指标曲线；最佳轮次和最后一轮的各客户端指标。
 - **权重页**：联邦实验产出的权重包和其他权重一样列出。
 
@@ -166,11 +224,13 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 - 加密聚合、差分隐私、安全多方计算。
 - 多机通信、真实的分布式客户端、客户端抽样和掉线处理。
 - 按客户端拆分子任务并行训练（多块 GPU 的并行留待以后）。
-- 断点续跑（第一阶段）。
+- 断点续跑：不在本阶段实现。策略接口已经提供 `save_state` / `load_state`，FedOpt 和 SCAFFOLD
+  的状态也能完整往返；但续跑还需要平台决定是否允许一次提交复用上一次的执行目录，
+  这是执行层和存储层的决定，不是算法层能单方面完成的。
 
 ## 实现顺序
 
 1. 联邦划分的存储、生成、校验和接口。
 2. 策略接口，FedAvg 和 FedProx，联邦训练任务，以及校验和提交。
 3. 结果收集和界面。
-4. FedOpt、SCAFFOLD，以及续跑。
+4. FedOpt、SCAFFOLD（已实现），以及续跑（未实现，原因见上一节）。

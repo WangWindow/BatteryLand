@@ -41,6 +41,62 @@ FEDPROX_PARAMETERS: Record = {
     "additionalProperties": False,
 }
 
+FEDOPT_PARAMETERS: Record = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "FedOpt parameters",
+    "type": "object",
+    "properties": {
+        "server_optimizer": {
+            "type": "string",
+            "enum": ["adam", "sgd", "yogi", "adagrad"],
+            "description": (
+                "Server optimizer over client pseudo-gradients; sgd uses "
+                "server_beta1 as its momentum coefficient. Default: yogi."
+            ),
+        },
+        "server_lr": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Server optimizer learning rate. Default: 0.01.",
+        },
+        "server_beta1": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "First-moment decay (SGD momentum for sgd). Default: 0.9.",
+        },
+        "server_beta2": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "Second-moment decay for adam and yogi. Default: 0.99.",
+        },
+        "server_tau": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Adam/Yogi/Adagrad denominator floor. Default: 0.01.",
+        },
+    },
+    "additionalProperties": False,
+}
+
+SCAFFOLD_PARAMETERS: Record = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "SCAFFOLD parameters",
+    "type": "object",
+    "properties": {
+        "scaffold_server_lr": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": (
+                "Server step size applied toward the client mean; 1 is plain "
+                "sample-weighted averaging. Default: 1.0."
+            ),
+        }
+    },
+    "additionalProperties": False,
+}
+
 _STRATEGIES: tuple[FederatedStrategySupport, ...] = (
     FederatedStrategySupport(
         name="fedavg",
@@ -51,6 +107,19 @@ _STRATEGIES: tuple[FederatedStrategySupport, ...] = (
         name="fedprox",
         parameters=FEDPROX_PARAMETERS,
         description="FedAvg with a per-step proximal term controlled by mu.",
+    ),
+    FederatedStrategySupport(
+        name="fedopt",
+        parameters=FEDOPT_PARAMETERS,
+        description=(
+            "FedAvg local steps plus an Adam, SGD-with-momentum, Yogi or Adagrad "
+            "server optimizer over client pseudo-gradients."
+        ),
+    ),
+    FederatedStrategySupport(
+        name="scaffold",
+        parameters=SCAFFOLD_PARAMETERS,
+        description=("SCAFFOLD with per-client control variates and a server control variate."),
     ),
 )
 
@@ -128,6 +197,14 @@ def create_strategy(name: str, parameters: Record) -> FederatedStrategy:
             from batteryland.providers.deeplatform.federated.fedprox import FedProx
 
             return FedProx(**parameters)
+        if normalized == "fedopt":
+            from batteryland.providers.deeplatform.federated.fedopt import FedOpt
+
+            return FedOpt(**parameters)
+        if normalized == "scaffold":
+            from batteryland.providers.deeplatform.federated.scaffold import Scaffold
+
+            return Scaffold(**parameters)
     except TypeError as exc:
         raise ValueError(f"Invalid parameters for federated strategy {name!r}: {exc}") from exc
     raise ValueError(f"Unsupported federated strategy: {name!r}")

@@ -46,10 +46,14 @@ def test_task_descriptor_exposes_strategies_and_the_task_parameter_schema(tmp_pa
     assert descriptor["schema"]["properties"]["strategy"]["properties"]["name"]["enum"] == [
         "fedavg",
         "fedprox",
+        "fedopt",
+        "scaffold",
     ]
     assert {item["name"] for item in descriptor["federated"]["strategies"]} == {
         "fedavg",
         "fedprox",
+        "fedopt",
+        "scaffold",
     }
 
 
@@ -85,6 +89,64 @@ def test_task_parameter_limitations_follow_the_provider_schema() -> None:
         }
     }
     assert federated_rules.validate(valid, federated_support()).supported is True
+
+
+@pytest.mark.parametrize(
+    ("strategy", "parameters"),
+    [
+        ("fedopt", {"server_optimizer": "adam", "server_lr": 0.05}),
+        ("scaffold", {"scaffold_server_lr": 0.5}),
+    ],
+)
+def test_new_strategy_parameters_follow_their_schemas(
+    strategy: str, parameters: dict[str, object]
+) -> None:
+    config = {
+        "task": {
+            "type": "BatteryLifeFederated",
+            "params": {
+                "strategy": {"name": strategy, "parameters": parameters},
+                "rounds": 2,
+                "local_epochs": 1,
+            },
+        }
+    }
+    assert federated_rules.validate(config, federated_support()).supported is True
+
+    config["task"]["params"]["strategy"]["parameters"] = {"unknown": 1}
+    checked = federated_rules.validate(config, federated_support())
+    assert checked.supported is False
+    assert [item.code for item in checked.limitations] == ["federated_strategy_parameters_invalid"]
+
+
+@pytest.mark.parametrize(
+    ("strategy", "parameters"),
+    [
+        ("fedopt", {"server_lr": 0}),
+        ("fedopt", {"server_tau": 0}),
+        ("fedopt", {"server_beta1": 1}),
+        ("fedopt", {"server_beta2": 1}),
+        ("scaffold", {"scaffold_server_lr": 0}),
+    ],
+)
+def test_strategy_parameter_bounds_reject_what_the_runner_would_refuse(
+    strategy: str, parameters: dict[str, object]
+) -> None:
+    config = {
+        "task": {
+            "type": "BatteryLifeFederated",
+            "params": {
+                "strategy": {"name": strategy, "parameters": parameters},
+                "rounds": 2,
+                "local_epochs": 1,
+            },
+        }
+    }
+
+    checked = federated_rules.validate(config, federated_support())
+
+    assert checked.supported is False
+    assert [item.code for item in checked.limitations] == ["federated_strategy_parameters_invalid"]
 
 
 class _Worker:

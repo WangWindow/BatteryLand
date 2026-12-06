@@ -76,9 +76,10 @@ def _schema_error(value: object, schema: Record, path: str) -> str | None:
     """Validate the small JSON Schema subset strategies use for parameters.
 
     Supported keywords: ``type`` (object/string/integer/number/boolean/array),
-    ``enum``, ``minimum``, ``maximum``, ``properties``, ``required`` and
-    ``additionalProperties: false``.  The plugin's schemas intentionally stay
-    within this subset so the backend needs no third-party validator.
+    ``enum``, ``minimum``, ``maximum``, ``exclusiveMinimum``, ``exclusiveMaximum``,
+    ``properties``, ``required`` and ``additionalProperties: false``.  The
+    plugin's schemas intentionally stay within this subset so the backend needs
+    no third-party validator.
     """
     expected = schema.get("type")
     if expected == "object":
@@ -127,6 +128,12 @@ def _schema_error(value: object, schema: Record, path: str) -> str | None:
         maximum = schema.get("maximum")
         if isinstance(maximum, (int, float)) and value > maximum:
             return f"{path} must be at most {maximum}"
+        exclusive_minimum = schema.get("exclusiveMinimum")
+        if isinstance(exclusive_minimum, (int, float)) and value <= exclusive_minimum:
+            return f"{path} must be greater than {exclusive_minimum}"
+        exclusive_maximum = schema.get("exclusiveMaximum")
+        if isinstance(exclusive_maximum, (int, float)) and value >= exclusive_maximum:
+            return f"{path} must be less than {exclusive_maximum}"
     return None
 
 

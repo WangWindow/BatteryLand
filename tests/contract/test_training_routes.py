@@ -89,9 +89,18 @@ def test_federated_task_describes_its_strategies_and_parameter_schema(settings):
         assert task["schema"]["properties"]["rounds"]["minimum"] == 1
         assert task["federated"]["runner"] == "deeplatform/federated-runner/v1"
         strategies = {item["name"]: item for item in task["federated"]["strategies"]}
-        assert set(strategies) == {"fedavg", "fedprox"}
+        assert set(strategies) == {"fedavg", "fedprox", "fedopt", "scaffold"}
         assert strategies["fedprox"]["parameters"]["required"] == ["mu"]
         assert strategies["fedprox"]["parameters"]["properties"]["mu"]["minimum"] == 0
+        assert (
+            strategies["fedopt"]["parameters"]["properties"]["server_lr"]["exclusiveMinimum"] == 0
+        )
+        assert (
+            strategies["scaffold"]["parameters"]["properties"]["scaffold_server_lr"][
+                "exclusiveMinimum"
+            ]
+            == 0
+        )
 
 
 def test_config_schema_route_returns_the_generated_document(settings):

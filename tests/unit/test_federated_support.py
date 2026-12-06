@@ -18,10 +18,20 @@ def test_deeplatform_lists_federated_strategies_and_their_schemas(tmp_path: Path
     assert isinstance(support, FederatedSupport)
     assert support.runner == "deeplatform/federated-runner/v1"
     by_name = {strategy.name: strategy for strategy in support.strategies}
-    assert set(by_name) == {"fedavg", "fedprox"}
+    assert set(by_name) == {"fedavg", "fedprox", "fedopt", "scaffold"}
     assert by_name["fedavg"].parameters["properties"] == {}
     assert by_name["fedprox"].parameters["required"] == ["mu"]
     assert by_name["fedprox"].parameters["properties"]["mu"]["minimum"] == 0
+    assert by_name["fedopt"].parameters["properties"]["server_optimizer"]["enum"] == [
+        "adam",
+        "sgd",
+        "yogi",
+        "adagrad",
+    ]
+    assert by_name["fedopt"].parameters["additionalProperties"] is False
+    assert (
+        by_name["scaffold"].parameters["properties"]["scaffold_server_lr"]["exclusiveMinimum"] == 0
+    )
 
 
 def test_fake_provider_declines_federated_training(tmp_path: Path) -> None:
