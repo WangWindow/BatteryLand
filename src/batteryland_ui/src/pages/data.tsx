@@ -70,7 +70,8 @@ export default function DataPage() {
   const rootsQuery = useQuery({
     queryKey: ["dataset-roots"],
     queryFn: ({ signal }) => api.datasetRoots(signal),
-    refetchInterval: 30_000,
+    refetchInterval: 300_000,
+    refetchOnWindowFocus: true,
   })
   const datasetDescriptions = useMemo(() => buildDatasetDescriptionIndex(rootsQuery.data), [rootsQuery.data])
   const sources = sourcesQuery.data?.items ?? []

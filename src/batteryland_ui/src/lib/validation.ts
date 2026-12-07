@@ -122,13 +122,6 @@ export function limitationLines(validation: Validation): ValidationLimitationLin
   return lines
 }
 
-/** Semicolon-joined limitation text for compact surfaces. */
-export function limitationText(validation: Validation): string {
-  return limitationLines(validation)
-    .map((line) => line.text)
-    .join("；")
-}
-
 /**
  * Editor surface a limitation concerns: a bound field at the top, a config
  * scope, or nothing when the fix lives outside the page. The editor marks the

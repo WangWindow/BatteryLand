@@ -4,9 +4,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
-import { CodeEditor } from "../components/code-editor"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
 import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
+import { LazyCodeEditor } from "../components/lazy-code-editor"
 import { Alert, AlertDescription } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible"
@@ -626,8 +626,9 @@ export default function ExperimentDetailPage() {
                   <h2 className="text-base font-semibold">配置摘要</h2>
                 </div>
                 <div className="p-4">
-                  <CodeEditor
+                  <LazyCodeEditor
                     ariaLabel="实验 YAML 配置只读预览"
+                    fallbackHeight="320px"
                     height="320px"
                     language="yaml"
                     readOnly
@@ -641,8 +642,9 @@ export default function ExperimentDetailPage() {
                   <h2 className="text-base font-semibold">数据集成员</h2>
                 </div>
                 <div className="p-4">
-                  <CodeEditor
+                  <LazyCodeEditor
                     ariaLabel="数据集成员 JSON 只读预览"
+                    fallbackHeight="320px"
                     height="320px"
                     language="json"
                     readOnly
@@ -696,8 +698,9 @@ export default function ExperimentDetailPage() {
           ) : artifactPreviewText.error ? (
             <ErrorNotice error={artifactPreviewText.error} />
           ) : (
-            <CodeEditor
+            <LazyCodeEditor
               ariaLabel={`${previewArtifact.name} 只读预览`}
+              fallbackHeight="min(68vh, 760px)"
               height="min(68vh, 760px)"
               language={previewLanguage(previewArtifact.name)}
               readOnly

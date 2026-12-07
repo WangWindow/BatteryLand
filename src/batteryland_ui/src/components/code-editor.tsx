@@ -8,16 +8,7 @@ import { useTheme } from "../app/theme"
 
 export type CodeLanguage = "json" | "text" | "yaml"
 
-export function CodeEditor({
-  value,
-  language = "text",
-  readOnly = false,
-  onChange,
-  minHeight,
-  height,
-  ariaLabel,
-  extensions = [],
-}: {
+export type CodeEditorProps = {
   value: string
   language?: CodeLanguage
   readOnly?: boolean
@@ -27,7 +18,18 @@ export function CodeEditor({
   ariaLabel: string
   /** Extra CodeMirror extensions, e.g. completion and lint for YAML configs. */
   extensions?: Extension[]
-}) {
+}
+
+export function CodeEditor({
+  value,
+  language = "text",
+  readOnly = false,
+  onChange,
+  minHeight,
+  height,
+  ariaLabel,
+  extensions = [],
+}: CodeEditorProps) {
   const { colorMode } = useTheme()
   // Inline object identities would reconfigure CodeMirror on every parent
   // re-render and dismiss popups/tooltips, so keep them referentially stable.
@@ -58,7 +60,7 @@ export function CodeEditor({
         minHeight={minHeight}
         onChange={onChange}
         readOnly={readOnly}
-        theme={colorMode === "night" || colorMode === "dark" ? githubDark : githubLight}
+        theme={colorMode === "night" ? githubDark : githubLight}
         value={displayValue}
       />
     </div>

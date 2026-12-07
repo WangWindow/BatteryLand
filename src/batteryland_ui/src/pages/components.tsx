@@ -29,9 +29,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "../api/client"
 import type { Component } from "../api/types"
-import { CodeEditor } from "../components/code-editor"
 import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
 import { FileField } from "../components/file-field"
+import { LazyCodeEditor } from "../components/lazy-code-editor"
 import { categories } from "../lib/format"
 import { type ComponentState, componentState } from "../lib/task-support"
 import { cn } from "../lib/utils"
@@ -443,8 +443,9 @@ function ComponentDetails({
               <p className="font-mono text-xs break-all text-muted-foreground">
                 {source.data.file_name} · {source.data.source_hash}
               </p>
-              <CodeEditor
+              <LazyCodeEditor
                 ariaLabel="组件源码只读预览"
+                fallbackHeight="min(55vh, 560px)"
                 height="min(55vh, 560px)"
                 language="text"
                 readOnly
@@ -652,8 +653,9 @@ function ComponentDetails({
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2">
-              <CodeEditor
+              <LazyCodeEditor
                 ariaLabel="组件登记数据 JSON 只读预览"
+                fallbackHeight="420px"
                 height="420px"
                 language="json"
                 readOnly

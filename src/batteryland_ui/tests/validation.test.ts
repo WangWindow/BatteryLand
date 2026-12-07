@@ -4,7 +4,6 @@ import {
   currentValidation,
   limitationLines,
   limitationTargets,
-  limitationText,
   validationFingerprint,
 } from "../src/lib/validation"
 
@@ -67,7 +66,6 @@ describe("limitation messages", () => {
         scope: "metric",
       },
     ])
-    expect(limitationText(result)).toBe("组件 模型 CPMLP 已禁用。；组件 评估指标 mape 已删除。")
   })
 
   it("falls back to a generic line when the backend omits component details", () => {

@@ -416,7 +416,3 @@ export function buildSankey(cells: ClassificationRow[], dimensions: FlowDimensio
 
   return { nodes, links, groups }
 }
-
-export function sourceOfNode(node: SankeyNode): [FlowDimensionKey, string] {
-  return [node.dimension, node.displayName]
-}

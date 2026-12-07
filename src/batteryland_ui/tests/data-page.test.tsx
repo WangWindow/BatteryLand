@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -192,5 +192,28 @@ describe("data page dataset roots", () => {
 
     expect(await screen.findByText("实验室数据")).toBeInTheDocument()
     expect(screen.queryByText("数据根目录加载失败：网络不可用")).not.toBeInTheDocument()
+  })
+
+  it("polls dataset roots every five minutes instead of every thirty seconds", async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
+    renderPage()
+
+    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    const delays = setIntervalSpy.mock.calls.map(([, delay]) => delay)
+    expect(delays).toContain(300_000)
+    expect(delays).not.toContain(30_000)
+  })
+
+  it("refreshes dataset roots when the window regains focus", async () => {
+    renderPage()
+
+    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    expect(api.datasetRoots).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"))
+    })
+
+    await waitFor(() => expect(api.datasetRoots).toHaveBeenCalledTimes(2))
   })
 })

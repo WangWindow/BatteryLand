@@ -16,11 +16,8 @@ export type ColorMode = "day" | "night"
 export type ColorModeInput = ColorMode | "light" | "dark" | "system"
 
 export interface ThemeContextValue {
-  /**
-   * Friendly mode used by existing consumers. Runtime values are `day` or
-   * `night`; the light/dark aliases stay in the type for legacy comparisons.
-   */
-  colorMode: ColorMode | "light" | "dark"
+  /** Friendly mode used by existing consumers. */
+  colorMode: ColorMode
   /** Concrete mode applied to the document, useful for charts and editors. */
   resolvedMode: "light" | "dark"
   setColorMode: (mode: ColorModeInput) => void
@@ -49,8 +46,6 @@ function applyColorMode(mode: ColorMode) {
   const resolved = mode === "night" ? "dark" : "light"
   root.classList.toggle("dark", resolved === "dark")
   root.dataset.colorMode = resolved
-  root.dataset.lightTheme = "light"
-  root.dataset.darkTheme = "dark"
   root.style.colorScheme = resolved
 }
 
@@ -64,10 +59,7 @@ export function initializeTheme(): ColorMode {
   return mode
 }
 
-/**
- * Provides the BatteryLand color mode and keeps `day`/`night` storage semantics.
- * The wrapper keeps the previous theme-root marker used by browser checks.
- */
+/** Provides the BatteryLand color mode and keeps `day`/`night` storage semantics. */
 export function AppThemeProvider({ children }: { children: ReactNode }) {
   const [colorMode, setModeState] = useState<ColorMode>(() => readStoredMode() ?? systemColorMode())
   const [hasExplicitPreference, setHasExplicitPreference] = useState(() => readStoredMode() !== null)
@@ -116,13 +108,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ThemeContext.Provider value={value}>
-      <div
-        data-component="ThemeProvider"
-        data-color-mode={value.resolvedMode}
-        data-light-theme="light"
-        data-dark-theme="dark"
-        className="min-h-dvh"
-      >
+      <div data-component="ThemeProvider" data-color-mode={value.resolvedMode} className="min-h-dvh">
         {children}
       </div>
     </ThemeContext.Provider>

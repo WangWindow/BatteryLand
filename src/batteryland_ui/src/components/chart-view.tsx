@@ -43,7 +43,7 @@ export function ChartView({ chart }: { chart: ViewChart }) {
   const { colorMode } = useTheme()
   useEffect(() => {
     if (!host.current) return
-    const isDark = colorMode === "night" || colorMode === "dark"
+    const isDark = colorMode === "night"
     const styles = getComputedStyle(host.current)
     const textColor = styles.getPropertyValue("--muted-foreground").trim() || (isDark ? "#9198a1" : "#59636e")
     const borderColor = styles.getPropertyValue("--border").trim() || (isDark ? "#3d444d" : "#d1d9e0")

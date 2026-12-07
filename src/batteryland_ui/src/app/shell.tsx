@@ -70,7 +70,7 @@ const navItemActive = "bg-sidebar-accent font-medium text-sidebar-accent-foregro
 export function Shell() {
   const location = useLocation()
   const { colorMode, setColorMode } = useTheme()
-  const isDark = colorMode === "night" || colorMode === "dark"
+  const isDark = colorMode === "night"
   const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
   const isActive = (to: string) =>
     to === "/data"

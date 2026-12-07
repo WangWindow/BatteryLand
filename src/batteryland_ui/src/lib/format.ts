@@ -21,11 +21,6 @@ export const metadataNames: Record<string, string> = {
   cycle_count: "循环次数",
   cycle_life: "循环寿命",
 }
-export const sourcePalette = ["#0969da", "#1a7f37", "#8250df", "#bc4c00", "#bf3989", "#0a7f83"]
-export function sourceColor(id: string): string {
-  const hash = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0)
-  return sourcePalette[hash % sourcePalette.length]
-}
 export function display(value: unknown): string {
   return value === null || value === undefined || value === ""
     ? "—"
