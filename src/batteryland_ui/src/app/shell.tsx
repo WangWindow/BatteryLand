@@ -107,6 +107,7 @@ export function Shell() {
                       key={page.to}
                       to={page.to}
                       aria-current={active ? "page" : undefined}
+                      aria-label={page.name}
                       title={page.name}
                       className={cn(navItem, active && navItemActive)}
                     >
@@ -122,9 +123,9 @@ export function Shell() {
         <div className="mt-auto flex flex-col gap-1 border-t border-sidebar-border pt-3">
           <Link
             to="/guide"
-            aria-current={location.pathname === "/guide" ? "page" : undefined}
+            aria-current={location.pathname.startsWith("/guide") ? "page" : undefined}
             aria-label="使用指南"
-            className={cn(navItem, location.pathname === "/guide" && navItemActive)}
+            className={cn(navItem, location.pathname.startsWith("/guide") && navItemActive)}
           >
             <BookOpen className="size-4 shrink-0" aria-hidden="true" />
             <span className="max-md:hidden">使用指南</span>
