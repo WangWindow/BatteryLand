@@ -344,7 +344,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                       value={Number.isFinite(stride) ? stride : ""}
                       onChange={(event) => setStride(event.target.valueAsNumber)}
                     />
-                    <FieldDescription className="text-xs">
+                    <FieldDescription>
                       每 N 个{featureSpace === "model" ? "窗口" : "循环"}取 1，1 表示全部。
                     </FieldDescription>
                     {!strideValid && <FieldError>采样步长须为 1 到 100 的整数。</FieldError>}
@@ -364,7 +364,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                       value={Number.isFinite(maxCycles) ? maxCycles : ""}
                       onChange={(event) => setMaxCycles(event.target.valueAsNumber)}
                     />
-                    <FieldDescription className="text-xs">超过上限时均匀抽样；0 表示不限。</FieldDescription>
+                    <FieldDescription>超过上限时均匀抽样；0 表示不限。</FieldDescription>
                     {!maxCyclesValid && <FieldError>样本上限须为 0 到 10000 的整数。</FieldError>}
                   </Field>
                 </div>
@@ -412,9 +412,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                         value={Number.isFinite(minimumCoverage) ? minimumCoverage : ""}
                         onChange={(event) => setMinimumCoverage(event.target.valueAsNumber)}
                       />
-                      <FieldDescription className="text-xs">
-                        有效样本比例低于此值的特征会被剔除。
-                      </FieldDescription>
+                      <FieldDescription>有效样本比例低于此值的特征会被剔除。</FieldDescription>
                       {!coverageValid && <FieldError>最低覆盖率须在 0 到 1 之间。</FieldError>}
                     </Field>
                   ) : (
@@ -446,9 +444,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                           value={Number.isFinite(poolDim) ? poolDim : ""}
                           onChange={(event) => setPoolDim(event.target.valueAsNumber)}
                         />
-                        <FieldDescription className="text-xs">
-                          0 保留原始特征；同时影响投影和距离计算。
-                        </FieldDescription>
+                        <FieldDescription>0 保留原始特征；同时影响投影和距离计算。</FieldDescription>
                         {!poolValid && <FieldError>池化维度须为 0 或 2 到 4096 的整数。</FieldError>}
                       </Field>
                       {projectionMethod === "tsne" && (
@@ -466,9 +462,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                               value={Number.isFinite(pcaDim) ? pcaDim : ""}
                               onChange={(event) => setPcaDim(event.target.valueAsNumber)}
                             />
-                            <FieldDescription className="text-xs">
-                              控制进入 t-SNE 的维度，实际值会按样本量调整。
-                            </FieldDescription>
+                            <FieldDescription>控制进入 t-SNE 的维度，实际值会按样本量调整。</FieldDescription>
                             {!pcaDimValid && <FieldError>PCA 预降维维度须为 2 到 256 的整数。</FieldError>}
                           </Field>
                           <Field>
@@ -483,9 +477,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                               value={Number.isFinite(perplexity) ? perplexity : ""}
                               onChange={(event) => setPerplexity(event.target.valueAsNumber)}
                             />
-                            <FieldDescription className="text-xs">
-                              控制 t-SNE 邻域尺度，样本不足时会自动降低。
-                            </FieldDescription>
+                            <FieldDescription>控制 t-SNE 邻域尺度，样本不足时会自动降低。</FieldDescription>
                             {!perplexityValid && <FieldError>Perplexity 须在 1 到 100 之间。</FieldError>}
                           </Field>
                         </>
