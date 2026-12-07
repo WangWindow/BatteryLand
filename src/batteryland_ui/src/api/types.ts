@@ -29,7 +29,12 @@ export type Chart = {
   series: {
     id: string
     label: string
-    points: { x: number | string; y: number | null; experiment_id?: string | null; battery_id?: string | null }[]
+    points: {
+      x: number | string
+      y: number | null
+      experiment_id?: string | null
+      battery_id?: string | null
+    }[]
   }[]
   warnings: string[]
 }
