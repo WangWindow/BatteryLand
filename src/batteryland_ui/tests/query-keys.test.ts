@@ -10,6 +10,9 @@ describe("query keys", () => {
       analysisRun: qk.analysisRun("run-1"),
       operationLogMeta: qk.operationLogMeta(),
       operationLogs: qk.operationLogs("dataset", "dataset", 3),
+      bundles: qk.bundles("hello", 2),
+      bundlesPrefix: qk.bundlesPrefix(),
+      bundle: qk.bundle("batteryland.hello", "1.0.0"),
 
       experiments: qk.experiments("calce", "succeeded", 2),
       experimentsPrefix: qk.experimentsPrefix(),
@@ -176,6 +179,19 @@ describe("query keys", () => {
           "sample",
           "battery-1",
           2,
+        ],
+        "bundle": [
+          "bundle",
+          "batteryland.hello",
+          "1.0.0",
+        ],
+        "bundles": [
+          "bundles",
+          "hello",
+          2,
+        ],
+        "bundlesPrefix": [
+          "bundles",
         ],
         "catalogStatus": [
           "catalog-status",

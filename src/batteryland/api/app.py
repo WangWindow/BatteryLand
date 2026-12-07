@@ -25,6 +25,7 @@ from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_route
 from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
 from batteryland.audit.routes import router as operation_logs_router
+from batteryland.bundles.routes import router as bundles_router
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
 from batteryland.config import Settings
@@ -199,6 +200,7 @@ def create_app(
     app.include_router(battery_audit_router)
     app.include_router(analysis_runs_router)
     app.include_router(operation_logs_router)
+    app.include_router(bundles_router)
     app.include_router(resources_router)
     app.include_router(catalog_status_router)
     app.include_router(logical_datasets_router)

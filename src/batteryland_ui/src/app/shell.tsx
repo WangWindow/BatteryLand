@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  Boxes,
   BrainCircuit,
   ChartLine,
   Check,
@@ -60,6 +61,7 @@ const nav = [
     pages: [
       { to: "/scheduler", name: "调度与资源", icon: Activity },
       { to: "/system/operation-logs", name: "操作日志", icon: ScrollText },
+      { to: "/system/bundles", name: "捆绑包", icon: Boxes },
     ],
   },
 ]

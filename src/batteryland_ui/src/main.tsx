@@ -75,6 +75,10 @@ const router = createBrowserRouter([
         path: "system/operation-logs",
         lazy: async () => ({ Component: (await import("./pages/operation-logs")).default }),
       },
+      {
+        path: "system/bundles",
+        lazy: async () => ({ Component: (await import("./pages/bundles")).default }),
+      },
       { path: "analysis/datasets", element: <Navigate to="/data?view=datasets" replace /> },
       { path: "analysis/experiments", element: <Navigate to="/experiments" replace /> },
       {

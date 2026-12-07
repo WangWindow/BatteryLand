@@ -11,6 +11,7 @@ from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
+from batteryland.bundles.service import BundleService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
@@ -93,6 +94,7 @@ class Container:
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
+        self.bundles = BundleService(self.database.unit_of_work, settings.data_dir / "bundles")
         training_settings = replace(settings, data_dir=settings.data_dir / "training")
         experiment_root = settings.data_dir / "experiments"
         self.provider = load_provider(

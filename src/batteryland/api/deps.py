@@ -16,6 +16,7 @@ from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
+from batteryland.bundles.service import BundleService
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
@@ -40,6 +41,7 @@ __all__ = [
     "get_artifacts",
     "get_battery_analysis",
     "get_battery_audits",
+    "get_bundles",
     "get_catalog_status",
     "get_checkpoints",
     "get_components",
@@ -72,6 +74,10 @@ def get_settings(request: Request) -> Settings:
 
 def get_operation_logs(request: Request) -> OperationLogService:
     return get_container(request).operation_logs
+
+
+def get_bundles(request: Request) -> BundleService:
+    return get_container(request).bundles
 
 
 def get_resources(request: Request) -> ResourceService:

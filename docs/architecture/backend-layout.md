@@ -17,6 +17,7 @@ src/batteryland/
     analysis/       按需电池分析、核验、分类和交付清单
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
+  bundles/          捆绑包清单 v1、只读校验、登记表读取、HTTP 与 CLI（阶段 0）
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
@@ -38,6 +39,10 @@ src/batteryland/
   logging_setup.py  日志处理器、启动事实和周期故障去重
   main.py           CLI 和服务启动入口
 ```
+
+捆绑包清单的 JSON Schema 和字段说明在仓库根目录的 `docs/schemas/`：
+`bundle-manifest-v1.json` 是冻结的 v1 契约，`README.md` 解释字段、校验规则和待定项。
+`src/batteryland/bundles/` 只做只读发现与校验；阶段 0 不安装、不启用、不执行任何捆绑包代码。
 
 `provider/` 是核心唯一认识的训练接口。`interface.py` 声明 `TrainingProvider`，`records.py` 定义
 `TaskDescriptor`、`Decision`、`ProviderFacts` 等普通记录，`registry.py` 的 `load_provider(settings)`

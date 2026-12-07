@@ -301,6 +301,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Bundles */
+        get: operations["list_bundles_api_v1_bundles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{bundle_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bundle Detail */
+        get: operations["bundle_detail_api_v1_bundles__bundle_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources": {
         parameters: {
             query?: never;
@@ -1933,6 +1967,232 @@ export interface components {
              */
             device: string;
         };
+        /** BundleAnalysisKind */
+        BundleAnalysisKind: {
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+        };
+        /** BundleBackend */
+        BundleBackend: {
+            /**
+             * Runtime
+             * @enum {string}
+             */
+            runtime: "host" | "bundle-env" | "training";
+            /** Entry */
+            entry: string;
+            /** Requirements */
+            requirements?: string[];
+            /** Wheelhouse */
+            wheelhouse?: string | null;
+            /** Routes */
+            routes?: components["schemas"]["BundleRoute"][];
+            /** Jobs */
+            jobs?: components["schemas"]["BundleJob"][];
+            /** Analysis Kinds */
+            analysis_kinds?: components["schemas"]["BundleAnalysisKind"][];
+            /** Settings Schema */
+            settings_schema?: string | null;
+        };
+        /** BundleDetail */
+        BundleDetail: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "capability" | "pack";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "registered" | "on_disk";
+            /** Status */
+            status: string;
+            verification: components["schemas"]["BundleVerification"];
+            manifest: components["schemas"]["BundleManifest"] | null;
+            /** Versions */
+            versions: string[];
+        };
+        /** BundleFinding */
+        BundleFinding: {
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning";
+            /** Message */
+            message: string;
+        };
+        /** BundleHost */
+        BundleHost: {
+            /** Api */
+            api: string;
+            /** Python */
+            python: string;
+            /** Ui */
+            ui?: ("declarative-1" | "module-1") | null;
+        };
+        /** BundleJob */
+        BundleJob: {
+            /** Kind */
+            kind: string;
+            /** Device */
+            device?: ("cpu" | "gpu") | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+        };
+        /** BundleManifest */
+        BundleManifest: {
+            /**
+             * Schema
+             * @constant
+             */
+            schema: 1;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Description */
+            description: string;
+            /** Author */
+            author: string;
+            /** License */
+            license: string;
+            host: components["schemas"]["BundleHost"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "capability" | "pack";
+            /** Requires */
+            requires?: components["schemas"]["BundleRequirement"][];
+            permissions: components["schemas"]["BundlePermissions"];
+            backend?: components["schemas"]["BundleBackend"] | null;
+            ui: components["schemas"]["BundleUi"];
+            /**
+             * Activation
+             * @enum {string}
+             */
+            activation: "hot" | "reload" | "build";
+            /** Checksums */
+            checksums?: string | null;
+            /** Signature */
+            signature?: string | null;
+        };
+        /** BundleNav */
+        BundleNav: {
+            /** Group */
+            group: string;
+            /** Path */
+            path: string;
+        };
+        /** BundlePage */
+        BundlePage: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Icon */
+            icon?: string | null;
+            /** File */
+            file?: string | null;
+        };
+        /** BundlePermissions */
+        BundlePermissions: {
+            /** Data Roots */
+            data_roots: "read"[];
+            /** Network */
+            network: string[];
+            /** Gpu */
+            gpu: boolean;
+            /** Subprocess */
+            subprocess: boolean;
+            /** Storage Mb */
+            storage_mb: number;
+            /** Ui Slots */
+            ui_slots: string[];
+        };
+        /** BundleRequirement */
+        BundleRequirement: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /**
+             * Optional
+             * @default false
+             */
+            optional: boolean;
+        };
+        /** BundleRoute */
+        BundleRoute: {
+            /** Prefix */
+            prefix: string;
+            /** Openapi */
+            openapi?: string | null;
+        };
+        /** BundleSlot */
+        BundleSlot: {
+            /** Slot */
+            slot: string;
+            /** Action */
+            action: string;
+        };
+        /** BundleSummary */
+        BundleSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "capability" | "pack";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "registered" | "on_disk";
+            /** Status */
+            status: string;
+            verification: components["schemas"]["BundleVerification"];
+        };
+        /** BundleUi */
+        BundleUi: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "declarative" | "module" | "none";
+            /** Pages */
+            pages?: components["schemas"]["BundlePage"][];
+            /** Nav */
+            nav?: components["schemas"]["BundleNav"][];
+            /** Slots */
+            slots?: components["schemas"]["BundleSlot"][];
+            /** Assets */
+            assets?: string[];
+        };
+        /** BundleVerification */
+        BundleVerification: {
+            /** Ok */
+            ok: boolean;
+            /** Findings */
+            findings: components["schemas"]["BundleFinding"][];
+        };
         /** CacheRequest */
         CacheRequest: {
             /**
@@ -3010,6 +3270,21 @@ export interface components {
             message: string;
             data: components["schemas"]["Battery"];
         };
+        /** Envelope[BundleDetail] */
+        Envelope_BundleDetail_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["BundleDetail"];
+        };
         /** Envelope[CatalogStatus] */
         Envelope_CatalogStatus_: {
             /**
@@ -3354,6 +3629,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["Page_Battery_"];
+        };
+        /** Envelope[Page[BundleSummary]] */
+        Envelope_Page_BundleSummary__: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["Page_BundleSummary_"];
         };
         /** Envelope[Page[CheckpointBundle]] */
         Envelope_Page_CheckpointBundle__: {
@@ -4530,6 +4820,17 @@ export interface components {
         Page_Battery_: {
             /** Items */
             items: components["schemas"]["Battery"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** Page[BundleSummary] */
+        Page_BundleSummary_: {
+            /** Items */
+            items: components["schemas"]["BundleSummary"][];
             /** Total */
             total: number;
             /** Page */
@@ -6987,6 +7288,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_OperationLogMeta_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_bundles_api_v1_bundles_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_BundleSummary__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bundle_detail_api_v1_bundles__bundle_id__get: {
+        parameters: {
+            query?: {
+                version?: string | null;
+            };
+            header?: never;
+            path: {
+                bundle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BundleDetail_"];
                 };
             };
             /** @description Unauthorized */

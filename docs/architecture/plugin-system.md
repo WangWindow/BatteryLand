@@ -1,6 +1,6 @@
 # 插件系统设计提案：核心与捆绑包
 
-状态：**方向已确认（2026-12-08），尚未实施。** 依据 2026-12-07 的只读设计调研（基线 `cdb71ed`）。第 8 节的八项选择维护者已按默认值决定；3.5 节按维护者的补充调整。
+状态：**方向已确认（2026-12-08）；阶段 0 的清单、登记表、只读工具和只读管理页已实施，其余尚未实施。** 依据 2026-12-07 的只读设计调研（基线 `cdb71ed`）。第 8 节的八项选择维护者已按默认值决定；3.5 节按维护者的补充调整。
 
 ## 1. 目标
 
@@ -83,6 +83,8 @@
 - **入口**：`backend.entry` 用 `module:factory` 形式，与现有 provider 的写法一致。`runtime` 取 `host`（已装在后端环境）、`bundle-env`（独立环境）或 `training`（训练解释器）。
 - **命名空间**：路由挂在 `/api/v1/bundles/<id><prefix>`；作业种类、分析种类、导航路径全局唯一，安装时检测冲突。
 - **完整性**：校验清单覆盖全部文件，签名针对校验清单。
+
+阶段 0 已把这份清单冻结为 `docs/schemas/bundle-manifest-v1.json`（JSON Schema draft 2020-12），字段含义和待定规则见 `docs/schemas/README.md`。同一份字段由 `src/batteryland/bundles/manifest.py` 的 Pydantic 模型镜像，`batteryland bundle verify <dir>` 只读校验清单、宿主范围、引用文件、校验清单、界面插槽和生效方式，`batteryland bundle list` 合并登记表与 `<data dir>/bundles/` 目录；阶段 0 不安装、不启用、不加载也不执行任何捆绑包代码。
 
 ### 3.2 安装与生命周期
 

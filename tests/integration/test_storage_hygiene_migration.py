@@ -168,9 +168,19 @@ def test_upgrade_rewrites_only_existing_checkpoint_files_and_cleans_rows(tmp_pat
     ):
         assert name in indexes
 
-    # Every declared ORM index must exist in the migrated schema.
+    # Every declared ORM index must exist in the migrated schema.  This test
+    # stops at 0025, so skip tables that a later additive migration introduces.
+    with engine.connect() as connection:
+        tables = {
+            str(row[0])
+            for row in connection.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
     declared = set()
     for table in Base.metadata.tables.values():
+        if table.name not in tables:
+            continue
         declared.update(index.name for index in table.indexes)
     assert declared <= set(indexes)
 

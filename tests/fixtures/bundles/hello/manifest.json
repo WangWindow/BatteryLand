@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "batteryland.hello",
+  "name": "示例捆绑包",
+  "version": "1.0.0",
+  "description": "阶段 0 的完整清单样例，不包含可执行能力。",
+  "author": "BatteryLand",
+  "license": "MIT",
+  "host": { "api": ">=1.0 <2.0", "python": ">=3.14", "ui": "declarative-1" },
+  "kind": "capability",
+  "requires": [
+    { "id": "batteryland.training", "version": ">=1.0 <2.0", "optional": true }
+  ],
+  "permissions": {
+    "data_roots": ["read"],
+    "network": [],
+    "gpu": false,
+    "subprocess": false,
+    "storage_mb": 16,
+    "ui_slots": ["analysis.page"]
+  },
+  "backend": {
+    "runtime": "bundle-env",
+    "entry": "backend/entry.py:register",
+    "requirements": [],
+    "routes": [{ "prefix": "/hello", "openapi": "schemas/routes.json" }],
+    "jobs": [{ "kind": "hello_export", "device": "cpu", "timeout_seconds": 60 }],
+    "analysis_kinds": [{ "kind": "hello_report", "title": "示例报告" }],
+    "settings_schema": "schemas/settings.json"
+  },
+  "ui": {
+    "mode": "declarative",
+    "pages": [{ "path": "/hello", "title": "示例页面", "icon": "Package" }],
+    "nav": [{ "group": "系统", "path": "/hello" }],
+    "slots": [{ "slot": "analysis.page", "action": "hello-report" }],
+    "assets": []
+  },
+  "activation": "hot",
+  "checksums": "checksums.json"
+}

@@ -197,6 +197,14 @@ export const stateName: Record<string, string> = {
   succeeded: "已完成",
   failed: "失败",
   needs_reconciliation: "需要检查",
+  unregistered: "未登记",
+  installed: "已安装",
+  enabled: "已启用",
+  disabled: "已停用",
+  error: "错误",
+  verified: "通过",
+  verification_warning: "有警告",
+  verification_failed: "未通过",
 }
 
 const stateStyle: Record<string, string> = {
@@ -212,6 +220,14 @@ const stateStyle: Record<string, string> = {
   succeeded: "border-success/30 bg-success/10 text-success",
   failed: "border-destructive/30 bg-destructive/10 text-destructive",
   needs_reconciliation: "border-warning/30 bg-warning/10 text-warning",
+  unregistered: "border-warning/30 bg-warning/10 text-warning",
+  installed: "border-border bg-muted text-muted-foreground",
+  enabled: "border-success/30 bg-success/10 text-success",
+  disabled: "border-border bg-muted text-muted-foreground",
+  error: "border-destructive/30 bg-destructive/10 text-destructive",
+  verified: "border-success/30 bg-success/10 text-success",
+  verification_warning: "border-warning/30 bg-warning/10 text-warning",
+  verification_failed: "border-destructive/30 bg-destructive/10 text-destructive",
 }
 
 /** Compact text badge for experiment and job states. */
