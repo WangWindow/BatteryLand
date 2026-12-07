@@ -236,7 +236,10 @@ class CheckpointService:
                             "origin": "upload",
                             "kind": "checkpoint",
                             "name": item["name"],
-                            "relative_key": item["relative_key"],
+                            # Artifact downloads resolve keys against the data
+                            # directory, while bundle files are stored relative to
+                            # the checkpoints root.
+                            "relative_key": f"checkpoints/{item['relative_key']}",
                             "sha256": item["sha256"],
                             "size": item["size"],
                             "availability": "available",

@@ -4,15 +4,21 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import func, select
 
 from batteryland.db.database import Database
 from batteryland.db.models import (
     DocumentRow,
     ExecutionRow,
     ExperimentRow,
+    ResourceSnapshotRow,
     SchedulerJobRow,
 )
-from batteryland.scheduler.contract import CLEAR_ABNORMAL_STATES, CLEAR_FINISHED_STATES
+from batteryland.scheduler.contract import (
+    CLEAR_ABNORMAL_STATES,
+    CLEAR_FINISHED_STATES,
+    NodeResources,
+)
 from batteryland.scheduler.store import LocalJobStore
 
 ACTIVE_TRAIN_STATES = ("queued", "starting", "running", "stopping")
@@ -110,6 +116,45 @@ def test_abnormal_covers_analysis_terminal_states(database: Database, state: str
     store = LocalJobStore(database.unit_of_work, [])
     assert store.clear(set(CLEAR_ABNORMAL_STATES)) == {"train": 0, "analysis_index": 1}
     assert cleared(database, f"index-{state}")[1] is not None
+
+
+def test_resource_snapshot_pruning_runs_once_per_hour(database: Database) -> None:
+    store = LocalJobStore(database.unit_of_work, [])
+    resources = NodeResources(cpu_percent=1.0)
+    store.heartbeat("node", resources)
+    with database.unit_of_work() as unit:
+        unit.session.add(
+            ResourceSnapshotRow(
+                node_id="node",
+                resources={},
+                created_at="2000-01-01T00:00:00+00:00",
+            )
+        )
+
+    # The next tick is inside the one-hour window, so the old row survives.
+    store.heartbeat("node", resources)
+    with database.unit_of_work() as unit:
+        assert (
+            unit.session.scalar(
+                select(func.count())
+                .select_from(ResourceSnapshotRow)
+                .where(ResourceSnapshotRow.created_at == "2000-01-01T00:00:00+00:00")
+            )
+            == 1
+        )
+
+    assert store._snapshots_pruned_at is not None
+    store._snapshots_pruned_at -= 60 * 60 + 1
+    store.heartbeat("node", resources)
+    with database.unit_of_work() as unit:
+        assert (
+            unit.session.scalar(
+                select(func.count())
+                .select_from(ResourceSnapshotRow)
+                .where(ResourceSnapshotRow.created_at == "2000-01-01T00:00:00+00:00")
+            )
+            == 0
+        )
 
 
 def test_live_train_states_are_never_cleared(database: Database) -> None:

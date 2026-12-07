@@ -242,3 +242,39 @@ SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能�
 
 数据库迁移在后端启动时自动应用。已应用的迁移文件如果被修改，启动会拒绝继续并指出文件，避免旧的
 数据库结构被静默带偏；恢复原文件或在数据副本上重新迁移。
+
+### 迁移前备份与 0025 的数据修正
+
+数据库落后于迁移 head 时，后端在升级前先用 SQLite 在线备份 API 写到
+`<数据目录>/backups/platform-<UTC 时间戳>-pre-<当前 revision>.sqlite`，只保留最新的两份。
+数据库已经处于 head 时不做备份；备份失败时升级不会开始，启动失败信息会指出备份目标、当前 revision
+和失败原因。迁移完成后启动过程执行一次 `PRAGMA optimize`，更新查询规划器使用的统计信息。
+
+迁移 `0025_storage_hygiene` 修正已有数据并调整索引：
+
+- 上传权重包写出的 `artifacts.relative_key` 原本相对 `checkpoints/`，下载却按数据目录解析，因此
+  产物页下载不到。迁移只在 `checkpoints/<bundle>/<file>` 确实存在（且不是符号链接）时改写该行；
+  文件缺失的行保持原样，数量写进迁移日志。
+- 删除 `metrics.record_type='final'` 行。最终指标由结果文档提供，比较和图表读的是结果文档。
+- 删除 owner 已不存在的 `experiment_draft` 文档，即删除实验时留下的孤儿草稿。
+- 删除与主键重复的 `ix_validated_input_head`；把实验筛选用的五个 `(字段, created_at)` 索引和
+  domains 索引改成按 `lower(...)` 的表达式索引，过滤谓词才能命中；补齐分析记录、电池文件名、等待
+  队列、划分列表、电池分析状态和资源快照的索引。降级会恢复索引，但**不会**恢复上面三类被判定为
+  错误或无人读取的数据。
+
+`experiments.template_document_id` 仍然保留为未映射的死列；删除它需要重建实验主表，风险大于收益。
+作业种类与分析记录种类的约束放宽、执行回执新增列分别留给插件宿主和回执对账步骤。
+
+在真实数据上演练迁移：
+
+```bash
+scripts/rehearse-migration.sh /path/to/var /tmp/opencode/bl-migration-rehearsal
+```
+
+脚本用 SQLite 在线备份 API 生成一致副本，复制 `checkpoints/` 后通过应用自身的 `Database.initialize()`
+升级，只读原始的 `var/`。演练后检查副本的 `PRAGMA integrity_check`、`PRAGMA foreign_key_check`、
+索引和行数，再决定是否让生产实例启动升级。
+
+从备份恢复：先停止后端，确认 `platform.sqlite-wal`/`platform.sqlite-shm` 不再被占用，把备份文件复制
+回 `<数据目录>/platform.sqlite`（并移除旧的 `-wal`/`-shm`），再启动后端。恢复后数据库会再次经历同一
+迁移路径。

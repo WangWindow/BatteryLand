@@ -319,6 +319,49 @@ def test_delete_is_blocked_while_queued_and_drafts_keep_a_dangling_reference(set
         assert submit.status_code == 409, submit.text
 
 
+def test_uploaded_checkpoint_artifacts_download_and_disappear_with_the_bundle(settings):
+    configured, split = configure(settings)
+    with TestClient(create_app(configured, start_monitor=False)) as client:
+        stub_gateway(client)
+        component_id = model_component(client)
+        validated = validate(client, config_for("BatteryLifeRun"), split, None)
+        experiment_id = create(client, config_for("BatteryLifeRun"), split, validated, "owner")
+        bundle = upload(
+            client,
+            component_id,
+            tag=31,
+            scalers=True,
+            source_experiment_id=experiment_id,
+        )
+
+        artifacts = client.get(f"/api/v1/experiments/{experiment_id}/artifacts").json()["data"]
+        uploaded = [
+            item
+            for item in artifacts
+            if item["origin"] == "upload" and item["kind"] == "checkpoint"
+        ]
+        assert {item["name"] for item in uploaded} == {
+            "model.safetensors",
+            "label_scaler",
+            "life_class_scaler",
+        }
+        weights = next(item for item in uploaded if item["name"] == "model.safetensors")
+        assert weights["path"].startswith(f"checkpoints/{bundle['id']}/")
+
+        download = client.get(f"/api/v1/artifacts/{weights['id']}/download")
+        assert download.status_code == 200, download.text
+        assert download.content == safetensors_blob(31)
+
+        assert client.delete(f"/api/v1/checkpoints/{bundle['id']}").status_code == 200
+        assert client.get(f"/api/v1/artifacts/{weights['id']}/download").status_code == 404
+        remaining = client.get(f"/api/v1/experiments/{experiment_id}/artifacts").json()["data"]
+        assert not [
+            item
+            for item in remaining
+            if item["origin"] == "upload" and item["kind"] == "checkpoint"
+        ]
+
+
 class GpuSampler:
     def __init__(self) -> None:
         self.available = False

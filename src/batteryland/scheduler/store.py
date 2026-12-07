@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
@@ -29,6 +30,9 @@ from batteryland.scheduler.contract import (
     ResourceRequest,
 )
 
+RESOURCE_SNAPSHOT_RETENTION = timedelta(hours=24)
+RESOURCE_SNAPSHOT_PRUNE_INTERVAL = 60 * 60.0
+
 
 class LocalJobStore(JobStore):
     """One machine's job store.
@@ -43,6 +47,7 @@ class LocalJobStore(JobStore):
         self.units = units
         self.backends = list(backends)
         self._by_kind = {backend.kind: backend for backend in self.backends}
+        self._snapshots_pruned_at: float | None = None
 
     def _backend(self, kind: str) -> JobBackend:
         backend = self._by_kind.get(kind)
@@ -53,6 +58,10 @@ class LocalJobStore(JobStore):
     def heartbeat(self, node_id: str, resources: NodeResources) -> NodeRecord:
         timestamp = utc_now()
         value = resources.to_record()
+        prune_snapshots = (
+            self._snapshots_pruned_at is None
+            or time.monotonic() - self._snapshots_pruned_at >= RESOURCE_SNAPSHOT_PRUNE_INTERVAL
+        )
         with self.units() as unit:
             node = unit.session.get(WorkerNodeRow, node_id)
             if node is None:
@@ -63,10 +72,13 @@ class LocalJobStore(JobStore):
                 node.resources = value
             unit.session.flush()
             unit.session.add(ResourceSnapshotRow(node_id=node_id, resources=value))
-            cutoff = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
-            unit.session.execute(
-                delete(ResourceSnapshotRow).where(ResourceSnapshotRow.created_at < cutoff)
-            )
+            if prune_snapshots:
+                cutoff = (datetime.now(UTC) - RESOURCE_SNAPSHOT_RETENTION).isoformat()
+                unit.session.execute(
+                    delete(ResourceSnapshotRow).where(ResourceSnapshotRow.created_at < cutoff)
+                )
+        if prune_snapshots:
+            self._snapshots_pruned_at = time.monotonic()
         return NodeRecord(id=node_id, last_seen_at=timestamp, resources=resources)
 
     def nodes(self) -> list[NodeRecord]:

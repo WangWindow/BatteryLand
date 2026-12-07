@@ -47,25 +47,10 @@ class SqlResultRepository:
         row = self.session.get(ResultRow, identity)
         assert row is not None
         row.head_document_id, row.source_artifact_id = document_id, artifact_id
-        self.session.execute(
-            delete(MetricRow).where(
-                MetricRow.experiment_id == identity, MetricRow.record_type == "final"
-            )
-        )
-        self.session.add_all(
-            [
-                MetricRow(
-                    experiment_id=identity,
-                    record_type="final",
-                    source_document_id=document_id,
-                    source_artifact_id=artifact_id,
-                    generation=version,
-                    record_offset=0,
-                    **value,
-                )
-                for value in metrics
-            ]
-        )
+        # The result document is the only place final metric values are read
+        # from; do not project another copy into ``metrics``.
+        del version, metrics
+        self.session.flush()
 
     def cursor(self, identity: str) -> Record | None:
         row = self.session.scalar(

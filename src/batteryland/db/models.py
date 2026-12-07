@@ -49,6 +49,8 @@ class BatteryRow(Identity, Base):
         UniqueConstraint("source_id", "file_name"),
         Index("ix_battery_source", "source_id"),
         Index("ix_battery_parent", "parent_battery_id"),
+        Index("ix_battery_file_name", "file_name"),
+        Index("ix_battery_created", "created_at", "id"),
     )
     source_id: Mapped[str] = mapped_column(ForeignKey("data_sources.id"))
     file_name: Mapped[str]
@@ -108,7 +110,10 @@ class DocumentRow(Identity, Base):
 
 class SplitRow(Identity, Base):
     __tablename__ = "splits"
-    __table_args__ = (Index("ix_split_logical_dataset", "logical_dataset_id"),)
+    __table_args__ = (
+        Index("ix_split_logical_dataset", "logical_dataset_id"),
+        Index("ix_split_created", "created_at", "id"),
+    )
     name: Mapped[str]
     head_document_id: Mapped[str] = mapped_column(ForeignKey("document_versions.id"))
     logical_dataset_id: Mapped[str | None] = mapped_column(
@@ -187,6 +192,14 @@ class DatasetStatisticsRow(Base):
 
 
 class ExperimentRow(Identity, Base):
+    """One experiment header.
+
+    ``experiments.template_document_id`` still exists in databases created by
+    migration 0008 but is not mapped: dropping it would rebuild the central
+    experiments table and risk cascading deletes.  It stays unmapped until a
+    dedicated table rebuild is planned.
+    """
+
     __tablename__ = "experiments"
     __table_args__ = (
         CheckConstraint("kind IN ('train','evaluate','transfer')"),
@@ -215,9 +228,21 @@ class ExperimentRow(Identity, Base):
 class ExperimentQueryRow(Base):
     __tablename__ = "experiment_queries"
     __table_args__ = tuple(
-        Index(f"ix_experiment_query_{field}", field, "created_at")
+        Index(
+            f"ix_experiment_query_{field}",
+            text(f"lower({field})"),
+            "experiment_id",
+            "created_at",
+        )
         for field in ("source_id", "split_id", "model_type", "task_type", "requested_device")
-    ) + (Index("ix_experiment_domains", "source_domain", "target_domain"),)
+    ) + (
+        Index(
+            "ix_experiment_domains",
+            text("lower(source_domain)"),
+            text("lower(target_domain)"),
+            "experiment_id",
+        ),
+    )
     experiment_id: Mapped[str] = mapped_column(
         ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True
     )
@@ -235,7 +260,6 @@ class ExperimentQueryRow(Base):
 class ValidatedInputRow(Base):
     __tablename__ = "validated_inputs"
     __table_args__ = (
-        Index("ix_validated_input_head", "experiment_id", "version"),
         Index("ix_validated_input_checkpoint", "checkpoint_bundle_id"),
         Index("ix_validated_input_federated_split", "federated_split_id"),
     )
@@ -283,6 +307,14 @@ class ValidatedSplitMemberRow(Base):
 
 class ExecutionRow(Base):
     __tablename__ = "executions"
+    __table_args__ = (
+        Index(
+            "ix_execution_waiting_queue",
+            "queue_order",
+            "experiment_id",
+            sqlite_where=text("cleared_at IS NULL"),
+        ),
+    )
     experiment_id: Mapped[str] = mapped_column(
         ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True
     )
@@ -317,7 +349,10 @@ class WorkerNodeRow(Base):
 
 class ResourceSnapshotRow(Identity, Base):
     __tablename__ = "resource_snapshots"
-    __table_args__ = (Index("ix_resource_node_time", "node_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_resource_node_time", "node_id", "created_at"),
+        Index("ix_resource_snapshot_created_at", "created_at"),
+    )
     node_id: Mapped[str] = mapped_column(ForeignKey("worker_nodes.id"))
     resources: Mapped[dict[str, Any]] = mapped_column(JSON)
 
@@ -544,6 +579,14 @@ class AnalysisRunRow(Identity, Base):
         Index("ix_analysis_run_created_at", "created_at"),
         Index("ix_analysis_run_kind_created_at", "kind", "created_at"),
         Index("ix_analysis_run_archived_at", "archived_at"),
+        Index("ix_analysis_run_scheduler_job", "scheduler_job_id"),
+        Index(
+            "ix_analysis_run_live_kind_created",
+            "kind",
+            "created_at",
+            "id",
+            sqlite_where=text("archived_at IS NULL"),
+        ),
     )
     kind: Mapped[str]
     title: Mapped[str]
@@ -596,7 +639,10 @@ class BatteryAnalysisStatusRow(Base):
     """
 
     __tablename__ = "battery_analysis_status"
-    __table_args__ = (Index("ix_battery_analysis_status_job", "job_id", "job_outcome"),)
+    __table_args__ = (
+        Index("ix_battery_analysis_status_job", "job_id", "job_outcome"),
+        Index("ix_battery_analysis_status_content", "content_sha256"),
+    )
     battery_id: Mapped[str] = mapped_column(
         ForeignKey("batteries.id", ondelete="CASCADE"), primary_key=True
     )
