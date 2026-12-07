@@ -258,6 +258,10 @@ export type OperationCategory = Schema["OperationCategory"]
 export type OperationLogMeta = Schema["OperationLogMeta"]
 
 export type AnalysisIndexStatus = Schema["AnalysisIndexStatus"]
+export type AnalysisRun = Schema["AnalysisRun"]
+export type AnalysisRunDetail = Schema["AnalysisRunDetail"]
+export type AnalysisRunMeta = Schema["AnalysisRunMeta"]
+export type AnalysisRunArchive = Schema["AnalysisRunArchive"]
 
 /** States a scheduler job can report; train jobs reuse the experiment states. */
 export type JobState =

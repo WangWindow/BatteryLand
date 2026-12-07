@@ -72,6 +72,14 @@ const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import("./pages/domain-shift")).default }),
       },
       {
+        path: "analysis/runs",
+        lazy: async () => ({ Component: (await import("./pages/analysis-runs")).default }),
+      },
+      {
+        path: "analysis/runs/:id",
+        lazy: async () => ({ Component: (await import("./pages/analysis-run-detail")).default }),
+      },
+      {
         path: "analysis/single-model",
         lazy: async () => ({ Component: (await import("./pages/single-model")).default }),
       },

@@ -1,5 +1,9 @@
 import type {
   AnalysisIndexStatus,
+  AnalysisRun,
+  AnalysisRunArchive,
+  AnalysisRunDetail,
+  AnalysisRunMeta,
   Artifact,
   Battery,
   CheckpointBundle,
@@ -414,6 +418,16 @@ export const api = {
       clip: boolean
     },
   ) => send<DomainShiftDistribution>("/domain-shift/distribution", body),
+  analysisRuns: (
+    params: { q?: string; kind?: string; state?: string; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) => get<Page<AnalysisRun>>(`/analysis-runs${qs({ page_size: 50, ...params })}`, signal),
+  analysisRunMeta: (signal?: AbortSignal) => get<AnalysisRunMeta>("/analysis-runs/meta", signal),
+  analysisRun: (id: string, signal?: AbortSignal) =>
+    get<AnalysisRunDetail>(`/analysis-runs/${encodeURIComponent(id)}`, signal),
+  rerunAnalysisRun: (id: string) => send<AnalysisRunDetail>(`/analysis-runs/${encodeURIComponent(id)}/rerun`),
+  archiveAnalysisRun: (id: string) =>
+    request<AnalysisRunArchive>(`/analysis-runs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   sohCurves: (body: { dataset_name: string; file_names: string[]; max_points?: number }) =>
     send<SohCurvesResult>("/single-model/soh-curves", body),
   batteryAnalysis: (id: string, signal?: AbortSignal) =>
