@@ -87,10 +87,10 @@ class SingleModelService:
         with path.open("rb") as stream:
             value = pickle.load(stream)  # noqa: S301 -- indexed company-owned battery files only
         if not isinstance(value, dict):
-            raise ValueError("电池文件顶层对象不是 dict")
+            raise DomainError("integration_precondition_failed", "电池文件顶层对象不是 dict")
         cycles = value.get("cycle_data")
         if not isinstance(cycles, (list, tuple)) or not cycles:
-            raise ValueError("电池文件没有有效的 cycle_data")
+            raise DomainError("integration_precondition_failed", "电池文件没有有效的 cycle_data")
 
         capacities: list[tuple[float, float]] = []
         for index, cycle in enumerate(cycles):
@@ -111,7 +111,7 @@ class SingleModelService:
             # Do the same here instead of mixing in a dataset-specific raw cycle id.
             capacities.append((float(index + 1), capacity))
         if not capacities:
-            raise ValueError("没有可用于计算 SOH 的放电容量")
+            raise DomainError("integration_precondition_failed", "没有可用于计算 SOH 的放电容量")
 
         raw_nominal_capacity = value.get("nominal_capacity_in_Ah")
         try:

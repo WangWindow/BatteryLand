@@ -24,12 +24,6 @@ def weights_name(filename: str) -> str:
     raise DomainError("invalid_input", "Weights must be a .safetensors, .pth or .pt file")
 
 
-def scaler_name(role: str) -> str:
-    if role not in SCALER_ROLES:
-        raise DomainError("invalid_input", "Unknown scaler role")
-    return role
-
-
 class CheckpointFiles:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()

@@ -309,7 +309,3 @@ class SqlCheckpointRepository:
             "page": page,
             "page_size": page_size,
         }
-
-    def touch_missing(self, identity: str) -> bool:
-        """Guard used before deleting rows; returns whether any bundle exists."""
-        return self.session.get(CheckpointBundleRow, identity) is not None

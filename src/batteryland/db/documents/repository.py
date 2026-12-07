@@ -178,6 +178,3 @@ class SqlDocumentRepository:
         if row is None:
             raise DomainError("not_found", "Document version not found")
         return document_reference(row)
-
-    def storage_keys(self) -> set[str]:
-        return set(self.session.scalars(select(DocumentRow.storage_key)))

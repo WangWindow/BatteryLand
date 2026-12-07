@@ -2,7 +2,6 @@ import hashlib
 import threading
 from copy import deepcopy
 from pathlib import Path
-from typing import BinaryIO
 
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import ArtifactFiles
@@ -179,28 +178,6 @@ class ArtifactService:
         return {item: content for item, content in value.items() if item != "relative_key"} | {
             "path": path
         }
-
-    def upload_checkpoint(
-        self, component_id: str, source_experiment_id: str | None, filename: str, stream: BinaryIO
-    ) -> Record:
-        with self.units() as unit:
-            component = unit.artifacts.component(component_id)
-            if component["scope"] != "model":
-                raise DomainError("invalid_input", "Weights must reference a model component")
-            if source_experiment_id:
-                unit.experiments.get(source_experiment_id)
-        value = self.files.save(stream, filename, self.checkpoint_limit)
-        with self.units() as unit:
-            value = unit.artifacts.add(
-                value
-                | {
-                    "component_id": component_id,
-                    "experiment_id": source_experiment_id,
-                    "kind": "checkpoint",
-                    "origin": "upload",
-                }
-            )
-        return self.public(value)
 
     def register_run_checkpoint(self, experiment_id: str) -> Record | None:
         """Create or refresh the output bundle for a successful experiment."""

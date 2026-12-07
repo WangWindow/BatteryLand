@@ -458,9 +458,6 @@ class DatasetDescriptors:
             formats=self.formats,
         )
 
-    def for_roots(self) -> dict[str, RootDescriptor]:
-        return {alias: self.for_root(alias) for alias in sorted(self.roots)}
-
     def invalidate(self, alias: str | None = None) -> None:
         """Drop cached descriptors; ``alias=None`` drops every root."""
         with self._lock:

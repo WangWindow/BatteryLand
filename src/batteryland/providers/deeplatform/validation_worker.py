@@ -77,7 +77,6 @@ class ValidationWorker:
         self._warming = False
         self._last_used = 0.0
         self._warm_started: float | None = None
-        self._last_error: DomainError | None = None
         self.warm_seconds: float | None = None
         self._stop_event = threading.Event()
         self._monitor = threading.Thread(
@@ -95,10 +94,6 @@ class ValidationWorker:
         process = self._process
         return process.pid if process is not None and process.poll() is None else None
 
-    @property
-    def last_error(self) -> DomainError | None:
-        return self._last_error
-
     def start_background(self) -> None:
         with self._state_lock:
             if self._closed or self._warming:
@@ -112,7 +107,6 @@ class ValidationWorker:
         try:
             self.warm()
         except DomainError as exc:
-            self._last_error = exc
             _LOGGER.info("Validation worker is unavailable: %s", exc.message)
         except Exception:
             _LOGGER.exception("Validation worker failed to warm")
@@ -235,7 +229,6 @@ class ValidationWorker:
         self.warm_seconds = (
             None if self._warm_started is None else time.monotonic() - self._warm_started
         )
-        self._last_error = None
         _LOGGER.info("Validation worker warmed in %.2f s (pid %s)", self.warm_seconds, process.pid)
 
     def _exchange(self, request: dict[str, Any], timeout: float) -> dict[str, Any]:

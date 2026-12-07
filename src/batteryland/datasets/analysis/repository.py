@@ -629,19 +629,6 @@ class SqlAnalysisRepository:
             rows.extend(self.session.execute(statement))
         return {row[0]: self._classification_value(row) for row in rows}
 
-    def cycles_for(self, content_shas: Sequence[str]) -> dict[str, Record]:
-        """Load only the stored cycle arrays needed for the current page."""
-        unique = list(dict.fromkeys(content_shas))
-        if not unique:
-            return {}
-        rows = self.session.execute(
-            select(
-                BatteryAnalysisRow.content_sha256,
-                BatteryAnalysisRow.cycles,
-            ).where(BatteryAnalysisRow.content_sha256.in_(unique))
-        )
-        return {content_sha256: cycles or {} for content_sha256, cycles in rows}
-
     def delete_for_batteries(self, battery_ids: Sequence[str]) -> None:
         if not battery_ids:
             return

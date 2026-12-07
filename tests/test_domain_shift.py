@@ -50,6 +50,50 @@ def _battery(path: Path, cell_id: str, voltage_offset: float) -> None:
         )
 
 
+def test_domain_shift_build_reports_corrupt_files_as_domain_errors(
+    client: TestClient, settings, tmp_path
+) -> None:
+    from batteryland.analysis.domain_shift import data
+
+    folder = settings.source_roots["demo"] / "CORRUPT"
+    folder.mkdir()
+    payloads = {
+        "not-dict.pkl": ["not", "a", "dict"],
+        "no-cycles.pkl": {"cell_id": "no-cycles"},
+        "empty.pkl": {"cycle_data": [1]},
+    }
+    for name, payload in payloads.items():
+        with (folder / name).open("wb") as stream:
+            pickle.dump(payload, stream)
+    client.app.state.container.catalog_indexer.index()
+    sources = client.get("/api/v1/data-sources?page_size=20").json()["data"]["items"]
+    source_id = next(item["id"] for item in sources if item["name"] == "CORRUPT")
+
+    build = client.post(
+        "/api/v1/domain-shift/jobs",
+        json={"source_ids": [source_id], "stride": 1, "workers": 1},
+    )
+    assert build.status_code == 200, build.text
+    job_id = build.json()["data"]["id"]
+    for _ in range(200):
+        job = client.get(f"/api/v1/domain-shift/jobs/{job_id}").json()["data"]
+        if job["state"] not in {"queued", "running"}:
+            break
+        time.sleep(0.02)
+    assert job["state"] == "completed_with_errors", job
+    assert {item[2] for item in job["failed"]} == {
+        "DomainError: 顶层对象不是 dict",
+        "DomainError: 没有有效的 cycle_data",
+        "DomainError: 提取结果为空",
+    }
+    for name in ("not-dict.pkl", "no-cycles.pkl"):
+        with pytest.raises(DomainError) as error:
+            data.extract_file(folder / name, "CORRUPT", 1)
+        assert error.value.symbol == "integration_precondition_failed"
+    failed = data._build_one("CORRUPT", folder / "empty.pkl", 1, tmp_path / "cache")
+    assert failed == ("CORRUPT", "empty.pkl", "failed", "DomainError: 提取结果为空")
+
+
 def test_domain_shift_native_api(client: TestClient, settings) -> None:
     for name, offset in (("source", 0.0), ("target", 0.15)):
         folder = settings.source_roots["demo"] / name

@@ -1,6 +1,9 @@
 import pickle
 
+import pytest
+
 from batteryland.analysis.single_model.service import SingleModelService
+from batteryland.common.errors import DomainError
 
 
 def test_single_model_soh_curves_read_indexed_battery(client, settings) -> None:
@@ -44,6 +47,45 @@ def test_single_model_soh_curves_report_unknown_dataset(client) -> None:
     assert response.status_code == 200
     assert response.json()["data"]["items"] == []
     assert "未找到数据集" in response.json()["data"]["warnings"][0]
+
+
+def test_single_model_soh_curves_treat_unreadable_files_as_domain_errors(client, settings) -> None:
+    folder = settings.source_roots["demo"] / "CORRUPT"
+    folder.mkdir()
+    payloads = {
+        "not-dict.pkl": ["not", "a", "dict"],
+        "no-cycles.pkl": {"cell_id": "no-cycles"},
+        "no-capacity.pkl": {
+            "cell_id": "no-capacity",
+            "cycle_data": [{"discharge_capacity_in_Ah": []}],
+        },
+    }
+    for name, payload in payloads.items():
+        with (folder / name).open("wb") as stream:
+            pickle.dump(payload, stream)
+    client.app.state.container.catalog_indexer.index()
+
+    response = client.post(
+        "/api/v1/single-model/soh-curves",
+        json={
+            "dataset_name": "CORRUPT",
+            "file_names": list(payloads),
+            "max_points": 50,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["items"] == []
+    assert [warning.split("：", 1)[1] for warning in data["warnings"]] == [
+        "电池文件顶层对象不是 dict",
+        "电池文件没有有效的 cycle_data",
+        "没有可用于计算 SOH 的放电容量",
+    ]
+    for name in payloads:
+        with pytest.raises(DomainError) as error:
+            SingleModelService._read_curve(folder / name, 50)
+        assert error.value.symbol == "integration_precondition_failed"
 
 
 def test_single_model_soh_curves_use_nominal_capacity_and_processed_cycle_index(

@@ -5,6 +5,7 @@ from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
     ArtifactRow,
+    DocumentRow,
     ExecutionRow,
     ExperimentQueryRow,
     ExperimentRow,
@@ -219,6 +220,15 @@ class SqlExperimentRepository:
         if used:
             raise DomainError("resource_in_use", "Experiment artifacts are referenced")
         self.session.execute(delete(ExperimentRow).where(ExperimentRow.id == identity))
+        # Draft versions, including the one a submitted run froze, belong only to
+        # this experiment.  Split and result documents stay: other owners or
+        # history may still reference them.
+        self.session.execute(
+            delete(DocumentRow).where(
+                DocumentRow.kind == "experiment_draft",
+                DocumentRow.owner_id == identity,
+            )
+        )
 
     def enqueue(
         self, identity: str, revision: int, snapshot_id: str, device: str, intent_id: str

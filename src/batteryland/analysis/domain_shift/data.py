@@ -20,10 +20,10 @@ def extract_file(path: Path, dataset: str, stride: int = 1) -> pd.DataFrame:
     with path.open("rb") as stream:
         value = pickle.load(stream)  # noqa: S301 -- indexed company-owned battery files only
     if not isinstance(value, dict):
-        raise ValueError("顶层对象不是 dict")
+        raise DomainError("integration_precondition_failed", "顶层对象不是 dict")
     cycles = value.get("cycle_data")
     if not isinstance(cycles, (list, tuple)) or not cycles:
-        raise ValueError("没有有效的 cycle_data")
+        raise DomainError("integration_precondition_failed", "没有有效的 cycle_data")
     cell_id = str(value.get("cell_id", path.stem))
     try:
         nominal = float(value.get("nominal_capacity_in_Ah", np.nan))
@@ -82,7 +82,7 @@ def _build_one(dataset: str, path: Path, stride: int, cache_dir: Path) -> tuple[
     try:
         frame = extract_file(path, dataset, stride)
         if frame.empty:
-            raise ValueError("提取结果为空")
+            raise DomainError("integration_precondition_failed", "提取结果为空")
         save_frame(target, frame)
         return dataset, path.name, "built", f"{len(frame)} cycles"
     except Exception as exc:  # noqa: BLE001 -- isolate failures to individual files

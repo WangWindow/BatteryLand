@@ -406,11 +406,3 @@ class TrainingJobStore:
 
     def sweep(self) -> list[JobRecord]:
         return []
-
-    # Compatibility with the old worker repository name used by callers that
-    # only need an ownership check.
-    def ensure_owner(self, identity: str, claim_token: str) -> None:
-        with self.units() as unit:
-            row = unit.session.get(ExecutionRow, identity)
-            if row is None or row.claim_token != claim_token:
-                raise DomainError("conflict", "Execution ownership token differs")

@@ -66,18 +66,15 @@ PROCESS_ORIGIN_USERS: dict[str, frozenset[str]] = {
     "experiments/artifacts/export/service.py": frozenset({"is_process_origin"}),
 }
 
+# Modules whose import outside experiments/ and providers/ is forbidden.  An
+# entry whose module file no longer exists is stale and must be removed, so
+# this watchlist can only shrink.
 COUPLED_TRAINING_MODULES = frozenset(
     {
-        "batteryland.experiments.training.bridge",
-        "batteryland.experiments.training.constants",
-        "batteryland.experiments.training.gateway",
         "batteryland.experiments.training.materializer",
         "batteryland.experiments.training.paths",
-        "batteryland.experiments.training.provider",
-        "batteryland.experiments.training.provider_manifest",
         "batteryland.experiments.training.resources",
         "batteryland.experiments.training.runtime",
-        "batteryland.experiments.training.validation_worker",
     }
 )
 
@@ -199,6 +196,14 @@ def test_training_coupling_outside_experiments_is_allowlisted() -> None:
     assert not stale, (
         "Remove resolved next-lane exceptions from NEXT_LANE_TRAINING_COUPLING: "
         + ", ".join(sorted(f"{path} -> {module}" for path, module in stale))
+    )
+    missing = {
+        module
+        for module in COUPLED_TRAINING_MODULES
+        if not (ROOT / f"{module.removeprefix('batteryland.').replace('.', '/')}.py").is_file()
+    }
+    assert not missing, "Remove stale modules from COUPLED_TRAINING_MODULES: " + ", ".join(
+        sorted(missing)
     )
 
 

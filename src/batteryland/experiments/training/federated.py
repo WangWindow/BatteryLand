@@ -41,13 +41,6 @@ class FederatedParameters:
     rounds: int
     local_epochs: int
 
-    def as_config(self) -> Record:
-        return {
-            "strategy": {"name": self.strategy, "parameters": self.parameters},
-            "rounds": self.rounds,
-            "local_epochs": self.local_epochs,
-        }
-
 
 @dataclass(frozen=True, slots=True)
 class FederatedValidation:

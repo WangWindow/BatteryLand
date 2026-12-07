@@ -159,7 +159,7 @@ class LocalResultFiles:
                         )
                     )
                 ):
-                    raise ValueError("Cursor source changed")
+                    raise DomainError("cursor_invalid", "Log cursor is invalid or its file changed")
             except (ValueError, TypeError, KeyError, UnicodeError, AttributeError) as exc:
                 raise DomainError(
                     "cursor_invalid", "Log cursor is invalid or its file changed"
