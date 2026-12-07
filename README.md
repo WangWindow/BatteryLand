@@ -69,9 +69,16 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
   ONNX 部署包。见[任务调度器](docs/architecture/scheduler.md)与
   [模型导出](docs/architecture/model-export.md)。
 - **联邦学习**：本仓库作为联邦学习的客户端，把训练成员划分给多个客户端（版本化的「联邦划分」），
-  以 FedAvg、FedProx、FedOpt 或 SCAFFOLD 本地训练并上传；房间、调度和聚合由独立服务端项目
-  `BatteryLand-server` 负责。服务端项目可用前，进程内 runner 继续跑通现有联邦实验。见
+  以 FedAvg、FedProx、FedOpt 或 SCAFFOLD 在本机训练并上传；房间、调度和聚合由独立服务端项目
+  `BatteryLand-server` 负责，平台准备好的运行目录可以加入服务端的房间。平台里的联邦实验本身
+  仍由进程内 runner 跑通，接到服务端的方式待定。见
   [联邦学习设计](docs/architecture/federated-learning.md)。
+- **维护**：`batteryland storage report` 只读地列出数据目录里每个位置的大小、数据库与磁盘的
+  不一致、孤儿目录和失效链接；`batteryland storage migrate --dry-run` 只列出可以清理的迁移提案，
+  不会删除任何文件。见[部署与配置](docs/deployment.md)。
+- **捆绑包**：以后可以拆成插件的功能按[捆绑包清单 v1](docs/schemas/README.md) 描述；
+  `batteryland bundle verify` 不运行任何代码就能校验一个目录，界面上的「捆绑包」页只读地列出它们。
+  目前还没有加载或启用捆绑包的能力。
 - **组件与权重**：组件库支持禁用、启用、删除、恢复与更新；权重包统一上传、编辑、下载和被实验
   引用。与 DeepPlatform 的适配在一个插件包里，换 provider 只改 `BATTERYLAND_PROVIDER`；契约与
   选择方式见[编写训练 provider](docs/integrations/writing-a-provider.md)。
@@ -90,12 +97,12 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 [与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
 [原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
-**规划**：[开发计划与待办](docs/plan.md) · [插件系统设计提案](docs/architecture/plugin-system.md)
+**规划**：[开发计划与待办](docs/plan.md) · [插件系统设计提案](docs/architecture/plugin-system.md) ·
+[捆绑包清单 v1](docs/schemas/README.md)
 
-**部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级） ·
-[任务调度器](docs/architecture/scheduler.md) ·
-[后端目录导航](docs/architecture/backend-layout.md) ·
-[开发计划与待办](docs/plan.md)
+**部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级、
+迁移前备份、存储报告） · [任务调度器](docs/architecture/scheduler.md) ·
+[后端目录导航](docs/architecture/backend-layout.md)
 
 ## 目录
 
@@ -106,6 +113,6 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 | `src/batteryland_federated` | 联邦学习客户端库（uv 工作区成员，发行版 `batteryland-federated`） |
 | `src/batteryland_ui` | React 前端（Tailwind CSS + shadcn/ui + lucide） |
 | `src/deeplatform` | DeepPlatform 子模块检出；只读，身份由内容清单决定 |
-| `scripts` | 启动与维护脚本（`run.sh`、API 类型生成、provider 清单） |
+| `scripts` | 启动与维护脚本（`run.sh`、API 类型生成、provider 清单、迁移演练、联邦算法对照） |
 | `tests` | 后端单元、集成、契约、架构与真实训练验收测试 |
 | `docs` | 使用说明、架构与集成文档 |
