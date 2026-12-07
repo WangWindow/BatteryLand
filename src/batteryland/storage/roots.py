@@ -3,8 +3,9 @@
 The registry is the single list of top-level storage locations and the small
 path helpers that several modules currently recompute themselves.  It is
 intentionally pure: constructing it never touches the filesystem, so a report,
-the doctor and future pruning code can share one description of the layout.
-Callers migrate to these helpers separately from this lane.
+the doctor, cleanup policies and the dry-run migration can share one description
+of the layout.  Application modules take every computed location below the data
+directory from :class:`StorageRoots` instead of joining literals themselves.
 """
 
 from __future__ import annotations
@@ -18,6 +19,11 @@ from batteryland.common.errors import DomainError
 from batteryland.common.storage import experiment_directory
 
 Purpose = Literal["state", "blob", "derived", "cache", "logs", "runtime", "scratch"]
+
+# The container above the registered training cache and runtime roots.
+TRAINING_DIRECTORY = "training"
+# Name of the marker the provider writes next to revision-scoped runtimes.
+RUNTIME_MARKER_NAME = ".batteryland-active-runtime"
 
 
 @dataclass(frozen=True)
@@ -106,7 +112,7 @@ ROOTS: tuple[StorageRoot, ...] = (
         "cache",
         "cache",
         "cache",
-        "Fingerprint LRU and provider caches (matplotlib, Hugging Face, Weights & Biases, XQ).",
+        "Fingerprint LRU cache; provider caches live under training/cache.",
     ),
     StorageRoot(
         "experiments",
@@ -196,16 +202,58 @@ class StorageRoots:
     Args:
         data_dir: Backend data directory.  Callers that already resolved their
             settings may pass the resolved path.
+        experiments_root: Managed experiments directory when a caller resolves
+            it separately from ``data_dir / "experiments"``.
     """
 
     data_dir: Path
+    experiments_root: Path | None = None
 
     def path(self, name: str) -> Path:
         return root_by_name(name).path(self.data_dir)
 
     @property
+    def database(self) -> Path:
+        return self.path("database")
+
+    @property
+    def database_wal(self) -> Path:
+        return self.path("database_wal")
+
+    @property
+    def database_shm(self) -> Path:
+        return self.path("database_shm")
+
+    @property
+    def backups(self) -> Path:
+        return self.path("backups")
+
+    @property
+    def logs(self) -> Path:
+        return self.path("logs")
+
+    @property
+    def scheduler(self) -> Path:
+        return self.path("scheduler")
+
+    @property
+    def scheduler_node_id(self) -> Path:
+        return self.scheduler / "node-id"
+
+    @property
+    def cache(self) -> Path:
+        return self.path("cache")
+
+    @property
+    def fingerprint_cache(self) -> Path:
+        """The persisted LRU of source-file fingerprints."""
+        return self.cache / "fingerprints.json"
+
+    @property
     def experiments(self) -> Path:
-        return self.path("experiments")
+        return (
+            self.experiments_root if self.experiments_root is not None else self.path("experiments")
+        )
 
     @property
     def checkpoints(self) -> Path:
@@ -219,6 +267,64 @@ class StorageRoots:
     def workspaces(self) -> Path:
         return self.path("workspaces")
 
+    @property
+    def legacy_inputs(self) -> Path:
+        """The pre-relayout receipt directory ``inputs/<experiment>``, if present."""
+        return self.data_dir / "inputs"
+
+    @property
+    def uploads(self) -> Path:
+        return self.path("uploads")
+
+    @property
+    def bundles(self) -> Path:
+        return self.path("bundles")
+
+    @property
+    def training(self) -> Path:
+        """The container of the training cache and runtime roots."""
+        return self.data_dir / TRAINING_DIRECTORY
+
+    @property
+    def training_cache(self) -> Path:
+        return self.path("training_cache")
+
+    @property
+    def training_plugins(self) -> Path:
+        return self.path("training_plugins")
+
+    @property
+    def analysis_tasks(self) -> Path:
+        return self.path("analysis_tasks")
+
+    @property
+    def domain_shift_features(self) -> Path:
+        return self.path("domain_shift_features")
+
+    @property
+    def domain_shift_model_features(self) -> Path:
+        return self.path("domain_shift_model_features")
+
+    @property
+    def runtime_marker(self) -> Path:
+        """The provider's marker naming the active revision-scoped runtime."""
+        return self.training_plugins / RUNTIME_MARKER_NAME
+
+    def plugin_runtime(self, revision: str) -> Path:
+        """Return one revision-scoped provider runtime directory."""
+        _check_component(revision, "Provider revision")
+        return self.training_plugins / revision
+
+    def provider_cache(self, name: str) -> Path:
+        """Return one provider cache directory below ``training/cache``."""
+        _check_component(name, "Provider cache name")
+        return self.training_cache / name
+
+    def domain_shift_model_feature(self, cache_key: str) -> Path:
+        """Return the feature-frame cache directory for one model specification."""
+        _check_component(cache_key, "Feature cache key")
+        return self.domain_shift_model_features / cache_key
+
     def experiment(self, identity: str) -> Path:
         """Return one experiment directory using the managed-identity rules."""
         return experiment_directory(self.experiments, identity)
@@ -227,15 +333,42 @@ class StorageRoots:
         """Return the frozen input directory of one experiment."""
         return self.experiment(identity) / "inputs"
 
+    def input_file(self, identity: str, filename: str) -> Path:
+        """Return one file in a frozen input directory."""
+        _check_component(filename, "Execution input name")
+        return self.inputs(identity) / filename
+
+    def pretrain(self, identity: str) -> Path:
+        """Return the per-execution checkpoint materialization directory."""
+        return self.inputs(identity) / "pretrain"
+
+    def runs(self, identity: str) -> Path:
+        """Return the directory holding every provider-written run of an experiment."""
+        return self.experiment(identity) / "runs"
+
     def run(self, identity: str, run_name: str) -> Path:
         """Return one provider-written run directory below an experiment."""
         _check_component(run_name, "Run directory name")
-        return self.experiment(identity) / "runs" / run_name
+        return self.runs(identity) / run_name
+
+    def data_pool(self, identity: str) -> Path:
+        """Return the legacy per-experiment data pool directory."""
+        return self.experiment(identity) / "data-pool"
+
+    def experiment_workspace(self, identity: str) -> Path:
+        """Return the legacy per-experiment workspace directory."""
+        return self.experiment(identity) / "workspace"
 
     def checkpoint(self, identity: str) -> Path:
         """Return one checkpoint bundle directory."""
         _check_component(identity, "Checkpoint identity")
         return self.checkpoints / identity
+
+    def upload(self, identity: str, filename: str) -> Path:
+        """Return the staged path of one uploaded file."""
+        _check_component(identity, "Upload identity")
+        _check_component(filename, "Upload file name")
+        return self.uploads / identity / filename
 
     def export_file(self, filename: str) -> Path:
         """Return one export archive by its final file name."""
@@ -263,6 +396,8 @@ def _check_component(value: str, label: str) -> None:
         or not value
         or value in {".", ".."}
         or "\x00" in value
+        or "/" in value
+        or "\\" in value
         or Path(value).name != value
     ):
         raise DomainError("invalid_input", f"{label} is invalid")

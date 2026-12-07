@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from batteryland.common.storage import managed_directory_statistics
 from batteryland.config import Settings
+from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
     from batteryland.provider.interface import TrainingProvider
@@ -183,7 +184,7 @@ def migration_head(database: Any | None) -> str:
 
 
 def _workspace_summary(settings: Settings) -> str:
-    count, size = managed_directory_statistics(settings.data_dir / "workspaces")
+    count, size = managed_directory_statistics(StorageRoots(settings.data_dir).workspaces)
     return f"{count} workspace(s), {size} bytes"
 
 

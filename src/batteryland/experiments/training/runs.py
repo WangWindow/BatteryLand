@@ -10,7 +10,6 @@ from typing import Any
 
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import experiment_directory
 from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.federated.service import FederatedSplitService
@@ -27,12 +26,10 @@ from batteryland.experiments.training.receipts import (
     ReceiptReconciliation,
 )
 from batteryland.experiments.training.resources import BatteryFileResolver
-from batteryland.experiments.training.workspaces import (
-    workspace_fingerprint,
-    workspaces_root,
-)
+from batteryland.experiments.training.workspaces import workspace_fingerprint
 from batteryland.experiments.validated import parse_config_text, parse_inputs
 from batteryland.provider.interface import TrainingProvider
+from batteryland.storage.roots import StorageRoots
 
 
 @dataclass(frozen=True)
@@ -73,7 +70,8 @@ class TrainingRunService:
         self.descriptors = descriptors
         self.units = units
         self.storage_root = (storage_root or settings.data_dir).resolve()
-        self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
+        self.roots = StorageRoots(self.storage_root, experiment_root)
+        self.experiment_root = self.roots.experiments.resolve()
         self.materializer = ExecutionMaterializer(self.experiment_root, self.storage_root)
         self.files = LocalResultFiles(self.storage_root)
         self.file_resolver = BatteryFileResolver(settings.source_roots)
@@ -391,7 +389,7 @@ class TrainingRunService:
         )
         if experiment_id is not None and not shared:
             # Provider-owned (or unmanaged) factories keep the experiment pool.
-            data_pool = experiment_directory(self.experiment_root, experiment_id) / "data-pool"
+            data_pool = self.roots.data_pool(experiment_id)
             data_pool.mkdir(parents=True, exist_ok=True)
             if data_pool.is_symlink():
                 raise DomainError("integration_precondition_failed", "Training data pool is unsafe")
@@ -437,8 +435,8 @@ class TrainingRunService:
                 split_identity=split_identity,
                 provider_revision=self.gateway.identity(),
             )
-            workspace_root = workspaces_root(self.storage_root)
-            workspace = workspace_root / fingerprint
+            workspace_root = self.roots.workspaces
+            workspace = self.roots.workspace(fingerprint)
         return {
             "kind": "train",
             "splits": {
@@ -536,7 +534,7 @@ class TrainingRunService:
             raise DomainError("unsupported_device", "Explicit CUDA device cannot be remapped")
         identity = str(body.experiment_id)
         intent = str(body.intent_id)
-        directory = experiment_directory(self.experiment_root, identity) / "inputs"
+        directory = self.roots.inputs(identity)
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / ".start.lock").open("ab") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -585,7 +583,7 @@ class TrainingRunService:
                     raise DomainError(
                         "unsupported_capability", "This task requires a bound checkpoint"
                     )
-                pretrain = directory / "pretrain"
+                pretrain = self.roots.pretrain(identity)
                 if pretrain.is_symlink():
                     raise DomainError(
                         "integration_precondition_failed", "Checkpoint directory is unsafe"
@@ -640,11 +638,7 @@ class TrainingRunService:
             with self.units() as unit:
                 value = unit.experiments.stored_receipt(experiment_id, stage)
         if value is None:
-            path = (
-                experiment_directory(self.experiment_root, experiment_id)
-                / "inputs"
-                / f"{stage}-receipt.json"
-            )
+            path = self.roots.input_file(experiment_id, f"{stage}-receipt.json")
             if path.is_file():
                 value = json.loads(path.read_text())
         if value is None:

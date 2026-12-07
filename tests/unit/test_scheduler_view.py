@@ -105,7 +105,7 @@ def test_the_core_refreshes_progress_for_the_same_states_as_before(tmp_path: Pat
             return NodeResources()
 
     scheduler = SchedulerCore(
-        data_dir=tmp_path,
+        scheduler_root=tmp_path / "scheduler",
         probe=Probe(),  # type: ignore[arg-type]
         store=Store(),  # type: ignore[arg-type]
         executors=[Executor("train"), Executor("analysis_index")],  # type: ignore[list-item]

@@ -22,6 +22,7 @@ src/batteryland/
                     classification.py、quality.py、integrity.py、manifest.py 是审计族；
                     repository.py 由 content.py、status.py、job_state.py、classification_rows.py 组成
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
+  storage/          数据目录位置登记表、只读报告、声明式清理策略和迁移试运行提案
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
   bundles/          捆绑包清单 v1、只读校验、登记表读取、HTTP 与 CLI（阶段 0）
   experiments/      草稿、已校验输入和状态

@@ -6,7 +6,6 @@ import logging
 from dataclasses import dataclass
 
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import experiment_directory
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.training.materializer import ExecutionMaterializer
 
@@ -68,10 +67,7 @@ class ExecutionReceiptReconciler:
             for candidate in unit.experiments.receipts_to_reconcile():
                 identity = str(candidate["experiment_id"])
                 try:
-                    inputs = (
-                        experiment_directory(self.materializer.experiments_root, identity)
-                        / "inputs"
-                    )
+                    inputs = self.materializer.roots.inputs(identity)
                 except DomainError as exc:
                     logger.warning(
                         "Execution receipt reconciliation skipped %s: %s", identity, exc.message

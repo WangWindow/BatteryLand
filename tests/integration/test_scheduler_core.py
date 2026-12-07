@@ -213,7 +213,7 @@ def test_new_job_kind_runs_through_the_core_without_a_core_branch(tmp_path):
     store = MemoryStore()
     executor = CoarseExecutor()
     scheduler = SchedulerCore(
-        data_dir=tmp_path,
+        scheduler_root=tmp_path / "scheduler",
         probe=EmptyProbe(),
         store=store,
         executors=[executor],
@@ -244,7 +244,7 @@ def test_a_cpu_job_does_not_need_a_gpu(tmp_path):
     store = MemoryStore()
     executor = CoarseExecutor()
     scheduler = SchedulerCore(
-        data_dir=tmp_path,
+        scheduler_root=tmp_path / "scheduler",
         probe=EmptyProbe(),
         store=store,
         executors=[executor],

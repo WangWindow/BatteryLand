@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from collections import OrderedDict
 
+from batteryland.storage.migrations import MigrationProposal
 from batteryland.storage.report import StorageRecord, StorageReport, format_size
 
 PURPOSE_LABELS = {
@@ -41,6 +42,7 @@ KIND_LABELS = {
     "database": "数据库文件",
     "database_missing": "数据库缺失",
     "database_error": "数据库读取失败",
+    "migration_proposal": "迁移试运行提案",
 }
 
 KIND_ORDER = tuple(KIND_LABELS)
@@ -117,3 +119,25 @@ def _kind_order(kind: str) -> tuple[int, str]:
         return KIND_ORDER.index(kind), ""
     except ValueError:
         return len(KIND_ORDER), kind
+
+
+def render_proposals(
+    data_dir: str,
+    proposals: tuple[MigrationProposal, ...],
+) -> str:
+    """Format the dry-run migration proposals for an operator."""
+    lines = [
+        "迁移提案（仅试运行，未创建、移动或删除任何文件）",
+        f"数据目录: {data_dir}",
+        "",
+    ]
+    if not proposals:
+        lines.append("没有需要处理的迁移项。")
+        return "\n".join(lines)
+    for proposal in proposals:
+        size = f"（{format_size(proposal.size_bytes)}）" if proposal.size_bytes else ""
+        lines.append(f"【{proposal.label}】{proposal.subject}{size}")
+        lines.append(f"  原因：{proposal.reason}")
+    lines.append("")
+    lines.append(f"总计：{len(proposals)} 项提案；本命令不会修改数据目录。")
+    return "\n".join(lines)

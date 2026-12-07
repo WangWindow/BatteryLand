@@ -20,6 +20,7 @@ from batteryland.scheduler.core import (
     ResourceSampler,
     SchedulerCore,
 )
+from batteryland.storage.roots import StorageRoots
 
 
 def build_scheduler(
@@ -57,7 +58,7 @@ def build_scheduler(
         ),
     )
     return SchedulerCore(
-        data_dir=data_dir or settings.data_dir,
+        scheduler_root=StorageRoots(data_dir or settings.data_dir).scheduler,
         probe=sampler or ResourceSampler(),
         store=store,
         executors=[training_executor, analysis_executor],

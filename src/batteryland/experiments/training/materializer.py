@@ -8,32 +8,33 @@ import yaml
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
-from batteryland.common.storage import experiment_directory, storage_key
+from batteryland.common.storage import storage_key
 from batteryland.db.contracts import Record
+from batteryland.storage.roots import StorageRoots
 
 
 class ExecutionMaterializer:
     def __init__(self, experiments_root: Path, storage_root: Path | None = None) -> None:
         self.experiments_root = experiments_root.resolve()
         self.storage_root = (storage_root or experiments_root).resolve()
+        self.roots = StorageRoots(self.storage_root, experiments_root)
 
     def materialize(self, experiment_id: str, intent_id: str, snapshot: Record) -> Record:
-        experiment_root = experiment_directory(self.experiments_root, experiment_id)
-        directory = experiment_root / "inputs"
+        directory = self.roots.inputs(experiment_id)
         directory.mkdir(parents=True, exist_ok=True)
         config = deepcopy(snapshot["native_config"])
         config["mate"]["experiment"] = experiment_id
-        config["mate"]["experiment_root"] = str(experiment_root / "runs")
+        config["mate"]["experiment_root"] = str(self.roots.runs(experiment_id))
         splits: Record = {}
         for name, binding in snapshot.get("resources", {}).get("splits", {}).items():
-            path = directory / f"{name}.json"
+            path = self.roots.input_file(experiment_id, f"{name}.json")
             digest = publish_file(
                 path,
                 json.dumps(binding["provider_split"], ensure_ascii=False, allow_nan=False).encode(),
             )
             path.chmod(0o444)
             splits[name] = {"path": str(path), "sha256": digest, "ref": binding["ref"]}
-        config_path = directory / "config.yaml"
+        config_path = self.roots.input_file(experiment_id, "config.yaml")
         checksum = publish_file(
             config_path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode()
         )
@@ -47,7 +48,7 @@ class ExecutionMaterializer:
             "config_sha256": checksum,
             "splits": splits,
         }
-        manifest_path = directory / "manifest.json"
+        manifest_path = self.roots.input_file(experiment_id, "manifest.json")
         manifest_hash = publish_file(
             manifest_path, json.dumps(manifest, sort_keys=True, allow_nan=False).encode()
         )
@@ -59,15 +60,13 @@ class ExecutionMaterializer:
 
     def record_receipt(self, experiment_id: str, stage: str, receipt: Record) -> None:
         publish_file(
-            experiment_directory(self.experiments_root, experiment_id)
-            / "inputs"
-            / f"{stage}-receipt.json",
+            self.roots.input_file(experiment_id, f"{stage}-receipt.json"),
             json.dumps(receipt, sort_keys=True, allow_nan=False).encode(),
         )
 
     def recover_receipts(self, experiment_id: str, intent_id: str) -> Record:
-        experiment_root = experiment_directory(self.experiments_root, experiment_id)
-        directory = experiment_root / "inputs"
+        experiment_root = self.roots.experiment(experiment_id)
+        directory = self.roots.inputs(experiment_id)
         try:
             content = (directory / "manifest.json").read_bytes()
             manifest = load_json(content)

@@ -20,6 +20,7 @@ from batteryland.db.migrations.integrity import (
     migration_config,
     verify_migrations,
 )
+from batteryland.storage.roots import StorageRoots
 
 OK = "ok"
 WARNING = "warning"
@@ -192,7 +193,7 @@ def _gpu_check() -> Check:
 
 
 def _database_check(settings: Settings) -> Check:
-    path = settings.data_dir / "platform.sqlite"
+    path = StorageRoots(settings.data_dir).database
     try:
         database = Database(path)
         database.initialize()
@@ -215,7 +216,7 @@ def _database_check(settings: Settings) -> Check:
 
 def _catalogue_root_check(settings: Settings) -> Check | None:
     """Warn when registered datasets belong to a root alias that is not configured."""
-    path = settings.data_dir / "platform.sqlite"
+    path = StorageRoots(settings.data_dir).database
     if not path.is_file():
         return None
     try:
@@ -243,7 +244,7 @@ def _catalogue_root_check(settings: Settings) -> Check | None:
 
 
 def _workspace_check(settings: Settings) -> Check:
-    root = settings.data_dir / "workspaces"
+    root = StorageRoots(settings.data_dir).workspaces
     count, size = managed_directory_statistics(root)
     if not root.exists():
         return Check(OK, "shared workspaces", f"{root} (none yet)")

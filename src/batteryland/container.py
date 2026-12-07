@@ -44,6 +44,7 @@ from batteryland.scheduler.core import (
     RuntimeLease,
     SchedulerCore,
 )
+from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
     from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
@@ -66,6 +67,7 @@ class Container:
         settings: Settings,
     ) -> None:
         self.settings = settings
+        self.roots = StorageRoots(settings.data_dir)
         self.lease = RuntimeLease(settings.data_dir)
         # Domain-shift and model-feature services pull in pandas/scipy/sklearn. Build
         # them on first use so ordinary API and CLI startup never pays for them.
@@ -73,7 +75,7 @@ class Container:
         self._model_features: ModelFeatureExtractor | None = None
         self._domain_shift: DomainShiftService | None = None
         try:
-            self.database = Database(settings.data_dir / "platform.sqlite")
+            self.database = Database(self.roots.database)
             self.database.initialize()
             self._compose(settings)
             try:
@@ -94,9 +96,9 @@ class Container:
     def _compose(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
-        self.bundles = BundleService(self.database.unit_of_work, settings.data_dir / "bundles")
-        training_settings = replace(settings, data_dir=settings.data_dir / "training")
-        experiment_root = settings.data_dir / "experiments"
+        self.bundles = BundleService(self.database.unit_of_work, self.roots.bundles)
+        training_settings = replace(settings, data_dir=self.roots.training)
+        experiment_root = self.roots.experiments
         self.provider = load_provider(
             training_settings,
             experiment_root=experiment_root,
@@ -108,7 +110,7 @@ class Container:
             self.database.unit_of_work,
             LocalSourceFiles(
                 settings.source_roots,
-                fingerprint_cache_path=settings.data_dir / "cache" / "fingerprints.json",
+                fingerprint_cache_path=self.roots.fingerprint_cache,
             ),
             descriptors=self.dataset_descriptors,
             formats=formats,
@@ -136,7 +138,7 @@ class Container:
             logging.getLogger(__name__).exception("Training runtime pruning failed")
         self.checkpoints = CheckpointService(
             self.database.unit_of_work,
-            settings.data_dir / "checkpoints",
+            self.roots.checkpoints,
             settings.data_dir,
             settings.checkpoint_limit,
             provider=self.provider,
@@ -214,7 +216,7 @@ class Container:
         training_store = TrainingJobStore(self.database.unit_of_work)
         analysis_store = AnalysisIndexStore(self.database.unit_of_work)
         self.scheduler = SchedulerCore(
-            data_dir=settings.data_dir,
+            scheduler_root=self.roots.scheduler,
             probe=ResourceSampler(),
             store=LocalJobStore(
                 self.database.unit_of_work,

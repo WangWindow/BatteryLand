@@ -40,14 +40,12 @@ from batteryland.providers.deeplatform.provider.identity import (
     PROVIDER_COMMIT,
     verify_identity,
 )
-from batteryland.providers.deeplatform.provider.seeds import (
-    RuntimeSeeder,
-    prune_runtimes,
-    runtime_directory,
-)
+from batteryland.providers.deeplatform.provider.seeds import RuntimeSeeder
 from batteryland.providers.deeplatform.provider.validation import ProviderValidation
 from batteryland.providers.deeplatform.provider_manifest import provider_revision
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
+from batteryland.storage.pruning import RUNTIME_REVISIONS, execute
+from batteryland.storage.roots import StorageRoots
 
 _BRIDGE = Path(__file__).with_name("bridge.py")
 _EXPORT_SCRIPT = Path(__file__).resolve().parent / "export" / "worker.py"
@@ -63,9 +61,10 @@ class DeeplatformGateway:
     ) -> None:
         self.settings = settings
         self.storage_root = (storage_root or settings.data_dir).resolve()
-        self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
-        self.plugin_root = settings.data_dir.resolve() / "plugins"
-        self._runtime = runtime_directory(self.plugin_root, PROVIDER_COMMIT)
+        self.roots = StorageRoots(self.storage_root, experiment_root)
+        self.experiment_root = (experiment_root or self.roots.experiments).resolve()
+        self.plugin_root = self.roots.training_plugins
+        self._runtime = self.roots.plugin_runtime(PROVIDER_COMMIT)
         self.supervisor = ProcessSupervisor()
         self.worker = TrainingRuntime(settings.training_python)
         self._lifecycle_lock = threading.Lock()
@@ -214,10 +213,10 @@ class DeeplatformGateway:
         return {
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": os.pathsep.join([str(self.runtime), str(self.settings.provider_root)]),
-            "XDG_CACHE_HOME": str(self.settings.data_dir / "cache"),
-            "MPLCONFIGDIR": str(self.settings.data_dir / "cache/matplotlib"),
-            "HF_HOME": str(self.settings.data_dir / "cache/huggingface"),
-            "WANDB_DIR": str(self.settings.data_dir / "cache/wandb"),
+            "XDG_CACHE_HOME": str(self.roots.training_cache),
+            "MPLCONFIGDIR": str(self.roots.provider_cache("matplotlib")),
+            "HF_HOME": str(self.roots.provider_cache("huggingface")),
+            "WANDB_DIR": str(self.roots.provider_cache("wandb")),
         }
 
     def _ensure_runtime(self) -> None:
@@ -268,10 +267,12 @@ class DeeplatformGateway:
         if previous:
             retained.add(previous)
         try:
-            removed = prune_runtimes(
-                self.plugin_root,
+            removed = execute(
+                RUNTIME_REVISIONS,
+                self.roots,
+                referenced=retained,
                 active=PROVIDER_COMMIT,
-                keep=retained,
+                previous=previous,
             )
         except OSError as exc:
             self._startup_notes.append(f"runtime pruning failed: {exc}")

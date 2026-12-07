@@ -17,7 +17,6 @@ from typing import Any
 
 from batteryland.common.storage import managed_directory_statistics
 
-WORKSPACES_DIRECTORY = "workspaces"
 FINGERPRINT_VERSION = 1
 
 
@@ -81,11 +80,6 @@ def workspace_fingerprint(
         + b"\0"
     )
     return digest.hexdigest()
-
-
-def workspaces_root(storage_root: Path) -> Path:
-    """The managed parent directory for every shared workspace."""
-    return storage_root.resolve() / WORKSPACES_DIRECTORY
 
 
 def workspace_statistics(root: Path) -> tuple[int, int]:

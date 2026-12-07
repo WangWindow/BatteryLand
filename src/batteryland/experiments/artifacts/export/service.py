@@ -9,14 +9,12 @@ import re
 import shutil
 import subprocess
 import threading
-import time
 import uuid
 import zipfile
 from pathlib import Path
 
 from batteryland.common.atomic import atomic_replace
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import experiment_directory
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
@@ -24,84 +22,12 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.interface import TrainingProvider
 from batteryland.provider.records import is_process_origin
+from batteryland.storage.pruning import configured_export_cache, execute
+from batteryland.storage.roots import StorageRoots
 
 PRECISIONS = {"fp32", "fp16", "int8"}
 WEIGHT_SUFFIXES = {".safetensors", ".pth", ".pt", ".bin"}
-# A file served right now is leased; a just-written archive is also younger than
-# this grace period, so a download cannot be removed between stat and stream.
-EXPORT_FRESH_SECONDS = 300
 LOGGER = logging.getLogger(__name__)
-
-
-def evict_export_cache(
-    root: Path,
-    *,
-    ttl_seconds: int,
-    max_bytes: int,
-    protected: set[Path] | None = None,
-    fresh_seconds: int = EXPORT_FRESH_SECONDS,
-    now: float | None = None,
-) -> list[str]:
-    """Delete cached exports by age and then by total-size budget.
-
-    Only regular ``*.zip`` files directly below ``root`` are candidates.
-    ``protected`` paths (active downloads) and files younger than
-    ``fresh_seconds`` are never deleted, though they still count toward the
-    size budget.  A zero setting disables that limit.
-    """
-    if not root.is_dir():
-        return []
-    moment = time.time() if now is None else now
-    guarded = {path.resolve() for path in (protected or set())}
-    entries: list[tuple[float, int, Path]] = []
-    try:
-        candidates = sorted(root.iterdir())
-    except OSError:
-        return []
-    for path in candidates:
-        if path.suffix.casefold() != ".zip" or path.is_symlink() or not path.is_file():
-            continue
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        entries.append((stat.st_mtime, stat.st_size, path))
-
-    removed: list[str] = []
-    remaining: list[tuple[float, int, Path]] = []
-    for mtime, size, path in entries:
-        age = moment - mtime
-        keep = (
-            path.resolve() in guarded
-            or age <= fresh_seconds
-            or ttl_seconds <= 0
-            or age <= ttl_seconds
-        )
-        if keep:
-            remaining.append((mtime, size, path))
-            continue
-        try:
-            path.unlink()
-        except OSError:
-            remaining.append((mtime, size, path))
-            continue
-        removed.append(path.name)
-
-    if max_bytes <= 0:
-        return removed
-    total = sum(size for _, size, _ in remaining)
-    for mtime, size, path in sorted(remaining, key=lambda item: (item[0], item[2].name)):
-        if total <= max_bytes:
-            break
-        if path.resolve() in guarded or moment - mtime <= fresh_seconds:
-            continue
-        try:
-            path.unlink()
-        except OSError:
-            continue
-        total -= size
-        removed.append(path.name)
-    return removed
 
 
 def _sha256(path: Path) -> str:
@@ -160,7 +86,8 @@ class ModelExportService:
         self.checkpoints = checkpoints
         self.provider = provider
         self.runtime = TrainingRuntime(settings.training_python)
-        self.root = settings.data_dir / "exports"
+        self.roots = StorageRoots(settings.data_dir)
+        self.root = self.roots.exports
         self._lock = threading.Lock()
         self._leases: dict[Path, int] = {}
         removed = self.evict()
@@ -187,10 +114,12 @@ class ModelExportService:
         """Drop old or over-budget archive files; active downloads stay."""
         with self._lock:
             protected = set(self._leases)
-        return evict_export_cache(
-            self.root,
-            ttl_seconds=self.settings.export_ttl_seconds,
-            max_bytes=self.settings.export_max_bytes,
+        return execute(
+            configured_export_cache(
+                self.settings.export_ttl_seconds,
+                self.settings.export_max_bytes,
+            ),
+            self.roots,
             protected=protected,
         )
 
@@ -268,7 +197,7 @@ class ModelExportService:
         digest = export_digest(source)
         name = f"{safe}-{precision}-{digest}.zip"
         with self._lock:
-            target = self.root / name
+            target = self.roots.export_file(name)
             if not target.is_file():
                 work = self.root / ".work" / uuid.uuid4().hex
                 work.mkdir(parents=True)
@@ -320,7 +249,7 @@ class ModelExportService:
         if not isinstance(relative, str) or not relative:
             return None, "执行回执缺少运行目录"
         run_directory = (self.settings.data_dir / relative).resolve()
-        root = (self.settings.data_dir / "experiments").resolve()
+        root = self.roots.experiments.resolve()
         try:
             run_directory.relative_to(root)
         except ValueError:
@@ -330,23 +259,22 @@ class ModelExportService:
         config_path = run_directory / "config.yaml"
         if not config_path.is_file():
             return None, f"运行目录缺少 config.yaml：{run_directory}"
-        experiment_root = experiment_directory(root, experiment_id)
         shared_workspace = receipt.get("workspace")
         if isinstance(shared_workspace, str):
             workspace = Path(shared_workspace).resolve()
-            workspace_root = (self.settings.data_dir / "workspaces").resolve()
+            workspace_root = self.roots.workspaces.resolve()
             if not workspace.is_relative_to(workspace_root):
                 return None, "共享 workspace 不在受管目录中"
         else:
-            workspace = experiment_root / "workspace"
+            workspace = self.roots.experiment_workspace(experiment_id)
         if workspace.is_symlink() or not workspace.is_dir():
             return None, f"实验 workspace 不存在：{workspace}"
-        runtime_root = self.settings.data_dir / "training" / "plugins" / self.provider.revision()
+        runtime_root = self.roots.plugin_runtime(self.provider.revision())
         if runtime_root.is_symlink() or not runtime_root.is_dir():
             return None, f"训练运行时不存在：{runtime_root}"
         data_root = receipt.get("data_source_root")
         if not isinstance(data_root, str) or not Path(data_root).is_dir():
-            legacy_pool = experiment_root / "data-pool"
+            legacy_pool = self.roots.data_pool(experiment_id)
             data_root = str(legacy_pool) if legacy_pool.is_dir() else None
         xq_root = receipt.get("xq_raw_root")
         if not isinstance(xq_root, str) or not Path(xq_root).is_dir():

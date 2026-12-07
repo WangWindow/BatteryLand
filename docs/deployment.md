@@ -169,6 +169,7 @@ var/
   platform.sqlite                 # 实验、划分、队列、操作日志
   .validation-secret             # 校验回执签名密钥
   .service-token / .backend.lock # 本地服务身份和单实例锁
+  backups/                       # 迁移前的数据库快照
   scheduler/node-id              # 本机调度节点标识
   logs/backend.log               # 后端日志（滚动）
   cache/fingerprints.json        # 数据文件指纹缓存
@@ -182,10 +183,21 @@ var/
       runs/<时间戳>_<随机串>/     # 训练进程输出（新目录不重复实验 id）
       workspace/                 # 旧实验自有的工作区，保留可读
   checkpoints/<bundle-id>/       # 稳定的权重和 scaler 包
+  uploads/<uuid>/<文件名>        # 上传后、登记前的暂存文件
   exports/                       # 模型导出下载缓存，按时间和总量清理
+  domain-shift/features/         # 域差异的周期特征缓存
+  domain-shift/model-features/   # 模型特征帧缓存
+  analysis/tasks/                # 电池分析 worker 的临时请求/结果文件
   training/plugins/<provider 修订>/ # 训练运行时；只保留活动、被引用和上一版
-  training/cache/matplotlib/     # 训练进程的 Matplotlib 缓存
+  training/cache/{matplotlib,huggingface,wandb,xq}/ # 训练进程缓存
+  bundles/                       # 预留：安装的捆绑包（阶段 0 不写入）
 ```
+
+这些位置只在 `src/batteryland/storage/roots.py` 的登记表里定义一次。本车道触及的模块——报告的根目录
+列表、清理策略、`doctor`、数据库备份、导出、检查点、共享/实验工作区、日志和上传——都通过
+`StorageRoots` 的辅助函数取路径，不再各自拼接目录名。数据集、分析、捆绑包等并行车道拥有的模块仍
+暂时保留原有拼接，迁移由对应车道完成。设置项的含义不变：例如 `BATTERYLAND_LOG_DIR` 仍可覆盖
+日志目录，`BATTERYLAND_DATA_DIR` 仍是所有位置的根。
 
 `inputs/` 中的每个文件都有读取方，不要手工删除：`config.yaml`、`split.json`、`manifest.json`
 是恢复执行和校验回执的依据；`start-intent.json` 与 `.start.lock` 保证同一实验只启动一次；
@@ -199,9 +211,18 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 共享工作区（旧回执没有记录对应指纹，删除无法证明安全）；确认没有实验使用后，可以按目录名手工
 删除 `var/workspaces/` 下的条目。
 
-`exports/` 是下载缓存：启动时和每次导出后按保留时间和总量预算清理，最旧的先删除；正在下载或
-刚写入的文件受租约/保护期保护。`training/plugins/` 在启动时清理既不是活动修订、也没有被任何
-已校验实验引用、且不是上一活动修订的运行时目录；活动修订永远不会删除。
+### 自动清理策略
+
+只有两个策略会自动删除数据，定义在 `src/batteryland/storage/pruning.py`，执行器也只有一个：
+
+- **导出缓存**（`exports/`，`export-cache`）：启动时和每次导出后，按 `BATTERYLAND_EXPORT_TTL_SECONDS`
+  删除过期的 `*.zip`，再按 `BATTERYLAND_EXPORT_MAX_BYTES` 从最旧的开始删除直到总量不超预算。
+  正在下载的租约和刚写入 5 分钟内的文件不会被删除，但仍计入总量。任一设置为 `0` 表示关闭该项限制。
+- **训练运行时**（`training/plugins/`，`runtime-revisions`）：启动时删除既不是活动修订、也没有被
+  任何已校验实验引用、且不是上一活动修订的运行时目录。活动修订永远不会删除。
+
+除此之外没有自动删除：未被引用的共享工作区、结束实验留下的空目录和崩溃残留都只进入下面的
+迁移提案；上传暂存文件和各缓存目录只在报告中列出，需人工处理。
 
 后端日志同时写到 stderr 和 `<数据目录>/logs/backend.log`（可用 `BATTERYLAND_LOG_DIR` 改目录）。
 包内日志按 `BATTERYLAND_LOG_LEVEL` 输出，第三方库保持 WARNING；uvicorn 的生命周期日志使用同一组
@@ -210,13 +231,35 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 因此停止服务；`doctor` 会显示实际日志目录以及是否可写。调度器和目录扫描遇到相同故障时不会每轮
 打印完整堆栈：首次记录一次，之后最多每十分钟汇总一次持续时间，恢复时再记录一次。
 
+### 试运行迁移提案
+
+`batteryland storage migrate --dry-run` 只列出清理建议，不创建、移动或删除任何文件，也没有
+`--apply`。每个提案都是带类型和原因的记录：
+
+- `empty_experiment_directory`：已结束实验（`succeeded`、`failed`、`cancelled`、`stopped`）下没有
+  文件或链接的 `workspace/`、`data-pool/`、`inputs/pretrain/` 和空运行目录。
+- `workspace_temp_leftover`：`workspaces/.tmp-*` 中超过一天的创建残留。
+- `workspace_unreferenced`：没有任何执行准备/进程回执引用的共享工作区；旧回执可能没有记录指纹，
+  删除前必须人工确认。
+- `legacy_receipts_directory`：仍然存在的旧版 `inputs/<实验 id>/` 回执目录。
+
+```bash
+.venv/bin/python -m batteryland.main storage migrate --dry-run
+.venv/bin/python -m batteryland.main storage migrate --dry-run --data-dir /path/to/var --json
+```
+
+普通输出逐条列出提案（按类型排序）；`--json` 输出 `dry_run`、`data_dir` 和每条带 `kind`、`label`、`subject`、
+`reason`、`root`、`size_bytes`、`file_count`、`data` 的提案。数据库只以只读 URI 打开；数据库缺失时
+只给出不依赖引用关系的文件系统提案。维护者确认后，本版本仍由人工按提案处理；`--apply` 不在这一
+步提供。
+
 ## 存储报告
 
 `batteryland storage report` 以只读方式列出数据目录中每个已登记位置的文件数、大小和用途，然后按
 类别列出发现：未登记的目录或文件、产物与权重文件缺失、没有对应行的实验/权重目录及其反向、
-文档存储文件缺失、空目录、目标不存在的符号链接、共享工作区的引用情况、缓存年龄、运行时修订和
-数据库备份。数据库通过 SQLite 的只读 URI 打开（WAL 为空时使用 `immutable=1`，不创建侧文件），
-报告本身不会创建、修改或删除任何文件。
+文档存储文件缺失、空目录、目标不存在的符号链接、共享工作区的引用情况、缓存年龄、运行时修订、
+数据库备份，以及与 `storage migrate --dry-run` 相同的迁移提案。数据库通过 SQLite 的只读 URI
+打开（WAL 为空时使用 `immutable=1`，不创建侧文件），报告本身不会创建、修改或删除任何文件。
 
 ```bash
 .venv/bin/python -m batteryland.main storage report

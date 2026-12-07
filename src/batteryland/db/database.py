@@ -18,6 +18,7 @@ from batteryland.common.errors import DomainError
 from batteryland.db.contracts import UnitOfWork
 from batteryland.db.migrations.integrity import migration_config, verify_migrations
 from batteryland.db.unit_of_work import SqlUnitOfWork
+from batteryland.storage.roots import StorageRoots
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class Database:
         still valid while the database is in WAL mode or another process holds a
         read transaction.  The migration must not start if this fails.
         """
-        directory = data_dir / "backups"
+        directory = StorageRoots(data_dir).backups
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
         target = directory / f"platform-{stamp}-pre-{revision}.sqlite"
         try:

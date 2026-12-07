@@ -8,10 +8,8 @@ and every filesystem operation is a read."""
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
-import stat
 from collections import Counter
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
@@ -21,6 +19,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 from urllib.parse import quote
 
+from batteryland.storage.measure import age_days, file_measure, file_size, files, is_empty, measure
+from batteryland.storage.migrations import (
+    MigrationProposal,
+    build_proposals,
+    execution_workspace_references,
+)
 from batteryland.storage.roots import ROOTS, StorageRoots
 
 Severity = Literal["ok", "info", "warning"]
@@ -33,9 +37,7 @@ AGE_BUCKETS: tuple[tuple[float, str], ...] = (
     (float("inf"), "超过 90 天"),
 )
 
-_DATABASE = "platform.sqlite"
 _BACKUP_GLOB = "platform-*-pre-*.sqlite"
-_ACTIVE_RUNTIME = ".batteryland-active-runtime"
 
 
 @dataclass(frozen=True)
@@ -145,16 +147,19 @@ def build_report(data_dir: Path, *, now: datetime | None = None) -> StorageRepor
     records.extend(_root_records(roots))
     records.extend(_unknown_records(directory, roots))
 
-    database = directory / _DATABASE
+    database = roots.database
     workspace_references: set[str] = set()
     runtime_references: set[str] = set()
+    proposals: tuple[MigrationProposal, ...] = ()
     if database.is_file():
         try:
             with read_database(database) as connection:
                 records.extend(_database_records(roots, directory, connection))
-                workspace_references = _execution_workspace_names(connection)
+                workspace_references = execution_workspace_references(connection)
                 runtime_references = _runtime_references(connection)
+                proposals = build_proposals(roots, connection, now=moment)
         except sqlite3.Error as exc:
+            proposals = build_proposals(roots, None, now=moment)
             records.append(
                 StorageRecord(
                     "database_error",
@@ -165,6 +170,7 @@ def build_report(data_dir: Path, *, now: datetime | None = None) -> StorageRepor
             )
         records.append(_database_file_record(roots, moment))
     else:
+        proposals = build_proposals(roots, None, now=moment)
         records.append(
             StorageRecord(
                 "database_missing",
@@ -178,12 +184,29 @@ def build_report(data_dir: Path, *, now: datetime | None = None) -> StorageRepor
     records.extend(_cache_records(roots, moment))
     records.extend(_runtime_records(roots, runtime_references, moment))
     records.extend(_backup_records(roots, moment))
+    records.extend(_proposal_records(proposals))
     records.extend(_directory_health_records(directory))
     return StorageReport(
         data_dir=str(directory),
         generated_at=moment.isoformat(),
         records=tuple(records),
     )
+
+
+def _proposal_records(proposals: tuple[MigrationProposal, ...]) -> list[StorageRecord]:
+    return [
+        StorageRecord(
+            "migration_proposal",
+            "info",
+            subject=proposal.subject,
+            detail=f"迁移试运行提案（{proposal.label}）：{proposal.reason}",
+            root=proposal.root,
+            size_bytes=proposal.size_bytes,
+            file_count=proposal.file_count,
+            data=proposal.to_dict(),
+        )
+        for proposal in proposals
+    ]
 
 
 def _root_records(roots: StorageRoots) -> list[StorageRecord]:
@@ -210,7 +233,7 @@ def _root_records(roots: StorageRoots) -> list[StorageRecord]:
             severity = "ok"
             detail = f"{path} {root.description}"
             exists = True
-        count, size = _file_measure(path) if root.kind == "file" else _measure(path)
+        count, size = file_measure(path) if root.kind == "file" else measure(path)
         records.append(
             StorageRecord(
                 "root",
@@ -249,7 +272,7 @@ def _unknown_records(data_dir: Path, roots: StorageRoots) -> list[StorageRecord]
                 if entry.is_dir() and not entry.is_symlink():
                     visit(entry)
                 continue
-            count, size = _measure(entry)
+            count, size = measure(entry)
             kind = (
                 "unknown_directory" if entry.is_dir() and not entry.is_symlink() else "unknown_file"
             )
@@ -432,29 +455,6 @@ def _document_records(data_dir: Path, connection: sqlite3.Connection) -> list[St
     return records
 
 
-def _execution_workspace_names(connection: sqlite3.Connection) -> set[str]:
-    names: set[str] = set()
-    rows = connection.execute("SELECT experiment_id, prepared, receipt FROM executions").fetchall()
-    for _identity, prepared, receipt in rows:
-        names.update(_workspace_values(prepared))
-        names.update(_workspace_values(receipt))
-    return names
-
-
-def _workspace_values(value: Any) -> set[str]:
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except TypeError, ValueError:
-            return set()
-    else:
-        parsed = value
-    if not isinstance(parsed, dict):
-        return set()
-    workspace = parsed.get("workspace")
-    return {str(workspace)} if isinstance(workspace, str) and workspace else set()
-
-
 def _runtime_references(connection: sqlite3.Connection) -> set[str]:
     return {
         value
@@ -487,7 +487,7 @@ def _workspace_records(
     normalised = {_normalise(path) for path in references}
     referenced = [entry for entry in entries if _normalise(entry) in normalised]
     unreferenced = [entry for entry in entries if entry not in referenced]
-    count, size = _measure(root)
+    count, size = measure(root)
     records = [
         StorageRecord(
             "shared_workspace",
@@ -505,7 +505,7 @@ def _workspace_records(
                 "referenced": len(referenced),
                 "unreferenced": len(unreferenced),
                 "largest": max(
-                    ((entry.name, _measure(entry)[1]) for entry in entries),
+                    ((entry.name, measure(entry)[1]) for entry in entries),
                     key=lambda item: item[1],
                     default=("", 0),
                 )[0],
@@ -520,7 +520,7 @@ def _workspace_records(
                 subject=entry.name,
                 detail="没有执行准备信息引用这个共享工作区；旧回执缺指纹时难以安全清理。",
                 root="workspaces",
-                size_bytes=_measure(entry)[1],
+                size_bytes=measure(entry)[1],
             )
         )
     for reference in sorted(normalised):
@@ -570,23 +570,23 @@ def _cache_age_record(
     root = roots.path(root_name)
     if not root.is_dir() or root.is_symlink():
         return None
-    files = _files(root)
+    paths = files(root)
     if suffixes is not None:
-        files = [path for path in files if path.suffix.casefold() in suffixes]
-    buckets = _age_buckets((path for path in files), moment)
-    size = sum(_file_size(path) for path in files)
-    oldest = min((_age_days(path, moment) for path in files), default=0.0)
+        paths = [path for path in paths if path.suffix.casefold() in suffixes]
+    buckets = _age_buckets((path for path in paths), moment)
+    size = sum(file_size(path) for path in paths)
+    oldest = min((age_days(path, moment) for path in paths), default=0.0)
     return StorageRecord(
         "cache_age",
         "info",
         subject=root_name,
         detail=(
-            f"{len(files)} 个缓存文件，{size} 字节；"
+            f"{len(paths)} 个缓存文件，{size} 字节；"
             + "，".join(f"{label} {count}" for label, count in buckets.items())
         ),
         root=root_name,
         size_bytes=size,
-        file_count=len(files),
+        file_count=len(paths),
         data={"buckets": buckets, "oldest_days": round(oldest, 1)},
     )
 
@@ -594,17 +594,17 @@ def _cache_age_record(
 def _runtime_records(
     roots: StorageRoots, references: set[str], moment: datetime
 ) -> list[StorageRecord]:
-    root = roots.path("training_plugins")
+    root = roots.training_plugins
     if not root.is_dir() or root.is_symlink():
         return []
-    active = _active_runtime_revision(root)
+    active = _active_runtime_revision(roots)
     revisions = sorted(
         (entry for entry in root.iterdir() if entry.is_dir() and not entry.is_symlink()),
         key=lambda item: item.name,
     )
     records = []
     for revision in revisions:
-        count, size = _measure(revision)
+        count, size = measure(revision)
         retained = revision.name in references
         records.append(
             StorageRecord(
@@ -638,7 +638,7 @@ def _runtime_records(
 
 
 def _backup_records(roots: StorageRoots, moment: datetime) -> list[StorageRecord]:
-    root = roots.path("backups")
+    root = roots.backups
     if not root.is_dir() or root.is_symlink():
         return []
     records = []
@@ -654,26 +654,26 @@ def _backup_records(roots: StorageRoots, moment: datetime) -> list[StorageRecord
                 root="backups",
                 size_bytes=path.stat().st_size,
                 file_count=1,
-                data={"age_days": round(_age_days(path, moment), 1)},
+                data={"age_days": round(age_days(path, moment), 1)},
             )
         )
     return records
 
 
 def _database_file_record(roots: StorageRoots, moment: datetime) -> StorageRecord:
-    path = roots.path("database")
-    wal = roots.path("database_wal")
-    wal_size = _file_size(wal) if wal.is_file() and not wal.is_symlink() else 0
-    size = _file_size(path)
+    path = roots.database
+    wal = roots.database_wal
+    wal_size = file_size(wal) if wal.is_file() and not wal.is_symlink() else 0
+    size = file_size(path)
     return StorageRecord(
         "database",
         "ok",
-        subject=_DATABASE,
+        subject=path.name,
         detail=f"{size} 字节；WAL {wal_size} 字节。",
         root="database",
         size_bytes=size,
         file_count=1,
-        data={"wal_bytes": wal_size, "age_days": round(_age_days(path, moment), 1)},
+        data={"wal_bytes": wal_size, "age_days": round(age_days(path, moment), 1)},
     )
 
 
@@ -694,7 +694,7 @@ def _directory_health_records(data_dir: Path) -> list[StorageRecord]:
                     )
                 )
         dirnames[:] = [name for name in dirnames if not (directory / name).is_symlink()]
-        if directory != data_dir and _is_empty(directory):
+        if directory != data_dir and is_empty(directory):
             records.append(
                 StorageRecord(
                     "empty_directory",
@@ -706,49 +706,10 @@ def _directory_health_records(data_dir: Path) -> list[StorageRecord]:
     return records
 
 
-def _measure(path: Path) -> tuple[int, int]:
-    """Return ``(regular file count, bytes)`` without following symbolic links."""
-    if path.is_symlink():
-        return 0, 0
-    if path.is_file():
-        return 1, _file_size(path)
-    if not path.is_dir():
-        return 0, 0
-    count = 0
-    size = 0
-    for current, dirnames, filenames in os.walk(path, followlinks=False):
-        directory = Path(current)
-        dirnames[:] = [name for name in dirnames if not (directory / name).is_symlink()]
-        for name in filenames:
-            target = directory / name
-            if target.is_symlink():
-                continue
-            try:
-                info = target.stat()
-            except OSError:
-                continue
-            if stat.S_ISREG(info.st_mode):
-                count += 1
-                size += info.st_size
-    return count, size
-
-
-def _files(root: Path) -> list[Path]:
-    paths: list[Path] = []
-    for current, dirnames, filenames in os.walk(root, followlinks=False):
-        directory = Path(current)
-        dirnames[:] = [name for name in dirnames if not (directory / name).is_symlink()]
-        for name in filenames:
-            path = directory / name
-            if not path.is_symlink() and path.is_file():
-                paths.append(path)
-    return paths
-
-
 def _age_buckets(paths: Iterator[Path], moment: datetime) -> dict[str, int]:
     counts = {label: 0 for _days, label in AGE_BUCKETS}
     for path in paths:
-        days = _age_days(path, moment)
+        days = age_days(path, moment)
         for limit, label in AGE_BUCKETS:
             if days <= limit:
                 counts[label] += 1
@@ -756,17 +717,9 @@ def _age_buckets(paths: Iterator[Path], moment: datetime) -> dict[str, int]:
     return counts
 
 
-def _age_days(path: Path, moment: datetime) -> float:
-    try:
-        modified = datetime.fromtimestamp(path.stat().st_mtime, UTC)
-    except OSError:
-        return 0.0
-    return max(0.0, (moment - modified).total_seconds() / 86400)
-
-
-def _active_runtime_revision(plugins: Path) -> str | None:
+def _active_runtime_revision(roots: StorageRoots) -> str | None:
     """Read the marker the provider writes for its active runtime revision."""
-    marker = plugins / _ACTIVE_RUNTIME
+    marker = roots.runtime_marker
     if marker.is_symlink():
         return None
     try:
@@ -817,28 +770,6 @@ def _link_target(path: Path) -> str:
         return os.readlink(path)
     except OSError:
         return "?"
-
-
-def _file_size(path: Path) -> int:
-    try:
-        if path.is_symlink() or not path.is_file():
-            return 0
-        return path.stat().st_size
-    except OSError:
-        return 0
-
-
-def _file_measure(path: Path) -> tuple[int, int]:
-    if path.is_symlink() or not path.is_file():
-        return 0, 0
-    return 1, _file_size(path)
-
-
-def _is_empty(directory: Path) -> bool:
-    try:
-        return next(directory.iterdir(), None) is None
-    except OSError:
-        return False
 
 
 def _entry_word(entry: Path) -> str:

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from batteryland.env_file import env_file_path, load_env_file
+from batteryland.storage.roots import StorageRoots
 
 DEFAULT_PROVIDER_ROOT = Path(__file__).resolve().parents[1] / "deeplatform"
 DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[2] / ".venv-training/bin/python"
@@ -28,7 +29,6 @@ DEFAULT_UI_HOST = "0.0.0.0"
 DEFAULT_UI_PORT = 5173
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_BACKUPS = 5
-DEFAULT_LOG_DIRECTORY = "logs"
 DEFAULT_PROVIDER = "deeplatform"
 DEFAULT_EXPORT_TTL_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_EXPORT_MAX_BYTES = 2 * 1024**3
@@ -308,7 +308,7 @@ class Settings:
     @property
     def log_directory(self) -> Path:
         """The effective log directory; defaults to ``<data_dir>/logs``."""
-        return self.log_dir if self.log_dir is not None else self.data_dir / DEFAULT_LOG_DIRECTORY
+        return self.log_dir if self.log_dir is not None else StorageRoots(self.data_dir).logs
 
     def __post_init__(self) -> None:
         if not self.provider.strip():

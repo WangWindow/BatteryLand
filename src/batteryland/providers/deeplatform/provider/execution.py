@@ -14,7 +14,7 @@ import yaml
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
-from batteryland.common.storage import experiment_directory, storage_key
+from batteryland.common.storage import storage_key
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
 from batteryland.experiments.training.runtime import TrainingRuntime
@@ -29,6 +29,7 @@ from batteryland.providers.deeplatform.provider.workspace import (
     metadata_directories,
     verify_workspace,
 )
+from batteryland.storage.roots import StorageRoots
 
 
 class ExecutionCoordinator:
@@ -54,6 +55,7 @@ class ExecutionCoordinator:
         self.settings = settings
         self.data_formats = data_formats
         self.storage_root = storage_root
+        self.roots = StorageRoots(storage_root, experiment_root)
         self.experiment_root = experiment_root
         self.runtime = runtime_root
         self.provider_commit = provider_commit
@@ -146,11 +148,7 @@ class ExecutionCoordinator:
             raise DomainError(
                 "integration_precondition_failed", "Checkpoint inputs have no experiment"
             )
-        expected = (
-            experiment_directory(self.experiment_root, expected_experiment_id)
-            / "inputs"
-            / "pretrain"
-        )
+        expected = self.roots.pretrain(expected_experiment_id)
         declared = config.get("mate", {}).get("pretrain_path")
         if requires_checkpoint(config) and declared != str(expected):
             raise DomainError(
@@ -219,7 +217,10 @@ class ExecutionCoordinator:
         split_file = parameters.get("split_file") if isinstance(parameters, dict) else None
         expected = expected_split_path
         managed_experiment = (
-            experiment_directory(self.experiment_root, expected_experiment_id)
+            self.roots.experiment(expected_experiment_id) if expected_experiment_id else None
+        )
+        managed_split = (
+            self.roots.input_file(expected_experiment_id, "split.json")
             if expected_experiment_id
             else None
         )
@@ -227,7 +228,7 @@ class ExecutionCoordinator:
             split_file != str(expected)
             or expected.is_symlink()
             or managed_experiment is None
-            or expected != managed_experiment / "inputs" / "split.json"
+            or expected != managed_split
             or not expected.resolve().is_relative_to(managed_experiment)
         ):
             raise DomainError(
@@ -281,9 +282,7 @@ class ExecutionCoordinator:
             return
         # Experiments prepared before shared workspaces keep their own pool.
         expected_pool = (
-            experiment_directory(self.experiment_root, expected_experiment_id) / "data-pool"
-            if expected_experiment_id
-            else None
+            self.roots.data_pool(expected_experiment_id) if expected_experiment_id else None
         )
         try:
             data_pool = Path(selected["data_pool"]).resolve(strict=True)
@@ -337,9 +336,9 @@ class ExecutionCoordinator:
                     "A staged battery file differs from its source",
                 )
 
-    def _materialize_xq_raw(self, experiment_root: Path, selected: Record) -> Path:
+    def _materialize_xq_raw(self, identity: str, selected: Record) -> Path:
         """Stage the selected split as the two-level pool BatteryLifeXQDateset globs."""
-        raw_root = experiment_root / "workspace" / "xq-raw"
+        raw_root = self.roots.experiment_workspace(identity) / "xq-raw"
         cells = raw_root / "cells"
         cells.mkdir(parents=True, exist_ok=True)
         if raw_root.is_symlink() or cells.is_symlink():
@@ -451,8 +450,8 @@ class ExecutionCoordinator:
                 )
         config = deepcopy(snapshot["native_config"])
         config["mate"]["experiment"] = materialized["experiment_id"]
-        experiment_root = experiment_directory(self.experiment_root, materialized["experiment_id"])
-        config["mate"]["experiment_root"] = str(experiment_root / "runs")
+        experiment_root = self.roots.experiment(materialized["experiment_id"])
+        config["mate"]["experiment_root"] = str(self.roots.runs(materialized["experiment_id"]))
         checkpoint_info = resources.get("checkpoint") if isinstance(resources, dict) else None
         federated = is_federated_config(config)
         federated_info = resources.get("federated") if isinstance(resources, dict) else None
@@ -481,12 +480,12 @@ class ExecutionCoordinator:
             if isinstance(shared_workspace, str):
                 assert workspace is not None
             else:
-                workspace = experiment_root / "workspace"
+                workspace = self.roots.experiment_workspace(materialized["experiment_id"])
                 self._stage_workspace_metadata(workspace, selected)
             parameters = factory.setdefault("params", {})
             parameters["root_path"] = str(workspace)
             if str(factory.get("type", "")).casefold() == policy.XQ_BATTERY_FACTORY:
-                cache = (self.settings.data_dir / "cache" / "xq").resolve()
+                cache = self.roots.provider_cache("xq").resolve()
                 cache.mkdir(parents=True, exist_ok=True)
                 parameters["cache_dir"] = str(cache)
                 if isinstance(shared_workspace, str):
@@ -495,7 +494,7 @@ class ExecutionCoordinator:
                     assert workspace is not None
                     xq_raw_root = workspace
                 else:
-                    xq_raw_root = self._materialize_xq_raw(experiment_root, selected)
+                    xq_raw_root = self._materialize_xq_raw(materialized["experiment_id"], selected)
         path = Path(materialized["config_path"]).with_name("provider-input.yaml")
         publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
         prepared = cast(
@@ -713,7 +712,7 @@ class ExecutionCoordinator:
             environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed_source_roots)
         if prepared.get("xq_raw_root"):
             xq_root = Path(str(prepared["xq_raw_root"])).resolve()
-            workspace_root = (self.storage_root / "workspaces").resolve()
+            workspace_root = self.roots.workspaces.resolve()
             if (
                 not (
                     xq_root.is_relative_to(self.experiment_root)

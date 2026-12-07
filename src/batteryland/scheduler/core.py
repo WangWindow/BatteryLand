@@ -69,7 +69,7 @@ class SchedulerCore:
     def __init__(
         self,
         *,
-        data_dir: Path,
+        scheduler_root: Path,
         probe: ResourceProbe,
         store: JobStore,
         executors: Sequence[JobExecutor],
@@ -82,14 +82,13 @@ class SchedulerCore:
         self.planning = planning or PlanningConfig()
         self.executors = {executor.kind: executor for executor in executors}
         self.queue_view = queue_view
-        self.node_id = node_id or self._node_id(data_dir)
+        self.node_id = node_id or self._node_id(scheduler_root)
         self.last_action = "initialized"
         self.last_reason: str | None = None
         self.stop_stages: dict[str, tuple[str, float]] = {}
 
     @staticmethod
-    def _node_id(data_dir: Path) -> str:
-        folder = data_dir / "scheduler"
+    def _node_id(folder: Path) -> str:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "node-id"
         if not path.exists():

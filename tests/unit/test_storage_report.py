@@ -17,7 +17,6 @@ from batteryland.doctor import WARNING, _storage_check
 from batteryland.experiments.artifacts.export.service import _safe_name, export_digest
 from batteryland.experiments.checkpoints.files import CheckpointFiles
 from batteryland.experiments.training.materializer import ExecutionMaterializer
-from batteryland.experiments.training.workspaces import workspaces_root
 from batteryland.main import app
 from batteryland.storage.report import build_report, read_database
 from batteryland.storage.roots import ROOTS, StorageRoots
@@ -221,7 +220,7 @@ def test_registry_helpers_match_the_existing_computations(tmp_path: Path) -> Non
     assert roots.checkpoint("bundle") == CheckpointFiles(data_dir / "checkpoints").directory(
         "bundle"
     )
-    assert roots.workspace("fingerprint") == workspaces_root(data_dir) / "fingerprint"
+    assert roots.workspace("fingerprint") == data_dir / "workspaces" / "fingerprint"
 
     source = {
         "config_sha256": "a",

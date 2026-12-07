@@ -1,6 +1,7 @@
 """Local application and maintenance entry point."""
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -134,6 +135,70 @@ def storage_report(
         typer.echo(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
         return
     typer.echo(render_text(report))
+
+
+@storage_app.command("migrate")
+def storage_migrate(
+    data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="List proposals only; never change any file."),
+    ] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print typed proposals as JSON.")
+    ] = False,
+) -> None:
+    """List migration proposals without changing anything (dry-run only)."""
+    from batteryland.storage.cli import render_proposals
+    from batteryland.storage.migrations import build_proposals
+    from batteryland.storage.report import read_database
+    from batteryland.storage.roots import StorageRoots
+
+    if not dry_run:
+        typer.echo(
+            "This build only supports `batteryland storage migrate --dry-run`; "
+            "nothing was changed.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    try:
+        settings = Settings.from_env(data_dir)
+        roots = StorageRoots(settings.data_dir)
+        proposals = ()
+        if roots.database.is_file():
+            try:
+                with read_database(roots.database) as connection:
+                    proposals = build_proposals(roots, connection)
+            except sqlite3.Error as exc:
+                typer.echo(
+                    f"warning: database could not be read ({exc}); "
+                    "only filesystem proposals are listed",
+                    err=True,
+                )
+                proposals = build_proposals(roots, None)
+        else:
+            typer.echo(
+                "warning: no platform.sqlite; only filesystem proposals are listed",
+                err=True,
+            )
+            proposals = build_proposals(roots, None)
+    except (DomainError, ValueError, OSError) as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "data_dir": str(roots.data_dir),
+                    "proposals": [proposal.to_dict() for proposal in proposals],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+    typer.echo(render_proposals(str(roots.data_dir), proposals))
 
 
 @app.command(hidden=True)

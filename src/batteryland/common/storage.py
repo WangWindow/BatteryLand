@@ -352,7 +352,12 @@ class ManagedArtifacts:
         ):
             raise DomainError("invalid_input", "Upload needs a plain file name")
         identity = str(uuid4())
-        key = f"uploads/{identity}/{filename}"
+        # Imported here because the registry builds on this module; the
+        # registry remains the single owner of the upload-staging path.
+        from batteryland.storage.roots import StorageRoots
+
+        target = StorageRoots(self.root).upload(identity, filename)
+        key = target.relative_to(self.root).as_posix()
         target = contained_path(self.root, key)
         digest, size = copy_hashed(
             stream,
