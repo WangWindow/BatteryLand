@@ -115,7 +115,7 @@ export default function GuidePage() {
     <div className="ui-root">
       <PageHeader title="使用指南" description="按任务了解数据、实验、调度和分析功能。" />
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_220px]">
-        <article className="min-w-0 max-w-[760px] text-sm leading-7 text-foreground/90 xl:order-1">
+        <article className="min-w-0 max-w-[760px] text-[15px] leading-[1.7] text-foreground xl:order-1">
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
             {guideSource}
           </ReactMarkdown>
