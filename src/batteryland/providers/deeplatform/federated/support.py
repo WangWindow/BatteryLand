@@ -9,14 +9,13 @@ federated server project replaces it.
 
 from __future__ import annotations
 
-from batteryland_federated.strategies.registry import STRATEGIES
-
 from batteryland.provider.federated import (
     FederatedStrategySupport,
     FederatedSupport,
     Record,
 )
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
+from batteryland_federated.strategies.registry import STRATEGIES
 
 RUNNER_IDENTITY = "deeplatform/federated-runner/v1"
 

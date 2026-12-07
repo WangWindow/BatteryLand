@@ -20,16 +20,6 @@ from typing import Any, cast
 import joblib
 import torch  # ty: ignore[unresolved-import]
 import yaml
-from batteryland_federated.contract import (
-    AggregateResult,
-    ClientUpdate,
-    FederatedClient,
-    LocalObjective,
-    LocalTrainingResult,
-    Parameters,
-    StrategyState,
-)
-from batteryland_federated.strategies.registry import create_strategy
 from core.builder.builder import resolve_params
 from core.register.registryhub import R
 from safetensors.torch import save_file
@@ -43,6 +33,16 @@ from batteryland.providers.deeplatform.federated.config import (
 from batteryland.providers.deeplatform.federated.config import (
     load as load_federated_config,
 )
+from batteryland_federated.contract import (
+    AggregateResult,
+    ClientUpdate,
+    FederatedClient,
+    LocalObjective,
+    LocalTrainingResult,
+    Parameters,
+    StrategyState,
+)
+from batteryland_federated.strategies.registry import create_strategy
 
 BatteryLifeRun = cast(Any, _BatteryLifeRun)
 

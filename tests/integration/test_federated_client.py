@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import numpy as np
 import pytest
+
 from batteryland_federated.client.session import (
     AuthenticationError,
     FederatedSession,
