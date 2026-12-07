@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "../api/client"
 import type { AnalysisRunDetail } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag, usePageTitle } from "../components/common"
 import { ModelEmbeddingResults } from "../features/domain-shift/model-embedding"
 import { PhysicalOverview, PhysicalShift, PhysicalSpace } from "../features/domain-shift/physical-results"
 import {
@@ -52,6 +52,8 @@ export default function AnalysisRunDetailPage() {
       navigate("/analysis/runs")
     },
   })
+  // This page keeps its own header, so the tab title is wired here directly.
+  usePageTitle(run.data?.title)
 
   if (!id) {
     return <MissingRun message="链接里没有分析记录的编号。" />

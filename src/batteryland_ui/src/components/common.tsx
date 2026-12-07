@@ -14,6 +14,13 @@ import {
 import { EmptyContent, EmptyHeader, Empty as EmptyState, EmptyTitle } from "@/components/ui/empty"
 import { cn } from "@/lib/utils"
 
+/** Sets the browser tab title for the current page: "页面名 · BatteryLand". */
+export function usePageTitle(title: string | null | undefined) {
+  useEffect(() => {
+    document.title = title ? `${title} · BatteryLand` : "BatteryLand"
+  }, [title])
+}
+
 /** Page title block used by every routed page. */
 export function PageHeader({
   title,
@@ -24,6 +31,7 @@ export function PageHeader({
   description?: string
   actions?: ReactNode
 }) {
+  usePageTitle(title)
   return (
     <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
