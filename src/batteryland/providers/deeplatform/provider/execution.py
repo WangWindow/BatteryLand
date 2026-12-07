@@ -24,6 +24,11 @@ from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.registry import is_federated_config
 from batteryland.providers.deeplatform.provider import operations, policy
 from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
+from batteryland.providers.deeplatform.provider.workspace import (
+    ensure_workspace,
+    metadata_directories,
+    verify_workspace,
+)
 
 
 class ExecutionCoordinator:
@@ -243,7 +248,38 @@ class ExecutionCoordinator:
                 "Managed split file is missing, writable or differs from the validated split",
             )
 
+    def _provider_data_root(self) -> Path:
+        return self.runtime / "datasets/batteryLife"
+
     def _verify_data_pool(self, selected: Record, expected_experiment_id: str | None) -> None:
+        shared = selected.get("workspace")
+        if shared is not None:
+            root_value = selected.get("workspace_root")
+            fingerprint = selected.get("workspace_fingerprint")
+            if (
+                not isinstance(shared, str)
+                or not isinstance(root_value, str)
+                or not isinstance(fingerprint, str)
+            ):
+                raise DomainError(
+                    "integration_precondition_failed", "Shared workspace identity is missing"
+                )
+            root = Path(root_value).resolve()
+            workspace = Path(shared)
+            expected = (root / fingerprint).resolve()
+            if (
+                workspace != expected
+                or workspace.is_symlink()
+                or not workspace.is_dir()
+                or workspace.parent != root
+            ):
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "Shared data workspace is outside its managed root",
+                )
+            verify_workspace(workspace, selected, self._provider_data_root())
+            return
+        # Experiments prepared before shared workspaces keep their own pool.
         expected_pool = (
             experiment_directory(self.experiment_root, expected_experiment_id) / "data-pool"
             if expected_experiment_id
@@ -270,6 +306,14 @@ class ExecutionCoordinator:
         members = selected.get("batteries")
         if not isinstance(members, list) or not members:
             raise DomainError("integration_precondition_failed", "Training split has no file map")
+        shared = selected.get("workspace")
+        pool = (
+            Path(shared) / "data"
+            if isinstance(shared, str)
+            else Path(str(selected.get("data_pool")))
+        )
+        if pool.is_symlink():
+            raise DomainError("integration_precondition_failed", "Training data pool is unsafe")
         seen_names: set[str] = set()
         for member in members:
             name = member.get("file_name")
@@ -279,7 +323,7 @@ class ExecutionCoordinator:
                     "integration_precondition_failed", "Training split file map is invalid"
                 )
             seen_names.add(name)
-            link = Path(selected["data_pool"]) / name
+            link = pool / name
             try:
                 target = link.resolve(strict=True)
                 expected_source = Path(source_path).resolve(strict=True)
@@ -339,12 +383,10 @@ class ExecutionCoordinator:
         return raw_root
 
     def _stage_workspace_metadata(self, workspace: Path, selected: Record) -> None:
-        """Copy label metadata the core resolved for the split's source roots.
+        """Legacy per-experiment workspace: copy label metadata beside the links.
 
-        The experiment manifest carries the directories chosen from each root's
-        descriptor (or ``None`` when the root has no descriptor directory).  A
-        split spanning roots merges the sources in alias order; a missing
-        directory keeps the provider checkout as the fallback.
+        New managed splits get the same layout once in a shared workspace; this
+        path remains for runs prepared before shared workspaces existed.
         """
         aliases = selected.get("source_roots")
         roots = (
@@ -356,32 +398,11 @@ class ExecutionCoordinator:
         for folder in WORKSPACE_DATA_FOLDERS:
             target_folder = workspace / folder
             target_folder.mkdir(parents=True, exist_ok=True)
-            for source in self._metadata_directories(folder, roots, metadata):
+            for source in metadata_directories(folder, roots, metadata, self._provider_data_root()):
                 for path in source.glob("*.json"):
                     target = target_folder / path.name
                     if not target.exists():
                         shutil.copyfile(path, target)
-
-    def _metadata_directories(
-        self, folder: str, aliases: list[str], metadata: object
-    ) -> list[Path]:
-        key = "labels" if folder == "Life labels" else "seen_unseen"
-        entries = metadata if isinstance(metadata, dict) else {}
-        directories: list[Path] = []
-        missing = False
-        for alias in aliases:
-            entry = entries.get(alias)
-            value = entry.get(key) if isinstance(entry, dict) else None
-            if isinstance(value, str):
-                directories.append(Path(value))
-            else:
-                missing = True
-        provider_folder = self.runtime / "datasets/batteryLife" / folder
-        if not directories:
-            return [provider_folder]
-        if missing:
-            directories.append(provider_folder)
-        return directories
 
     def prepare(self, materialized: Record) -> Record:
         self.ensure_runtime()
@@ -400,6 +421,22 @@ class ExecutionCoordinator:
             raise DomainError(
                 "integration_precondition_failed", "BatteryLand training split was not materialized"
             )
+        resources = snapshot.get("resources")
+        splits = resources.get("splits") if isinstance(resources, dict) else None
+        selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
+        if not isinstance(selected, dict):
+            selected = {}
+        shared_workspace = selected.get("workspace") if managed_split else None
+        workspace: Path | None = None
+        if isinstance(shared_workspace, str):
+            # Create/verify the shared workspace before preflight so the preflight
+            # checks the exact directory and link pool the factory will read.
+            workspace = ensure_workspace(
+                Path(selected["workspace_root"]),
+                Path(shared_workspace),
+                selected,
+                self._provider_data_root(),
+            )
         self.preflight(
             snapshot["native_config"],
             snapshot["resources"],
@@ -416,12 +453,7 @@ class ExecutionCoordinator:
         config["mate"]["experiment"] = materialized["experiment_id"]
         experiment_root = experiment_directory(self.experiment_root, materialized["experiment_id"])
         config["mate"]["experiment_root"] = str(experiment_root / "runs")
-        resources = snapshot.get("resources")
         checkpoint_info = resources.get("checkpoint") if isinstance(resources, dict) else None
-        splits = resources.get("splits") if isinstance(resources, dict) else None
-        selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
-        if not isinstance(selected, dict):
-            selected = {}
         federated = is_federated_config(config)
         federated_info = resources.get("federated") if isinstance(resources, dict) else None
         federated_parameters: Record | None = None
@@ -446,15 +478,24 @@ class ExecutionCoordinator:
                 or str(factory.get("type", "")).casefold() not in policy.MANAGED_SPLIT_FACTORIES
             ):
                 continue
-            workspace = experiment_root / "workspace"
-            self._stage_workspace_metadata(workspace, selected)
+            if isinstance(shared_workspace, str):
+                assert workspace is not None
+            else:
+                workspace = experiment_root / "workspace"
+                self._stage_workspace_metadata(workspace, selected)
             parameters = factory.setdefault("params", {})
             parameters["root_path"] = str(workspace)
             if str(factory.get("type", "")).casefold() == policy.XQ_BATTERY_FACTORY:
                 cache = (self.settings.data_dir / "cache" / "xq").resolve()
                 cache.mkdir(parents=True, exist_ok=True)
                 parameters["cache_dir"] = str(cache)
-                xq_raw_root = self._materialize_xq_raw(experiment_root, selected)
+                if isinstance(shared_workspace, str):
+                    # The shared ``data/`` pool already has the two-level shape
+                    # BatteryLifeXQDateset globs, so it is the raw root too.
+                    assert workspace is not None
+                    xq_raw_root = workspace
+                else:
+                    xq_raw_root = self._materialize_xq_raw(experiment_root, selected)
         path = Path(materialized["config_path"]).with_name("provider-input.yaml")
         publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
         prepared = cast(
@@ -500,7 +541,12 @@ class ExecutionCoordinator:
             "directory_ref": storage_key(self.storage_root, directory),
             "requested_device": config["mate"]["device"],
             "provider_commit": self.provider_commit,
-            "data_source_root": selected["data_pool"],
+            "workspace": str(workspace) if workspace is not None and shared_workspace else None,
+            "data_source_root": (
+                str(workspace)
+                if workspace is not None and shared_workspace
+                else selected["data_pool"]
+            ),
             "allowed_source_roots": allowed_source_roots,
             "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
             "checkpoint": checkpoint_info,
@@ -667,8 +713,12 @@ class ExecutionCoordinator:
             environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed_source_roots)
         if prepared.get("xq_raw_root"):
             xq_root = Path(str(prepared["xq_raw_root"])).resolve()
+            workspace_root = (self.storage_root / "workspaces").resolve()
             if (
-                not xq_root.is_relative_to(self.experiment_root)
+                not (
+                    xq_root.is_relative_to(self.experiment_root)
+                    or xq_root.is_relative_to(workspace_root)
+                )
                 or xq_root.is_symlink()
                 or not xq_root.is_dir()
             ):
@@ -714,6 +764,9 @@ class ExecutionCoordinator:
             "effective_device": None,
             "provider_commit": self.provider_commit,
             "runtime": prepared["runtime"],
+            "workspace": prepared.get("workspace"),
+            "data_source_root": prepared.get("data_source_root"),
+            "xq_raw_root": prepared.get("xq_raw_root"),
             "checkpoint": prepared.get("checkpoint"),
         }
 

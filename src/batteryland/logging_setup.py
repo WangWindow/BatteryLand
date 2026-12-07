@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from batteryland.common.storage import managed_directory_statistics
 from batteryland.config import Settings
 
 if TYPE_CHECKING:
@@ -181,6 +182,11 @@ def migration_head(database: Any | None) -> str:
     return str(row[0]) if row else "unknown"
 
 
+def _workspace_summary(settings: Settings) -> str:
+    count, size = managed_directory_statistics(settings.data_dir / "workspaces")
+    return f"{count} workspace(s), {size} bytes"
+
+
 def startup_facts(
     settings: Settings,
     database: Any | None = None,
@@ -189,15 +195,19 @@ def startup_facts(
     """Collect the one-block deployment summary logged when a service starts."""
     log_file = _ACTIVE_LOG_FILE
     facts = provider_facts(settings, provider)
-    return {
+    summary = {
         "python": platform.python_version(),
         "platform": platform.platform(),
         "checkout": checkout_revision(),
         "provider": facts.revision,
         "migration head": migration_head(database),
         "data directory": str(settings.data_dir),
+        "shared workspaces": _workspace_summary(settings),
         "log file": str(log_file) if log_file is not None else "(unavailable)",
     }
+    if facts.notes:
+        summary["provider notes"] = " | ".join(facts.notes)
+    return summary
 
 
 def log_startup_facts(

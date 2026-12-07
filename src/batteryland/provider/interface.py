@@ -54,6 +54,16 @@ class TrainingProvider(Protocol):
         """Start background work after the container has been composed."""
         ...
 
+    def prune_runtime(self, keep: set[str]) -> list[str]:
+        """Remove runtime revisions that are no longer needed.
+
+        Revisions are retained when they are the active revision, in ``keep`` or
+        the previous revision still needed for uploaded-source migration.  The
+        removed revision identifiers are returned; a provider that manages no
+        runtimes returns an empty list.
+        """
+        ...
+
     def close(self) -> None:
         """Stop background work before the database is disposed."""
         ...

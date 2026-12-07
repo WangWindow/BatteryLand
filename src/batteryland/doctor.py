@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import managed_directory_statistics
 from batteryland.config import Settings
 from batteryland.db.database import Database
 from batteryland.db.migrations.integrity import (
@@ -77,6 +78,8 @@ def _setting_lines(settings: Settings) -> list[str]:
         f"  log level: {settings.log_level}{source('log_level')}",
         f"  log directory: {settings.log_directory}{source('log_dir')}",
         f"  log backups: {settings.log_backups}{source('log_backups')}",
+        f"  export cache TTL seconds: {settings.export_ttl_seconds}{source('export_ttl_seconds')}",
+        f"  export cache budget bytes: {settings.export_max_bytes}{source('export_max_bytes')}",
     ]
     return lines
 
@@ -239,6 +242,16 @@ def _catalogue_root_check(settings: Settings) -> Check | None:
     )
 
 
+def _workspace_check(settings: Settings) -> Check:
+    root = settings.data_dir / "workspaces"
+    count, size = managed_directory_statistics(root)
+    if not root.exists():
+        return Check(OK, "shared workspaces", f"{root} (none yet)")
+    if root.is_symlink() or not root.is_dir():
+        return Check(FAILED, "shared workspaces", f"{root} is not a directory")
+    return Check(OK, "shared workspaces", f"{count} workspace(s), {size} bytes in {root}")
+
+
 def _log_directory_check(settings: Settings) -> Check:
     path = settings.log_directory
     if path.exists():
@@ -298,6 +311,7 @@ def collect_checks(settings: Settings) -> list[Check]:
         _gpu_check(),
         _database_check(settings),
         *([check] if (check := _catalogue_root_check(settings)) is not None else []),
+        _workspace_check(settings),
         _log_directory_check(settings),
         _ui_build_check(settings),
         _port_check("API port", settings.backend_host, settings.backend_port),

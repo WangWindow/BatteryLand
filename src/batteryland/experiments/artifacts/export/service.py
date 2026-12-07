@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -24,6 +26,81 @@ from batteryland.provider.records import is_process_origin
 
 PRECISIONS = {"fp32", "fp16", "int8"}
 WEIGHT_SUFFIXES = {".safetensors", ".pth", ".pt", ".bin"}
+# A file served right now is leased; a just-written archive is also younger than
+# this grace period, so a download cannot be removed between stat and stream.
+EXPORT_FRESH_SECONDS = 300
+LOGGER = logging.getLogger(__name__)
+
+
+def evict_export_cache(
+    root: Path,
+    *,
+    ttl_seconds: int,
+    max_bytes: int,
+    protected: set[Path] | None = None,
+    fresh_seconds: int = EXPORT_FRESH_SECONDS,
+    now: float | None = None,
+) -> list[str]:
+    """Delete cached exports by age and then by total-size budget.
+
+    Only regular ``*.zip`` files directly below ``root`` are candidates.
+    ``protected`` paths (active downloads) and files younger than
+    ``fresh_seconds`` are never deleted, though they still count toward the
+    size budget.  A zero setting disables that limit.
+    """
+    if not root.is_dir():
+        return []
+    moment = time.time() if now is None else now
+    guarded = {path.resolve() for path in (protected or set())}
+    entries: list[tuple[float, int, Path]] = []
+    try:
+        candidates = sorted(root.iterdir())
+    except OSError:
+        return []
+    for path in candidates:
+        if path.suffix.casefold() != ".zip" or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        entries.append((stat.st_mtime, stat.st_size, path))
+
+    removed: list[str] = []
+    remaining: list[tuple[float, int, Path]] = []
+    for mtime, size, path in entries:
+        age = moment - mtime
+        keep = (
+            path.resolve() in guarded
+            or age <= fresh_seconds
+            or ttl_seconds <= 0
+            or age <= ttl_seconds
+        )
+        if keep:
+            remaining.append((mtime, size, path))
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            remaining.append((mtime, size, path))
+            continue
+        removed.append(path.name)
+
+    if max_bytes <= 0:
+        return removed
+    total = sum(size for _, size, _ in remaining)
+    for mtime, size, path in sorted(remaining, key=lambda item: (item[0], item[2].name)):
+        if total <= max_bytes:
+            break
+        if path.resolve() in guarded or moment - mtime <= fresh_seconds:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        total -= size
+        removed.append(path.name)
+    return removed
 
 
 def _sha256(path: Path) -> str:
@@ -84,6 +161,37 @@ class ModelExportService:
         self.runtime = TrainingRuntime(settings.training_python)
         self.root = settings.data_dir / "exports"
         self._lock = threading.Lock()
+        self._leases: dict[Path, int] = {}
+        removed = self.evict()
+        if removed:
+            LOGGER.info("Evicted %d export cache file(s) at startup", len(removed))
+
+    def lease(self, path: Path) -> None:
+        """Protect one cached export while its response is streaming."""
+        with self._lock:
+            resolved = path.resolve()
+            self._leases[resolved] = self._leases.get(resolved, 0) + 1
+
+    def release(self, path: Path) -> None:
+        """Release a download lease acquired by :meth:`lease`."""
+        with self._lock:
+            resolved = path.resolve()
+            count = self._leases.get(resolved, 0) - 1
+            if count > 0:
+                self._leases[resolved] = count
+            else:
+                self._leases.pop(resolved, None)
+
+    def evict(self) -> list[str]:
+        """Drop old or over-budget archive files; active downloads stay."""
+        with self._lock:
+            protected = set(self._leases)
+        return evict_export_cache(
+            self.root,
+            ttl_seconds=self.settings.export_ttl_seconds,
+            max_bytes=self.settings.export_max_bytes,
+            protected=protected,
+        )
 
     def export(self, experiment_id: str, precision: str = "fp32") -> tuple[Path, str]:
         if precision not in PRECISIONS:
@@ -160,25 +268,27 @@ class ModelExportService:
         name = f"{safe}-{precision}-{digest}.zip"
         with self._lock:
             target = self.root / name
-            if target.is_file():
-                return target, name
-            work = self.root / ".work" / uuid.uuid4().hex
-            work.mkdir(parents=True)
-            try:
-                cwd = Path(pipeline["runtime_root"]) if pipeline is not None else None
-                self._run_worker(work, request, cwd)
-                self._write_docs(work, experiment, precision)
-                self._write_zip(
-                    target,
-                    work,
-                    experiment,
-                    config_text,
-                    weights_path,
-                    scaler_path,
-                    life_source[0] if life_source is not None else None,
-                )
-            finally:
-                shutil.rmtree(work, ignore_errors=True)
+            if not target.is_file():
+                work = self.root / ".work" / uuid.uuid4().hex
+                work.mkdir(parents=True)
+                try:
+                    cwd = Path(pipeline["runtime_root"]) if pipeline is not None else None
+                    self._run_worker(work, request, cwd)
+                    self._write_docs(work, experiment, precision)
+                    self._write_zip(
+                        target,
+                        work,
+                        experiment,
+                        config_text,
+                        weights_path,
+                        scaler_path,
+                        life_source[0] if life_source is not None else None,
+                    )
+                finally:
+                    shutil.rmtree(work, ignore_errors=True)
+        removed = self.evict()
+        if removed:
+            LOGGER.info("Evicted %d export cache file(s) after an export", len(removed))
         return target, name
 
     @staticmethod
@@ -201,7 +311,11 @@ class ModelExportService:
         except DomainError:
             return None, "实验没有可用的执行回执"
         prepared = execution.get("prepared")
+        receipt = execution.get("receipt")
+        receipt = receipt if isinstance(receipt, dict) else {}
         relative = prepared.get("directory_ref") if isinstance(prepared, dict) else None
+        if not isinstance(relative, str) or not relative:
+            relative = receipt.get("directory_ref")
         if not isinstance(relative, str) or not relative:
             return None, "执行回执缺少运行目录"
         run_directory = (self.settings.data_dir / relative).resolve()
@@ -216,14 +330,27 @@ class ModelExportService:
         if not config_path.is_file():
             return None, f"运行目录缺少 config.yaml：{run_directory}"
         experiment_root = experiment_directory(root, experiment_id)
-        workspace = experiment_root / "workspace"
-        if not workspace.is_dir():
+        shared_workspace = receipt.get("workspace")
+        if isinstance(shared_workspace, str):
+            workspace = Path(shared_workspace).resolve()
+            workspace_root = (self.settings.data_dir / "workspaces").resolve()
+            if not workspace.is_relative_to(workspace_root):
+                return None, "共享 workspace 不在受管目录中"
+        else:
+            workspace = experiment_root / "workspace"
+        if workspace.is_symlink() or not workspace.is_dir():
             return None, f"实验 workspace 不存在：{workspace}"
         runtime_root = self.settings.data_dir / "training" / "plugins" / self.provider.revision()
         if runtime_root.is_symlink() or not runtime_root.is_dir():
             return None, f"训练运行时不存在：{runtime_root}"
-        data_pool = experiment_root / "data-pool"
-        xq_raw = workspace / "xq-raw"
+        data_root = receipt.get("data_source_root")
+        if not isinstance(data_root, str) or not Path(data_root).is_dir():
+            legacy_pool = experiment_root / "data-pool"
+            data_root = str(legacy_pool) if legacy_pool.is_dir() else None
+        xq_root = receipt.get("xq_raw_root")
+        if not isinstance(xq_root, str) or not Path(xq_root).is_dir():
+            legacy_xq = workspace / "xq-raw"
+            xq_root = str(legacy_xq) if legacy_xq.is_dir() else None
         allowed_roots = sorted(
             str(path.resolve()) for path in self.settings.source_roots.values() if path.is_dir()
         )
@@ -231,8 +358,8 @@ class ModelExportService:
             {
                 "config_path": str(config_path),
                 "runtime_root": str(runtime_root),
-                "data_root": str(data_pool) if data_pool.is_dir() else None,
-                "xq_raw_root": str(xq_raw) if xq_raw.is_dir() else None,
+                "data_root": data_root,
+                "xq_raw_root": xq_root,
                 "allowed_source_roots": allowed_roots,
             },
             None,

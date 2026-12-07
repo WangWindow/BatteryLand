@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -73,6 +74,9 @@ class FakeHub:
 
 def load_seed(monkeypatch):
     provider_module = types.ModuleType("components.datafactory.BatteryLifeDataset")
+    life_dir = Path(tempfile.mkdtemp())
+    (life_dir / "life_classes.json").write_text("{}", encoding="utf-8")
+    provider_module.__file__ = str(life_dir / "BatteryLifeDataset.py")
     provider_class = type(
         "BatteryLifeDatasetFactory",
         (FakeProviderFactory,),
@@ -92,6 +96,14 @@ def load_seed(monkeypatch):
     hub = FakeHub(provider_class)
     registryhub = types.ModuleType("core.register.registryhub")
     registryhub.R = hub
+    utils = types.ModuleType("utils")
+    utils.__path__ = []
+    augmentation = types.ModuleType("utils.augmentation")
+
+    class FakeBatchAugmentation:
+        pass
+
+    augmentation.BatchAugmentation_battery_revised = FakeBatchAugmentation
 
     for name, module in {
         "components": components,
@@ -100,6 +112,8 @@ def load_seed(monkeypatch):
         "core": core,
         "core.register": register,
         "core.register.registryhub": registryhub,
+        "utils": utils,
+        "utils.augmentation": augmentation,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
 

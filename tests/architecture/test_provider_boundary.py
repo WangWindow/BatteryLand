@@ -51,6 +51,10 @@ NEXT_LANE_KNOWLEDGE: tuple[tuple[str, str], ...] = ()
 # Provider data-layout strings may appear in the plugin, docs and tests only.
 PROVIDER_DATA_STRINGS = ("datasets/batteryLife", "data_split", "Life labels")
 
+# A provider plugin owns runtimes, not the host's storage.  Any exception is a
+# deliberate migration step and must shrink away; nothing is allowed today.
+PROVIDER_STORAGE_IMPORTS: dict[str, str] = {}
+
 # Provider-run artifacts carry a neutral origin.  The contract module owns both
 # the stored value and the compatibility helper; every other core module must
 # import one of those symbols instead of spelling an origin.  Resolved users
@@ -217,6 +221,30 @@ def test_contract_package_is_framework_agnostic() -> None:
         if any(_within(module, root) for root in forbidden)
     ]
     assert not offenders, _format_failure("Contract importing framework code:", offenders)
+
+
+def test_provider_plugins_do_not_open_host_storage() -> None:
+    offenders: list[str] = []
+    observed: set[str] = set()
+    for path in sorted(PROVIDERS.rglob("*.py")):
+        if "__pycache__" in path.parts or not path.is_file():
+            continue
+        relative = _relative(path)
+        if "sqlite3" in _imports(path) or "platform.sqlite" in path.read_text(encoding="utf-8"):
+            if relative in PROVIDER_STORAGE_IMPORTS:
+                observed.add(relative)
+            else:
+                offenders.append(relative)
+    assert not offenders, _format_failure(
+        "Provider plugins reading the host database:",
+        offenders,
+        (f"{path} ({reason})" for path, reason in PROVIDER_STORAGE_IMPORTS.items()),
+    )
+    stale = set(PROVIDER_STORAGE_IMPORTS) - observed
+    assert not stale, (
+        "Remove resolved provider storage exceptions from PROVIDER_STORAGE_IMPORTS: "
+        + ", ".join(sorted(stale))
+    )
 
 
 def test_provider_data_layout_stays_in_the_plugin() -> None:

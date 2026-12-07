@@ -20,7 +20,7 @@ src/batteryland/
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
-    training/       框架无关：执行服务、路由、物化、路径、资源、训练解释器探测、联邦参数校验
+    training/       框架无关：执行服务、路由、物化、路径、资源、共享工作区指纹、训练解释器探测、联邦参数校验
     results/        日志、指标和结果收集
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
@@ -56,6 +56,22 @@ DeepPlatform 变化时只改这个包；新增 provider 时实现同一 `Trainin
 `tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`config`
 和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract` 或 `scheduler.core`。
 
+## 共享数据工作区
+
+`experiments/training/workspaces.py` 只计算工作区指纹和统计信息：指纹覆盖排序后的
+`(根别名, 解析后的根路径)`、每个根使用的标签/seen-unseen 目录及其 JSON 内容，以及切分文档的
+id、版本和内容哈希；没有描述文件而回退到 provider 自带标签时，用 provider 修订号代表这部分
+内容。插件在 `providers/deeplatform/provider/workspace.py` 中按指纹把 `var/workspaces/<指纹>/`
+一次性物化：`data/` 是唯一的电池符号链接池，标签文件夹各复制一次，`seen_unseen_labels/`
+还包含派生出的合并文件；创建在锁内完成并通过一次原子改名发布，目录和文件随后置为只读。
+provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平台复制整个目录一次，而不是只挑
+当前切分数据集相关的文件。
+每次使用前都核对清单、链接目标和标签内容与源文件；不一致时拒绝执行并提示删除该目录后重建。
+`TrainingRunService._resources` 把指纹和路径写进物化记录，`ExecutionCoordinator.prepare` 在
+preflight 前创建/核验它，导出 worker 从进程回执的 `workspace`/`data_source_root` 读取路径。
+旧实验没有这些字段时继续使用实验自有的 `workspace/` 和 `data-pool/`。没有被引用的旧工作区
+暂不自动清理：历史回执没有记录指纹，无法证明删除安全，见[部署](../deployment.md)的后续说明。
+
 ## 日志
 
 `logging_setup.py` 是唯一安装日志处理器的地方，`init`、`serve` 和 `doctor` 都经过它。日志同时写到
@@ -65,7 +81,8 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 这样请求行不会进入可读的日志文件。日志目录无法创建时只在 stderr 提示，服务继续启动。
 
 `serve` 和 `init` 启动时记录一条事实块：Python 版本、平台、本检出的 `git describe`、provider
-清单修订号、数据库迁移 head、数据目录和实际日志文件。`doctor` 另外把日志目录作为一项检查输出。
+清单修订号、数据库迁移 head、数据目录、共享工作区数量和大小、provider 的启动维护结果（例如
+清理了哪些运行时修订）以及实际日志文件。`doctor` 另外把日志目录和共享工作区作为检查项输出。
 
 ## 操作日志
 
@@ -90,13 +107,17 @@ HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类�
 
 `providers/deeplatform/gateway.py` 只是插件的门面：它实现 `TrainingProvider`，具体职责在
 `providers/deeplatform/provider/` 下按文件分开。`identity.py` 校验 provider 内容；`seeds.py` 初始化
-`<data_dir>/training/plugins/<provider_commit>/` 运行时并在修订号之间沿用上传组件；`spec.py` 是
-copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；`operations.py`
-是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py` 管组件目录和上传；
-`validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py` 用一次
-`evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入校验和执行前把已退休的
+`<data_dir>/training/plugins/<provider_commit>/` 运行时、在修订号之间沿用上传组件，并在活动运行时
+就绪后清理既不是活动修订、也没有被 `validated_inputs.provider_commit` 引用、且不是上一活动修订的
+旧目录（活动修订永不删除，清理结果写进启动事实；`.batteryland-active-runtime` 仍是迁移依据）；
+`spec.py` 是 copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；
+`operations.py` 是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py`
+管组件目录和上传；`validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py`
+用一次 `evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入校验和执行前把已退休的
 `BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
-`execution.py` 核验物化事实并完成 prepare/spawn。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
+`execution.py` 核验物化事实并完成 prepare/spawn；`workspace.py` 负责共享只读工作区的原子创建和
+每次使用前的成员/标签核验。新运行目录由 bridge 在框架创建后立即改名为 `<时间戳>_<随机串>`，
+回执仍以 `directory_ref` 定位旧目录。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
 包运行，bridge 按路径加载 `provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
 会被明确拒绝并提示迁移位置。`constants.py` 的 DeepPlatform 任务表、`runtime_seed/` 和
 `artifacts/export/worker.py`（现在位于 `providers/deeplatform/export/`）也只属于这个插件。

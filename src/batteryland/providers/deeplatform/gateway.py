@@ -40,7 +40,11 @@ from batteryland.providers.deeplatform.provider.identity import (
     PROVIDER_COMMIT,
     verify_identity,
 )
-from batteryland.providers.deeplatform.provider.seeds import RuntimeSeeder, runtime_directory
+from batteryland.providers.deeplatform.provider.seeds import (
+    RuntimeSeeder,
+    prune_runtimes,
+    runtime_directory,
+)
 from batteryland.providers.deeplatform.provider.validation import ProviderValidation
 from batteryland.providers.deeplatform.provider_manifest import provider_revision
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
@@ -68,6 +72,8 @@ class DeeplatformGateway:
         self._validation_worker: ValidationWorker | None = None
         self._started = False
         self._closed = False
+        self._runtime_ready = False
+        self._startup_notes: list[str] = []
 
         self._seeder = RuntimeSeeder(
             provider_root=settings.provider_root,
@@ -142,7 +148,11 @@ class DeeplatformGateway:
         return provider_revision()
 
     def facts(self) -> ProviderFacts:
-        return ProviderFacts(name="deeplatform", revision=self.revision())
+        return ProviderFacts(
+            name="deeplatform",
+            revision=self.revision(),
+            notes=tuple(self._startup_notes),
+        )
 
     def identity(self) -> str:
         """Verify the provider by content and return its pinned revision id."""
@@ -214,15 +224,27 @@ class DeeplatformGateway:
         self._seeder.ensure()
 
     def start(self) -> None:
-        """Warm the validation interpreter without delaying backend startup."""
+        """Prepare the runtime, then warm validation."""
         with self._lifecycle_lock:
             if self._started or self._closed:
                 return
             self._started = True
 
+        try:
+            # Seeding is cheap after the first run.  Pruning is a separate host
+            # decision, made once the container knows which revisions are kept.
+            self._ensure_runtime()
+        except DomainError as exc:
+            logging.getLogger(__name__).info("Training runtime is unavailable: %s", exc.message)
+            self._startup_notes.append(f"runtime unavailable: {exc.message}")
+        except OSError as exc:
+            logging.getLogger(__name__).info("Training runtime is unavailable: %s", exc)
+            self._startup_notes.append(f"runtime unavailable: {exc}")
+        else:
+            self._runtime_ready = True
+
         def warm() -> None:
             try:
-                self._ensure_runtime()
                 worker = self._validation()
                 worker.warm()
                 with self._lifecycle_lock:
@@ -236,6 +258,29 @@ class DeeplatformGateway:
                 logging.getLogger(__name__).exception("Validation worker failed to warm")
 
         threading.Thread(target=warm, daemon=True, name="deeplatform-validation-start").start()
+
+    def prune_runtime(self, keep: set[str]) -> list[str]:
+        """Remove revisions not active, not in ``keep`` and not the previous one."""
+        if not self._runtime_ready:
+            return []
+        retained = set(keep)
+        previous = self._seeder.previous_revision
+        if previous:
+            retained.add(previous)
+        try:
+            removed = prune_runtimes(
+                self.plugin_root,
+                active=PROVIDER_COMMIT,
+                keep=retained,
+            )
+        except OSError as exc:
+            self._startup_notes.append(f"runtime pruning failed: {exc}")
+            return []
+        if removed:
+            self._startup_notes.append("pruned runtime revisions: " + ", ".join(sorted(removed)))
+        else:
+            self._startup_notes.append("runtime pruning: no revisions removed")
+        return removed
 
     def close(self) -> None:
         with self._lifecycle_lock:

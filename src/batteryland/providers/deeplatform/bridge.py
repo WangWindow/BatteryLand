@@ -10,13 +10,44 @@ import importlib.util
 import json
 import keyword
 import os
+import secrets
 import sys
 import tempfile
 import traceback
 from contextlib import redirect_stdout
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+
+def run_directory_name(now: datetime | None = None) -> str:
+    """A sortable run name that does not repeat the experiment id.
+
+    Existing runs keep their old ``<experiment>_<timestamp>_<micros>_<pid>``
+    names and stay readable through their receipts; only new runs use this.
+    """
+    moment = now or datetime.now()
+    return f"{moment:%Y%m%d_%H%M%S_%f}_{secrets.token_hex(4)}"
+
+
+def _rename_run_directory(directory: Path) -> Path:
+    """Move a freshly prepared run to ``runs/<timestamp>_<token>``.
+
+    The framework creates the directory itself; renaming it immediately keeps
+    the framework untouched while making the on-disk name independent of the
+    experiment id.
+    """
+    for _ in range(32):
+        candidate = directory.parent / run_directory_name()
+        if candidate.exists():
+            continue
+        try:
+            directory.rename(candidate)
+        except FileExistsError:
+            continue
+        return candidate
+    raise RuntimeError(f"Could not allocate a unique run directory below {directory.parent}")
 
 
 def runtime_identity() -> dict[str, str]:
@@ -349,7 +380,8 @@ def dispatch(request: dict[str, Any]) -> Any:
     if operation == operations.PREPARE:
         frame = frame_module.Frame()
         frame.prepare(request["config_path"])
-        directory = Path(frame.context.__experiment_path__).resolve()
+        directory = _rename_run_directory(Path(frame.context.__experiment_path__).resolve())
+        frame.context["__experiment_path__"] = str(directory)
         return {
             "experiment_id": request["experiment_id"],
             "directory": str(directory),

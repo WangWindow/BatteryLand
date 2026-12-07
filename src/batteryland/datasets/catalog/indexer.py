@@ -107,11 +107,13 @@ class FixedCatalogIndexer:
             manifests = self._split_manifests(root_file_names)
             if manifests is not None:
                 self.splits.sync_provider_manifests(manifests)
-            with self.units() as unit:
-                unit.catalog.complete_scan(file_count, len(indexed_sources))
+            # Publish the fingerprint cache before readiness so a caller that
+            # observes "ready" can rely on the cache file being present.
             flush_fingerprints = getattr(self.resources.files, "flush_fingerprints", None)
             if flush_fingerprints is not None:
                 flush_fingerprints()
+            with self.units() as unit:
+                unit.catalog.complete_scan(file_count, len(indexed_sources))
         except Exception as exc:
             with self.units() as unit:
                 unit.catalog.fail_scan(f"{type(exc).__name__}: {exc}")

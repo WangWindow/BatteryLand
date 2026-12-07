@@ -66,6 +66,9 @@ class GatewayStub:
     def normalize_claimed_versions(self, versions, components):
         return policy.normalize_claimed_versions(versions, components)
 
+    def managed_split_factories(self):
+        return policy.MANAGED_SPLIT_FACTORIES
+
     def evaluate(self, config, split):
         decision = policy.evaluate(
             config,

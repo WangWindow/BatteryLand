@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from batteryland.container import Container
 from batteryland.experiments.artifacts.export.service import ModelExportService
@@ -29,9 +30,16 @@ def export_model(
     precision: Annotated[Literal["fp32", "fp16", "int8"], Query()] = "fp32",
 ) -> FileResponse:
     path, name = exports.export(str(experiment_id), precision)
-    return FileResponse(
-        path,
-        filename=name,
-        media_type="application/zip",
-        headers={"Cache-Control": "private, no-store"},
-    )
+    # The eviction policy must not delete this file while it is streaming.
+    exports.lease(path)
+    try:
+        return FileResponse(
+            path,
+            filename=name,
+            media_type="application/zip",
+            headers={"Cache-Control": "private, no-store"},
+            background=BackgroundTask(exports.release, path),
+        )
+    except BaseException:
+        exports.release(path)
+        raise

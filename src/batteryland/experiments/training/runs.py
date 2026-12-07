@@ -1,6 +1,7 @@
 """Provider validation and once-only process control in an isolated interpreter."""
 
 import fcntl
+import hashlib
 import json
 from copy import deepcopy
 from dataclasses import dataclass
@@ -20,6 +21,10 @@ from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
 from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.resources import BatteryFileResolver
+from batteryland.experiments.training.workspaces import (
+    workspace_fingerprint,
+    workspaces_root,
+)
 from batteryland.experiments.validated import parse_config_text, parse_inputs
 from batteryland.provider.interface import TrainingProvider
 
@@ -344,7 +349,10 @@ class TrainingRunService:
         return matches and not missing_scalers, reference, detail, limitations
 
     def _resources(
-        self, binding: dict[str, Any], experiment_id: str | None = None
+        self,
+        binding: dict[str, Any],
+        experiment_id: str | None = None,
+        config: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         resolved = self.file_resolver.resolve_members(binding["members"])
         metadata = {}
@@ -363,7 +371,18 @@ class TrainingRunService:
                 ),
             }
         data_pool: Path | None = None
-        if experiment_id is not None:
+        workspace: Path | None = None
+        workspace_root: Path | None = None
+        fingerprint: str | None = None
+        factory = config.get("datafactory") if isinstance(config, dict) else None
+        factory_type = factory.get("type") if isinstance(factory, dict) else None
+        shared = (
+            experiment_id is not None
+            and isinstance(factory_type, str)
+            and factory_type.casefold() in self.gateway.managed_split_factories()
+        )
+        if experiment_id is not None and not shared:
+            # Provider-owned (or unmanaged) factories keep the experiment pool.
             data_pool = experiment_directory(self.experiment_root, experiment_id) / "data-pool"
             data_pool.mkdir(parents=True, exist_ok=True)
             if data_pool.is_symlink():
@@ -383,6 +402,35 @@ class TrainingRunService:
                     )
                 else:
                     link.symlink_to(source)
+        if shared:
+            split_identity = {
+                "ref": binding.get("ref"),
+                "split_id": binding.get("split_id"),
+                "split_version": binding.get("split_version"),
+                "split_document_id": binding.get("split_document_id"),
+                "federated_split_id": binding.get("federated_split_id"),
+                "provider_split_sha256": hashlib.sha256(
+                    json.dumps(
+                        binding["provider_split"],
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest(),
+            }
+            roots = {
+                alias: self.settings.source_roots[alias]
+                for alias in resolved["source_roots"]
+                if alias in self.settings.source_roots
+            }
+            fingerprint = workspace_fingerprint(
+                roots=roots,
+                metadata=metadata,
+                split_identity=split_identity,
+                provider_revision=self.gateway.identity(),
+            )
+            workspace_root = workspaces_root(self.storage_root)
+            workspace = workspace_root / fingerprint
         return {
             "kind": "train",
             "splits": {
@@ -396,7 +444,10 @@ class TrainingRunService:
                     "sources": binding["sources"],
                     **resolved,
                     "metadata": metadata,
-                    "data_pool": str(data_pool) if data_pool else None,
+                    "data_pool": str(data_pool) if data_pool is not None else None,
+                    "workspace_fingerprint": fingerprint,
+                    "workspace_root": str(workspace_root) if workspace_root else None,
+                    "workspace": str(workspace) if workspace else None,
                 }
             },
         }
@@ -540,7 +591,7 @@ class TrainingRunService:
                     "integration_precondition_failed",
                     "Resolved execution input is no longer valid",
                 )
-            resources = self._resources(binding, identity)
+            resources = self._resources(binding, identity, config)
             if federated:
                 resources["federated"] = {
                     "federated_split_id": binding["federated_split_id"],

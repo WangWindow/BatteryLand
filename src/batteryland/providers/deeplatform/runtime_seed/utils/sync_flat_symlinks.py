@@ -9,6 +9,10 @@ def sync_flat_symlinks(src_root: str, dst_dir: str, exclude_in_src: list[str]) -
     configured_root = os.environ.get("BATTERYLAND_DATA_ROOT", src_root)
     source = Path(configured_root).resolve()
     destination = Path(dst_dir).resolve()
+    if source == destination.parent and destination.is_dir():
+        # A shared workspace already contains the verified flat pool; do not
+        # rewrite another experiment's links or write into its read-only tree.
+        return
     try:
         configured_source_roots = json.loads(
             os.environ.get("BATTERYLAND_ALLOWED_SOURCE_ROOTS", "[]")

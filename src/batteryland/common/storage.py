@@ -25,6 +25,34 @@ def contained_path(root: Path, key: str) -> Path:
     return target
 
 
+def managed_directory_statistics(root: Path) -> tuple[int, int]:
+    """Return ``(directory count, regular-file bytes)`` below a managed root.
+
+    Symbolic links are counted as entries but never followed, so a workspace
+    full of links to large battery files does not inflate its size.
+    """
+    if root.is_symlink() or not root.is_dir():
+        return 0, 0
+    count = 0
+    size = 0
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        return 0, 0
+    for entry in entries:
+        if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+            continue
+        count += 1
+        for path in entry.rglob("*"):
+            try:
+                info = path.lstat()
+            except OSError:
+                continue
+            if not path.is_symlink() and path.is_file():
+                size += info.st_size
+    return count, size
+
+
 def experiment_directory(experiments_root: Path, identity: str) -> Path:
     """Return one experiment directory after validating its identity and containment."""
     if not identity or identity in {".", ".."} or Path(identity).name != identity:

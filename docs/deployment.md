@@ -118,6 +118,8 @@ cp .env.example .env
 | 单个分析进程内存上限（字节） | `BATTERYLAND_ANALYSIS_MEMORY_LIMIT_BYTES` | `8589934592` |
 | 组件上传上限（字节） | `BATTERYLAND_COMPONENT_LIMIT` | `1048576` |
 | 检查点上限（字节） | `BATTERYLAND_CHECKPOINT_LIMIT` | `1073741824` |
+| 导出缓存保留时间（秒，0 表示不按时间清理） | `BATTERYLAND_EXPORT_TTL_SECONDS` | `604800`（7 天） |
+| 导出缓存总量预算（字节，0 表示不按总量清理） | `BATTERYLAND_EXPORT_MAX_BYTES` | `2147483648`（2 GiB） |
 | 目录扫描间隔（秒） | `BATTERYLAND_CATALOG_SCAN_INTERVAL_SECONDS` | `120`（≥15） |
 | 启动时自动扫描目录 | `BATTERYLAND_AUTO_INDEX_CATALOG` | `1` |
 | 日志级别 | `BATTERYLAND_LOG_LEVEL` | `INFO` |
@@ -160,7 +162,46 @@ UI 和 API。界面地址是 <http://localhost:8000/>（或配置的
 
 ## 运行文件与日志
 
-数据库、运行状态、日志和实验产物默认保存在项目的 `var/` 目录。
+数据库、运行状态、日志和实验产物默认保存在项目的 `var/` 目录。布局如下：
+
+```text
+var/
+  platform.sqlite                 # 实验、划分、队列、操作日志
+  .validation-secret             # 校验回执签名密钥
+  .service-token / .backend.lock # 本地服务身份和单实例锁
+  scheduler/node-id              # 本机调度节点标识
+  logs/backend.log               # 后端日志（滚动）
+  cache/fingerprints.json        # 数据文件指纹缓存
+  workspaces/<fingerprint>/      # 共享只读数据工作区（新实验）
+      .batteryland-workspace.json
+      data/<电池文件>.pkl -> 源文件
+      Life labels/*.json
+      seen_unseen_labels/*.json
+  experiments/<实验 id>/
+      inputs/                    # 可恢复的执行输入和回执
+      runs/<时间戳>_<随机串>/     # 训练进程输出（新目录不重复实验 id）
+      workspace/                 # 旧实验自有的工作区，保留可读
+  checkpoints/<bundle-id>/       # 稳定的权重和 scaler 包
+  exports/                       # 模型导出下载缓存，按时间和总量清理
+  training/plugins/<provider 修订>/ # 训练运行时；只保留活动、被引用和上一版
+  training/cache/matplotlib/     # 训练进程的 Matplotlib 缓存
+```
+
+`inputs/` 中的每个文件都有读取方，不要手工删除：`config.yaml`、`split.json`、`manifest.json`
+是恢复执行和校验回执的依据；`start-intent.json` 与 `.start.lock` 保证同一实验只启动一次；
+`prepare-receipt.json`、`process-receipt.json` 是进程回执，`provider-input.yaml` 是实际交给
+provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现。
+
+新实验的 `runs/` 目录名采用 `<时间戳>_<随机串>`，同时按名称可排序；旧实验的
+`<实验 id>_<时间戳>_...` 目录继续通过回执里的 `directory_ref` 读取，不需要改名。共享工作区按
+“同一切分版本 + 同一组数据根目录 + 同一份标签内容”复用；创建时加锁并原子发布，之后只读。
+修改源标签目录或切分版本会得到新的工作区，不会改动旧实验。当前版本不自动删除没有被引用的
+共享工作区（旧回执没有记录对应指纹，删除无法证明安全）；确认没有实验使用后，可以按目录名手工
+删除 `var/workspaces/` 下的条目。
+
+`exports/` 是下载缓存：启动时和每次导出后按保留时间和总量预算清理，最旧的先删除；正在下载或
+刚写入的文件受租约/保护期保护。`training/plugins/` 在启动时清理既不是活动修订、也没有被任何
+已校验实验引用、且不是上一活动修订的运行时目录；活动修订永远不会删除。
 
 后端日志同时写到 stderr 和 `<数据目录>/logs/backend.log`（可用 `BATTERYLAND_LOG_DIR` 改目录）。
 包内日志按 `BATTERYLAND_LOG_LEVEL` 输出，第三方库保持 WARNING；uvicorn 的生命周期日志使用同一组

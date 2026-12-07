@@ -54,6 +54,11 @@ class SqlValidatedInputRepository:
                 )
         self.session.flush()
 
+    def provider_commits(self) -> set[str]:
+        """Distinct, non-blank provider revisions referenced by validated inputs."""
+        values = self.session.scalars(select(ValidatedInputRow.provider_commit).distinct())
+        return {value.strip() for value in values if isinstance(value, str) and value.strip()}
+
     def get(self, experiment_id: str, version: int | None = None) -> Record:
         row = (
             self.session.get(ValidatedInputRow, (experiment_id, version))

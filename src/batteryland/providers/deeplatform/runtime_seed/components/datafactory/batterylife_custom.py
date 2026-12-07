@@ -8,13 +8,26 @@ component catalog still lists exactly one DeepPlatform component.  Without a
 """
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
 
 from components.datafactory.BatteryLifeDataset import BatteryLifeDatasetFactory
 from core.register.registryhub import R
+from utils.augmentation import BatchAugmentation_battery_revised
 
 BatteryLifeDatasetFactory = cast(Any, BatteryLifeDatasetFactory)
+
+
+def _life_classes_path() -> Path:
+    """Use the provider module's file when the seed runs beside it."""
+    provider = sys.modules.get("components.datafactory.BatteryLifeDataset")
+    module_file = getattr(provider, "__file__", None)
+    if isinstance(module_file, str) and module_file:
+        candidate = Path(module_file).with_name("life_classes.json")
+        if candidate.is_file():
+            return candidate
+    return Path(__file__).with_name("life_classes.json")
 
 
 def _unique_object(pairs):
@@ -42,18 +55,68 @@ class _BatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
         split_file=None,
     ):
         self.split_file = Path(split_file).resolve() if split_file else None
-        super().__init__(
-            dataset,
-            eval_cycle_max,
-            eval_cycle_min,
-            root_path,
-            seq_len,
-            charge_discharge_len,
-            early_cycle_threshold,
-            weighted_loss,
-            batch_size,
-            num_workers,
-        )
+        if self.split_file is None:
+            super().__init__(
+                dataset,
+                eval_cycle_max,
+                eval_cycle_min,
+                root_path,
+                seq_len,
+                charge_discharge_len,
+                early_cycle_threshold,
+                weighted_loss,
+                batch_size,
+                num_workers,
+            )
+            return
+        # A managed split points at a shared, read-only workspace.  The upstream
+        # initializer writes a merged seen/unseen file and rebuilds the flat data
+        # links on every construction; the platform already staged both once, so
+        # repeat only the read-only setup here.
+        self.label_scaler = None
+        self.raw_labels = None
+        self.weights = None
+        self.life_class_scaler = None
+        self.scaled_life_classes = None
+        self.total_filenames = None
+        self.total_seen_unseen_IDs = None
+        self.total_cj_aug_charge_discharge_curves = None
+        self.total_dataset_ids = None
+        self.class_labels = None
+        self.unique_labels = None
+        self.total_labels = None
+        self.total_curve_attn_masks = None
+        self.total_charge_discharge_curves = None
+        self.unseen_seen_record = None
+        self.files = None
+        self.flag = None
+        self.weighted_loss = weighted_loss
+        self.dataset = dataset
+        self.eval_cycle_min = eval_cycle_min
+        self.eval_cycle_max = eval_cycle_max
+        self.root_path = root_path
+        self.seq_len = seq_len
+        self.charge_discharge_len = charge_discharge_len
+        self.early_cycle_threshold = early_cycle_threshold
+        self.need_keys = [
+            "current_in_A",
+            "voltage_in_V",
+            "charge_capacity_in_Ah",
+            "discharge_capacity_in_Ah",
+            "time_in_s",
+        ]
+        with _life_classes_path().open(encoding="utf-8") as fp:
+            self.life_classes = json.load(fp)
+        self.KDE_samples = []
+        self.aug_helper = BatchAugmentation_battery_revised()
+        self.train_files, self.val_files, self.test_files = self.get_split_files(dataset)
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+        self.all_file_life_labels = {}
+        labels_folder = Path(root_path) / "Life labels"
+        for path in sorted(labels_folder.glob("*.json")):
+            with path.open(encoding="utf-8") as fp:
+                self.all_file_life_labels.update(json.load(fp))
 
     def get_split_files(self, dataset):
         if self.split_file is None:

@@ -219,6 +219,10 @@ class LogicalDatasetRepository(Protocol):
 
 class ValidatedInputRepository(Protocol):
     def add(self, experiment_id: str, version: int, value: Record) -> None: ...
+    def provider_commits(self) -> set[str]:
+        """Return the distinct non-blank provider revisions referenced by validated inputs."""
+        ...
+
     def get(self, experiment_id: str, version: int | None = None) -> Record: ...
     def members(
         self,

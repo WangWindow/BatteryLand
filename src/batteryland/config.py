@@ -30,6 +30,8 @@ DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_BACKUPS = 5
 DEFAULT_LOG_DIRECTORY = "logs"
 DEFAULT_PROVIDER = "deeplatform"
+DEFAULT_EXPORT_TTL_SECONDS = 7 * 24 * 60 * 60
+DEFAULT_EXPORT_MAX_BYTES = 2 * 1024**3
 MIN_LOG_BACKUPS = 0
 MAX_LOG_BACKUPS = 50
 LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
@@ -299,6 +301,8 @@ class Settings:
     log_level: str = DEFAULT_LOG_LEVEL
     log_dir: Path | None = None
     log_backups: int = DEFAULT_LOG_BACKUPS
+    export_ttl_seconds: int = DEFAULT_EXPORT_TTL_SECONDS
+    export_max_bytes: int = DEFAULT_EXPORT_MAX_BYTES
     origins: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -354,6 +358,10 @@ class Settings:
                 "analysis_memory_limit_bytes must be greater than 0; "
                 f"got {self.analysis_memory_limit_bytes}"
             )
+        if self.export_ttl_seconds < 0:
+            raise SettingsError(f"export_ttl_seconds must be >= 0; got {self.export_ttl_seconds}")
+        if self.export_max_bytes < 0:
+            raise SettingsError(f"export_max_bytes must be >= 0; got {self.export_max_bytes}")
         for field_name in ("backend_port", "ui_port"):
             port = getattr(self, field_name)
             if not 1 <= port <= 65535:
@@ -403,6 +411,8 @@ class Settings:
             "log_level",
             "log_dir",
             "log_backups",
+            "export_ttl_seconds",
+            "export_max_bytes",
         ):
             _mark_origin(origins, field_name, file_values)
         roots = _source_roots(
@@ -471,6 +481,8 @@ class Settings:
                 MIN_LOG_BACKUPS,
                 MAX_LOG_BACKUPS,
             ),
+            export_ttl_seconds=_int(values, "export_ttl_seconds", DEFAULT_EXPORT_TTL_SECONDS, 0),
+            export_max_bytes=_int(values, "export_max_bytes", DEFAULT_EXPORT_MAX_BYTES, 0),
             origins=origins,
         )
 

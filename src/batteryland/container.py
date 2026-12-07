@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -116,6 +117,13 @@ class Container:
             descriptors=self.dataset_descriptors,
         )
         self.provider.start()
+        try:
+            with self.database.unit_of_work() as unit:
+                referenced = unit.validated_inputs.provider_commits()
+            self.provider.prune_runtime(referenced)
+        except Exception:
+            # Runtime retention is maintenance: a failure must not stop startup.
+            logging.getLogger(__name__).exception("Training runtime pruning failed")
         self.checkpoints = CheckpointService(
             self.database.unit_of_work,
             settings.data_dir / "checkpoints",

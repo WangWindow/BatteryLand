@@ -300,6 +300,10 @@ class FakeProvider:
     def start(self) -> None:
         self._started = True
 
+    def prune_runtime(self, keep: set[str]) -> list[str]:
+        """This provider owns no revision-scoped runtime to prune."""
+        return []
+
     def close(self) -> None:
         self._started = False
 

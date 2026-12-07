@@ -55,3 +55,6 @@ class ProviderFacts:
 
     name: str
     revision: str
+    # Startup maintenance the provider performed (for example pruned runtime
+    # revisions) so the deployment summary can report it.
+    notes: tuple[str, ...] = ()

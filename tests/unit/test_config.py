@@ -39,6 +39,10 @@ def test_defaults_are_absolute_and_recorded_as_defaults(tmp_path: Path, monkeypa
     assert settings.origins["log_level"] == "default"
     assert settings.origins["log_dir"] == "default"
     assert settings.origins["log_backups"] == "default"
+    assert settings.export_ttl_seconds == 604800
+    assert settings.export_max_bytes == 2147483648
+    assert settings.origins["export_ttl_seconds"] == "default"
+    assert settings.origins["export_max_bytes"] == "default"
 
 
 def test_env_file_values_are_used_and_reported(tmp_path: Path, monkeypatch) -> None:
@@ -268,3 +272,18 @@ def test_the_documented_default_root_keeps_its_historical_alias(
     settings = Settings.from_env(tmp_path)
 
     assert settings.source_roots == {DEFAULT_SOURCE_ALIAS: DEFAULT_SOURCE_ROOT}
+
+
+def test_export_cache_limits_follow_env_files(tmp_path: Path, monkeypatch) -> None:
+    write_env(
+        tmp_path,
+        monkeypatch,
+        "BATTERYLAND_EXPORT_TTL_SECONDS=60\nBATTERYLAND_EXPORT_MAX_BYTES=1024\n",
+    )
+
+    settings = Settings.from_env(tmp_path / "data")
+
+    assert settings.export_ttl_seconds == 60
+    assert settings.export_max_bytes == 1024
+    assert settings.origins["export_ttl_seconds"] == ".env (BATTERYLAND_EXPORT_TTL_SECONDS)"
+    assert settings.origins["export_max_bytes"] == ".env (BATTERYLAND_EXPORT_MAX_BYTES)"

@@ -114,6 +114,38 @@ def _safe_destination(runtime: Path, relative: Path) -> Path:
     return runtime / relative
 
 
+def active_revision(root: Path) -> str | None:
+    """Return the revision recorded in ``.batteryland-active-runtime``."""
+    return _active_revision(root)
+
+
+def prune_runtimes(
+    plugins_root: Path,
+    *,
+    active: str,
+    keep: set[str] | frozenset[str] = frozenset(),
+) -> list[str]:
+    """Remove revision runtimes that are neither active nor explicitly kept.
+
+    Callers keep the revisions referenced by validated experiments and the
+    previous active revision still needed for uploaded-source migration.  The
+    active revision is always retained; symlinked or non-directory entries are
+    never followed or removed.
+    """
+    retained = {active, *keep}
+    if not plugins_root.is_dir() or plugins_root.is_symlink():
+        return []
+    removed: list[str] = []
+    for entry in sorted(plugins_root.iterdir()):
+        if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+            continue
+        if entry.name in retained:
+            continue
+        shutil.rmtree(entry)
+        removed.append(entry.name)
+    return removed
+
+
 def _active_revision(root: Path) -> str | None:
     marker = root / _ACTIVE
     if marker.is_symlink():
@@ -481,6 +513,7 @@ class RuntimeSeeder:
         self._identity = identity
         self._lock = threading.Lock()
         self._initialized = False
+        self.previous_revision: str | None = None
 
     def ensure(self) -> None:
         if self._initialized:
@@ -489,6 +522,8 @@ class RuntimeSeeder:
             if self._initialized:
                 return
             self._identity()
+            if self._plugins_root.is_dir() and not self._plugins_root.is_symlink():
+                self.previous_revision = active_revision(self._plugins_root)
             initialize_runtime(
                 self._provider_root,
                 self._runtime,
