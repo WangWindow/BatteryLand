@@ -9,11 +9,12 @@ import {
   FlaskConical,
   GitCompareArrows,
   History,
+  Monitor,
   Moon,
   Network,
   Package,
+  Palette,
   ScrollText,
-  Settings,
   Sun,
   Weight,
 } from "lucide-react"
@@ -69,7 +70,7 @@ const navItemActive = "bg-sidebar-accent font-medium text-sidebar-accent-foregro
 
 export function Shell() {
   const location = useLocation()
-  const { colorMode, setColorMode } = useTheme()
+  const { colorMode, followsSystem, setColorMode } = useTheme()
   const isDark = colorMode === "night"
   const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
   const isActive = (to: string) =>
@@ -134,23 +135,37 @@ export function Shell() {
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                aria-label="设置"
+                aria-label="外观"
                 className="h-8 w-full justify-start gap-2.5 px-2 text-sm font-normal text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground max-md:justify-center max-md:px-0"
               >
-                <Settings className="size-4 shrink-0" aria-hidden="true" />
-                <span className="max-md:hidden">设置</span>
+                <Palette className="size-4 shrink-0" aria-hidden="true" />
+                <span className="max-md:hidden">外观</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-44">
+              <DropdownMenuItem onSelect={() => setColorMode("system")}>
+                <Monitor aria-hidden="true" />
+                跟随系统
+                <Check
+                  className={cn("ml-auto", followsSystem ? "opacity-100" : "opacity-0")}
+                  aria-hidden="true"
+                />
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setColorMode("day")}>
                 <Sun aria-hidden="true" />
                 浅色主题
-                <Check className={cn("ml-auto", !isDark ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+                <Check
+                  className={cn("ml-auto", !followsSystem && !isDark ? "opacity-100" : "opacity-0")}
+                  aria-hidden="true"
+                />
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setColorMode("night")}>
                 <Moon aria-hidden="true" />
                 深色主题
-                <Check className={cn("ml-auto", isDark ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+                <Check
+                  className={cn("ml-auto", !followsSystem && isDark ? "opacity-100" : "opacity-0")}
+                  aria-hidden="true"
+                />
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -20,6 +20,8 @@ export interface ThemeContextValue {
   colorMode: ColorMode
   /** Concrete mode applied to the document, useful for charts and editors. */
   resolvedMode: "light" | "dark"
+  /** True while no explicit choice is stored and the app follows the system. */
+  followsSystem: boolean
   setColorMode: (mode: ColorModeInput) => void
 }
 
@@ -101,9 +103,10 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       colorMode,
       resolvedMode: colorMode === "night" ? "dark" : "light",
+      followsSystem: !hasExplicitPreference,
       setColorMode,
     }),
-    [colorMode, setColorMode],
+    [colorMode, hasExplicitPreference, setColorMode],
   )
 
   return (
@@ -126,6 +129,7 @@ export function useTheme(): ThemeContextValue {
   return {
     colorMode: isDark ? "night" : "day",
     resolvedMode: isDark ? "dark" : "light",
+    followsSystem: readStoredMode() === null,
     setColorMode: () => undefined,
   }
 }
