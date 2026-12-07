@@ -1,17 +1,37 @@
 # BatteryLand UI 设计规范
 
-**一句话规则：所有新页面使用 Tailwind CSS + shadcn/ui + lucide 图标，页面根节点加 `ui-root`，只使用本文列出的 token 和组件。**
+**一句话规则：所有新页面使用 Tailwind CSS + shadcn/ui + lucide 图标，页面用 `PageShell` 包裹（自带 `ui-root`），只使用本文列出的 token、刻度和组件。**
 
 目标不是改版，而是把现有 GitHub Primer 风格收敛成一套可复用的中性色 + 蓝色强调色界面。迁移页不再引用 Primer，也不再使用 `styles.css` 里的旧 class。
 
-## 布局
+## 布局刻度
 
-- 外层固定：左侧栏 `218px`，内容区自适应；宽度 `< 768px` 时侧栏收为 `64px` 图标栏。
-- 内容区最大宽度 `1500px`，水平内边距桌面 `40px`、平板 `24px`、手机 `16px`；垂直内边距 `32px`，底部 `64px`。
-- 页头使用 `PageHeader`：标题、说明、右侧操作，下方间距 `24px`。
-- 页面区块之间用 `24px`，卡片内用 `16px`；表格与工具栏之间用 `12px`。
-- 使用指南为内容 + 目录两栏：正文最大 `760px`，目录 `220px`，间距 `32px`；`< 1280px` 隐藏目录。
-- 详情类页面可用两栏 `minmax(0,1fr) + 320px`，`< 1024px` 变单栏。表格过宽时允许横向滚动，不压缩列宽。
+页面节奏由共享组件承载（`@/components/layout`），不要手写等效的间距类：
+
+| 项 | 值 | 承载组件 |
+| --- | --- | --- |
+| 页面区块间距 | 24px（`flex flex-col gap-6`） | `PageShell` |
+| 页面标题到内容 | 24px（PageShell 是 PageHeader 的父级） | `PageShell` |
+| 区块标题到内容 | 12px（`flex flex-col gap-3`） | `Section` |
+| 卡片内边距 | 16px（`p-4`）；统计块和工具栏 12px（`p-3`） | `Panel`、`StatCard` |
+| 卡片外观 | `rounded-lg border border-border` | `Panel` |
+| 标题带 | `border-b bg-muted/40 px-4 py-3`，只在区块带动作时使用 | `Panel`（传 `title`/`actions`） |
+| 填充 | 数据面 `bg-card`；表单和提示条 `bg-muted/20`；不使用 `bg-muted/30`、`bg-muted/50` | — |
+| 表单网格 | 16px（`gap-4`） | — |
+| 表格与工具栏 | 列表页的搜索行用 `Toolbar`（`flex flex-wrap items-center gap-3`） | `Toolbar` |
+
+组件职责：
+
+- `PageShell`：页面根节点，唯一允许的 24px 纵向节奏；不要再写 `mb-6`/`gap-8` 之类的区块间距。
+- `PageHeader`：标题（h1）、说明、右侧动作；`back: { label, to?, onClick? }` 在标题上方渲染共享的返回链接，`meta` 在标题下方渲染一排 12px 状态信息。页面标题同时写入 `document.title`。
+- `BackLink`：`← 返回…`，必须有明确目标（`to` 路由或 `onClick` 回到页内视图），不做 `navigate(-1)`。
+- `Section`：无卡片的区块；无标题时就是一个 12px 内容簇（列表页的工具栏 + 表格 + 翻页）。
+- `Panel`：唯一的卡片；`title`/`actions` 生成标题带，正文统一 16px 内边距。
+- `Toolbar`：一行搜索、筛选和计数。
+
+外层固定：左侧栏 `218px`，内容区自适应；宽度 `< 768px` 时侧栏收为 `64px` 图标栏。内容区最大宽度 `1500px`，水平内边距桌面 `40px`、平板 `24px`、手机 `16px`。侧栏导航按 数据 · 实验 · 分析 · 系统 分组，底部是 使用指南 · 外观。
+
+详情类页面可用两栏 `minmax(0,1fr) + 360px`，`< 1024px` 变单栏。表格过宽时允许横向滚动，不压缩列宽。使用指南为内容 + 目录两栏：正文最大 `760px`，目录 `220px`；`< 1280px` 隐藏目录。
 
 ## 颜色
 
@@ -20,8 +40,8 @@
 | Token | 用途 |
 | --- | --- |
 | `background` / `foreground` | 页面底色与正文 |
-| `card` / `popover` | 卡片；菜单、弹窗 |
-| `muted` / `muted-foreground` | 次级底色；说明文字、表头、占位符 |
+| `card` / `popover` | 数据面卡片；菜单、弹窗 |
+| `muted` / `muted-foreground` | 次级底色（标题带 `muted/40`、表单/提示条 `muted/20`）；说明文字、表头、占位符 |
 | `primary` / `primary-foreground` | 主操作按钮、链接、焦点 |
 | `secondary` | 次一级灰底 |
 | `accent` / `accent-foreground` | 悬停、选中、当前导航项 |
@@ -38,16 +58,21 @@
 ## 字体与间距
 
 - 字体：Geist（拉丁）+ 系统中文字体回退；代码、ID、文件名用 `font-mono`。
-- 根字号 `16px`；正文 `text-sm`（14px），行高 `1.55`。
-- 页面标题 `text-2xl font-semibold`；区块标题 `text-base font-semibold`；说明与辅助信息 `text-xs text-muted-foreground`。
-- 间距以 4px 为单位。同行控件 `gap-2`，表单组 `gap-4`，区块 `gap-6`，大区块 `gap-8`。
+- 根字号 `16px`；正文 `text-sm`（14px / 1.55）。帮助文字一律 12px：`FieldDescription` 默认 `text-xs`，页面不要再覆盖字号；指南正文例外，`text-[15px] leading-[1.7]` 且用完整 `foreground`。
+- 标题刻度：h1 `24px / 1.2 / 600`（`text-2xl leading-[1.2] font-semibold`），h2 `16px / 1.4 / 600`（`Section`、`Panel` 内置），h3 `14px / 1.4 / 600`（`text-sm leading-[1.4] font-semibold`）。
+- 统计数值 24px：用 `StatCard`（12px 标签在上，`text-2xl font-semibold tabular-nums` 在下，可选单位 12px）。
+- 长编号 `font-mono text-[11px] break-all`，不要截断到无法识别。
+- 表格唯一密度：表头 `h-9 px-3 text-xs bg-muted/40`，单元格 `px-3 py-2.5 text-sm`；数字列加 `numeric` 标记（`TableHead numeric` / `TableCell numeric`，右对齐 + `tabular-nums`）。
+- 间距以 4px 为单位；区块以上的间距全部交给 `PageShell` / `Section` / `Panel`，页面里不再手写。
 - 圆角统一 `rounded-lg`（6px），徽标用 `rounded-full`。不要混用 4px、10px、16px。
-- 数字列右对齐或等宽；长 ID 用 `font-mono text-[11px] break-all`，不要截断到无法识别。
 
 ## 组件选择
 
 | 场景 | 组件 |
 | --- | --- |
+| 页面骨架 | `PageShell` + `PageHeader`（+ `back` / `meta`）；返回用 `BackLink` |
+| 区块 | 带动作的卡片 `Panel`，普通区块 `Section`，控件行 `Toolbar` |
+| 统计 | `StatCard`；不要自己拼 24px 数字块 |
 | 主操作 | `Button` 默认 variant（蓝色） |
 | 次操作、取消 | `Button variant="outline"` |
 | 工具栏图标按钮 | `Button variant="ghost" size="icon-sm"` |
@@ -57,7 +82,7 @@
 | 下拉选项 | `NativeSelect`（原生 select，保留键盘与测试行为） |
 | 复选框 | `Checkbox`（原生 input，`accent-primary`） |
 | 表单一行 | `Field` + `FieldLabel` + `FieldDescription`；错误用 `FieldError` |
-| 表格 | `Table` 系列；外层 `rounded-lg border`，表头 `bg-muted/40 text-xs` |
+| 表格 | `Table` 系列（`ui/table.tsx` 自带唯一密度）；外层 `rounded-lg border` |
 | 行操作 | `DropdownMenu` + `DropdownMenuTrigger`（`aria-label` 描述对象） |
 | 弹窗 | `Modal`（内建 `Dialog`）；宽弹窗用 `wide`，超大预览用 `extraWide` |
 | 提示条 | `ErrorNotice`（错误）或 `Alert`（其他提示） |
@@ -97,8 +122,8 @@
 
 ## 深色模式
 
-- 使用 `AppThemeProvider`；`useTheme()` 返回 `{ colorMode, resolvedMode, setColorMode }`。
-- `colorMode` 运行时为 `day` / `night`；`resolvedMode` 为 `light` / `dark`。切换会写 `localStorage["batteryland.color-mode"]`，未设置时跟随系统。
+- 使用 `AppThemeProvider`；`useTheme()` 返回 `{ colorMode, resolvedMode, followsSystem, setColorMode }`。
+- `colorMode` 运行时为 `day` / `night`；`resolvedMode` 为 `light` / `dark`；`followsSystem` 表示尚未显式选择主题。切换会写 `localStorage["batteryland.color-mode"]`，外观菜单提供 跟随系统 / 浅色主题 / 深色主题 三项，选中项打勾。
 - 根节点加 `dark` class 并设置 `data-color-mode`；组件只用 token，不写 `dark:bg-...` 之类的颜色分支。
 - 图表和代码编辑器读取 `resolvedMode` 选择主题，不直接读 `localStorage`。
 
@@ -117,13 +142,9 @@
 - `xl 1280px`：使用指南显示右侧目录。
 - 手机端优先保证表单和主操作可见；次要列可以隐藏，但不要隐藏状态和名称。
 
-## 迁移清单
+## 迁移与自查
 
-1. 页面根节点改成 `<div className="ui-root">`，页头换成 `PageHeader`。
-2. 删除 Primer import，改用 `@/components/ui/*`、`@/components/common`、lucide。
-3. 表格换成 `Table`；行操作换 `DropdownMenu`；确认换 `Modal`。
-4. 表单换 `Input` / `Textarea` / `NativeSelect` / `Checkbox` / `Field`。
-5. 状态换 `StateTag`；错误换 `ErrorNotice`；加载、空态换 `Loading` / `Empty`。
-6. 不再使用旧 class：`subtle`、`actions`、`notice`、`section-title`、`table-wrap`、`detail-section` 等。
-7. 自查浅色、深色、700px 宽三种状态；跑 `bun run typecheck`、`bun run check`、`bun run test`。
-8. 只改与迁移有关的文案；按钮和字段的可访问名保持稳定，避免破坏现有测试。
+- 新页面直接由 `PageShell` + `PageHeader` 起步；空状态只用 `Empty`，统计只用 `StatCard`。
+- `Modal` 负责标题、关闭、滚动和底部操作区；`footer` 只传按钮本身，不要再包布局 `div`。
+- 自查浅色、深色、700px 宽三种状态；跑 `bun run typecheck`、`bun run check`、`bun run test`。
+- 只改与手头任务有关的文案；按钮和字段的可访问名保持稳定，避免破坏现有测试。
