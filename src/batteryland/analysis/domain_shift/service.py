@@ -16,6 +16,7 @@ from batteryland.common.storage import require_within
 from batteryland.common.time import utc_now
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.storage.roots import StorageRoots
 
 from .features import feature_group
 
@@ -45,7 +46,8 @@ class DomainShiftService:
         self.settings = settings
         self.units = units
         self.model_features = model_features
-        self.cache_dir = settings.data_dir / "domain-shift" / "features"
+        self.roots = StorageRoots(settings.data_dir)
+        self.cache_dir = self.roots.domain_shift_features
         self._jobs: dict[str, Record] = {}
         self._job_keys: dict[tuple[tuple[str, ...], int, str], str] = {}
         self._lock = threading.Lock()

@@ -61,10 +61,12 @@ def list_bundles(
     from batteryland.bundles.service import BundleService
     from batteryland.common.errors import DomainError
     from batteryland.config import Settings
+    from batteryland.storage.roots import StorageRoots
 
     settings = Settings.from_env(data_dir)
-    root = settings.data_dir / "bundles"
-    database_path = settings.data_dir / "platform.sqlite"
+    roots = StorageRoots(settings.data_dir)
+    root = roots.bundles
+    database_path = roots.database
     database = None
     service = BundleService(None, root)
     if database_path.is_file():

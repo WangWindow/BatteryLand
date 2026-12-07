@@ -9,10 +9,11 @@ import pandas as pd
 
 from batteryland.common import feature_cache
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import ManagedArtifacts, contained_path, experiment_directory
+from batteryland.common.storage import ManagedArtifacts, contained_path
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.provider.features import ModelFeatures
+from batteryland.storage.roots import StorageRoots
 
 from . import cache, data
 
@@ -27,6 +28,7 @@ class ModelFeatureExtractor:
         self.units = units
         self.features = features
         self.artifacts = ManagedArtifacts(settings.data_dir)
+        self.roots = StorageRoots(settings.data_dir)
 
     def resolve(self, selection: Record) -> Record:
         if "model_type" in selection:
@@ -191,10 +193,10 @@ class ModelFeatureExtractor:
     def _discover_checkpoints(self, experiment_id: str, registered: list[Record]) -> list[Record]:
         """Recover unregistered weights only from this experiment's run checkpoint folders."""
         storage = self.settings.data_dir.resolve()
-        if (storage / "experiments").is_symlink():
+        if self.roots.experiments.is_symlink():
             return []
-        directory = experiment_directory(storage / "experiments", experiment_id)
-        runs = directory / "runs"
+        directory = self.roots.experiment(experiment_id)
+        runs = self.roots.runs(experiment_id)
         if runs.is_symlink() or not runs.is_dir():
             return []
         known = {item["relative_key"].replace("\\", "/") for item in registered}
@@ -254,7 +256,7 @@ class ModelFeatureExtractor:
         return {"run_id": run_id, "relative_key": key, "relative_path": relative.as_posix()}
 
     def cache_dir(self, specification: Record) -> Path:
-        return self.settings.data_dir / "domain-shift/model-features" / specification["cache_key"]
+        return self.roots.domain_shift_model_feature(specification["cache_key"])
 
     def build(
         self,

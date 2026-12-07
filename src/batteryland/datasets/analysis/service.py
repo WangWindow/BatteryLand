@@ -30,6 +30,7 @@ from batteryland.datasets.analysis.worker_runner import WorkerRunner
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.storage.roots import StorageRoots
 
 LOGGER = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ class AnalysisService:
         self.descriptors = descriptors or DatasetDescriptors(source_roots, formats)
         self.labels = DatasetLabelResolver(self.descriptors, formats)
         self.runner = runner or WorkerRunner(
-            data_dir / "analysis" / "tasks",
+            StorageRoots(data_dir).analysis_tasks,
             timeout_seconds=timeout_seconds,
             memory_limit_bytes=memory_limit_bytes,
         )
