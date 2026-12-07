@@ -324,6 +324,7 @@ class ExecutionRow(Base):
     requested_device: Mapped[str]
     effective_device: Mapped[str | None]
     prepared: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    prepare_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     started_at: Mapped[str | None]
     finished_at: Mapped[str | None]

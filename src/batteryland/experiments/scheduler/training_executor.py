@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
@@ -43,6 +43,18 @@ class TrainingJobExecutor:
         self.artifacts = artifacts
         self.store = store
 
+    def _prepare_receipt(self, identity: str) -> dict[str, Any] | None:
+        """Read the journal receipt the service wrote before spawning the process."""
+        reader = getattr(self.training, "prepare_receipt", None)
+        if reader is None:
+            return None
+        try:
+            return reader(identity)
+        except Exception:
+            # The process is already running; reconciliation can fill the row later.
+            logger.exception("Failed to read the prepare receipt for experiment %s", identity)
+            return None
+
     def launch(self, claim: Claim) -> list[JobEvent]:
         identity = claim.job.id
         current = self.store.job(identity)
@@ -75,7 +87,12 @@ class TrainingJobExecutor:
                 process = self.training.status(identity)["receipt"]
             except Exception:
                 return [JobEvent(UNCERTAIN_EVENT, {"reason": str(exc)})]
-        return [JobEvent(STARTED_EVENT, {"receipt": process})]
+        return [
+            JobEvent(
+                STARTED_EVENT,
+                {"receipt": process, "prepare_receipt": self._prepare_receipt(identity)},
+            )
+        ]
 
     def observe(self, job: JobRecord, resources: NodeResources) -> JobObservation:
         identity = job.id
@@ -97,7 +114,15 @@ class TrainingJobExecutor:
             )
         if job.state == "starting":
             return JobObservation(
-                events=(JobEvent(STARTED_EVENT, {"receipt": current["receipt"]}),)
+                events=(
+                    JobEvent(
+                        STARTED_EVENT,
+                        {
+                            "receipt": current["receipt"],
+                            "prepare_receipt": self._prepare_receipt(identity),
+                        },
+                    ),
+                )
             )
         if observation["alive"]:
             try:

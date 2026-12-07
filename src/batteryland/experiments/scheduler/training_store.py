@@ -312,6 +312,19 @@ class TrainingJobStore:
                     "started_at": receipt.get("started_at", utc_now()),
                     "prepared": {"directory_ref": directory_ref},
                 }
+                prepare_receipt = event.data.get("prepare_receipt")
+                if prepare_receipt is not None:
+                    if (
+                        not isinstance(prepare_receipt, dict)
+                        or prepare_receipt.get("experiment_id") != identity
+                        or prepare_receipt.get("intent_id") != execution.intent_id
+                        or prepare_receipt.get("directory_ref") != directory_ref
+                    ):
+                        raise DomainError(
+                            "integration_precondition_failed",
+                            "Prepare receipt differs from the process receipt",
+                        )
+                    fields["prepare_receipt"] = prepare_receipt
                 target = "running" if state == "starting" else "stopping"
             elif event.kind == "finished":
                 if state not in {"starting", "running", "stopping"}:

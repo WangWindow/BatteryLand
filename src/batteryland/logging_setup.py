@@ -205,6 +205,9 @@ def startup_facts(
         "shared workspaces": _workspace_summary(settings),
         "log file": str(log_file) if log_file is not None else "(unavailable)",
     }
+    reconciliation = getattr(database, "receipt_reconciliation", None)
+    if reconciliation:
+        summary["execution receipts"] = str(reconciliation)
     if facts.notes:
         summary["provider notes"] = " | ".join(facts.notes)
     return summary

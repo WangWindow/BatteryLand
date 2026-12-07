@@ -31,6 +31,8 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.engine = create_engine(f"sqlite:///{path}", connect_args={"autocommit": False})
         event.listen(self.engine, "connect", self._configure_connection)
+        # Startup facts read this after the container's receipt reconciliation.
+        self.receipt_reconciliation: str | None = None
 
     @staticmethod
     def _configure_connection(connection: Any, record: Any) -> None:

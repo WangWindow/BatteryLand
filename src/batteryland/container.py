@@ -75,6 +75,13 @@ class Container:
             self.database = Database(settings.data_dir / "platform.sqlite")
             self.database.initialize()
             self._compose(settings)
+            try:
+                self.receipt_reconciliation = self.training_runs.reconcile_receipts()
+                self.database.receipt_reconciliation = self.receipt_reconciliation.summary()
+            except Exception:
+                # Receipt recovery is maintenance: a failure must not stop startup.
+                logging.getLogger(__name__).exception("Execution receipt reconciliation failed")
+                self.receipt_reconciliation = None
         except BaseException:
             if hasattr(self, "provider"):
                 self.provider.close()
@@ -154,6 +161,7 @@ class Container:
             checkpoints=self.checkpoints,
             components=self.components,
             descriptors=self.dataset_descriptors,
+            units=self.database.unit_of_work,
         )
         self.validated_experiments = ValidatedExperimentService(
             self.database.unit_of_work,

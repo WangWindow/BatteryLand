@@ -10,17 +10,22 @@ from typing import Any
 
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import experiment_directory, storage_key
+from batteryland.common.storage import experiment_directory
 from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
+from batteryland.db.contracts import UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.materializer import ExecutionMaterializer
+from batteryland.experiments.training.receipts import (
+    ExecutionReceiptReconciler,
+    ReceiptReconciliation,
+)
 from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.experiments.training.workspaces import (
     workspace_fingerprint,
@@ -57,6 +62,7 @@ class TrainingRunService:
         components: ComponentService | None = None,
         descriptors: DatasetDescriptors | None = None,
         federated_splits: FederatedSplitService | None = None,
+        units: UnitOfWorkFactory | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
@@ -65,6 +71,7 @@ class TrainingRunService:
         self.checkpoints = checkpoints
         self.components = components
         self.descriptors = descriptors
+        self.units = units
         self.storage_root = (storage_root or settings.data_dir).resolve()
         self.experiment_root = (experiment_root or self.storage_root / "experiments").resolve()
         self.materializer = ExecutionMaterializer(self.experiment_root, self.storage_root)
@@ -546,7 +553,7 @@ class TrainingRunService:
                 if json.loads(marker_path.read_text()) != marker:
                     raise DomainError("conflict", "Experiment ID already belongs to another run")
                 if receipt_path.exists():
-                    return json.loads(receipt_path.read_text())
+                    return self._receipt(identity)
                 raise DomainError(
                     "needs_reconciliation", "A start was issued but no process receipt is available"
                 )
@@ -617,26 +624,40 @@ class TrainingRunService:
             return process
 
     def _receipt(self, experiment_id: str) -> dict[str, Any]:
-        path = (
-            experiment_directory(self.experiment_root, experiment_id)
-            / "inputs"
-            / "process-receipt.json"
-        )
-        legacy = False
-        if not path.is_file():
-            # Existing executions keep their original receipt location; new executions use the
-            # experiment-scoped directory above.
-            path = self.settings.data_dir / "inputs" / experiment_id / "process-receipt.json"
-            legacy = True
-        if not path.is_file():
+        value = self._stored_receipt(experiment_id, "process")
+        if value is None:
             raise DomainError("needs_reconciliation", "No process receipt is available")
-        value = json.loads(path.read_text())
-        if value.get("experiment_id") != experiment_id:
-            raise DomainError("needs_reconciliation", "Process receipt identity differs")
-        if legacy and isinstance(value.get("directory_ref"), str):
-            old_directory = self.settings.data_dir / value["directory_ref"]
-            value["directory_ref"] = storage_key(self.storage_root, old_directory)
         return value
+
+    def prepare_receipt(self, experiment_id: str) -> dict[str, Any] | None:
+        """Read the prepare receipt, preferring the execution row over the journal."""
+        return self._stored_receipt(experiment_id, "prepare")
+
+    def _stored_receipt(self, experiment_id: str, stage: str) -> dict[str, Any] | None:
+        """Read a receipt from the row first; the file covers the pre-event window."""
+        value: dict[str, Any] | None = None
+        if self.units is not None:
+            with self.units() as unit:
+                value = unit.experiments.stored_receipt(experiment_id, stage)
+        if value is None:
+            path = (
+                experiment_directory(self.experiment_root, experiment_id)
+                / "inputs"
+                / f"{stage}-receipt.json"
+            )
+            if path.is_file():
+                value = json.loads(path.read_text())
+        if value is None:
+            return None
+        if not isinstance(value, dict) or value.get("experiment_id") != experiment_id:
+            raise DomainError("needs_reconciliation", "Execution receipt identity differs")
+        return value
+
+    def reconcile_receipts(self) -> ReceiptReconciliation:
+        """Fill database receipts that a crash left only in the file journal."""
+        if self.units is None:
+            return ReceiptReconciliation()
+        return ExecutionReceiptReconciler(self.units, self.materializer).reconcile()
 
     def status(self, experiment_id: str) -> dict[str, Any]:
         receipt = self._receipt(experiment_id)

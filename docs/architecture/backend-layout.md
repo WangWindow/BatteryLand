@@ -173,6 +173,25 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 不暴露 worker HTTP 协议。调度器契约、状态机和新增作业类型的步骤见[任务调度器](scheduler.md)。
 固定数据源只提供浏览接口，逻辑数据集划分由 `/splits` 管理。
 
+### 执行回执与框架状态
+
+执行回执以 `executions` 行为事实来源。`TrainingRunService.start` 仍先把
+`experiments/<id>/inputs/prepare-receipt.json` 和 `process-receipt.json` 写成写前日志；
+`started` 事件应用时，`receipt` 与 `prepare_receipt` 和 `prepared` 在同一事务写入执行行。
+读取时 `TrainingRunService` 先看行，只有行里还没有回执时才回退到文件，覆盖 spawn 与事件之间的
+窗口；因此状态、停止、产物、观察和结果收集都跟随数据库，文件缺失但行存在的执行仍可附加。
+启动时 reconciliation 重新校验文件回执的 manifest、实验/intent 身份、输出目录和配置哈希，
+把缺失的行补齐，并在启动事实的 `execution receipts` 行报告补了哪些执行。
+
+执行器的终态来自进程观察，而不是框架持续写入的 `runs/<run>/status.json`。该文件只在进程已经
+不存活、且无法从自己的子进程句柄得到退出码时作为补充证据，词表映射如下：
+
+- `completed` → `succeeded`；退出码为 0 时同样直接是 `succeeded`。
+- 平台已经请求停止（执行状态为 `stopping`）→ `stopped`，无论 `status.json` 写的是什么。
+- 未请求停止时，`failed` 或 `interrupted` → `failed`；非零退出码也映射为 `failed`。
+- 没有退出码、也没有可识别的 `status.json` → 不推断终态，保持活动；长期无法确认时由调度器
+  记为 `needs_reconciliation`。
+
 API 字段以 FastAPI 生成的 `/openapi.json` 为准。在 `src/batteryland_ui` 运行
 `bun run generate:api` 更新前端类型，或运行 `bun run generate:api --check` 检查漂移。
 生成不需要启动服务，也不依赖训练环境。

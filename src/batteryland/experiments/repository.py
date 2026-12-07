@@ -1,6 +1,6 @@
 from collections.abc import Collection
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
@@ -16,7 +16,7 @@ from batteryland.db.models import (
     ResultRow,
     ValidatedInputRow,
 )
-from batteryland.experiments.states import ensure_transition
+from batteryland.experiments.states import ACTIVE_STATES, ensure_transition
 
 REFERENCE_FIELDS = (
     "split_document_id",
@@ -276,6 +276,36 @@ class SqlExperimentRepository:
         if row is None:
             raise DomainError("not_found", "Execution not found")
         return self._execution_value(row)
+
+    def stored_receipt(self, identity: str, stage: str) -> Record | None:
+        """Return one receipt stored on the execution row, if it exists."""
+        row = self.session.get(ExecutionRow, identity)
+        if row is None:
+            return None
+        if stage == "prepare":
+            return row.prepare_receipt
+        if stage == "process":
+            return row.receipt
+        raise ValueError(f"Unknown execution receipt stage: {stage}")
+
+    def receipts_to_reconcile(self) -> list[Record]:
+        """List started executions whose row is missing the prepare or process receipt."""
+        rows = self.session.execute(
+            select(ExecutionRow.experiment_id, ExecutionRow.intent_id)
+            .join(ExperimentRow, ExperimentRow.id == ExecutionRow.experiment_id)
+            .where(
+                or_(ExecutionRow.prepare_receipt.is_(None), ExecutionRow.receipt.is_(None)),
+                or_(
+                    ExecutionRow.started_at.is_not(None),
+                    ExperimentRow.state.in_(ACTIVE_STATES),
+                ),
+            )
+            .order_by(ExecutionRow.experiment_id)
+        )
+        return [
+            {"experiment_id": experiment_id, "intent_id": intent_id}
+            for experiment_id, intent_id in rows
+        ]
 
     @staticmethod
     def _execution_value(row: ExecutionRow) -> Record:
