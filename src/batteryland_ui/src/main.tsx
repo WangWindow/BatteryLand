@@ -50,7 +50,14 @@ const router = createBrowserRouter([
       { path: "splits", lazy: async () => ({ Component: (await import("./pages/data")).default }) },
       { path: "components", lazy: async () => ({ Component: (await import("./pages/components")).default }) },
       { path: "weights", lazy: async () => ({ Component: (await import("./pages/weights")).default }) },
-      { path: "guide", lazy: async () => ({ Component: (await import("./pages/guide")).default }) },
+      {
+        path: "guide",
+        lazy: async () => ({ Component: (await import("./pages/guide")).GuideIndex }),
+      },
+      {
+        path: "guide/:slug",
+        lazy: async () => ({ Component: (await import("./pages/guide")).GuideRoute }),
+      },
       {
         path: "experiments",
         lazy: async () => ({ Component: (await import("./pages/experiments")).default }),

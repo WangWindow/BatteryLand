@@ -61,10 +61,7 @@ function DatasetRootRow({ root }: { root: DatasetRootInfo }) {
         <p className="mt-1 text-xs text-muted-foreground">
           描述文件是可选的：在根目录放一个 <code className="font-mono text-[11px]">{DESCRIPTION_FILE}</code>{" "}
           可以说明数据，没有它时按默认目录读取。
-          <Link
-            to="/guide#电池与数据集"
-            className="ml-1 font-medium text-primary underline-offset-4 hover:underline"
-          >
+          <Link to="/guide/data" className="ml-1 font-medium text-primary underline-offset-4 hover:underline">
             查看说明
           </Link>
         </p>

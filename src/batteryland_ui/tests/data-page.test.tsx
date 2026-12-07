@@ -160,7 +160,7 @@ describe("data page dataset roots", () => {
       screen.getByText("实验室处理后的电池数据。 · 负责人：数据管理员 · 版本：2024-06"),
     ).toBeInTheDocument()
     expect(screen.getByText(/描述文件是可选的/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "查看说明" })).toHaveAttribute("href", "/guide#电池与数据集")
+    expect(screen.getByRole("link", { name: "查看说明" })).toHaveAttribute("href", "/guide/data")
 
     expect(await screen.findByText("CALCE 主数据集。")).toBeInTheDocument()
 
