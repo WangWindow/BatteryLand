@@ -75,6 +75,7 @@ def upload_component(
     return {"data": components.upload(scope, file.filename or "", content)}
 
 
+# The response is a JSON Schema document, so its open shape stays a plain mapping.
 @router.get("/components/{scope}/{type}/schema", response_model=Envelope[dict[str, Any]])
 def schema(
     scope: str, type: str, components: Annotated[ComponentService, Depends(get_components)]

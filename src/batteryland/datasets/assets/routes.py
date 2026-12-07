@@ -7,6 +7,7 @@ from batteryland.api.deps import get_resources
 from batteryland.api.schemas import Envelope, Page
 from batteryland.datasets.assets.schemas import (
     Battery,
+    BatteryFacets,
     DatasetRootInfo,
     DataSource,
     DiscoveredBatteryFile,
@@ -86,7 +87,7 @@ def list_batteries(
     return {"data": resources.list_batteries(filters, page, page_size)}
 
 
-@router.get("/batteries/facets", response_model=Envelope[dict[str, Any]])
+@router.get("/batteries/facets", response_model=Envelope[BatteryFacets])
 def battery_facets(
     resources: Annotated[ResourceService, Depends(get_resources)],
     source_ids: Annotated[list[UUID] | None, Query()] = None,

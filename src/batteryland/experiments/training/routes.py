@@ -71,6 +71,7 @@ def tasks(
     return {"data": service.tasks()}
 
 
+# The response is a JSON Schema document, so its open shape stays a plain mapping.
 @router.get("/config-schema", response_model=Envelope[dict[str, Any]])
 def config_schema(
     service: Annotated[TrainingRunService, Depends(get_training_runs)],

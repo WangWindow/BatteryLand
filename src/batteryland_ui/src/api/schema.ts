@@ -1830,6 +1830,24 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /** BatteryFacetRange */
+        BatteryFacetRange: {
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+        };
+        /** BatteryFacets */
+        BatteryFacets: {
+            /** Values */
+            values: {
+                [key: string]: string[];
+            };
+            /** Ranges */
+            ranges: {
+                [key: string]: components["schemas"]["BatteryFacetRange"];
+            };
+        };
         /** Body_import_split_api_v1_splits_import_post */
         Body_import_split_api_v1_splits_import_post: {
             /** File */
@@ -2213,6 +2231,72 @@ export interface components {
             /** Returned Count */
             returned_count?: number | null;
         };
+        /** CycleSample */
+        CycleSample: {
+            /** Index */
+            index: number;
+            /** Number */
+            number: number | string | null;
+            /** Point Count */
+            point_count: number;
+            /** Sample Indices */
+            sample_indices: number[];
+            /** Duration Min */
+            duration_min: number | null;
+            /** Points */
+            points: [
+                number | null,
+                number | null,
+                number | null,
+                number | null,
+                number | null,
+                number | null
+            ][];
+            /**
+             * Time Unit
+             * @enum {string}
+             */
+            time_unit: "min" | "sample";
+            features: components["schemas"]["CycleSampleFeatures"];
+            /** Content Sha256 */
+            content_sha256: string;
+        };
+        /** CycleSampleFeatures */
+        CycleSampleFeatures: {
+            /**
+             * Basis
+             * @constant
+             */
+            basis: "all_original_samples";
+            /** Voltage Valid Points */
+            voltage_valid_points: number;
+            /** Voltage Min V */
+            voltage_min_V: number | null;
+            /** Voltage Max V */
+            voltage_max_V: number | null;
+            /** Voltage Span V */
+            voltage_span_V: number | null;
+            /** Current Valid Points */
+            current_valid_points: number;
+            /** Current Abs Peak A */
+            current_abs_peak_A: number | null;
+            /** Temperature Valid Points */
+            temperature_valid_points: number;
+            /** Temperature Min C */
+            temperature_min_C: number | null;
+            /** Temperature Max C */
+            temperature_max_C: number | null;
+            /** Temperature Span C */
+            temperature_span_C: number | null;
+            /** Discharge Capacity Valid Points */
+            discharge_capacity_valid_points: number;
+            /** Max Discharge Capacity Ah */
+            max_discharge_capacity_Ah: number | null;
+            /** Charge Capacity Valid Points */
+            charge_capacity_valid_points: number;
+            /** Max Charge Capacity Ah */
+            max_charge_capacity_Ah: number | null;
+        };
         /** DataSource */
         DataSource: {
             /** Id */
@@ -2409,6 +2493,403 @@ export interface components {
              */
             clip: boolean;
         };
+        /** DomainShiftAnalysis */
+        DomainShiftAnalysis: {
+            /** Analysis Run Id */
+            analysis_run_id: string;
+            summary: components["schemas"]["DomainShiftSummary"];
+            representation: components["schemas"]["DomainShiftRepresentation"];
+            /** Datasets */
+            datasets: components["schemas"]["DomainShiftDatasetSummary"][];
+            /** Features */
+            features: components["schemas"]["DomainShiftFeature"][];
+            /** Dropped Features */
+            dropped_features: components["schemas"]["DomainShiftDroppedFeature"][];
+            model_analysis?: components["schemas"]["DomainShiftModelAnalysis"] | null;
+            pca: components["schemas"]["DomainShiftPca"];
+            /** Shift */
+            shift: components["schemas"]["DomainShiftShift"][];
+            /** Pairwise */
+            pairwise: components["schemas"]["DomainShiftPair"][];
+        };
+        /** DomainShiftBoxStatistic */
+        DomainShiftBoxStatistic: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Min */
+            min: number;
+            /** Q1 */
+            q1: number;
+            /** Median */
+            median: number;
+            /** Q3 */
+            q3: number;
+            /** Max */
+            max: number;
+        };
+        /** DomainShiftCacheItem */
+        DomainShiftCacheItem: {
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /** Cached Files */
+            cached_files: number;
+            /** Total Files */
+            total_files: number;
+            /** Missing Files */
+            missing_files: number;
+        };
+        /** DomainShiftCacheStatus */
+        DomainShiftCacheStatus: {
+            /** Items */
+            items: components["schemas"]["DomainShiftCacheItem"][];
+            /** Missing Files */
+            missing_files: number;
+        };
+        /** DomainShiftDatasetSummary */
+        DomainShiftDatasetSummary: {
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Domain
+             * @enum {string}
+             */
+            domain: "源域" | "目标域";
+            /** Cells */
+            cells: number;
+            /** Samples */
+            samples: number;
+            /** Extracted Cycles */
+            extracted_cycles: number;
+            /** Nominal Capacity Range */
+            nominal_capacity_range: string;
+            /** Temperature Coverage */
+            temperature_coverage: number | null;
+        };
+        /** DomainShiftDistribution */
+        DomainShiftDistribution: {
+            /** Feature */
+            feature: string;
+            /** Series */
+            series: components["schemas"]["DomainShiftSeries"][];
+            /** Trend Series */
+            trend_series: components["schemas"]["DomainShiftTrendSeries"][];
+            /** Box Statistics */
+            box_statistics: components["schemas"]["DomainShiftBoxStatistic"][];
+            /** Statistics */
+            statistics: components["schemas"]["DomainShiftStatistic"][];
+        };
+        /** DomainShiftDroppedFeature */
+        DomainShiftDroppedFeature: {
+            /** Feature */
+            feature: string;
+            /** Reason */
+            reason: string;
+        };
+        /** DomainShiftFeature */
+        DomainShiftFeature: {
+            /** Name */
+            name: string;
+            /** Group */
+            group: string;
+        };
+        /** DomainShiftFeatureLoading */
+        DomainShiftFeatureLoading: {
+            /** Feature */
+            feature: string;
+            /** Loading */
+            loading: number;
+        };
+        /** DomainShiftJob */
+        DomainShiftJob: {
+            /** Id */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "completed" | "completed_with_errors" | "failed";
+            /** Source Ids */
+            source_ids: string[];
+            /** Source Names */
+            source_names: {
+                [key: string]: string;
+            };
+            /** Stride */
+            stride: number;
+            /** Workers */
+            workers: number;
+            /**
+             * Feature Space
+             * @enum {string}
+             */
+            feature_space: "physical" | "model";
+            /** Model */
+            model: components["schemas"]["ModelSelection"] | components["schemas"]["DirectModelSelection"] | null;
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+            /** Current File */
+            current_file: string | null;
+            /** Built */
+            built: number;
+            /** Failed */
+            failed: [
+                string,
+                string,
+                string
+            ][];
+            /** Error */
+            error: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** DomainShiftMatch */
+        DomainShiftMatch: {
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
+            /** Cell Uid */
+            cell_uid: string;
+            /** Nearest Source Id */
+            nearest_source_id: string;
+            /** Nearest Source Name */
+            nearest_source_name: string;
+            /** Nearest Source Cell Uid */
+            nearest_source_cell_uid: string;
+            /** Cosine Distance */
+            cosine_distance: number;
+            /** Outside Source */
+            outside_source: boolean | null;
+        };
+        /** DomainShiftModelAnalysis */
+        DomainShiftModelAnalysis: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "tsne" | "pca";
+            /** Points */
+            points: components["schemas"]["DomainShiftModelPoint"][];
+            /** Input Dimensions */
+            input_dimensions: number;
+            /** Pooled Dimensions */
+            pooled_dimensions: number;
+            /** Pca Dimensions */
+            pca_dimensions: number;
+            /** Perplexity */
+            perplexity: number | null;
+            /** Explained Variance */
+            explained_variance: number[];
+            /** Similarities */
+            similarities: components["schemas"]["DomainShiftSimilarity"][];
+            /** Matches */
+            matches: components["schemas"]["DomainShiftMatch"][];
+            /** Reference Threshold */
+            reference_threshold: number | null;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** DomainShiftModelPoint */
+        DomainShiftModelPoint: {
+            /** Dataset */
+            dataset: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Domain
+             * @enum {string}
+             */
+            domain: "源域" | "目标域";
+            /** Cell Uid */
+            cell_uid: string;
+            /** Cycle Number */
+            cycle_number: number | null;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** DomainShiftPair */
+        DomainShiftPair: {
+            /** Source Id */
+            source_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
+            /** Mean Distance */
+            mean_distance: number | null;
+        };
+        /** DomainShiftPca */
+        DomainShiftPca: {
+            /** Points */
+            points: components["schemas"]["DomainShiftPcaPoint"][];
+            /** Explained Variance */
+            explained_variance: number[];
+            /** Loadings */
+            loadings: {
+                [key: string]: components["schemas"]["DomainShiftFeatureLoading"][];
+            };
+        };
+        /** DomainShiftPcaPoint */
+        DomainShiftPcaPoint: {
+            /** Dataset */
+            dataset: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Domain
+             * @enum {string}
+             */
+            domain: "源域" | "目标域";
+            /** Cell Uid */
+            cell_uid: string;
+            /** Pc1 */
+            pc1: number;
+            /** Pc2 */
+            pc2: number;
+        };
+        /** DomainShiftRepresentation */
+        DomainShiftRepresentation: {
+            /**
+             * Feature Space
+             * @enum {string}
+             */
+            feature_space: "physical" | "model";
+            /** Model */
+            model: components["schemas"]["ModelSelection"] | components["schemas"]["DirectModelSelection"] | null;
+            /** Model Type */
+            model_type?: string | null;
+            /** Checkpoint Name */
+            checkpoint_name?: string | null;
+            /** Weight Sha256 */
+            weight_sha256?: string | null;
+            /** Weight Source */
+            weight_source?: ("random" | "checkpoint") | null;
+            /** Initialization Seed */
+            initialization_seed?: number | null;
+        };
+        /** DomainShiftSeries */
+        DomainShiftSeries: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Points */
+            points: components["schemas"]["DomainShiftSeriesPoint"][];
+        };
+        /** DomainShiftSeriesPoint */
+        DomainShiftSeriesPoint: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** DomainShiftShift */
+        DomainShiftShift: {
+            /** Feature */
+            feature: string;
+            /** Group */
+            group: string;
+            /** Source Mean */
+            source_mean: number;
+            /** Target Mean */
+            target_mean: number;
+            /** Source Std */
+            source_std: number;
+            /** Target Std */
+            target_std: number;
+            /** Wd Norm */
+            wd_norm: number | null;
+            /** Smd */
+            smd: number | null;
+            /** N Source */
+            n_source: number;
+            /** N Target */
+            n_target: number;
+        };
+        /** DomainShiftSimilarity */
+        DomainShiftSimilarity: {
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
+            /** Samples */
+            samples: number;
+            /** Centroid Cosine Distance */
+            centroid_cosine_distance: number | null;
+            /** Mean Nearest Source Distance */
+            mean_nearest_source_distance: number | null;
+            /** Outside Source Fraction */
+            outside_source_fraction: number | null;
+        };
+        /** DomainShiftStatistic */
+        DomainShiftStatistic: {
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Mean */
+            mean: number;
+            /** Std */
+            std: number | null;
+            /** Min */
+            min: number;
+            /** Q1 */
+            q1: number;
+            /** Median */
+            median: number;
+            /** Q3 */
+            q3: number;
+            /** Max */
+            max: number;
+        };
+        /** DomainShiftSummary */
+        DomainShiftSummary: {
+            /** Source Count */
+            source_count: number;
+            /** Target Count */
+            target_count: number;
+            /** Feature Count */
+            feature_count: number;
+            /** Sample Count */
+            sample_count: number;
+            /**
+             * Sample Unit
+             * @enum {string}
+             */
+            sample_unit: "电池" | "窗口" | "循环";
+        };
+        /** DomainShiftTrendPoint */
+        DomainShiftTrendPoint: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** DomainShiftTrendSeries */
+        DomainShiftTrendSeries: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Points */
+            points: components["schemas"]["DomainShiftTrendPoint"][];
+        };
         /** Envelope[AnalysisIndexStatus] */
         Envelope_AnalysisIndexStatus_: {
             /**
@@ -2498,6 +2979,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["BatteryAnalysisSummary"];
+        };
+        /** Envelope[BatteryFacets] */
+        Envelope_BatteryFacets_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["BatteryFacets"];
         };
         /** Envelope[Battery] */
         Envelope_Battery_: {
@@ -2634,6 +3130,81 @@ export interface components {
             message: string;
             data: components["schemas"]["CyclePage"];
         };
+        /** Envelope[CycleSample] */
+        Envelope_CycleSample_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["CycleSample"];
+        };
+        /** Envelope[DomainShiftAnalysis] */
+        Envelope_DomainShiftAnalysis_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["DomainShiftAnalysis"];
+        };
+        /** Envelope[DomainShiftCacheStatus] */
+        Envelope_DomainShiftCacheStatus_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["DomainShiftCacheStatus"];
+        };
+        /** Envelope[DomainShiftDistribution] */
+        Envelope_DomainShiftDistribution_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["DomainShiftDistribution"];
+        };
+        /** Envelope[DomainShiftJob] */
+        Envelope_DomainShiftJob_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["DomainShiftJob"];
+        };
         /** Envelope[ExperimentStatus] */
         Envelope_ExperimentStatus_: {
             /**
@@ -2678,6 +3249,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["FederatedSplit"];
+        };
+        /** Envelope[IncrementalCapacity] */
+        Envelope_IncrementalCapacity_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["IncrementalCapacity"];
         };
         /** Envelope[IntegrityReport] */
         Envelope_IntegrityReport_: {
@@ -3008,6 +3594,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["SchedulerStatus"];
+        };
+        /** Envelope[SohCurvesResult] */
+        Envelope_SohCurvesResult_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["SohCurvesResult"];
         };
         /** Envelope[SplitImportPreview] */
         Envelope_SplitImportPreview_: {
@@ -3599,6 +4200,66 @@ export interface components {
             /** Manifest Missing */
             manifest_missing?: boolean | null;
         };
+        /** IncrementalCapacity */
+        IncrementalCapacity: {
+            /** Index */
+            index: number;
+            /** Number */
+            number: number | string | null;
+            method: components["schemas"]["IncrementalMethod"];
+            charge?: components["schemas"]["IncrementalCurve"] | null;
+            discharge?: components["schemas"]["IncrementalCurve"] | null;
+            /** Phase */
+            phase?: ("charge" | "discharge") | null;
+            /** Content Sha256 */
+            content_sha256?: string | null;
+        };
+        /** IncrementalCurve */
+        IncrementalCurve: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "unavailable";
+            /** Reason */
+            reason: string | null;
+            /** Sample Count */
+            sample_count: number;
+            /** Voltage Span V */
+            voltage_span_V: number | null;
+            /** Voltage Range V */
+            voltage_range_V: [
+                number,
+                number
+            ] | null;
+            /** Derivative Bins */
+            derivative_bins: number;
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** IncrementalMethod */
+        IncrementalMethod: {
+            /**
+             * Basis
+             * @constant
+             */
+            basis: "all_original_samples";
+            /** Voltage Bin V */
+            voltage_bin_V: number;
+            /** Smoothing Bins */
+            smoothing_bins: number;
+            /** Minimum Samples */
+            minimum_samples: number;
+            /** Minimum Derivative Bins */
+            minimum_derivative_bins: number;
+            /** Current Tolerance Fraction */
+            current_tolerance_fraction: number;
+            /** Discharge Sign */
+            discharge_sign: string;
+        };
         /** IntegrityReport */
         IntegrityReport: {
             /** Complete */
@@ -4168,6 +4829,29 @@ export interface components {
             /** Issues */
             issues: components["schemas"]["DescriptorIssueInfo"][];
         };
+        /** SchedulerGpuResources */
+        SchedulerGpuResources: {
+            /** Cuda Index */
+            cuda_index: number;
+            /** Uuid */
+            uuid: string | null;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Free Bytes */
+            free_bytes: number;
+            /** Memory Used Bytes */
+            memory_used_bytes: number | null;
+            /** Utilization Percent */
+            utilization_percent: number | null;
+            /** Process Pids */
+            process_pids: number[] | null;
+            /** Slots Total */
+            slots_total: number;
+            /** Slots Used */
+            slots_used: number;
+            /** Reason */
+            reason: string | null;
+        };
         /** SchedulerJob */
         SchedulerJob: {
             /** Id */
@@ -4179,8 +4863,11 @@ export interface components {
             kind: "train" | "analysis_index";
             /** Name */
             name: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "starting" | "running" | "stopping" | "pausing" | "paused" | "needs_reconciliation" | "succeeded" | "failed" | "cancelled" | "stopped";
             /**
              * Force
              * @default false
@@ -4208,10 +4895,20 @@ export interface components {
             id: string;
             /** Last Seen At */
             last_seen_at: string;
-            /** Resources */
-            resources: {
-                [key: string]: unknown;
-            };
+            resources: components["schemas"]["SchedulerNodeResources"];
+        };
+        /** SchedulerNodeResources */
+        SchedulerNodeResources: {
+            /** Cpu Percent */
+            cpu_percent: number | null;
+            /** Memory Total */
+            memory_total: number;
+            /** Memory Available */
+            memory_available: number;
+            /** Gpus */
+            gpus: components["schemas"]["SchedulerGpuResources"][];
+            /** Reason */
+            reason: string | null;
         };
         /** SchedulerStatus */
         SchedulerStatus: {
@@ -4224,6 +4921,24 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /** SohCurveItem */
+        SohCurveItem: {
+            /** Battery Id */
+            battery_id: string;
+            /** File Name */
+            file_name: string;
+            /** Cell Id */
+            cell_id: string;
+            /** Points */
+            points: components["schemas"]["SohCurvePoint"][];
+        };
+        /** SohCurvePoint */
+        SohCurvePoint: {
+            /** Cycle */
+            cycle: number;
+            /** Soh */
+            soh: number;
+        };
         /** SohCurveRequest */
         SohCurveRequest: {
             /** Dataset Name */
@@ -4235,6 +4950,15 @@ export interface components {
              * @default 300
              */
             max_points: number;
+        };
+        /** SohCurvesResult */
+        SohCurvesResult: {
+            /** Source Name */
+            source_name: string;
+            /** Items */
+            items: components["schemas"]["SohCurveItem"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** SourceOption */
         SourceOption: {
@@ -4961,7 +5685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_CycleSample_"];
                 };
             };
             /** @description Accepted */
@@ -5058,7 +5782,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_IncrementalCapacity_"];
                 };
             };
             /** @description Accepted */
@@ -6785,7 +7509,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_BatteryFacets_"];
                 };
             };
             /** @description Unauthorized */
@@ -11802,7 +12526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_DomainShiftCacheStatus_"];
                 };
             };
             /** @description Unauthorized */
@@ -11889,7 +12613,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_DomainShiftJob_"];
                 };
             };
             /** @description Unauthorized */
@@ -11974,7 +12698,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_DomainShiftJob_"];
                 };
             };
             /** @description Unauthorized */
@@ -12061,7 +12785,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_DomainShiftAnalysis_"];
                 };
             };
             /** @description Unauthorized */
@@ -12148,7 +12872,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_DomainShiftDistribution_"];
                 };
             };
             /** @description Unauthorized */
@@ -12235,7 +12959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["Envelope_SohCurvesResult_"];
                 };
             };
             /** @description Unauthorized */

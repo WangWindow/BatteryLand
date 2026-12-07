@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
-import type { DomainShiftAnalysis, DomainShiftModelOption } from "../src/api/types"
+import type { DomainShiftAnalysis, DomainShiftJob, DomainShiftModelOption } from "../src/api/types"
 import DomainShiftPage from "../src/pages/domain-shift"
 
 vi.mock("echarts/core", () => ({
@@ -47,6 +47,7 @@ const checkpointLocation = {
     "var/experiments/experiment/runs/experiment_20261106_170954_818407_4155310/checkpoint/pretrained.pth",
 }
 const physicalResult: DomainShiftAnalysis = {
+  analysis_run_id: "run-1",
   representation: { feature_space: "physical", model: null },
   summary: { source_count: 1, target_count: 1, feature_count: 2, sample_count: 3, sample_unit: "循环" },
   datasets: [],
@@ -91,9 +92,33 @@ const modelResult: DomainShiftAnalysis = {
     reference_threshold: 0.1,
     warnings: [],
     points: [
-      { dataset: "source", dataset_name: "源数据", domain: "源域", cell_uid: "source/a", x: 0, y: 0 },
-      { dataset: "source", dataset_name: "源数据", domain: "源域", cell_uid: "source/b", x: 1, y: 0 },
-      { dataset: "target", dataset_name: "目标数据", domain: "目标域", cell_uid: "target/c", x: 0.1, y: 0.1 },
+      {
+        dataset: "source",
+        dataset_name: "源数据",
+        domain: "源域",
+        cell_uid: "source/a",
+        cycle_number: null,
+        x: 0,
+        y: 0,
+      },
+      {
+        dataset: "source",
+        dataset_name: "源数据",
+        domain: "源域",
+        cell_uid: "source/b",
+        cycle_number: null,
+        x: 1,
+        y: 0,
+      },
+      {
+        dataset: "target",
+        dataset_name: "目标数据",
+        domain: "目标域",
+        cell_uid: "target/c",
+        cycle_number: null,
+        x: 0.1,
+        y: 0.1,
+      },
     ],
     similarities: [
       {
@@ -222,7 +247,24 @@ describe("domain shift feature selection and completed model analysis", () => {
       box_statistics: [],
       trend_series: [],
     })
-    const job = { id: "job", state: "completed" as const, done: 2, total: 2, built: 2, failed: [] }
+    const job: DomainShiftJob = {
+      id: "job",
+      state: "completed",
+      source_ids: ["source"],
+      source_names: { source: "源数据" },
+      stride: 1,
+      workers: 1,
+      feature_space: "physical",
+      model: null,
+      done: 2,
+      total: 2,
+      current_file: null,
+      built: 2,
+      failed: [],
+      error: null,
+      created_at: "2026-01-01T00:00:00+00:00",
+      updated_at: "2026-01-01T00:00:01+00:00",
+    }
     vi.mocked(api.startDomainShiftBuild).mockResolvedValue(job)
     vi.mocked(api.domainShiftJob).mockResolvedValue(job)
   })

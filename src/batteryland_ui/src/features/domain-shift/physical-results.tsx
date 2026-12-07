@@ -33,7 +33,7 @@ export function downloadShiftCsv(rows: DomainShiftAnalysis["shift"]) {
     "源域样本数",
     "目标域样本数",
   ]
-  const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
+  const csvCell = (value: string | number | null) => `"${String(value).replaceAll('"', '""')}"`
   const lines = rows.map((row) =>
     [
       row.feature,

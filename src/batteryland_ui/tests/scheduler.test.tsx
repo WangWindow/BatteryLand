@@ -51,8 +51,10 @@ const node: NodeResources = {
         free_bytes: 16 * 1024 ** 3,
         memory_used_bytes: 8 * 1024 ** 3,
         utilization_percent: 45,
+        process_pids: null,
         slots_total: 4,
         slots_used: 2,
+        reason: null,
       },
       {
         cuda_index: 1,
@@ -61,10 +63,13 @@ const node: NodeResources = {
         free_bytes: 24 * 1024 ** 3,
         memory_used_bytes: 0,
         utilization_percent: 0,
+        process_pids: null,
         slots_total: 4,
         slots_used: 0,
+        reason: null,
       },
     ],
+    reason: null,
   },
 }
 

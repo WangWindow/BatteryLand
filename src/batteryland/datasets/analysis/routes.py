@@ -9,6 +9,7 @@ from pydantic import Field
 
 from batteryland.api.deps import get_battery_analysis
 from batteryland.api.schemas import Envelope, RequestModel
+from batteryland.datasets.analysis.schemas import CycleSample, IncrementalCapacity
 from batteryland.datasets.analysis.service import AnalysisService
 
 router = APIRouter(prefix="/api/v1", tags=["battery-analysis"])
@@ -169,7 +170,7 @@ def battery_cycles(
 
 @router.get(
     "/batteries/{battery_id}/cycles/{cycle}/samples",
-    response_model=Envelope[dict[str, Any]],
+    response_model=Envelope[CycleSample],
     responses=PENDING_RESPONSES,
 )
 def battery_cycle_samples(
@@ -185,7 +186,8 @@ def battery_cycle_samples(
 
 @router.get(
     "/batteries/{battery_id}/cycles/{cycle}/incremental-capacity",
-    response_model=Envelope[dict[str, Any]],
+    response_model=Envelope[IncrementalCapacity],
+    response_model_exclude_unset=True,
     responses=PENDING_RESPONSES,
 )
 def battery_incremental_capacity(

@@ -78,6 +78,17 @@ class DiscoveredBatteryFile(RequestModel):
     reason: str | None
 
 
+class BatteryFacetRange(RequestModel):
+    min: float
+    max: float
+
+
+class BatteryFacets(RequestModel):
+    # Attribute names are open-ended in the battery metadata.
+    values: dict[str, list[str]]
+    ranges: dict[str, BatteryFacetRange]
+
+
 class Pagination(RequestModel):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=50, ge=1, le=200)

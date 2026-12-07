@@ -184,10 +184,15 @@ def result_payload(feature_count: int) -> dict[str, Any]:
             "sample_count": 10,
             "sample_unit": "循环",
         },
+        "representation": {"feature_space": "physical", "model": None},
+        "datasets": [],
         "features": [
             {"name": f"feature_{index}", "group": "voltage"} for index in range(feature_count)
         ],
+        "dropped_features": [],
+        "pca": {"points": [], "explained_variance": [], "loadings": {}},
         "shift": [],
+        "pairwise": [],
     }
 
 

@@ -9,6 +9,8 @@ directly; it is the scheduler's third public seam next to ``contract`` and
 
 from __future__ import annotations
 
+from typing import Literal
+
 QUEUED_STATE = "queued"
 STARTING_STATE = "starting"
 RUNNING_STATE = "running"
@@ -29,6 +31,22 @@ LIVE_JOB_STATES = frozenset(
 ACTIVE_JOB_STATES = frozenset({STARTING_STATE, RUNNING_STATE, PAUSING_STATE})
 TERMINAL_JOB_STATES = frozenset({SUCCEEDED_STATE, FAILED_STATE, CANCELLED_STATE})
 JOB_STATES = LIVE_JOB_STATES | TERMINAL_JOB_STATES
+
+# The HTTP job view: analysis jobs add pausing/paused, while training jobs are
+# stored with the experiment vocabulary (including stopping/needs_reconciliation).
+JobState = Literal[
+    "queued",
+    "starting",
+    "running",
+    "stopping",
+    "pausing",
+    "paused",
+    "needs_reconciliation",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "stopped",
+]
 
 # The core's queue summary lists jobs that hold a lease.
 ACTIVE_QUEUE_STATES = frozenset(

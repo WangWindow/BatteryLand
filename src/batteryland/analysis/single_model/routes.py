@@ -8,6 +8,7 @@ from pydantic import Field
 from batteryland.api.deps import get_single_model
 from batteryland.api.schemas import Envelope, RequestModel
 
+from .schemas import SohCurvesResult
 from .service import SingleModelService
 
 router = APIRouter(prefix="/api/v1/single-model", tags=["single-model"])
@@ -19,7 +20,7 @@ class SohCurveRequest(RequestModel):
     max_points: int = Field(default=300, ge=50, le=1000)
 
 
-@router.post("/soh-curves", response_model=Envelope[dict[str, Any]])
+@router.post("/soh-curves", response_model=Envelope[SohCurvesResult])
 def soh_curves(
     body: SohCurveRequest, single_model: Annotated[SingleModelService, Depends(get_single_model)]
 ) -> dict[str, Any]:

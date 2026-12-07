@@ -343,7 +343,9 @@ describe("parameterRows", () => {
 describe("storedAnalysis typing with a full payload", () => {
   it("passes a DomainShiftAnalysis through unchanged", () => {
     const analysis: DomainShiftAnalysis = {
+      analysis_run_id: "run-1",
       summary: { source_count: 1, target_count: 1, feature_count: 2, sample_count: 3, sample_unit: "循环" },
+      representation: { feature_space: "physical", model: null },
       datasets: [],
       features: [],
       dropped_features: [],
@@ -351,6 +353,6 @@ describe("storedAnalysis typing with a full payload", () => {
       shift: [],
       pairwise: [],
     }
-    expect(storedAnalysis(analysis as unknown as Record<string, unknown>)).toBe(analysis)
+    expect(storedAnalysis(analysis)).toBe(analysis)
   })
 })

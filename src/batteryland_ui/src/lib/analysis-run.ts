@@ -1,4 +1,10 @@
-import type { AnalysisRun, AnalysisRunDetail, AnalysisRunMeta, DomainShiftConfig } from "../api/types"
+import type {
+  AnalysisRun,
+  AnalysisRunDetail,
+  AnalysisRunMeta,
+  DomainShiftAnalysis,
+  DomainShiftConfig,
+} from "../api/types"
 
 type RunOption = { value: string; label: string }
 
@@ -155,11 +161,13 @@ export function sourceNames(result: unknown): Map<string, string> {
 }
 
 /** Stored domain-shift analysis payload; null when the run has no usable result yet. */
-export function storedAnalysis(result: unknown): import("../api/types").DomainShiftAnalysis | null {
+export function storedAnalysis(result: unknown): DomainShiftAnalysis | null {
   if (!result || typeof result !== "object") return null
   const record = result as Record<string, unknown>
   if (!record.summary || typeof record.summary !== "object") return null
-  return record as unknown as import("../api/types").DomainShiftAnalysis
+  // The analysis_runs.result column stores either run kind; the summary marker
+  // is the only cheap discriminator before rendering the typed payload.
+  return result as DomainShiftAnalysis
 }
 
 /** Feature space of a stored domain-shift result; null when it cannot be told apart. */

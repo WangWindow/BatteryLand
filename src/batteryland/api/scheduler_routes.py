@@ -13,13 +13,13 @@ from batteryland.api.deps import (
     get_scheduler_core,
     get_validated_experiments,
 )
-from batteryland.api.schemas import Envelope, RequestModel
+from batteryland.api.schemas import Envelope, RequestModel, SchedulerNode
 from batteryland.audit.record import OperationLogEntry
 from batteryland.audit.service import OperationLogService
 from batteryland.experiments.schemas import ExperimentSummary
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.scheduler.core import SchedulerCore
-from batteryland.scheduler.states import ACTIVE_JOB_VIEW_STATES
+from batteryland.scheduler.states import ACTIVE_JOB_VIEW_STATES, JobState
 
 router = APIRouter(prefix="/api/v1/scheduler", tags=["scheduler"])
 jobs_router = APIRouter(prefix="/api/v1", tags=["scheduler"])
@@ -39,12 +39,6 @@ class SchedulerStatus(RequestModel):
     reason: str | None
 
 
-class SchedulerNode(RequestModel):
-    id: str
-    last_seen_at: str
-    resources: dict[str, Any]
-
-
 class JobProgress(RequestModel):
     analyzed: int
     failed: int
@@ -59,7 +53,7 @@ class SchedulerJob(RequestModel):
     id: str
     kind: Literal["train", "analysis_index"]
     name: str
-    state: str
+    state: JobState
     force: bool = False
     requested_device: str | None
     assigned_device: str | None

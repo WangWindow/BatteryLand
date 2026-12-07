@@ -656,7 +656,7 @@ function GpuCard({ gpu }: { gpu: NonNullable<NodeResources["resources"]["gpus"]>
   return (
     <article
       className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-muted/20 p-3"
-      title={gpu.uuid}
+      title={gpu.uuid ?? undefined}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <strong className="font-mono text-[13px]">GPU {gpu.cuda_index}</strong>

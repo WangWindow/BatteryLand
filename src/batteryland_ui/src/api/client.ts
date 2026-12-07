@@ -105,56 +105,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 export type CyclePage = Schema["CyclePage"]
 
-export type PendingAnalysis = { status: "queued" | "running"; battery_id: string }
+export type PendingAnalysis = Schema["AnalysisPending"]
 
 /** An on-demand analysis response: 202 responses report work still in progress. */
 export type AnalysisResponse<T> =
   | { kind: "ready"; data: T }
   | { kind: "pending"; status: PendingAnalysis["status"] }
 
-export type CycleSamplePoint = [
-  number | null,
-  number | null,
-  number | null,
-  number | null,
-  number | null,
-  number | null,
-]
-
-export type CycleSample = {
-  index: number
-  number: number | string
-  point_count: number
-  sample_indices: number[]
-  duration_min: number | null
-  time_unit: "min" | "sample"
-  points: CycleSamplePoint[]
-  features: Record<string, number | null>
-}
-
-export type IncrementalCurve = {
-  status: "ready" | "unavailable"
-  reason: string | null
-  sample_count: number
-  voltage_span_V: number | null
-  voltage_range_V: [number, number] | null
-  derivative_bins: number
-  points: [number, number][]
-}
-
-export type IncrementalCapacity = {
-  index: number
-  number: number | string
-  method: {
-    voltage_bin_V: number
-    smoothing_bins: number
-    minimum_samples: number
-    minimum_derivative_bins: number
-    current_tolerance_fraction: number
-    discharge_sign: string
-  }
-  charge: IncrementalCurve
-  discharge: IncrementalCurve
+export type CycleSample = Schema["CycleSample"]
+export type IncrementalCurve = Schema["IncrementalCurve"]
+/** The client requests the unfiltered response, so both phase curves are present. */
+export type IncrementalCapacity = Schema["IncrementalCapacity"] & {
+  charge: Schema["IncrementalCurve"]
+  discharge: Schema["IncrementalCurve"]
 }
 
 async function requestMaybePending<T>(path: string, signal?: AbortSignal): Promise<AnalysisResponse<T>> {

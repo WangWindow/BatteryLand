@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class RequestModel(BaseModel):
@@ -13,6 +13,14 @@ class Envelope[T](BaseModel):
     code: Literal[0] = 0
     message: str = "ok"
     data: T
+
+    @model_validator(mode="before")
+    @classmethod
+    def _include_header(cls, value: object) -> object:
+        """Treat the constant header as set so ``exclude_unset`` keeps it."""
+        if isinstance(value, dict):
+            return {"code": 0, "message": "ok", **value}
+        return value
 
 
 class Page[T](BaseModel):
