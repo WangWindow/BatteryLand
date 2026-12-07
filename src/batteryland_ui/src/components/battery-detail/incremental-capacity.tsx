@@ -3,11 +3,12 @@ import type { EChartsCoreOption as EChartsOption } from "echarts/core"
 import { Maximize2, RotateCw } from "lucide-react"
 import { useMemo } from "react"
 import { api, type IncrementalCapacity } from "@/api/client"
+import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { useInView } from "@/lib/use-in-view"
 import { tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import { formatCount, formatValue, incrementalPoints } from "./model"
-import { PendingBlock, SectionHeader, Segmented } from "./panel"
+import { PendingBlock, Segmented } from "./panel"
 
 type Phase = "charge" | "discharge"
 
@@ -216,8 +217,8 @@ export function IncrementalCapacityPanel({
   const hasCurve = currentSeries.length > 0 || referenceSeries.length > 0
 
   return (
-    <section ref={sectionRef} className="mt-8" aria-labelledby="incremental-capacity-title">
-      <SectionHeader
+    <div ref={sectionRef}>
+      <Section
         id="incremental-capacity-title"
         title="增量容量 dQ/dV"
         description="从完整采样记录中选取单一近恒流段，5 mV 分箱、相邻五箱平滑；仅用于观察。"
@@ -232,87 +233,88 @@ export function IncrementalCapacityPanel({
             ]}
           />
         }
-      />
-      <div className="mt-3 rounded-lg border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-4 rounded bg-chart-1" aria-hidden="true" />
-              当前 Cycle {currentNumber ?? "—"} · 实线
-            </span>
-            {referenceIndex != null && (
+      >
+        <div className="rounded-lg border border-border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 border-t border-dashed border-chart-4" aria-hidden="true" />
-                对照 Cycle {referenceNumber ?? "—"} · 虚线
+                <span className="h-0.5 w-4 rounded bg-chart-1" aria-hidden="true" />
+                当前 Cycle {currentNumber ?? "—"} · 实线
               </span>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">{formula}</p>
-        </div>
-        {pending ? (
-          <PendingBlock label="电池文件读取完成后计算 dQ/dV…" className="h-[220px]" />
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-destructive">
-              {error instanceof Error ? error.message : "电池文件读取失败。"}
-            </p>
-            <Button variant="outline" size="sm" onClick={onRetry}>
-              <RotateCw aria-hidden="true" />
-              重试
-            </Button>
-          </div>
-        ) : !active || currentIndex == null ? (
-          <div className="flex h-[180px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            切换到单圈查看并选择 Cycle 后计算 dQ/dV。
-          </div>
-        ) : current.error ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-destructive">
-              {current.error instanceof Error ? current.error.message : "增量容量读取失败。"}
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void current.refetch()}>
-              <RotateCw aria-hidden="true" />
-              重试
-            </Button>
-          </div>
-        ) : currentPending && !currentData ? (
-          <PendingBlock
-            label={`正在计算 Cycle ${formatCount(currentNumber)} 的 dQ/dV…`}
-            className="h-[220px]"
-          />
-        ) : !currentData ? (
-          <div className="flex h-[180px] items-center justify-center text-sm text-muted-foreground">
-            暂无增量容量数据。
-          </div>
-        ) : (
-          <>
-            {hasCurve ? (
-              <DerivativeChart current={currentData} reference={referenceData} phase={phase} />
-            ) : (
-              <div className="flex h-[220px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-                {currentData[phase].reason ?? "该阶段无法计算 dQ/dV。"}
-              </div>
-            )}
-            <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-              <p>{statusLine("当前", currentNumber, currentData, phase)}</p>
               {referenceIndex != null && (
-                <p>
-                  {referencePending && !referenceData
-                    ? `对照 Cycle ${formatCount(referenceNumber)}：正在计算…`
-                    : statusLine("对照", referenceNumber, referenceData, phase)}
-                </p>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-4 border-t border-dashed border-chart-4" aria-hidden="true" />
+                  对照 Cycle {referenceNumber ?? "—"} · 虚线
+                </span>
               )}
-              {reference.error && (
-                <p className="text-destructive">
-                  对照 Cycle 读取失败：
-                  {reference.error instanceof Error ? reference.error.message : "未知错误"}
-                </p>
-              )}
-              <p className="mt-1">曲线支持滚轮缩放横轴、拖动平移、双击恢复全程。</p>
             </div>
-          </>
-        )}
-      </div>
-    </section>
+            <p className="text-xs text-muted-foreground">{formula}</p>
+          </div>
+          {pending ? (
+            <PendingBlock label="电池文件读取完成后计算 dQ/dV…" className="h-[220px]" />
+          ) : error ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+              <p className="text-sm text-destructive">
+                {error instanceof Error ? error.message : "电池文件读取失败。"}
+              </p>
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                <RotateCw aria-hidden="true" />
+                重试
+              </Button>
+            </div>
+          ) : !active || currentIndex == null ? (
+            <div className="flex h-[180px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
+              切换到单圈查看并选择 Cycle 后计算 dQ/dV。
+            </div>
+          ) : current.error ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+              <p className="text-sm text-destructive">
+                {current.error instanceof Error ? current.error.message : "增量容量读取失败。"}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => void current.refetch()}>
+                <RotateCw aria-hidden="true" />
+                重试
+              </Button>
+            </div>
+          ) : currentPending && !currentData ? (
+            <PendingBlock
+              label={`正在计算 Cycle ${formatCount(currentNumber)} 的 dQ/dV…`}
+              className="h-[220px]"
+            />
+          ) : !currentData ? (
+            <div className="flex h-[180px] items-center justify-center text-sm text-muted-foreground">
+              暂无增量容量数据。
+            </div>
+          ) : (
+            <>
+              {hasCurve ? (
+                <DerivativeChart current={currentData} reference={referenceData} phase={phase} />
+              ) : (
+                <div className="flex h-[220px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                  {currentData[phase].reason ?? "该阶段无法计算 dQ/dV。"}
+                </div>
+              )}
+              <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+                <p>{statusLine("当前", currentNumber, currentData, phase)}</p>
+                {referenceIndex != null && (
+                  <p>
+                    {referencePending && !referenceData
+                      ? `对照 Cycle ${formatCount(referenceNumber)}：正在计算…`
+                      : statusLine("对照", referenceNumber, referenceData, phase)}
+                  </p>
+                )}
+                {reference.error && (
+                  <p className="text-destructive">
+                    对照 Cycle 读取失败：
+                    {reference.error instanceof Error ? reference.error.message : "未知错误"}
+                  </p>
+                )}
+                <p className="mt-1">曲线支持滚轮缩放横轴、拖动平移、双击恢复全程。</p>
+              </div>
+            </>
+          )}
+        </div>
+      </Section>
+    </div>
   )
 }

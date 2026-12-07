@@ -138,7 +138,7 @@ export function FederatedSplitCreate({
           </Button>
         }
       />
-      <div className="grid items-start gap-8 lg:grid-cols-[380px_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
           <Field data-invalid={errors.name ? true : undefined}>
             <FieldLabel htmlFor="fl-name">名称</FieldLabel>

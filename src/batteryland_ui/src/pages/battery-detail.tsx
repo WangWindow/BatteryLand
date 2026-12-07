@@ -17,7 +17,7 @@ import {
   useCycleZoomWindow,
 } from "@/components/battery-detail/use-cycle-window"
 import { Empty, ErrorNotice, Loading, Modal } from "@/components/common"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell } from "@/components/layout"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 
@@ -98,7 +98,7 @@ export default function BatteryDetailPage() {
 
   if (!batteryId) {
     return (
-      <div className="ui-root">
+      <PageShell>
         <PageHeader title="电池详情" description={EMPTY_PICKER_DESCRIPTION} />
         <ErrorNotice error={sources.error} />
         {sources.isPending ? (
@@ -110,7 +110,7 @@ export default function BatteryDetailPage() {
         ) : (
           <BatteryPicker sources={sources.data.items} onSelect={openBattery} />
         )}
-      </div>
+      </PageShell>
     )
   }
 
@@ -290,7 +290,7 @@ function BatteryDetailView({
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title={headerName ? stripPkl(headerName) : "电池详情"}
         description={
@@ -327,7 +327,7 @@ function BatteryDetailView({
         <>
           {analysisPending && (
             <div
-              className="mb-4 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+              className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-muted-foreground"
               role="status"
             >
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -442,6 +442,6 @@ function BatteryDetailView({
           />
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }

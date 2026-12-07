@@ -2,6 +2,7 @@ import { Loader2, RotateCw } from "lucide-react"
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import type { CycleSample } from "@/api/client"
 import { api } from "@/api/client"
+import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -18,7 +19,7 @@ import {
   recordedCycles,
   selectEvenly,
 } from "./model"
-import { PendingBlock, SectionHeader, Segmented } from "./panel"
+import { PendingBlock, Segmented } from "./panel"
 
 type Mode = "multi" | "single"
 type Range = { start: number; end: number }
@@ -346,29 +347,28 @@ export function CycleSampling({
     (rangeInputs.start !== String(fullRange.start) || rangeInputs.end !== String(fullRange.end))
 
   return (
-    <section className="mt-8" aria-labelledby="cycle-sampling-title">
-      <SectionHeader
-        id="cycle-sampling-title"
-        title="Cycle 采样曲线"
-        description="叠加观察多圈采样，或切到单圈查看具体 Cycle 的电压、电流和容量。"
-        actions={
-          <Segmented
-            label="Cycle 查看模式"
-            value={mode}
-            onChange={(next) => onModeChange(next)}
-            options={[
-              { value: "multi", label: "多圈观察" },
-              { value: "single", label: "单圈查看" },
-            ]}
-          />
-        }
-      />
+    <Section
+      id="cycle-sampling-title"
+      title="Cycle 采样曲线"
+      description="叠加观察多圈采样，或切到单圈查看具体 Cycle 的电压、电流和容量。"
+      actions={
+        <Segmented
+          label="Cycle 查看模式"
+          value={mode}
+          onChange={(next) => onModeChange(next)}
+          options={[
+            { value: "multi", label: "多圈观察" },
+            { value: "single", label: "单圈查看" },
+          ]}
+        />
+      }
+    >
       {pending ? (
-        <div className="mt-3 rounded-lg border border-border bg-card">
+        <div className="rounded-lg border border-border bg-card">
           <PendingBlock label="电池文件读取完成后显示采样曲线…" />
         </div>
       ) : error ? (
-        <div className="mt-3 flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card px-6 py-10 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card px-6 py-10 text-center">
           <p className="text-sm text-destructive">
             {error instanceof Error ? error.message : "循环采样读取失败。"}
           </p>
@@ -378,7 +378,7 @@ export function CycleSampling({
           </Button>
         </div>
       ) : mode === "multi" ? (
-        <div className="mt-3 rounded-lg border border-border bg-card">
+        <div className="rounded-lg border border-border bg-card">
           <form
             className="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-border px-3 py-2.5"
             onSubmit={submitRange}
@@ -526,7 +526,7 @@ export function CycleSampling({
           </div>
         </div>
       ) : (
-        <div className="mt-3 rounded-lg border border-border bg-card">
+        <div className="rounded-lg border border-border bg-card">
           <div className="flex flex-col gap-3 border-b border-border px-3 py-2.5">
             <div className="flex flex-wrap items-end gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -711,6 +711,6 @@ export function CycleSampling({
           </div>
         </div>
       )}
-    </section>
+    </Section>
   )
 }

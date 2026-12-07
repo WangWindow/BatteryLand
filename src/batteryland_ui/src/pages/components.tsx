@@ -17,7 +17,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -104,7 +104,7 @@ export default function ComponentsPage() {
     onSuccess: () => client.invalidateQueries({ queryKey: ["components"] }),
   })
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="组件库"
         description="按用途浏览训练组件；可禁用、恢复或上传自定义组件。"
@@ -120,7 +120,7 @@ export default function ComponentsPage() {
           </Button>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -145,7 +145,7 @@ export default function ComponentsPage() {
           />
           显示已删除
         </label>
-      </div>
+      </Toolbar>
       <ErrorNotice error={query.error} />
       {query.isPending ? (
         <Loading />
@@ -285,7 +285,7 @@ export default function ComponentsPage() {
           />
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }
 

@@ -643,7 +643,7 @@ export function BatteryExplorer({
         </section>
       ) : (
         <section className="overflow-hidden rounded-lg border border-border" aria-label="物理数据集文件夹">
-          <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/30 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 py-2.5">
             <div className="relative w-full sm:max-w-xs">
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"

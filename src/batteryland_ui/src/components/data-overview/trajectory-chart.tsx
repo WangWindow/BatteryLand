@@ -3,8 +3,8 @@ import { RotateCw } from "lucide-react"
 import { type FormEvent, useMemo, useState } from "react"
 import { useTheme } from "@/app/theme"
 import { tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { Empty, Loading } from "@/components/common"
+import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
@@ -273,31 +273,30 @@ export function RelativeTrajectory({
         : "当前筛选范围暂无可绘制曲线。"
 
   return (
-    <section className="mt-8" aria-labelledby="trajectory-title">
-      <SectionHeader
-        id="trajectory-title"
-        title="相对容量退化轨迹"
-        description="每圈最大有效放电容量除以本电池首个有效放电容量；横轴为实际 Cycle 编号。"
-        actions={
-          <label htmlFor="trajectory-group" className="flex items-center gap-2 text-xs text-muted-foreground">
-            曲线颜色
-            <NativeSelect
-              id="trajectory-group"
-              size="sm"
-              value={groupBy}
-              onChange={(event) => setGroupBy(event.target.value as TrajectoryGroupKey)}
-              aria-label="曲线颜色表示"
-            >
-              {TRAJECTORY_GROUPS.map((group) => (
-                <option key={group.key} value={group.key}>
-                  {group.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-        }
-      />
-      <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
+    <Section
+      id="trajectory-title"
+      title="相对容量退化轨迹"
+      description="每圈最大有效放电容量除以本电池首个有效放电容量；横轴为实际 Cycle 编号。"
+      actions={
+        <label htmlFor="trajectory-group" className="flex items-center gap-2 text-xs text-muted-foreground">
+          曲线颜色
+          <NativeSelect
+            id="trajectory-group"
+            size="sm"
+            value={groupBy}
+            onChange={(event) => setGroupBy(event.target.value as TrajectoryGroupKey)}
+            aria-label="曲线颜色表示"
+          >
+            {TRAJECTORY_GROUPS.map((group) => (
+              <option key={group.key} value={group.key}>
+                {group.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+      }
+    >
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-border px-3 py-2">
           <div className="flex flex-col gap-1">
             <span className="text-[11px] text-muted-foreground">观察范围</span>
@@ -439,6 +438,6 @@ export function RelativeTrajectory({
           </details>
         )}
       </div>
-    </section>
+    </Section>
   )
 }

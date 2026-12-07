@@ -5,7 +5,7 @@ import { useTheme } from "@/app/theme"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
 import { useChartPalette } from "@/components/battery-detail/echarts"
 import { isDecimatedCycles } from "@/components/battery-detail/use-cycle-window"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell } from "@/components/layout"
 import { CandidatePanel } from "@/components/trends/candidate-panel"
 import { ConditionsPanel } from "@/components/trends/conditions-panel"
 import {
@@ -234,7 +234,7 @@ export default function TrendsPage() {
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="多曲线对比"
         description="跨来源选择电池，对比放电容量随实际 Cycle 的变化。"
@@ -290,6 +290,6 @@ export default function TrendsPage() {
         <ConditionsPanel selected={selected} drawn={drawnById} />
         <RecordRanges selected={selected} />
       </div>
-    </div>
+    </PageShell>
   )
 }

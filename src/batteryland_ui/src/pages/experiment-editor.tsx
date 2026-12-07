@@ -1,7 +1,7 @@
 import { ArrowLeft, FileCode2, LayoutList, TriangleAlert, Upload } from "lucide-react"
 import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Panel } from "@/components/layout"
 import type { TrainingTask } from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
 import { ErrorNotice, Loading, Modal } from "../components/common"
@@ -34,7 +34,7 @@ export default function ExperimentEditorPage() {
   const structuredView = !yamlView
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title={editor.editId ? "编辑实验配置" : "新建实验"}
         description={editor.editId ? "修改后需重新校验才能保存。" : "保存为草稿后，到实验详情页提交训练。"}
@@ -50,13 +50,12 @@ export default function ExperimentEditorPage() {
         <Loading />
       ) : editor.editId && editor.queries.existingQuery.isError ? null : (
         <div className="flex flex-col gap-6">
-          <section
-            aria-label="实验配置"
-            className="flex flex-col gap-4 rounded-lg border border-border bg-muted/20 p-4"
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-base font-semibold">实验配置</h2>
-              <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Panel
+            title="实验配置"
+            className="bg-muted/20"
+            bodyClassName="flex flex-col gap-4"
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={fileRef}
                   className="sr-only"
@@ -101,8 +100,8 @@ export default function ExperimentEditorPage() {
                   </Button>
                 </fieldset>
               </div>
-            </div>
-
+            }
+          >
             {editor.queries.componentsQuery.error && (
               <Alert>
                 <AlertDescription className="flex flex-col gap-2">
@@ -156,7 +155,7 @@ export default function ExperimentEditorPage() {
                   实验名称、任务与数据集/源模型绑定保存在实验记录里，不包含在 YAML
                   文本中；下面的编辑器负责其余全部参数。
                 </p>
-                <div className="grid gap-6 xl:grid-cols-3">
+                <div className="grid gap-4 xl:grid-cols-3">
                   <NameSection editor={editor} />
                   <TaskSection editor={editor} />
                   <DataSection editor={editor} />
@@ -190,7 +189,7 @@ export default function ExperimentEditorPage() {
                 onChange={editor.updateConfig}
               />
             )}
-          </section>
+          </Panel>
 
           <EditorFooter editor={editor} />
           <ErrorNotice error={editor.validate.error ?? editor.save.error} />
@@ -258,6 +257,6 @@ export default function ExperimentEditorPage() {
           <p>当前配置还没有保存。离开这一页后，未保存的修改会丢失；先保存草稿可以保留它们。</p>
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }

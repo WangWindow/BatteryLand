@@ -71,7 +71,8 @@ export function PageHeader({
 }
 
 /**
- * A page section without a card: 16/600 heading row, then content 12px below.
+ * A page section: 16/600 heading row, then content 12px below. Without a
+ * title it is a plain 12px cluster (toolbar, table, pager on list pages).
  * `id` lands on the heading so `aria-labelledby` keeps pointing at it.
  */
 export function Section({
@@ -83,23 +84,28 @@ export function Section({
   className,
 }: {
   id?: string
-  title: ReactNode
+  title?: ReactNode
   description?: ReactNode
   actions?: ReactNode
   children?: ReactNode
   className?: string
 }) {
+  const heading = Boolean(title || description || actions)
   return (
     <section className={cn("flex min-w-0 flex-col gap-3", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h2 id={id} className="text-base leading-[1.4] font-semibold text-foreground">
-            {title}
-          </h2>
-          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+      {heading && (
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            {title && (
+              <h2 id={id} className="text-base leading-[1.4] font-semibold text-foreground">
+                {title}
+              </h2>
+            )}
+            {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+          </div>
+          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-      </div>
+      )}
       {children}
     </section>
   )

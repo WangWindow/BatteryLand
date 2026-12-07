@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, Toolbar } from "@/components/layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -178,7 +178,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
     )
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -204,7 +204,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
             新建数据集
           </Button>
         </div>
-      </div>
+      </Toolbar>
       <ErrorNotice error={query.error} />
       {query.isPending ? (
         <Loading />
@@ -232,7 +232,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
         </Empty>
       ) : (
         <>
-          <div className="mt-3 overflow-hidden rounded-lg border border-border">
+          <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -1133,7 +1133,7 @@ function SplitWizard({
           </Button>
         }
       />
-      <nav aria-label="创建划分步骤" className="mb-6 flex flex-wrap items-center gap-1">
+      <nav aria-label="创建划分步骤" className="flex flex-wrap items-center gap-1">
         {steps.map((label, index) => (
           <div className="flex items-center" key={label}>
             {index > 0 && <span className="mx-1 h-px w-4 bg-border sm:w-6" aria-hidden="true" />}
@@ -1195,7 +1195,7 @@ function SplitWizard({
         />
       )}
       {step === 1 && (
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">{total.toLocaleString()} 个已选电池</h2>
@@ -1260,9 +1260,9 @@ function SplitWizard({
                   </Button>
                 ))}
               </div>
-              <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-4">
                 <RatioBar values={{ train, val, test: 100 - train - val }} />
-                <div className="grid gap-5 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <RatioSlider
                     id="train-ratio"
                     label="训练集"
@@ -1437,7 +1437,7 @@ function SplitWizard({
         </div>
       )}
       {step === 2 && preview && (
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
           <Field>
             <FieldLabel htmlFor="split-name">数据集名称</FieldLabel>
             <Input

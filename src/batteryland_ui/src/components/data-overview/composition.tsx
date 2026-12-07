@@ -5,8 +5,8 @@ import { ArrowLeft, ArrowRight, Filter, Plus, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useTheme } from "@/app/theme"
 import { interpolateHex, tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { Empty, Loading } from "@/components/common"
+import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { NativeSelect } from "@/components/ui/native-select"
 import { cn } from "@/lib/utils"
@@ -66,7 +66,7 @@ function AxisCard({
 }) {
   const label = DIMENSION_LABELS.get(dimension as FlowDimensionKey) ?? dimension
   return (
-    <div className="flex w-[188px] shrink-0 flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-2">
+    <div className="flex w-[188px] shrink-0 flex-col gap-1.5 rounded-lg border border-border bg-muted/20 p-2">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] text-muted-foreground">第 {index + 1} 轴</span>
         <div className="flex items-center">
@@ -292,40 +292,36 @@ export function DataComposition({
   }
 
   return (
-    <section className="mt-8" aria-labelledby="composition-title">
-      <SectionHeader
-        id="composition-title"
-        title="数据组成"
-        description="按所选维度统计已去重电池的构成；点击节点或连线即可加入筛选。"
-        actions={
-          <fieldset
-            className="m-0 inline-flex min-w-0 rounded-lg bg-muted p-[3px]"
-            aria-label="桑基图快捷视图"
-          >
-            <legend className="sr-only">桑基图快捷视图</legend>
-            {[
-              { key: "material", label: "材料与形态", axes: FLOW_PRESETS.material },
-              { key: "condition", label: "测试工况", axes: FLOW_PRESETS.condition },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={preset === item.key}
-                onClick={() => setAxes([...item.axes])}
-                className={cn(
-                  "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                  preset === item.key
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </fieldset>
-        }
-      />
-      <div className="mt-3 rounded-lg border border-border bg-card p-3">
+    <Section
+      id="composition-title"
+      title="数据组成"
+      description="按所选维度统计已去重电池的构成；点击节点或连线即可加入筛选。"
+      actions={
+        <fieldset className="m-0 inline-flex min-w-0 rounded-lg bg-muted p-[3px]" aria-label="桑基图快捷视图">
+          <legend className="sr-only">桑基图快捷视图</legend>
+          {[
+            { key: "material", label: "材料与形态", axes: FLOW_PRESETS.material },
+            { key: "condition", label: "测试工况", axes: FLOW_PRESETS.condition },
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={preset === item.key}
+              onClick={() => setAxes([...item.axes])}
+              className={cn(
+                "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                preset === item.key
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </fieldset>
+      }
+    >
+      <div className="rounded-lg border border-border bg-card p-3">
         <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
           {axes.map((key, index) => (
             <AxisCard
@@ -411,6 +407,6 @@ export function DataComposition({
           <span className="lg:hidden"> 窄屏下可左右滚动图表与维度条。</span>
         </p>
       </div>
-    </section>
+    </Section>
   )
 }

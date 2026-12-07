@@ -3,7 +3,6 @@ import { Loader2, RotateCw } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Schema } from "@/api/types"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { ErrorNotice } from "@/components/common"
 import { DataAudits } from "@/components/data-overview/audits"
 import { BatteryCatalog } from "@/components/data-overview/catalog"
@@ -35,7 +34,7 @@ import {
   useSampledTrajectories,
   useTrajectoryMap,
 } from "@/components/data-overview/use-overview-data"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { useInView } from "@/lib/use-in-view"
 
@@ -167,7 +166,7 @@ export default function DataOverviewPage() {
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="数据概览"
         actions={
@@ -189,7 +188,7 @@ export default function DataOverviewPage() {
         unavailable={Boolean(classifications.error) && !allRows.length}
       />
       {summaryNote && (
-        <p className="mt-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+        <p className="text-xs text-muted-foreground" role="status" aria-live="polite">
           {summaryNote}
         </p>
       )}
@@ -225,16 +224,15 @@ export default function DataOverviewPage() {
             onRetry={() => void trajectories.refetch()}
           />
         ) : (
-          <section className="mt-8" aria-labelledby="trajectory-loading-title">
-            <SectionHeader
-              id="trajectory-loading-title"
-              title="相对容量退化轨迹"
-              description="每圈最大有效放电容量除以本电池首个有效放电容量；横轴为实际 Cycle 编号。"
-            />
-            <div className="mt-3 flex h-[420px] items-center justify-center rounded-lg border border-border bg-card px-6 text-center text-sm text-muted-foreground sm:h-[480px]">
+          <Section
+            id="trajectory-loading-title"
+            title="相对容量退化轨迹"
+            description="每圈最大有效放电容量除以本电池首个有效放电容量；横轴为实际 Cycle 编号。"
+          >
+            <div className="flex h-[420px] items-center justify-center rounded-lg border border-border bg-card px-6 text-center text-sm text-muted-foreground sm:h-[480px]">
               滚动到此处后加载曲线。
             </div>
-          </section>
+          </Section>
         )}
       </div>
 
@@ -273,6 +271,6 @@ export default function DataOverviewPage() {
         onRemoveChip={removeChip}
         onClose={() => setFilterOpen(false)}
       />
-    </div>
+    </PageShell>
   )
 }

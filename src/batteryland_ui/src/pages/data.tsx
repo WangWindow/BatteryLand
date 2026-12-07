@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Database, Workflow } from "lucide-react"
 import { useMemo } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
@@ -80,9 +80,9 @@ export default function DataPage() {
 
   if (wizardActive)
     return (
-      <div className="ui-root">
+      <PageShell>
         <SplitWorkspace datasetDescriptions={datasetDescriptions} />
-      </div>
+      </PageShell>
     )
 
   function showBatteries() {
@@ -94,9 +94,9 @@ export default function DataPage() {
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader title="电池与数据集" description="浏览电池文件，管理带训练/验证/测试分组的版本化数据集。" />
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+      <Toolbar className="justify-between">
         <ViewSwitch
           value={datasetView ? "datasets" : "batteries"}
           onChange={(value) => {
@@ -124,12 +124,12 @@ export default function DataPage() {
             个数据集
           </span>
         </div>
-      </div>
+      </Toolbar>
       <DatasetRootsSection query={rootsQuery} />
       {datasetView && selectedCount > 0 && (
         <div
           role="status"
-          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2"
         >
           <span className="text-sm">已选择 {selectedCount.toLocaleString()} 个电池。</span>
           <Button size="sm" onClick={() => navigate("/data?view=datasets&create=1&from_selection=1")}>
@@ -137,19 +137,17 @@ export default function DataPage() {
           </Button>
         </div>
       )}
-      <div className="mt-4">
-        {datasetView ? (
-          <SplitWorkspace datasetDescriptions={datasetDescriptions} />
-        ) : (
-          <BatteryExplorer
-            selection={selection}
-            setSelection={setSelection}
-            allowLogicalDataset={false}
-            createSplitPath="/data?view=datasets&create=1&from_selection=1"
-            datasetDescriptions={datasetDescriptions}
-          />
-        )}
-      </div>
-    </div>
+      {datasetView ? (
+        <SplitWorkspace datasetDescriptions={datasetDescriptions} />
+      ) : (
+        <BatteryExplorer
+          selection={selection}
+          setSelection={setSelection}
+          allowLogicalDataset={false}
+          createSplitPath="/data?view=datasets&create=1&from_selection=1"
+          datasetDescriptions={datasetDescriptions}
+        />
+      )}
+    </PageShell>
   )
 }

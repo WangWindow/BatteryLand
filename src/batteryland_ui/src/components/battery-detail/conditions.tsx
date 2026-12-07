@@ -1,6 +1,6 @@
+import { Section } from "@/components/layout"
 import { Skeleton } from "@/components/ui/skeleton"
 import { META_LABELS, metadataText, protocolStages, protocolStageText } from "./model"
-import { SectionHeader } from "./panel"
 
 export function BatteryConditions({
   metadata,
@@ -10,13 +10,12 @@ export function BatteryConditions({
   pending?: boolean
 }) {
   return (
-    <section className="mt-8" aria-labelledby="battery-conditions-title">
-      <SectionHeader
-        id="battery-conditions-title"
-        title="电池与测试条件"
-        description="协议按原始阶段展示；缺失值显示“未提供”。"
-      />
-      <div className="mt-3 rounded-lg border border-border bg-card p-4">
+    <Section
+      id="battery-conditions-title"
+      title="电池与测试条件"
+      description="协议按原始阶段展示；缺失值显示“未提供”。"
+    >
+      <div className="rounded-lg border border-border bg-card p-4">
         <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {pending
             ? META_LABELS.map(([key]) => (
@@ -60,6 +59,6 @@ export function BatteryConditions({
               })}
         </dl>
       </div>
-    </section>
+    </Section>
   )
 }

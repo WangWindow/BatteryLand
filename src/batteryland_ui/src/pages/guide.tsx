@@ -1,7 +1,7 @@
 import { isValidElement, type ReactNode, useMemo } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell } from "@/components/layout"
 import guideSource from "@/content/guide.md?raw"
 
 type TocItem = { id: string; text: string; level: 2 | 3 }
@@ -100,7 +100,7 @@ const markdownComponents: Components = {
       <table className="w-full border-collapse text-sm">{children}</table>
     </div>
   ),
-  thead: ({ children }) => <thead className="bg-muted/50">{children}</thead>,
+  thead: ({ children }) => <thead className="bg-muted/40">{children}</thead>,
   th: ({ children }) => (
     <th className="border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground">
       {children}
@@ -112,7 +112,7 @@ const markdownComponents: Components = {
 export default function GuidePage() {
   const toc = useMemo(() => extractToc(guideSource), [])
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader title="使用指南" description="按任务了解数据、实验、调度和分析功能。" />
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_220px]">
         <article className="min-w-0 max-w-[760px] text-[15px] leading-[1.7] text-foreground xl:order-1">
@@ -124,7 +124,7 @@ export default function GuidePage() {
           <aside className="order-first hidden min-w-0 xl:order-2 xl:block">
             <nav
               aria-label="本页目录"
-              className="rounded-lg border border-border bg-muted/30 p-3 xl:sticky xl:top-6"
+              className="rounded-lg border border-border bg-muted/20 p-3 xl:sticky xl:top-6"
             >
               <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">本页目录</p>
               <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto xl:max-h-[calc(100dvh-3rem)]">
@@ -146,6 +146,6 @@ export default function GuidePage() {
           </aside>
         )}
       </div>
-    </div>
+    </PageShell>
   )
 }

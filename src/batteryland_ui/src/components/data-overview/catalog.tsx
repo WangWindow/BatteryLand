@@ -1,8 +1,8 @@
 import { Download, GitCompareArrows, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { Empty, Loading, Pager } from "@/components/common"
+import { Section } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NativeSelect } from "@/components/ui/native-select"
@@ -73,43 +73,41 @@ export function BatteryCatalog({
   const added = useMemo(() => new Set(cart.map((item) => item.batteryId)), [cart])
 
   return (
-    <section className="mt-8" aria-labelledby="catalog-title">
-      <SectionHeader
-        id="catalog-title"
-        title="电池目录"
-        description="逐块加入待对比并打开电池详情；筛选和翻页不会清空已选。"
-        actions={
-          <>
-            <label htmlFor="catalog-sort" className="flex items-center gap-2 text-xs text-muted-foreground">
-              排序
-              <NativeSelect
-                id="catalog-sort"
-                size="sm"
-                value={sort}
-                onChange={(event) => setSort(event.target.value as SortKey)}
-                aria-label="排序"
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-            <Button
-              variant="outline"
+    <Section
+      id="catalog-title"
+      title="电池目录"
+      description="逐块加入待对比并打开电池详情；筛选和翻页不会清空已选。"
+      actions={
+        <>
+          <label htmlFor="catalog-sort" className="flex items-center gap-2 text-xs text-muted-foreground">
+            排序
+            <NativeSelect
+              id="catalog-sort"
               size="sm"
-              disabled={!sorted.length}
-              onClick={() => saveCsv(catalogCsv(sorted), "BatteryLife-当前筛选目录.csv")}
-              title={sorted.length ? "导出当前筛选的全部电池" : "筛选结果为空"}
+              value={sort}
+              onChange={(event) => setSort(event.target.value as SortKey)}
+              aria-label="排序"
             >
-              <Download aria-hidden="true" />
-              导出 CSV
-            </Button>
-          </>
-        }
-      />
-
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!sorted.length}
+            onClick={() => saveCsv(catalogCsv(sorted), "BatteryLife-当前筛选目录.csv")}
+            title={sorted.length ? "导出当前筛选的全部电池" : "筛选结果为空"}
+          >
+            <Download aria-hidden="true" />
+            导出 CSV
+          </Button>
+        </>
+      }
+    >
       {loading ? (
         <Loading label="正在读取电池目录" />
       ) : !cells.length ? (
@@ -133,7 +131,7 @@ export function BatteryCatalog({
           )}
         </Empty>
       ) : (
-        <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
           {cart.length > 0 && (
             <div className="flex flex-col gap-2 border-b border-border bg-muted/25 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -250,6 +248,6 @@ export function BatteryCatalog({
           导出包含当前筛选的全部电池，不限于本页；不含采样曲线或核验结果。
         </p>
       )}
-    </section>
+    </Section>
   )
 }

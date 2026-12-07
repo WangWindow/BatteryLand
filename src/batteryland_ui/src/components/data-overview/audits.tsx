@@ -2,8 +2,8 @@ import { Download, Loader2 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { download } from "@/api/client"
 import type { Schema } from "@/api/types"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { ErrorNotice } from "@/components/common"
+import { Section } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -113,13 +113,12 @@ export function DataAudits({
   const inspected = numberAt(summary, "inspected_records")
 
   return (
-    <section className="mt-8" aria-labelledby="audits-title">
-      <SectionHeader
-        id="audits-title"
-        title="数据核验"
-        description="标签、协议与前 100 条记录核验；标记只描述数据现状。"
-      />
-      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+    <Section
+      id="audits-title"
+      title="数据核验"
+      description="标签、协议与前 100 条记录核验；标记只描述数据现状。"
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
         <span>
           核验覆盖{" "}
           <strong className="font-medium text-foreground tabular-nums">
@@ -130,7 +129,7 @@ export function DataAudits({
         </span>
       </div>
 
-      <div className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
+      <div className="divide-y divide-border rounded-lg border border-border bg-card">
         <div className="px-4 py-4">
           <AuditHeading
             title="数据质量核验"
@@ -329,6 +328,6 @@ export function DataAudits({
           {downloadError ? <ErrorNotice error={downloadError} /> : null}
         </div>
       </div>
-    </section>
+    </Section>
   )
 }

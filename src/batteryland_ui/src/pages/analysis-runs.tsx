@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Loader2, RotateCw, Search, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { api } from "../api/client"
 import type { AnalysisRun } from "../api/types"
 import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
@@ -73,9 +73,9 @@ export default function AnalysisRunsPage() {
   const filtered = Boolean(search || kind || state)
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader title="分析记录" description="分析索引与域差异分析的运行记录。" />
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -125,7 +125,7 @@ export default function AnalysisRunsPage() {
         <span className="ml-auto text-xs text-muted-foreground">
           {query.data?.total.toLocaleString() ?? "—"} 项
         </span>
-      </div>
+      </Toolbar>
       <ErrorNotice error={query.error ?? meta.error ?? rerun.error ?? archive.error} />
       {query.isPending ? (
         <Loading />
@@ -149,7 +149,7 @@ export default function AnalysisRunsPage() {
         </Empty>
       ) : (
         <>
-          <div className="my-3 overflow-hidden rounded-lg border border-border">
+          <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -279,6 +279,6 @@ export default function AnalysisRunsPage() {
           </p>
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }

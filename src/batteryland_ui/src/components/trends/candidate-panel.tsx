@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react"
 import { useId, useMemo, useState } from "react"
-import { SectionHeader } from "@/components/battery-detail/panel"
 import { Empty, ErrorNotice, Loading } from "@/components/common"
+import { Panel } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -138,46 +138,39 @@ export function CandidatePanel({
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card" aria-labelledby="candidate-title">
-      <div className="border-b border-border px-4 py-3">
-        <SectionHeader
-          id="candidate-title"
-          title="选择电池"
-          description="按电池属性和原始测试条件筛选，可跨来源添加。"
-          actions={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              aria-label="刷新候选列表"
-              title="刷新候选列表"
-              disabled={refreshing}
-              onClick={onRefresh}
-            >
-              {refreshing ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw aria-hidden="true" />
-              )}
-            </Button>
-          }
-        />
-      </div>
-
+    <Panel
+      title="选择电池"
+      description="按电池属性和原始测试条件筛选，可跨来源添加。"
+      className="bg-card"
+      bodyClassName="flex flex-col gap-3"
+      actions={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          aria-label="刷新候选列表"
+          title="刷新候选列表"
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          {refreshing ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw aria-hidden="true" />
+          )}
+        </Button>
+      }
+    >
       {loading ? (
         <Loading label="正在读取电池目录" />
       ) : !rows.length && error ? (
-        <div className="px-4 pb-4">
-          <ErrorNotice error={error} />
-        </div>
+        <ErrorNotice error={error} />
       ) : !rows.length ? (
-        <div className="p-4">
-          <Empty title="还没有可对比的电池">
-            <p className="text-sm text-muted-foreground">完成分析索引后，已建立分析的电池会出现在这里。</p>
-          </Empty>
-        </div>
+        <Empty title="还没有可对比的电池">
+          <p className="text-sm text-muted-foreground">完成分析索引后，已建立分析的电池会出现在这里。</p>
+        </Empty>
       ) : (
-        <div className="flex flex-col gap-3 p-4">
+        <>
           {error ? <ErrorNotice error={error} /> : null}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {FACETS.map((facet) => (
@@ -311,8 +304,8 @@ export function CandidatePanel({
               没有符合条件的电池。
             </p>
           )}
-        </div>
+        </>
       )}
-    </section>
+    </Panel>
   )
 }

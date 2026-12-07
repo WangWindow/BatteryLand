@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, Loader2, RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
+import { PageShell, Panel, Section } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -74,7 +75,7 @@ export default function AnalysisRunDetailPage() {
   const failedLike = detail.state === "failed" || detail.state === "cancelled"
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <Link
         to="/analysis/runs"
         className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -139,13 +140,13 @@ export default function AnalysisRunDetailPage() {
           </p>
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }
 
 function MissingRun({ message }: { message: string }) {
   return (
-    <div className="ui-root">
+    <PageShell>
       <Empty title="找不到这条分析记录">
         <div className="flex flex-col gap-3 text-sm text-muted-foreground">
           <p>{message}</p>
@@ -156,7 +157,7 @@ function MissingRun({ message }: { message: string }) {
           </p>
         </div>
       </Empty>
-    </div>
+    </PageShell>
   )
 }
 
@@ -164,26 +165,26 @@ function RunBody({ detail }: { detail: AnalysisRunDetail }) {
   const rows = parameterRows(detail)
   return (
     <>
-      <section aria-label="分析参数" className="rounded-lg border border-border bg-card px-4 py-3">
-        <h2 className="mb-2 text-sm font-semibold">分析参数</h2>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          {rows.map((row) => (
-            <div key={row.label} className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 text-xs text-muted-foreground">{row.label}</dt>
-              <dd className="min-w-0 break-words">{row.value}</dd>
-            </div>
-          ))}
-          {!rows.length && <p className="text-sm text-muted-foreground">这条记录没有保存参数。</p>}
-        </dl>
-      </section>
-      <section aria-label="分析结果" className="mt-5">
-        <h2 className="mb-3 text-sm font-semibold">分析结果</h2>
+      <Section title="分析参数">
+        <Panel className="bg-card">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((row) => (
+              <div key={row.label} className="flex min-w-0 items-baseline gap-2">
+                <dt className="shrink-0 text-xs text-muted-foreground">{row.label}</dt>
+                <dd className="min-w-0 break-words">{row.value}</dd>
+              </div>
+            ))}
+            {!rows.length && <p className="text-sm text-muted-foreground">这条记录没有保存参数。</p>}
+          </dl>
+        </Panel>
+      </Section>
+      <Section title="分析结果">
         {detail.kind === "battery_index" ? (
           <IndexResult detail={detail} />
         ) : (
           <DomainShiftResult detail={detail} />
         )}
-      </section>
+      </Section>
     </>
   )
 }

@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Download, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -94,7 +94,7 @@ export default function WeightsPage() {
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="模型权重"
         description="微调、评估和联邦实验使用的权重文件。"
@@ -105,7 +105,7 @@ export default function WeightsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -135,9 +135,9 @@ export default function WeightsPage() {
         <span className="ml-auto text-xs text-muted-foreground">
           {query.data ? `${query.data.total.toLocaleString()} 项` : "—"}
         </span>
-      </div>
+      </Toolbar>
       {missingScalers && (
-        <p className="mt-2 text-xs text-muted-foreground">缺 scaler 的权重可用于微调，不能用于评估。</p>
+        <p className="text-xs text-muted-foreground">缺 scaler 的权重可用于微调，不能用于评估。</p>
       )}
       <ErrorNotice
         error={query.error ?? componentsQuery.error ?? experimentsQuery.error ?? downloadFile.error}
@@ -162,7 +162,7 @@ export default function WeightsPage() {
         </Empty>
       ) : (
         <>
-          <div className="my-3 overflow-hidden rounded-lg border border-border">
+          <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -324,7 +324,7 @@ export default function WeightsPage() {
           }}
         />
       )}
-    </div>
+    </PageShell>
   )
 }
 

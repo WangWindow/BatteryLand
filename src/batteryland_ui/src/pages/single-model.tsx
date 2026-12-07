@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Download, ExternalLink } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -170,61 +170,57 @@ export default function SingleModelPage() {
   )
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader title="单模型预测" />
       <ErrorNotice error={requestError} />
 
       {!noExperiments && (
-        <section
-          aria-labelledby="sp-experiment-title"
-          className="mb-6 rounded-lg border border-border bg-card p-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h2 id="sp-experiment-title" className="text-base font-semibold">
-              选择已完成实验
-            </h2>
+        <Panel
+          title="选择已完成实验"
+          className="bg-muted/20"
+          bodyClassName="flex flex-wrap items-end gap-3"
+          actions={
             <Button variant="outline" asChild>
               <Link to="/experiments">
                 <ExternalLink aria-hidden="true" />
                 前往实验页面
               </Link>
             </Button>
-          </div>
-          <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-border pt-3">
-            <Field className="min-w-0 flex-1 sm:max-w-xl">
-              <FieldLabel htmlFor="sp-experiment">已完成实验</FieldLabel>
-              <NativeSelect
-                id="sp-experiment"
-                aria-label="已完成实验"
-                className="w-full"
-                value={experimentId}
-                disabled={experiments.isPending || !experiments.data?.items.length}
-                onChange={(event) => {
-                  setExperimentId(event.target.value)
-                  resetRows()
-                }}
-              >
-                {!experiments.data?.items.length && (
-                  <NativeSelectOption value="">暂无可用实验</NativeSelectOption>
-                )}
-                {experiments.data?.items.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
-                    {item.name} · {formatTime(item.created_at)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-            {selected && <StateTag state={selected.state} />}
-            {experimentId && (
-              <Button variant="outline" asChild>
-                <Link to={`/experiments/${experimentId}`}>
-                  <ExternalLink aria-hidden="true" />
-                  查看实验详情
-                </Link>
-              </Button>
-            )}
-          </div>
-        </section>
+          }
+        >
+          <Field className="min-w-0 flex-1 sm:max-w-xl">
+            <FieldLabel htmlFor="sp-experiment">已完成实验</FieldLabel>
+            <NativeSelect
+              id="sp-experiment"
+              aria-label="已完成实验"
+              className="w-full"
+              value={experimentId}
+              disabled={experiments.isPending || !experiments.data?.items.length}
+              onChange={(event) => {
+                setExperimentId(event.target.value)
+                resetRows()
+              }}
+            >
+              {!experiments.data?.items.length && (
+                <NativeSelectOption value="">暂无可用实验</NativeSelectOption>
+              )}
+              {experiments.data?.items.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.name} · {formatTime(item.created_at)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          {selected && <StateTag state={selected.state} />}
+          {experimentId && (
+            <Button variant="outline" asChild>
+              <Link to={`/experiments/${experimentId}`}>
+                <ExternalLink aria-hidden="true" />
+                查看实验详情
+              </Link>
+            </Button>
+          )}
+        </Panel>
       )}
 
       {loading ? (
@@ -249,16 +245,16 @@ export default function SingleModelPage() {
           </p>
         </Empty>
       ) : (
-        <div className="flex flex-col gap-7">
-          <section aria-labelledby="sp-model-title" className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="sp-model-title" className="text-base font-semibold">
-                实验与模型信息
-              </h2>
+        <>
+          <Section
+            id="sp-model-title"
+            title="实验与模型信息"
+            actions={
               <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
                 真实实验结果
               </Badge>
-            </div>
+            }
+          >
             <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 xl:grid-cols-4">
               <Meta label="实验" value={selected?.name ?? "未记录"} />
               <Meta label="模型" value={model} />
@@ -272,7 +268,7 @@ export default function SingleModelPage() {
               <Meta label="配置版本" value={`v${experiment.data?.version ?? "—"}`} />
               <Meta label="创建时间" value={formatTime(selected?.created_at)} />
             </dl>
-          </section>
+          </Section>
 
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7" aria-label="预测指标">
             <StatCard label="预测记录" value={summary.predicted.toLocaleString()} />
@@ -284,23 +280,17 @@ export default function SingleModelPage() {
             <StatCard label="MSE" value={display(summary.mse)} />
           </section>
 
-          <section aria-labelledby="sp-scatter-title" className="flex flex-col gap-3">
-            <h2 id="sp-scatter-title" className="text-base font-semibold">
-              预测值与真实值
-            </h2>
-            <div className="rounded-lg border border-border bg-card p-4">
+          <Section id="sp-scatter-title" title="预测值与真实值">
+            <Panel className="bg-card">
               <PredictionScatter rows={rows} />
-            </div>
-          </section>
+            </Panel>
+          </Section>
 
-          <section aria-labelledby="sp-soh-title" className="flex flex-col gap-3">
-            <h2 id="sp-soh-title" className="text-base font-semibold">
-              测试电池真实 SOH 退化曲线与 EOL 预测
-            </h2>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              曲线来自该实验测试集电池的真实循环容量；SOH = 当前循环最大放电容量 ÷
-              标称容量（缺失时使用首循环容量）。圆点表示模型预测的 SOH=0.80 寿命位置，菱形表示真实 EOL。
-            </p>
+          <Section
+            id="sp-soh-title"
+            title="测试电池真实 SOH 退化曲线与 EOL 预测"
+            description="曲线来自该实验测试集电池的真实循环容量；SOH = 当前循环最大放电容量 ÷ 标称容量（缺失时使用首循环容量）。圆点表示模型预测的 SOH=0.80 寿命位置，菱形表示真实 EOL。"
+          >
             {sohAvailable && sohCurves.isPending ? (
               <Loading label="正在读取测试电池真实循环数据" />
             ) : sohCurves.error ? (
@@ -331,23 +321,19 @@ export default function SingleModelPage() {
                 </CollapsibleContent>
               </Collapsible>
             ) : null}
-          </section>
+          </Section>
 
-          <section aria-labelledby="sp-table-title" className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 id="sp-table-title" className="text-base font-semibold">
-                  测试集预测明细
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  当前显示 {filteredRows.length.toLocaleString()} / {rows.length.toLocaleString()} 条
-                </p>
-              </div>
+          <Section
+            id="sp-table-title"
+            title="测试集预测明细"
+            description={`当前显示 ${filteredRows.length.toLocaleString()} / ${rows.length.toLocaleString()} 条`}
+            actions={
               <Button variant="outline" onClick={() => downloadCsv(selected?.name ?? "单模型预测", rows)}>
                 <Download aria-hidden="true" />
                 下载预测结果 CSV
               </Button>
-            </div>
+            }
+          >
             <div className="flex flex-wrap items-end gap-3">
               <Field className="w-full sm:w-64">
                 <FieldLabel htmlFor="sp-search">搜索电池</FieldLabel>
@@ -429,7 +415,7 @@ export default function SingleModelPage() {
                 onChange={setTablePage}
               />
             )}
-          </section>
+          </Section>
 
           {result.data.warnings.length > 0 && (
             <ul className="flex list-disc flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 py-3 pr-4 pl-8 text-xs text-warning">
@@ -438,15 +424,15 @@ export default function SingleModelPage() {
               ))}
             </ul>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </PageShell>
   )
 }
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 bg-card px-4 py-3">
+    <div className="min-w-0 bg-card px-3 py-3">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-[13px] font-medium break-words">{value}</dd>
     </div>

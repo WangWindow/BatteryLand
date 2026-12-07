@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ChevronDown, Download, Loader2, Square } from "lucide-react"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
 import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
@@ -56,7 +56,7 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
     <div className="flex flex-col gap-3">
       {rounds.map(({ key, title, round }) => (
         <div key={key} className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">{title}</h3>
+          <h3 className="text-sm leading-[1.4] font-semibold">{title}</h3>
           <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
@@ -296,7 +296,7 @@ export default function ExperimentDetailPage() {
     : []
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title={row?.name ?? "实验详情"}
         description={
@@ -379,7 +379,7 @@ export default function ExperimentDetailPage() {
         }
       />
       {row?.state === "draft" && !executionSupported && (
-        <Alert className="mb-4 border-warning/30 bg-warning/10 text-warning">
+        <Alert className="border-warning/30 bg-warning/10 text-warning">
           <AlertCircle aria-hidden="true" />
           <AlertDescription className="text-current">
             当前配置暂不能提交运行，请重新校验并补齐权重或数据集。
@@ -392,46 +392,44 @@ export default function ExperimentDetailPage() {
         row && (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="flex min-w-0 flex-col gap-6">
-              <section className="overflow-hidden rounded-lg border border-border">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
-                  <h2 className="text-base font-semibold">运行信息</h2>
-                  <StateTag state={row.state} />
-                </div>
-                <div className="p-4">
-                  <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(4,minmax(0,1fr))]">
-                    {[
-                      { label: "请求设备", value: row.requested_device ?? "—", mono: false },
-                      { label: "调度设备", value: row.resolved_device ?? "等待调度", mono: false },
-                      { label: "实际设备", value: row.actual_device ?? "等待运行记录", mono: false },
-                      { label: "GPU UUID", value: row.actual_gpu_uuid ?? "—", mono: true },
-                    ].map((item) => (
-                      <div key={item.label} className="min-w-0 bg-background p-3">
-                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
-                        <dd
-                          className={cn(
-                            "mt-1 text-sm font-medium break-words",
-                            item.mono && "font-mono text-[11px] break-all",
-                          )}
-                        >
-                          {item.value}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                    {metadata.map((item) => (
-                      <div key={item.label} className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
-                        <dd className="mt-1 text-[13px] break-words">{item.content}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </section>
+              <Panel
+                title="运行信息"
+                actions={<StateTag state={row.state} />}
+                bodyClassName="flex flex-col gap-4"
+              >
+                <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(4,minmax(0,1fr))]">
+                  {[
+                    { label: "请求设备", value: row.requested_device ?? "—", mono: false },
+                    { label: "调度设备", value: row.resolved_device ?? "等待调度", mono: false },
+                    { label: "实际设备", value: row.actual_device ?? "等待运行记录", mono: false },
+                    { label: "GPU UUID", value: row.actual_gpu_uuid ?? "—", mono: true },
+                  ].map((item) => (
+                    <div key={item.label} className="min-w-0 bg-background p-3">
+                      <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                      <dd
+                        className={cn(
+                          "mt-1 text-sm font-medium break-words",
+                          item.mono && "font-mono text-[11px] break-all",
+                        )}
+                      >
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                  {metadata.map((item) => (
+                    <div key={item.label} className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                      <dd className="mt-1 text-[13px] break-words">{item.content}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Panel>
 
-              <section className="overflow-hidden rounded-lg border border-border">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
-                  <h2 className="text-base font-semibold">运行日志</h2>
+              <Panel
+                title="运行日志"
+                actions={
                   <fieldset className="flex min-w-0 items-center rounded-lg border border-border bg-muted/40 p-0.5">
                     <legend className="sr-only">日志流</legend>
                     <Button
@@ -451,26 +449,26 @@ export default function ExperimentDetailPage() {
                       训练输出
                     </Button>
                   </fieldset>
-                </div>
-                <div className="p-4">
-                  {row.state === "draft" ? (
-                    <p className="text-sm text-muted-foreground">提交训练后可在此查看日志。</p>
-                  ) : logs.isPending && !logText ? (
-                    <Loading label="等待训练日志" />
-                  ) : (
-                    <pre
-                      ref={logRef}
-                      className="max-h-[520px] min-h-[200px] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre"
-                    >
-                      {logText ? displayLogText(logText) : "暂无日志输出。"}
-                    </pre>
-                  )}
-                </div>
-              </section>
+                }
+              >
+                {row.state === "draft" ? (
+                  <p className="text-sm text-muted-foreground">提交训练后可在此查看日志。</p>
+                ) : logs.isPending && !logText ? (
+                  <Loading label="等待训练日志" />
+                ) : (
+                  <pre
+                    ref={logRef}
+                    className="max-h-[520px] min-h-[200px] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre"
+                  >
+                    {logText ? displayLogText(logText) : "暂无日志输出。"}
+                  </pre>
+                )}
+              </Panel>
 
-              <section className="overflow-hidden rounded-lg border border-border">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
-                  <h2 className="text-base font-semibold">实验结果</h2>
+              <Panel
+                title="实验结果"
+                bodyClassName="flex flex-col gap-4"
+                actions={
                   <span className="flex items-center gap-3">
                     {row.federated_split_id && result.data?.available && (
                       <Link
@@ -484,114 +482,110 @@ export default function ExperimentDetailPage() {
                       {result.data?.available ? `结果版本 v${result.data.version}` : "运行结束后读取"}
                     </span>
                   </span>
-                </div>
-                <div className="flex flex-col gap-4 p-4">
-                  {result.isPending && row.state !== "draft" && !terminal.has(row.state) ? (
-                    <p className="text-sm text-muted-foreground">训练进行中，结果将在任务结束后生成。</p>
-                  ) : result.data?.available ? (
-                    <>
-                      {result.data.warnings.length > 0 && (
-                        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-warning">
-                          {result.data.warnings.map((warning) => (
-                            <li key={warning}>{warning}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {result.data.metrics.length ? (
-                        <div className="overflow-hidden rounded-lg border border-border">
-                          <Table>
-                            <TableHeader>
-                              <TableRow className="hover:bg-transparent">
-                                {["阶段", "指标", "轮次", "值"].map((head) => (
-                                  <TableHead key={head} numeric={head === "值"}>
-                                    {head}
-                                  </TableHead>
-                                ))}
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {result.data.metrics.map((metric) => (
-                                <TableRow
-                                  key={`${metric.stage}-${metric.name}-${metric.epoch}-${metric.granularity}-${metric.value}-${metric.unit}`}
-                                >
-                                  <TableCell>{metric.stage}</TableCell>
-                                  <TableCell>{metric.name}</TableCell>
-                                  <TableCell>{metric.epoch ?? "最终"}</TableCell>
-                                  <TableCell numeric className="font-mono text-xs">
-                                    {metric.value ?? "—"}
-                                  </TableCell>
-                                </TableRow>
+                }
+              >
+                {result.isPending && row.state !== "draft" && !terminal.has(row.state) ? (
+                  <p className="text-sm text-muted-foreground">训练进行中，结果将在任务结束后生成。</p>
+                ) : result.data?.available ? (
+                  <>
+                    {result.data.warnings.length > 0 && (
+                      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-warning">
+                        {result.data.warnings.map((warning) => (
+                          <li key={warning}>{warning}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {result.data.metrics.length ? (
+                      <div className="overflow-hidden rounded-lg border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                              {["阶段", "指标", "轮次", "值"].map((head) => (
+                                <TableHead key={head} numeric={head === "值"}>
+                                  {head}
+                                </TableHead>
                               ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">结果文件中没有登记指标。</p>
-                      )}
-                      {federatedClients && <FederatedClientsTables data={federatedClients} />}
-                      {result.data.predictions.length > 0 && (
-                        <Collapsible open={predictionsOpen} onOpenChange={setPredictionsOpen}>
-                          <CollapsibleTrigger asChild>
-                            <Button variant="ghost" size="sm" className="self-start">
-                              预测值（{result.data.predictions.length.toLocaleString()} 条）
-                              <ChevronDown
-                                className={cn("transition-transform", predictionsOpen && "rotate-180")}
-                                aria-hidden="true"
-                              />
-                            </Button>
-                          </CollapsibleTrigger>
-                          <CollapsibleContent className="mt-2 flex flex-col gap-2">
-                            <div className="overflow-hidden rounded-lg border border-border">
-                              <Table>
-                                <TableHeader>
-                                  <TableRow className="hover:bg-transparent">
-                                    {["电池", "粒度", "预测值", "真实值"].map((head) => (
-                                      <TableHead key={head}>{head}</TableHead>
-                                    ))}
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {result.data.predictions.slice(0, 100).map((prediction) => (
-                                    <TableRow
-                                      key={`${prediction.battery_id}-${prediction.granularity}-${prediction.prediction}-${prediction.target}`}
-                                    >
-                                      <TableCell>{prediction.file_name}</TableCell>
-                                      <TableCell>{prediction.granularity}</TableCell>
-                                      <TableCell numeric className="font-mono text-xs">
-                                        {prediction.prediction ?? "—"}
-                                      </TableCell>
-                                      <TableCell numeric className="font-mono text-xs">
-                                        {prediction.target ?? "—"}
-                                      </TableCell>
-                                    </TableRow>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {result.data.metrics.map((metric) => (
+                              <TableRow
+                                key={`${metric.stage}-${metric.name}-${metric.epoch}-${metric.granularity}-${metric.value}-${metric.unit}`}
+                              >
+                                <TableCell>{metric.stage}</TableCell>
+                                <TableCell>{metric.name}</TableCell>
+                                <TableCell>{metric.epoch ?? "最终"}</TableCell>
+                                <TableCell numeric className="font-mono text-xs">
+                                  {metric.value ?? "—"}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">结果文件中没有登记指标。</p>
+                    )}
+                    {federatedClients && <FederatedClientsTables data={federatedClients} />}
+                    {result.data.predictions.length > 0 && (
+                      <Collapsible open={predictionsOpen} onOpenChange={setPredictionsOpen}>
+                        <CollapsibleTrigger asChild>
+                          <Button variant="ghost" size="sm" className="self-start">
+                            预测值（{result.data.predictions.length.toLocaleString()} 条）
+                            <ChevronDown
+                              className={cn("transition-transform", predictionsOpen && "rotate-180")}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent className="mt-2 flex flex-col gap-2">
+                          <div className="overflow-hidden rounded-lg border border-border">
+                            <Table>
+                              <TableHeader>
+                                <TableRow className="hover:bg-transparent">
+                                  {["电池", "粒度", "预测值", "真实值"].map((head) => (
+                                    <TableHead key={head}>{head}</TableHead>
                                   ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                            {result.data.predictions.length > 100 && (
-                              <p className="text-xs text-muted-foreground">此处显示前 100 条。</p>
-                            )}
-                          </CollapsibleContent>
-                        </Collapsible>
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {result.data?.reason ?? "尚无可读取的结果。"}
-                    </p>
-                  )}
-                </div>
-              </section>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {result.data.predictions.slice(0, 100).map((prediction) => (
+                                  <TableRow
+                                    key={`${prediction.battery_id}-${prediction.granularity}-${prediction.prediction}-${prediction.target}`}
+                                  >
+                                    <TableCell>{prediction.file_name}</TableCell>
+                                    <TableCell>{prediction.granularity}</TableCell>
+                                    <TableCell numeric className="font-mono text-xs">
+                                      {prediction.prediction ?? "—"}
+                                    </TableCell>
+                                    <TableCell numeric className="font-mono text-xs">
+                                      {prediction.target ?? "—"}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          </div>
+                          {result.data.predictions.length > 100 && (
+                            <p className="text-xs text-muted-foreground">此处显示前 100 条。</p>
+                          )}
+                        </CollapsibleContent>
+                      </Collapsible>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {result.data?.reason ?? "尚无可读取的结果。"}
+                  </p>
+                )}
+              </Panel>
             </div>
 
             <aside className="flex min-w-0 flex-col gap-6">
               {artifacts.isPending ? (
-                <section className="overflow-hidden rounded-lg border border-border">
-                  <div className="border-b border-border bg-muted/40 px-4 py-3">
-                    <h2 className="text-base font-semibold">运行产物</h2>
-                  </div>
+                <Panel title="运行产物">
                   <Loading />
-                </section>
+                </Panel>
               ) : artifacts.data?.length ? (
                 <ExperimentArtifactTree
                   runs={runGroups}
@@ -608,11 +602,8 @@ export default function ExperimentDetailPage() {
                 </Empty>
               )}
 
-              <section className="overflow-hidden rounded-lg border border-border">
-                <div className="border-b border-border bg-muted/40 px-4 py-3">
-                  <h2 className="text-base font-semibold">配置摘要</h2>
-                </div>
-                <div className="p-4">
+              <Section title="配置摘要">
+                <Panel>
                   <LazyCodeEditor
                     ariaLabel="实验 YAML 配置只读预览"
                     fallbackHeight="320px"
@@ -621,14 +612,11 @@ export default function ExperimentDetailPage() {
                     readOnly
                     value={row.config_text}
                   />
-                </div>
-              </section>
+                </Panel>
+              </Section>
 
-              <section className="overflow-hidden rounded-lg border border-border">
-                <div className="border-b border-border bg-muted/40 px-4 py-3">
-                  <h2 className="text-base font-semibold">数据集成员</h2>
-                </div>
-                <div className="p-4">
+              <Section title="数据集成员">
+                <Panel>
                   <LazyCodeEditor
                     ariaLabel="数据集成员 JSON 只读预览"
                     fallbackHeight="320px"
@@ -640,8 +628,8 @@ export default function ExperimentDetailPage() {
                   <p className="mt-2 text-xs text-muted-foreground">
                     {partitions.map((part) => `${part}: ${row.split_counts[part] ?? 0}`).join(" · ")}
                   </p>
-                </div>
-              </section>
+                </Panel>
+              </Section>
             </aside>
           </div>
         )
@@ -691,6 +679,6 @@ export default function ExperimentDetailPage() {
           )}
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }

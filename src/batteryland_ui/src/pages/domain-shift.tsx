@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, ArrowRight, BrainCircuit, ChevronDown, Loader2, Waves } from "lucide-react"
 import { useEffect, useId, useMemo, useState } from "react"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -65,13 +65,13 @@ const modelProjectionDefaults = {
 export default function DomainShiftPage() {
   const [featureSpace, setFeatureSpace] = useState<FeatureSpace | null>(null)
   return (
-    <div className="ui-root">
+    <PageShell>
       {featureSpace ? (
         <FeatureAnalysis featureSpace={featureSpace} onBack={() => setFeatureSpace(null)} />
       ) : (
         <FeatureChoice onSelect={setFeatureSpace} />
       )}
-    </div>
+    </PageShell>
   )
 }
 
@@ -80,7 +80,7 @@ function FeatureChoice({ onSelect }: { onSelect: (space: FeatureSpace) => void }
     <>
       <PageHeader title="电池域差异分析" description="选择物理特征或模型特征开始分析。" />
       <section className="grid max-w-4xl gap-4 md:grid-cols-2" aria-label="选择特征类型">
-        <article className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
+        <article className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           <div className="flex items-center gap-2.5">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
               <Waves className="size-5" aria-hidden="true" />
@@ -278,7 +278,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
         <Loading />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-          <aside className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
+          <aside className="flex flex-col gap-4 rounded-lg border border-border bg-muted/20 p-4">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-base font-semibold">分析设置</h2>
               <span className="text-xs text-muted-foreground">源域和目标域均可多选</span>
@@ -388,7 +388,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                 </Field>
               </FieldGroup>
               <Collapsible defaultOpen className="rounded-lg border border-border">
-                <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium hover:bg-muted/50">
+                <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium hover:bg-muted/40">
                   高级参数
                   <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
                     通常保持默认
@@ -398,7 +398,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
                     />
                   </span>
                 </CollapsibleTrigger>
-                <CollapsibleContent className="flex flex-col gap-3 border-t border-border p-3">
+                <CollapsibleContent className="flex flex-col gap-3 border-t border-border p-4">
                   {featureSpace === "physical" ? (
                     <Field>
                       <FieldLabel htmlFor="ds-coverage">最低覆盖率</FieldLabel>
@@ -610,7 +610,7 @@ function ModelSource({
         </Field>
       )}
       {selectedCheckpoint && (
-        <div className="flex flex-col gap-1 rounded-md border border-border bg-muted/30 p-2.5 text-xs">
+        <div className="flex flex-col gap-1 rounded-md border border-border bg-muted/20 p-2.5 text-xs">
           <p className="font-medium">权重：{selectedCheckpoint.name}</p>
           <p className="text-muted-foreground">运行编号：{selectedCheckpoint.run_id ?? "未登记运行编号"}</p>
           <p className="text-muted-foreground">
@@ -709,7 +709,7 @@ function CacheStatus({
   jobRunning: boolean
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3 text-xs">
       <div className="flex items-center justify-between gap-2">
         <strong className="text-[13px] font-semibold">特征缓存</strong>
         {cache.isPending ? (

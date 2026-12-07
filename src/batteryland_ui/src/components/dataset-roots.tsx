@@ -84,7 +84,7 @@ export function DatasetRootsSection({ query }: { query: UseQueryResult<DatasetRo
     >
       <h2
         id="dataset-roots-title"
-        className="border-b border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground"
+        className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground"
       >
         数据根目录
       </h2>

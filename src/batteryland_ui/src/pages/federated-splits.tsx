@@ -3,7 +3,7 @@ import { Loader2, Plus, Search, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -52,14 +52,16 @@ export default function FederatedSplitsPage() {
 
   if (params.has("create"))
     return (
-      <FederatedSplitCreate
-        close={() => setParams({})}
-        onCreated={(split) => setParams({ open: split.id })}
-      />
+      <PageShell>
+        <FederatedSplitCreate
+          close={() => setParams({})}
+          onCreated={(split) => setParams({ open: split.id })}
+        />
+      </PageShell>
     )
 
   return (
-    <>
+    <PageShell>
       <PageHeader
         title="联邦划分"
         description="把数据集的训练成员分给多个客户端，验证与测试共用。"
@@ -70,7 +72,7 @@ export default function FederatedSplitsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -87,7 +89,7 @@ export default function FederatedSplitsPage() {
             }}
           />
         </div>
-      </div>
+      </Toolbar>
       <ErrorNotice error={query.error} />
       {query.isPending ? (
         <Loading />
@@ -115,7 +117,7 @@ export default function FederatedSplitsPage() {
         </Empty>
       ) : (
         <>
-          <div className="mt-3 overflow-hidden rounded-lg border border-border">
+          <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -214,6 +216,6 @@ export default function FederatedSplitsPage() {
           <ErrorNotice error={remove.error} />
         </Modal>
       )}
-    </>
+    </PageShell>
   )
 }

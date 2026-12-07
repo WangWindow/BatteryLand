@@ -1,6 +1,7 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
 import { GitCompareArrows, Loader2, Maximize2, RotateCw, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef } from "react"
+import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { axisUnit, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import type { CapacityUnit, CycleRow, TrajectoryWindow } from "./model"
@@ -16,7 +17,7 @@ import {
   stripPkl,
   trajectoryDomain,
 } from "./model"
-import { SectionHeader, Segmented } from "./panel"
+import { Segmented } from "./panel"
 import { type CycleWindow, ZOOM_SETTLE_MS } from "./use-cycle-window"
 import { isZoomed, type ZoomRange } from "./zoom"
 
@@ -382,24 +383,23 @@ export function CapacityTrajectory({
   }
 
   return (
-    <section className="mt-8" aria-labelledby="capacity-trajectory-title">
-      <SectionHeader
-        id="capacity-trajectory-title"
-        title="容量轨迹"
-        description="每个点为该 cycle 记录的最大放电容量；点击曲线上的点查看该循环采样。滚轮缩放横轴，拖动平移，双击恢复全程。"
-        actions={
-          <Segmented
-            label="容量单位"
-            value={unit}
-            onChange={onUnitChange}
-            options={[
-              { value: "relative", label: "相对容量 %" },
-              { value: "absolute", label: "容量 Ah" },
-            ]}
-          />
-        }
-      />
-      <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
+    <Section
+      id="capacity-trajectory-title"
+      title="容量轨迹"
+      description="每个点为该 cycle 记录的最大放电容量；点击曲线上的点查看该循环采样。滚轮缩放横轴，拖动平移，双击恢复全程。"
+      actions={
+        <Segmented
+          label="容量单位"
+          value={unit}
+          onChange={onUnitChange}
+          options={[
+            { value: "relative", label: "相对容量 %" },
+            { value: "absolute", label: "容量 Ah" },
+          ]}
+        />
+      }
+    >
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <Segmented
             label="观察范围"
@@ -532,6 +532,6 @@ export function CapacityTrajectory({
           <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{note.join(" ")}</p>
         )}
       </div>
-    </section>
+    </Section>
   )
 }

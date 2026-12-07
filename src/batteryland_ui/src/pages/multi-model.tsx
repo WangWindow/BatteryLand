@@ -3,7 +3,7 @@ import { Download, ExternalLink, Info } from "lucide-react"
 import type { ReactNode } from "react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -208,31 +208,27 @@ export default function MultiModelPage() {
   }
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="多模型结果对比"
         description="选择 2–4 个数据集、任务和划分相同的已完成实验，在共同测试电池上比较。"
       />
       <ErrorNotice error={requestError} />
 
-      <div className="flex flex-col gap-7">
-        <section aria-labelledby="mm-select-title" className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 id="mm-select-title" className="text-base font-semibold">
-                选择可比实验
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。
-              </p>
-            </div>
+      <>
+        <Section
+          id="mm-select-title"
+          title="选择可比实验"
+          description="第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。"
+          actions={
             <Button variant="outline" asChild>
               <Link to="/experiments">
                 <ExternalLink aria-hidden="true" />
                 前往实验页面
               </Link>
             </Button>
-          </div>
+          }
+        >
           {experiments.isPending || detailsPending ? (
             <Loading label="正在读取已完成实验配置" />
           ) : !candidates.length ? (
@@ -249,7 +245,7 @@ export default function MultiModelPage() {
                   <label
                     htmlFor={`${candidatePrefix}-${item.summary.id}`}
                     className={cn(
-                      "relative flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3 pr-16 transition-colors",
+                      "relative flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4 pr-16 transition-colors",
                       selected && "border-primary/50 bg-primary/5",
                       !selected && !disabled && "hover:border-primary/40",
                       disabled && "cursor-not-allowed opacity-55",
@@ -275,7 +271,7 @@ export default function MultiModelPage() {
                           : "正在读取配置"}
                       </small>
                     </span>
-                    <span className="absolute top-3 right-3 flex gap-1">
+                    <span className="absolute top-4 right-4 flex gap-1">
                       {selectedIds[0] === item.summary.id && (
                         <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
                           基准
@@ -295,7 +291,7 @@ export default function MultiModelPage() {
           {candidates.length > 0 && (
             <p className="text-xs text-muted-foreground">已选择 {selectedIds.length} / 4 个实验。</p>
           )}
-        </section>
+        </Section>
 
         {selectedIds.length < 2 ? (
           candidates.length === 0 ? null : (
@@ -321,21 +317,17 @@ export default function MultiModelPage() {
           </Empty>
         ) : (
           <>
-            <section aria-labelledby="mm-info-title" className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h2 id="mm-info-title" className="text-base font-semibold">
-                    实验与模型信息
-                  </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    本次比较统一使用 {batteries.length} 块共同测试电池。
-                  </p>
-                </div>
+            <Section
+              id="mm-info-title"
+              title="实验与模型信息"
+              description={`本次比较统一使用 ${batteries.length} 块共同测试电池。`}
+              actions={
                 <Button variant="outline" onClick={() => saveComparison(runs, batteries)}>
                   <Download aria-hidden="true" />
                   下载对比CSV
                 </Button>
-              </div>
+              }
+            >
               {omitted > 0 && (
                 <Alert className="bg-card">
                   <Info aria-hidden="true" />
@@ -381,7 +373,7 @@ export default function MultiModelPage() {
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
+                      <TableHead scope="row" className="bg-muted/40 py-2.5 font-normal">
                         训练 / 验证 / 测试
                       </TableHead>
                       {selectedCandidates.map((item) => (
@@ -392,7 +384,7 @@ export default function MultiModelPage() {
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
+                      <TableHead scope="row" className="bg-muted/40 py-2.5 font-normal">
                         划分版本
                       </TableHead>
                       {selectedCandidates.map((item) => (
@@ -400,7 +392,7 @@ export default function MultiModelPage() {
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
+                      <TableHead scope="row" className="bg-muted/40 py-2.5 font-normal">
                         最佳轮次
                       </TableHead>
                       {resultQueries.map((query, index) => (
@@ -412,17 +404,13 @@ export default function MultiModelPage() {
                   </TableBody>
                 </Table>
               </div>
-            </section>
+            </Section>
 
-            <section aria-labelledby="mm-metrics-title" className="flex flex-col gap-3">
-              <div>
-                <h2 id="mm-metrics-title" className="text-base font-semibold">
-                  核心指标对比
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  所有指标均由共同测试电池重新计算，绿色表示当前最优结果。
-                </p>
-              </div>
+            <Section
+              id="mm-metrics-title"
+              title="核心指标对比"
+              description="所有指标均由共同测试电池重新计算，绿色表示当前最优结果。"
+            >
               <div className="overflow-hidden rounded-lg border border-border">
                 <Table className="min-w-[720px]">
                   <TableHeader>
@@ -459,7 +447,7 @@ export default function MultiModelPage() {
                   </TableBody>
                 </Table>
               </div>
-              <div className="rounded-lg border border-border bg-card p-4">
+              <Panel className="bg-card">
                 <fieldset className="mb-4 flex flex-wrap gap-2" aria-label="选择柱状图指标">
                   {(["mae", "rmse", "mape", "accuracy15"] as MetricKey[]).map((key) => (
                     <button
@@ -505,8 +493,8 @@ export default function MultiModelPage() {
                     )
                   })}
                 </div>
-              </div>
-            </section>
+              </Panel>
+            </Section>
 
             {bestMape && (
               <section
@@ -525,36 +513,25 @@ export default function MultiModelPage() {
               </section>
             )}
 
-            <section aria-labelledby="mm-scatter-title" className="flex flex-col gap-3">
-              <h2 id="mm-scatter-title" className="text-base font-semibold">
-                预测值与真实值
-              </h2>
-              <div className="rounded-lg border border-border bg-card p-4">
+            <Section id="mm-scatter-title" title="预测值与真实值">
+              <Panel className="bg-card">
                 <ComparisonScatter runs={runs} batteries={batteries} />
-              </div>
-            </section>
+              </Panel>
+            </Section>
 
-            <section aria-labelledby="mm-error-title" className="flex flex-col gap-3">
-              <div>
-                <h2 id="mm-error-title" className="text-base font-semibold">
-                  逐电池预测误差详细数据
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  逐项比较每块共同测试电池的真实EOL、模型预测值和相对误差。
-                </p>
-              </div>
+            <Section
+              id="mm-error-title"
+              title="逐电池预测误差详细数据"
+              description="逐项比较每块共同测试电池的真实EOL、模型预测值和相对误差。"
+            >
               <ErrorHeatmap runs={runs} batteries={batteries} />
-            </section>
+            </Section>
 
-            <section aria-labelledby="mm-soh-title" className="flex flex-col gap-3">
-              <div>
-                <h2 id="mm-soh-title" className="text-base font-semibold">
-                  真实SOH退化曲线与多模型EOL预测
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  真实曲线只绘制一次；颜色区分电池，形状区分模型预测，菱形表示真实EOL。
-                </p>
-              </div>
+            <Section
+              id="mm-soh-title"
+              title="真实SOH退化曲线与多模型EOL预测"
+              description="真实曲线只绘制一次；颜色区分电池，形状区分模型预测，菱形表示真实EOL。"
+            >
               {curves.isPending ? (
                 <Loading label="正在读取共同测试电池真实循环数据" />
               ) : curves.error ? (
@@ -573,11 +550,11 @@ export default function MultiModelPage() {
                   </p>
                 </Empty>
               )}
-            </section>
+            </Section>
           </>
         )}
-      </div>
-    </div>
+      </>
+    </PageShell>
   )
 }
 

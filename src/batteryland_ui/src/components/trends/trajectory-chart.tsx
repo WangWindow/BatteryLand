@@ -3,7 +3,8 @@ import { Loader2, Search } from "lucide-react"
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { axisUnit, tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
 import { formatCount, formatValue } from "@/components/battery-detail/model"
-import { SectionHeader, Segmented } from "@/components/battery-detail/panel"
+import { Segmented } from "@/components/battery-detail/panel"
+import { Panel } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
@@ -261,185 +262,178 @@ export function TrajectoryChart({
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card" aria-labelledby="trend-chart-title">
-      <div className="border-b border-border px-4 py-3">
-        <SectionHeader
-          id="trend-chart-title"
-          title="放电容量轨迹"
-          description="每个点为该 cycle 记录的最大放电容量。"
-        />
+    <Panel
+      title="放电容量轨迹"
+      description="每个点为该 cycle 记录的最大放电容量。"
+      className="bg-card"
+      bodyClassName="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]"
+    >
+      <div className="min-w-0">
+        {busyLabel && (
+          <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {busyLabel}
+          </p>
+        )}
+        {!hasChart ? (
+          loading ? (
+            <ChartMessage>
+              <span className="flex items-center gap-2">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                正在读取电池数据…
+              </span>
+            </ChartMessage>
+          ) : (
+            <ChartMessage>{emptyMessage}</ChartMessage>
+          )
+        ) : (
+          <div
+            ref={host}
+            className="h-[320px] w-full sm:h-[440px]"
+            role="img"
+            aria-label="多块电池放电容量随 cycle 变化的曲线"
+          />
+        )}
+        <p className="mt-2 text-xs text-muted-foreground">
+          {unit === "relative"
+            ? "相对容量按每块电池首个有效放电容量归一化。"
+            : "绝对容量为文件记录的放电容量 Ah；不同规格电池的数值不宜直接比较。"}
+          {maxCycle !== null && ` 仅显示 Cycle ${formatNumber(maxCycle, 0)} 以内的记录。`}
+          {note ? ` ${note}` : ""}
+        </p>
       </div>
 
-      <div className="grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="min-w-0">
-          {busyLabel && (
-            <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {busyLabel}
-            </p>
-          )}
-          {!hasChart ? (
-            loading ? (
-              <ChartMessage>
-                <span className="flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  正在读取电池数据…
-                </span>
-              </ChartMessage>
-            ) : (
-              <ChartMessage>{emptyMessage}</ChartMessage>
-            )
-          ) : (
-            <div
-              ref={host}
-              className="h-[320px] w-full sm:h-[440px]"
-              role="img"
-              aria-label="多块电池放电容量随 cycle 变化的曲线"
-            />
-          )}
-          <p className="mt-2 text-xs text-muted-foreground">
-            {unit === "relative"
-              ? "相对容量按每块电池首个有效放电容量归一化。"
-              : "绝对容量为文件记录的放电容量 Ah；不同规格电池的数值不宜直接比较。"}
-            {maxCycle !== null && ` 仅显示 Cycle ${formatNumber(maxCycle, 0)} 以内的记录。`}
-            {note ? ` ${note}` : ""}
-          </p>
+      <aside className="flex min-w-0 flex-col gap-4 xl:border-l xl:border-border xl:pl-4">
+        <Segmented
+          label="纵轴单位"
+          value={unit}
+          onChange={onUnitChange}
+          options={[
+            { value: "relative", label: "相对容量 %" },
+            { value: "absolute", label: "容量 Ah" },
+          ]}
+        />
+
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-medium">观察范围</p>
+          <div className="flex flex-wrap gap-1">
+            {CYCLE_PRESETS.map((limit) => {
+              const active = maxCycle === limit
+              return (
+                <Button
+                  key={limit}
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={active}
+                  className={cn(active && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15")}
+                  onClick={() => onApplyRange(limit)}
+                >
+                  前 {limit}
+                </Button>
+              )
+            })}
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={maxCycle === null}
+              className={cn(
+                maxCycle === null && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15",
+              )}
+              onClick={() => onApplyRange(null)}
+            >
+              全程
+            </Button>
+          </div>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4 xl:border-l xl:border-border xl:pl-4">
-          <Segmented
-            label="纵轴单位"
-            value={unit}
-            onChange={onUnitChange}
-            options={[
-              { value: "relative", label: "相对容量 %" },
-              { value: "absolute", label: "容量 Ah" },
-            ]}
-          />
+        <form className="flex flex-col gap-1.5" onSubmit={submitRange} noValidate>
+          <label htmlFor="trend-max-cycle" className="text-xs font-medium">
+            显示到 Cycle
+          </label>
+          <div className="flex items-center gap-2">
+            <Input
+              id="trend-max-cycle"
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              placeholder="留空显示全程"
+              value={limitText}
+              aria-invalid={Boolean(rangeError)}
+              aria-describedby={rangeError ? "trend-max-cycle-error" : undefined}
+              onChange={(event) => setLimitText(event.target.value)}
+            />
+            <Button type="submit" variant="outline" size="sm" className="shrink-0">
+              应用范围
+            </Button>
+          </div>
+          {rangeError && (
+            <p id="trend-max-cycle-error" className="text-xs text-destructive">
+              {rangeError}
+            </p>
+          )}
+        </form>
 
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs font-medium">观察范围</p>
-            <div className="flex flex-wrap gap-1">
-              {CYCLE_PRESETS.map((limit) => {
-                const active = maxCycle === limit
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium">曲线图例</p>
+            <span className="text-[11px] text-muted-foreground">
+              显示 {formatNumber(visible.length, 0)} / {formatNumber(series.length, 0)} 条
+            </span>
+          </div>
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              className="pl-8"
+              aria-label="查找曲线"
+              placeholder="输入来源或电池编号"
+              autoComplete="off"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              disabled={!series.length}
+            />
+          </div>
+          <ul className="max-h-56 overflow-y-auto rounded-lg border border-border" aria-label="曲线图例">
+            {visible.length ? (
+              visible.map((item) => {
+                const active = focusId === item.id
                 return (
-                  <Button
-                    key={limit}
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={active}
-                    className={cn(
-                      active && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15",
-                    )}
-                    onClick={() => onApplyRange(limit)}
-                  >
-                    前 {limit}
-                  </Button>
+                  <li key={item.id} className="border-b border-border last:border-b-0">
+                    <button
+                      type="button"
+                      title={item.name}
+                      aria-pressed={active}
+                      aria-label={`${active ? "取消突出" : "突出显示"} ${item.name} 曲线`}
+                      onClick={() => onFocus(active ? null : item.id)}
+                      onMouseEnter={() => setHoverId(item.id)}
+                      onMouseLeave={() => setHoverId(null)}
+                      className={cn(
+                        "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60",
+                        active && "bg-accent text-accent-foreground",
+                      )}
+                    >
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.name}</span>
+                    </button>
+                  </li>
                 )
-              })}
-              <Button
-                size="sm"
-                variant="outline"
-                aria-pressed={maxCycle === null}
-                className={cn(
-                  maxCycle === null && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15",
-                )}
-                onClick={() => onApplyRange(null)}
-              >
-                全程
-              </Button>
-            </div>
-          </div>
-
-          <form className="flex flex-col gap-1.5" onSubmit={submitRange} noValidate>
-            <label htmlFor="trend-max-cycle" className="text-xs font-medium">
-              显示到 Cycle
-            </label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="trend-max-cycle"
-                type="number"
-                min={1}
-                step={1}
-                inputMode="numeric"
-                placeholder="留空显示全程"
-                value={limitText}
-                aria-invalid={Boolean(rangeError)}
-                aria-describedby={rangeError ? "trend-max-cycle-error" : undefined}
-                onChange={(event) => setLimitText(event.target.value)}
-              />
-              <Button type="submit" variant="outline" size="sm" className="shrink-0">
-                应用范围
-              </Button>
-            </div>
-            {rangeError && (
-              <p id="trend-max-cycle-error" className="text-xs text-destructive">
-                {rangeError}
-              </p>
+              })
+            ) : (
+              <li className="px-2.5 py-3 text-xs text-muted-foreground">
+                {series.length ? "没有匹配的曲线。" : "绘制后显示曲线列表。"}
+              </li>
             )}
-          </form>
-
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium">曲线图例</p>
-              <span className="text-[11px] text-muted-foreground">
-                显示 {formatNumber(visible.length, 0)} / {formatNumber(series.length, 0)} 条
-              </span>
-            </div>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                className="pl-8"
-                aria-label="查找曲线"
-                placeholder="输入来源或电池编号"
-                autoComplete="off"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                disabled={!series.length}
-              />
-            </div>
-            <ul className="max-h-56 overflow-y-auto rounded-lg border border-border" aria-label="曲线图例">
-              {visible.length ? (
-                visible.map((item) => {
-                  const active = focusId === item.id
-                  return (
-                    <li key={item.id} className="border-b border-border last:border-b-0">
-                      <button
-                        type="button"
-                        title={item.name}
-                        aria-pressed={active}
-                        aria-label={`${active ? "取消突出" : "突出显示"} ${item.name} 曲线`}
-                        onClick={() => onFocus(active ? null : item.id)}
-                        onMouseEnter={() => setHoverId(item.id)}
-                        onMouseLeave={() => setHoverId(null)}
-                        className={cn(
-                          "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60",
-                          active && "bg-accent text-accent-foreground",
-                        )}
-                      >
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: item.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{item.name}</span>
-                      </button>
-                    </li>
-                  )
-                })
-              ) : (
-                <li className="px-2.5 py-3 text-xs text-muted-foreground">
-                  {series.length ? "没有匹配的曲线。" : "绘制后显示曲线列表。"}
-                </li>
-              )}
-            </ul>
-          </div>
-        </aside>
-      </div>
-    </section>
+          </ul>
+        </div>
+      </aside>
+    </Panel>
   )
 }

@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Loader2, MoreHorizontal, Plus, Search, Square, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -71,7 +71,7 @@ export default function ExperimentsPage() {
     },
   })
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="实验"
         actions={
@@ -83,7 +83,7 @@ export default function ExperimentsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar>
         <div className="relative w-full sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -118,7 +118,7 @@ export default function ExperimentsPage() {
         <span className="ml-auto text-xs text-muted-foreground">
           {query.data?.total.toLocaleString() ?? "—"} 项
         </span>
-      </div>
+      </Toolbar>
       <ErrorNotice error={query.error ?? stop.error} />
       {query.isPending ? (
         <Loading />
@@ -130,7 +130,7 @@ export default function ExperimentsPage() {
         </Empty>
       ) : (
         <>
-          <div className="my-3 overflow-hidden rounded-lg border border-border">
+          <div className="overflow-hidden rounded-lg border border-border">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -256,6 +256,6 @@ export default function ExperimentsPage() {
           <ErrorNotice error={remove.error} />
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }

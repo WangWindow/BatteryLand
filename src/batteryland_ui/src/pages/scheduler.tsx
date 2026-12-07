@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Info, Loader2, RefreshCw } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { PageHeader } from "@/components/layout"
+import { PageHeader, PageShell, Section } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -178,7 +178,7 @@ export default function SchedulerPage() {
     status.data?.reason ?? (status.data?.enabled === false ? "调度器未运行，排队的任务不会自动开始。" : null)
 
   return (
-    <div className="ui-root">
+    <PageShell>
       <PageHeader
         title="任务与资源"
         description="训练与分析索引共用一个队列。"
@@ -197,7 +197,7 @@ export default function SchedulerPage() {
       {jobs.isPending || resources.isPending || status.isPending ? (
         <Loading />
       ) : (
-        <div className="flex flex-col gap-8">
+        <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <StatCard
               label="调度器"
@@ -213,25 +213,11 @@ export default function SchedulerPage() {
               <AlertDescription>{schedulerNote}</AlertDescription>
             </Alert>
           )}
-          <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-base font-semibold">任务队列</h2>
-              <span className="text-xs text-muted-foreground">
-                {autoRefresh ? "每 5 秒自动更新" : "无排队或运行任务 · 手动刷新"}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                可清理：已完成 {counts.finished}
-                {" · "}
-                <span className={cn(counts.abnormal > 0 && "text-destructive")}>异常 {counts.abnormal}</span>
-              </span>
-              {clearNote && (
-                <span role="status" className="text-muted-foreground">
-                  {clearNote}
-                </span>
-              )}
-              <div className="ml-auto flex items-center gap-2">
+          <Section
+            title="任务队列"
+            description={autoRefresh ? "每 5 秒自动更新" : "无排队或运行任务 · 手动刷新"}
+            actions={
+              <>
                 <Button
                   variant="outline"
                   size="sm"
@@ -256,7 +242,20 @@ export default function SchedulerPage() {
                 >
                   清理异常
                 </Button>
-              </div>
+              </>
+            }
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                可清理：已完成 {counts.finished}
+                {" · "}
+                <span className={cn(counts.abnormal > 0 && "text-destructive")}>异常 {counts.abnormal}</span>
+              </span>
+              {clearNote && (
+                <span role="status" className="text-muted-foreground">
+                  {clearNote}
+                </span>
+              )}
             </div>
             {rows.length ? (
               <div className="overflow-hidden rounded-lg border border-border">
@@ -316,15 +315,15 @@ export default function SchedulerPage() {
                 <p className="text-sm text-muted-foreground">提交训练或建立分析索引后，任务会出现在这里。</p>
               </Empty>
             )}
-          </section>
-          <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-base font-semibold">计算节点</h2>
-              <span className="text-xs text-muted-foreground">
-                {nodes.length} 个节点
-                {gpuTotals.total > 0 ? ` · GPU 槽位 ${gpuTotals.used} / ${gpuTotals.total}` : ""}
-              </span>
-            </div>
+          </Section>
+          <Section
+            title="计算节点"
+            description={
+              nodes.length
+                ? `${nodes.length} 个节点${gpuTotals.total > 0 ? ` · GPU 槽位 ${gpuTotals.used} / ${gpuTotals.total}` : ""}`
+                : undefined
+            }
+          >
             {nodes.length ? (
               <div className="grid items-start gap-4 lg:grid-cols-2">
                 {nodes.map((node) => (
@@ -338,8 +337,8 @@ export default function SchedulerPage() {
                 </p>
               </Empty>
             )}
-          </section>
-        </div>
+          </Section>
+        </>
       )}
       {stopTarget && (
         <Modal
@@ -426,7 +425,7 @@ export default function SchedulerPage() {
           <ErrorNotice error={clear.error} />
         </Modal>
       )}
-    </div>
+    </PageShell>
   )
 }
 
