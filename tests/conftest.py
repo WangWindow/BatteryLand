@@ -18,6 +18,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="Enable acceptance tests that launch real CUDA training (also requires --run-training)",
     )
+    parser.addoption(
+        "--run-flower-crosscheck",
+        action="store_true",
+        help="Enable the optional Flower server-aggregation cross-check (requires flwr)",
+    )
 
 
 @pytest.fixture(autouse=True)

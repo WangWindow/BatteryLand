@@ -34,7 +34,39 @@ runner。
 - **重的**：基础版 52 个包、212 MB，带仿真 418 MB；3 个节点常驻约 8 个进程、1.15 GB 内存；客户端代码只能由服务端下发，节点不能运行固定的本地代码；1.44 刚重做过消息系统。
 - **结论**：保留房间语义时，用 Flower 并不能少写服务端——房间控制面仍要自己写，还要多写一层适配并承担它的运维。
 
-Flower 的用途：用它的仿真做**算法对照**（同样的数据和轮数在两边跑，核对聚合结果）；以后需要跨机构的标准联邦时，再评估它作为可选的接入方式。
+Flower 的用途：只用它的**服务端策略**做聚合数值对照，不把它的仿真当运行时。对照脚本是
+`scripts/flower-crosscheck/crosscheck.py`：4 个客户端（样本数 4/8/15/16）各返回自己的
+当前全局参数加固定 `delta_i(round)`，跑 5 轮，分别驱动本仓库的 `ServerStrategy` 和
+Flower 1.45 的 `FedAvg` / `FedAdam` / `FedYogi` / `FedAdagrad`。FedAvg 和 FedAdagrad
+直接按 `1e-5` 相对差比较；FedAdam/FedYogi 另外用两个纯 NumPy 参考步核对：本仓库的
+教科书形式（必须一致到 `1e-9`）和 Flower 1.45 实际公式的镜像（必须一致到 `1e-9`）。
+命令（Flower 不进入项目依赖，只在 uv 的临时环境里安装）：
+
+```bash
+uv run --with "flwr[simulation]==1.45.0" --with numpy --with safetensors \
+  python scripts/flower-crosscheck/crosscheck.py
+```
+
+实测（2026-12-08，Flower 1.45.0；服务端学习率 0.1，β1=0.9，β2=0.99，τ=0.001；
+Adagrad 按 Flower 的口径取 β1=0；表中是 5 轮内的最大相对差）：
+
+| 算法 | 本项目 vs 教科书参考 | Flower vs 镜像公式 | 本项目 vs Flower | 结论 |
+|---|---:|---:|---:|---|
+| FedAvg | — | — | 2.0e-13 | 直接比较，一致 |
+| FedAdagrad | — | — | 2.8e-15 | 直接比较，一致（β1=0 映射） |
+| FedAdam | 1.9e-16 | 4.4e-15 | 0.94 | 约定不同，不预期一致 |
+| FedYogi | 2.5e-16 | 6.4e-16 | 1.42 | 约定不同，不预期一致 |
+
+FedAvg/FedAdagrad 与 Flower 在机器精度内一致。FedAdam/FedYogi 的“本项目 vs Flower”
+差距来自 Flower 1.45 的早期轮次缩放：`FedAdam` 的 `eta_norm` 指数取
+`server_round + 1`（比当前步超前一步），`tau` 加在未校正的分母上；`FedYogi` 直接用
+未校正的 `m_t`/`v_t`。本项目采用按步数偏差校正的标准形式（Adam 即 Kingma–Ba，
+Yogi 沿用 FedOpt 参考实现的同一校正方式），和项目文档引用的参考实现一致，所以这两项
+本来就不应相等；这不是哪一边的错误。脚本只把这一差距作为信息输出，所有必需比较通过时
+以 0 退出。
+
+SCAFFOLD 没有 Flower 对应物；FedProx 的差异在客户端近端项，服务端就是 FedAvg，不重复
+测试。以后需要跨机构的标准联邦时，再评估 Flower 作为可选的接入方式。
 
 **规则一致性**：房间声明它要求的联邦规则版本（算法名称、参数和客户端规则的版本），客户端在加入时核对，不匹配就拒绝。需要时服务端再下发签名的规则包。
 
