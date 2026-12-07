@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Loader2, MoreHorizontal, Plus, Search, Square, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -14,7 +15,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, Pager, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
 import { date } from "../lib/format"
 
 const states = [
@@ -236,7 +237,7 @@ export default function ExperimentsPage() {
             if (!remove.isPending) setDeleteTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
@@ -248,7 +249,7 @@ export default function ExperimentsPage() {
                 {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除实验
               </Button>
-            </div>
+            </>
           }
         >
           <p>确定删除“{deleteTarget.name}”吗？实验记录和结果索引会移除，磁盘产物会保留。此操作无法撤销。</p>

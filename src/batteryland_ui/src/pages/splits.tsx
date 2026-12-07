@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,7 +27,7 @@ import { api, download } from "../api/client"
 import type { Battery, Schema, Split, SplitWrite } from "../api/types"
 import { useSelection } from "../app/context"
 import { AvailabilityTag, BatteryExplorer, IndeterminateCheckbox } from "../components/battery-explorer"
-import { Details, Empty, ErrorNotice, Loading, Modal, PageHeader, Pager } from "../components/common"
+import { Details, Empty, ErrorNotice, Loading, Modal, Pager } from "../components/common"
 import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, partitions, partLabel } from "../lib/format"
 import { countSelection, type Selection } from "../lib/selection"
@@ -314,7 +315,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
             if (!remove.isPending) setDeleteTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
@@ -326,7 +327,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
                 {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除数据集
               </Button>
-            </div>
+            </>
           }
         >
           <p>
@@ -380,9 +381,32 @@ function SplitDetails({
       onClose={close}
       wide
       footer={
-        <div className="flex w-full flex-wrap items-center gap-2">
+        <>
           <Button variant="outline" onClick={close}>
             关闭
+          </Button>
+          <Button variant="outline" disabled={exportFile.isPending} onClick={() => exportFile.mutate()}>
+            {exportFile.isPending ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
+            导出 JSON
+          </Button>
+          <Button
+            variant="outline"
+            disabled={split.data?.read_only}
+            title={split.data?.read_only ? "内置数据集为只读，不能编辑" : undefined}
+            onClick={() => navigate(`/data?view=datasets&edit=${encodeURIComponent(id)}`)}
+          >
+            编辑数据集
+          </Button>
+          <Button
+            disabled={!split.data?.execution_ready}
+            title={split.data?.execution_ready ? undefined : "数据集未就绪，不能用于训练"}
+            onClick={() => navigate(`/experiments/new?split=${encodeURIComponent(id)}`)}
+          >
+            用于新实验
           </Button>
           <Button
             variant="destructive"
@@ -393,32 +417,7 @@ function SplitDetails({
             <Trash2 aria-hidden="true" />
             删除数据集
           </Button>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button variant="outline" disabled={exportFile.isPending} onClick={() => exportFile.mutate()}>
-              {exportFile.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Download aria-hidden="true" />
-              )}
-              导出 JSON
-            </Button>
-            <Button
-              variant="outline"
-              disabled={split.data?.read_only}
-              title={split.data?.read_only ? "内置数据集为只读，不能编辑" : undefined}
-              onClick={() => navigate(`/data?view=datasets&edit=${encodeURIComponent(id)}`)}
-            >
-              编辑数据集
-            </Button>
-            <Button
-              disabled={!split.data?.execution_ready}
-              title={split.data?.execution_ready ? undefined : "数据集未就绪，不能用于训练"}
-              onClick={() => navigate(`/experiments/new?split=${encodeURIComponent(id)}`)}
-            >
-              用于新实验
-            </Button>
-          </div>
-        </div>
+        </>
       }
     >
       <ErrorNotice error={split.error ?? exportFile.error} />
@@ -658,9 +657,7 @@ function SplitDetails({
                         </Table>
                       </div>
                     ) : visiblePartitionIssues.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">
-                        {memberSearch ? "没有匹配的电池文件。" : "此分组没有已登记的电池文件。"}
-                      </div>
+                      <Empty title={memberSearch ? "没有匹配的电池文件" : "此分组没有已登记的电池文件"} />
                     ) : null}
                     {(members.data?.total ?? 0) > 100 && (
                       <Pager page={page} size={100} total={members.data?.total ?? 0} onChange={setPage} />
@@ -783,7 +780,7 @@ function SplitImport({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       wide
       footer={
-        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <>
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
@@ -795,7 +792,7 @@ function SplitImport({ onClose }: { onClose: () => void }) {
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             导入数据集
           </Button>
-        </div>
+        </>
       }
     >
       <p className="text-sm text-muted-foreground">

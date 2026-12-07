@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ChevronDown, Download, Loader2, Square } from "lucide-react"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
 import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
 import { LazyCodeEditor } from "../components/lazy-code-editor"
 import { Alert, AlertDescription } from "../components/ui/alert"
@@ -652,7 +653,7 @@ export default function ExperimentDetailPage() {
             if (!stop.isPending) setStopOpen(false)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={stop.isPending} onClick={() => setStopOpen(false)}>
                 取消
               </Button>
@@ -660,7 +661,7 @@ export default function ExperimentDetailPage() {
                 {stop.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 终止实验
               </Button>
-            </div>
+            </>
           }
         >
           <p>确定终止“{row?.name ?? "此实验"}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
@@ -672,12 +673,7 @@ export default function ExperimentDetailPage() {
           title={previewArtifact.name}
           onClose={() => setPreviewArtifact(null)}
           extraWide
-          footer={
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground">只读预览 · 不会修改产物</span>
-              <Button onClick={() => setPreviewArtifact(null)}>关闭</Button>
-            </div>
-          }
+          footer={<Button onClick={() => setPreviewArtifact(null)}>关闭</Button>}
         >
           {artifactPreviewText.isPending ? (
             <Loading label="正在读取产物" />

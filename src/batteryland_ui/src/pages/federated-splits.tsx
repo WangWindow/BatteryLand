@@ -2,7 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Loader2, Plus, Search, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, Pager } from "@/components/common"
+import { Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
+import { PageHeader } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -194,7 +195,7 @@ export default function FederatedSplitsPage() {
             if (!remove.isPending) setDeleteTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
@@ -206,7 +207,7 @@ export default function FederatedSplitsPage() {
                 {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除联邦划分
               </Button>
-            </div>
+            </>
           }
         >
           <p>确定删除“{deleteTarget.name}”吗？此操作无法撤销。</p>

@@ -1,8 +1,8 @@
 import { isValidElement, type ReactNode, useMemo } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { PageHeader } from "@/components/layout"
 import guideSource from "@/content/guide.md?raw"
-import { PageHeader } from "../components/common"
 
 type TocItem = { id: string; text: string; level: 2 | 3 }
 

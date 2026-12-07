@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, ArrowRight, BrainCircuit, ChevronDown, Loader2, Waves } from "lucide-react"
 import { useEffect, useId, useMemo, useState } from "react"
+import { PageHeader } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -26,7 +27,7 @@ import type {
   DomainShiftJob,
   DomainShiftModelOption,
 } from "../api/types"
-import { Empty, ErrorNotice, Loading, PageHeader } from "../components/common"
+import { Empty, ErrorNotice, Loading } from "../components/common"
 import { ModelEmbeddingResults } from "../features/domain-shift/model-embedding"
 import {
   PhysicalDistribution,

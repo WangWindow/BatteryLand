@@ -5,7 +5,7 @@ import { useTheme } from "@/app/theme"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
 import { useChartPalette } from "@/components/battery-detail/echarts"
 import { isDecimatedCycles } from "@/components/battery-detail/use-cycle-window"
-import { PageHeader } from "@/components/common"
+import { PageHeader } from "@/components/layout"
 import { CandidatePanel } from "@/components/trends/candidate-panel"
 import { ConditionsPanel } from "@/components/trends/conditions-panel"
 import {

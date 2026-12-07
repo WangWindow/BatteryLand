@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { AnalysisRunDetail } from "../src/api/types"
 import { NotFound } from "../src/app/not-found"
-import { PageHeader } from "../src/components/common"
+import { PageHeader } from "../src/components/layout"
 import AnalysisRunDetailPage from "../src/pages/analysis-run-detail"
 
 vi.mock("../src/api/client", () => ({

@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Info, Loader2, RefreshCw } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Job, NodeResources } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, StatCard, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag } from "../components/common"
 import { bytes, date } from "../lib/format"
 import { queueCounts } from "../lib/queue"
 import { cn } from "../lib/utils"
@@ -347,7 +348,7 @@ export default function SchedulerPage() {
             if (!stop.isPending) setStopTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={stop.isPending} onClick={() => setStopTarget(null)}>
                 取消
               </Button>
@@ -359,7 +360,7 @@ export default function SchedulerPage() {
                 {stop.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 终止实验
               </Button>
-            </div>
+            </>
           }
         >
           <p>确定终止实验“{stopTarget.name}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
@@ -373,7 +374,7 @@ export default function SchedulerPage() {
             if (!cancel.isPending) setCancelTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={cancel.isPending} onClick={() => setCancelTarget(null)}>
                 取消
               </Button>
@@ -385,7 +386,7 @@ export default function SchedulerPage() {
                 {cancel.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 取消任务
               </Button>
-            </div>
+            </>
           }
         >
           <p>确定取消分析索引“{cancelTarget.name}”吗？</p>
@@ -402,7 +403,7 @@ export default function SchedulerPage() {
             if (!clear.isPending) setClearTarget(null)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={clear.isPending} onClick={() => setClearTarget(null)}>
                 取消
               </Button>
@@ -414,7 +415,7 @@ export default function SchedulerPage() {
                 {clear.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 清理任务
               </Button>
-            </div>
+            </>
           }
         >
           <p>

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import type { CheckpointBundle } from "../api/types"
-import { ErrorNotice, Loading, Modal } from "./common"
+import { Empty, ErrorNotice, Loading, Modal } from "./common"
 import { Badge } from "./ui/badge"
 
 const PAGE_SIZE = 200
@@ -87,15 +87,14 @@ export function CheckpointPicker({
       {query.isPending ? (
         <Loading label="正在读取模型权重" />
       ) : !rows.length ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-12 text-center">
-          <p className="text-sm font-medium">{search ? "没有匹配的模型权重" : "还没有模型权重"}</p>
-          <p className="text-xs text-muted-foreground">
+        <Empty title={search ? "没有匹配的模型权重" : "还没有模型权重"}>
+          <p className="text-sm text-muted-foreground">
             {search ? "换一个名称或模型试试。" : "先上传一份权重，再回来选择。"}
           </p>
           <Button variant="outline" size="sm" asChild>
             <Link to="/weights">前往模型权重</Link>
           </Button>
-        </div>
+        </Empty>
       ) : (
         <div className="max-h-[min(56dvh,560px)] overflow-y-auto rounded-lg border border-border">
           <div className="divide-y divide-border">

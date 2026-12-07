@@ -1,9 +1,10 @@
 import { ArrowLeft, FileCode2, LayoutList, TriangleAlert, Upload } from "lucide-react"
 import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import type { TrainingTask } from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
-import { ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
+import { ErrorNotice, Loading, Modal } from "../components/common"
 import { Alert, AlertDescription } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
 import { DataSection, NameSection, TaskSection } from "../features/experiment-editor/bindings"
@@ -207,7 +208,7 @@ export default function ExperimentEditorPage() {
           title="切换任务类型"
           onClose={() => editor.setPendingTask(null)}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" onClick={() => editor.setPendingTask(null)}>
                 取消
               </Button>
@@ -217,7 +218,7 @@ export default function ExperimentEditorPage() {
               >
                 切换为{(editor.pendingTask as TaskOption).label}
               </Button>
-            </div>
+            </>
           }
         >
           <p>当前配置有尚未保存的修改。{switchDescription(editor.pendingTask.type, editor.tasks)}</p>
@@ -231,7 +232,7 @@ export default function ExperimentEditorPage() {
             blocker.reset()
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button
                 variant="outline"
                 onClick={() => {
@@ -251,7 +252,7 @@ export default function ExperimentEditorPage() {
               >
                 放弃修改并离开
               </Button>
-            </div>
+            </>
           }
         >
           <p>当前配置还没有保存。离开这一页后，未保存的修改会丢失；先保存草稿可以保留它们。</p>

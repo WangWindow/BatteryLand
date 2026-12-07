@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Download, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -17,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { api, download } from "../api/client"
 import type { CheckpointBundle, Component, ExperimentSummary } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, Pager, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
 import { FileField } from "../components/file-field"
 import { missingScalerRoles } from "../lib/checkpoints"
 import { bytes, date } from "../lib/format"
@@ -370,7 +371,7 @@ function UploadDialog({
       title="上传权重"
       onClose={onClose}
       footer={
-        <div className="flex flex-wrap justify-end gap-2">
+        <>
           <Button variant="outline" disabled={upload.isPending} onClick={onClose}>
             取消
           </Button>
@@ -382,7 +383,7 @@ function UploadDialog({
             {upload.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             上传权重
           </Button>
-        </div>
+        </>
       }
     >
       <ErrorNotice error={upload.error ?? componentsError} />
@@ -498,7 +499,7 @@ function EditDialog({
       title="编辑权重信息"
       onClose={onClose}
       footer={
-        <div className="flex flex-wrap justify-end gap-2">
+        <>
           <Button variant="outline" disabled={update.isPending} onClick={onClose}>
             取消
           </Button>
@@ -510,7 +511,7 @@ function EditDialog({
             {update.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             保存
           </Button>
-        </div>
+        </>
       }
     >
       <ErrorNotice error={update.error} />
@@ -555,7 +556,7 @@ function DeleteDialog({
       title="删除权重"
       onClose={onClose}
       footer={
-        <div className="flex flex-wrap justify-end gap-2">
+        <>
           <Button variant="outline" disabled={remove.isPending} onClick={onClose}>
             取消
           </Button>
@@ -563,7 +564,7 @@ function DeleteDialog({
             {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             删除权重
           </Button>
-        </div>
+        </>
       }
     >
       <p>确定删除“{bundle.name}”吗？权重文件和登记信息会移除，此操作无法撤销。</p>

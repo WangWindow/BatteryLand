@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,7 +30,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "../api/client"
 import type { Component } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal } from "../components/common"
 import { FileField } from "../components/file-field"
 import { LazyCodeEditor } from "../components/lazy-code-editor"
 import { categories } from "../lib/format"
@@ -234,7 +235,7 @@ export default function ComponentsPage() {
             if (!mutate.isPending) setUploading(false)
           }}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <>
               <Button variant="outline" disabled={mutate.isPending} onClick={() => setUploading(false)}>
                 取消
               </Button>
@@ -257,7 +258,7 @@ export default function ComponentsPage() {
                 {mutate.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 上传
               </Button>
-            </div>
+            </>
           }
         >
           <ErrorNotice error={mutate.error} />
@@ -391,7 +392,7 @@ function ComponentDetails({
       wide
       footer={
         view === "source" ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <>
             <Button variant="outline" onClick={() => setView("detail")}>
               <ArrowLeft aria-hidden="true" />
               返回组件详情
@@ -405,9 +406,9 @@ function ComponentDetails({
               <Download aria-hidden="true" />
               下载源码
             </Button>
-          </div>
+          </>
         ) : view === "update" ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <>
             <Button
               variant="outline"
               disabled={update.isPending}
@@ -429,7 +430,7 @@ function ComponentDetails({
               {update.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               更新源码
             </Button>
-          </div>
+          </>
         ) : undefined
       }
     >

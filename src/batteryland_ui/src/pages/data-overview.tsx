@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Schema } from "@/api/types"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
 import { SectionHeader } from "@/components/battery-detail/panel"
-import { ErrorNotice, PageHeader } from "@/components/common"
+import { ErrorNotice } from "@/components/common"
 import { DataAudits } from "@/components/data-overview/audits"
 import { BatteryCatalog } from "@/components/data-overview/catalog"
 import { DataComposition } from "@/components/data-overview/composition"
@@ -35,6 +35,7 @@ import {
   useSampledTrajectories,
   useTrajectoryMap,
 } from "@/components/data-overview/use-overview-data"
+import { PageHeader } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { useInView } from "@/lib/use-in-view"
 

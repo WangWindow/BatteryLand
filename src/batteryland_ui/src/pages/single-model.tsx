@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Download, ExternalLink } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
+import { PageHeader } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -11,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Result } from "../api/types"
-import { Empty, ErrorNotice, Loading, PageHeader, Pager, StatCard, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Pager, StatCard, StateTag } from "../components/common"
 import {
   absoluteError,
   type Prediction,
@@ -419,7 +420,7 @@ export default function SingleModelPage() {
               </Table>
             </div>
             {!filteredRows.length ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">没有符合当前筛选条件的记录。</p>
+              <Empty title="没有符合当前筛选条件的记录" />
             ) : (
               <Pager
                 page={tablePage}

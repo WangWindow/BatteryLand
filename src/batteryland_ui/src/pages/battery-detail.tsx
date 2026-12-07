@@ -16,7 +16,8 @@ import {
   isDecimatedCycles,
   useCycleZoomWindow,
 } from "@/components/battery-detail/use-cycle-window"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader } from "@/components/common"
+import { Empty, ErrorNotice, Loading, Modal } from "@/components/common"
+import { PageHeader } from "@/components/layout"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 
