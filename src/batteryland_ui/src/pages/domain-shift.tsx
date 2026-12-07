@@ -78,7 +78,7 @@ export default function DomainShiftPage() {
 function FeatureChoice({ onSelect }: { onSelect: (space: FeatureSpace) => void }) {
   return (
     <>
-      <PageHeader title="电池域差异分析" description="选择物理特征或模型特征开始分析。" />
+      <PageHeader title="域差异分析" description="选择物理特征或模型特征开始分析。" />
       <section className="grid max-w-4xl gap-4 md:grid-cols-2" aria-label="选择特征类型">
         <article className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           <div className="flex items-center gap-2.5">

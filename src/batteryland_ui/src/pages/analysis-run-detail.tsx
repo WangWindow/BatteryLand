@@ -284,7 +284,7 @@ function DomainShiftResult({ detail }: { detail: AnalysisRunDetail }) {
       <p className="text-xs text-muted-foreground">
         分析记录保存了汇总、特征空间和特征差异结果；单特征分布图不随记录保存，需要时可在
         <Link className="mx-1 text-primary hover:underline" to="/analysis/domain-shift">
-          电池域差异分析
+          域差异分析
         </Link>
         重新分析查看。
       </p>

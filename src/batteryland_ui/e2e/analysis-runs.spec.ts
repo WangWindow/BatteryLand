@@ -552,7 +552,7 @@ test("shows an empty state pointing at where analyses come from", async ({ page 
   await expect(page.getByText("暂无分析记录")).toBeVisible()
   await expect(page.getByText(/分析记录来自「数据概览」的分析索引/)).toBeVisible()
   await expect(page.getByRole("link", { name: "前往数据概览" })).toHaveAttribute("href", "/data/overview")
-  await expect(page.getByRole("link", { name: "前往电池域差异分析" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "前往域差异分析" })).toHaveAttribute(
     "href",
     "/analysis/domain-shift",
   )

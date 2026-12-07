@@ -33,8 +33,6 @@ const nav = [
     label: "数据",
     pages: [
       { to: "/data", name: "电池与数据集", icon: Database },
-      { to: "/data/overview", name: "数据概览", icon: ChartLine },
-      { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
       { to: "/data/federated", name: "联邦划分", icon: Network },
     ],
   },
@@ -44,21 +42,25 @@ const nav = [
       { to: "/experiments", name: "实验", icon: FlaskConical },
       { to: "/weights", name: "模型权重", icon: Weight },
       { to: "/components", name: "组件库", icon: Package },
-      { to: "/scheduler", name: "任务与资源", icon: Activity },
     ],
   },
   {
     label: "分析",
     pages: [
-      { to: "/analysis/domain-shift", name: "电池域差异分析", icon: GitCompareArrows },
+      { to: "/data/overview", name: "数据概览", icon: ChartLine },
+      { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
+      { to: "/analysis/domain-shift", name: "域差异分析", icon: GitCompareArrows },
       { to: "/analysis/single-model", name: "单模型预测", icon: BrainCircuit },
-      { to: "/analysis/multi-model", name: "多模型结果对比", icon: ChartLine },
+      { to: "/analysis/multi-model", name: "多模型对比", icon: ChartLine },
       { to: "/analysis/runs", name: "分析记录", icon: History },
     ],
   },
   {
     label: "系统",
-    pages: [{ to: "/system/operation-logs", name: "操作日志", icon: ScrollText }],
+    pages: [
+      { to: "/scheduler", name: "调度与资源", icon: Activity },
+      { to: "/system/operation-logs", name: "操作日志", icon: ScrollText },
+    ],
   },
 ]
 

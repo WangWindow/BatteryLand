@@ -210,7 +210,7 @@ export default function MultiModelPage() {
   return (
     <PageShell>
       <PageHeader
-        title="多模型结果对比"
+        title="多模型对比"
         description="选择 2–4 个数据集、任务和划分相同的已完成实验，在共同测试电池上比较。"
       />
       <ErrorNotice error={requestError} />

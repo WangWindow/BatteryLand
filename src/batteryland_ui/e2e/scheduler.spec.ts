@@ -174,7 +174,7 @@ test("shows both job kinds, GPU slots and the three analysis index actions", asy
   })
 
   await page.goto("/scheduler")
-  await expect(page.getByRole("heading", { name: "任务与资源" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "调度与资源" })).toBeVisible()
   await expect(page.getByText("每 5 秒自动更新")).toBeVisible()
 
   const rows = page.locator("tbody tr")

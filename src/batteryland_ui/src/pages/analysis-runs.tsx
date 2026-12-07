@@ -141,7 +141,7 @@ export default function AnalysisRunsPage() {
                   前往数据概览
                 </Link>
                 <Link className="text-primary hover:underline" to="/analysis/domain-shift">
-                  前往电池域差异分析
+                  前往域差异分析
                 </Link>
               </p>
             </div>

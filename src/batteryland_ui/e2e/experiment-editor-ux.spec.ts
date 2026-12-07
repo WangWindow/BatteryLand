@@ -466,7 +466,7 @@ test("shows the queue empty state instead of crashing on a malformed payload", a
   })
 
   await page.goto("/scheduler")
-  await expect(page.getByRole("heading", { name: "任务与资源" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "调度与资源" })).toBeVisible()
   await expect(page.getByText("当前没有任务")).toBeVisible()
   await expect(page.getByText("还没有节点资源记录")).toBeVisible()
 })

@@ -99,7 +99,7 @@ test("queue counts show and clearing finished removes only those jobs", async ({
   ])(page)
 
   await page.goto("/scheduler")
-  await expect(page.getByRole("heading", { name: "任务与资源" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "调度与资源" })).toBeVisible()
   await expect(page.getByText("可清理：已完成 1 · 异常 1")).toBeVisible()
   await expect(page.locator("tbody tr")).toHaveCount(3)
   await expect(page.getByRole("button", { name: "清理已完成" })).toBeEnabled()

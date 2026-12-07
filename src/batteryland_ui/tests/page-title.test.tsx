@@ -46,8 +46,8 @@ function Page({ children }: { children: React.ReactNode }) {
 
 describe("usePageTitle", () => {
   it("sets the tab title from PageHeader on a page that uses it", () => {
-    render(<PageHeader title="任务与资源" />)
-    expect(document.title).toBe("任务与资源 · BatteryLand")
+    render(<PageHeader title="调度与资源" />)
+    expect(document.title).toBe("调度与资源 · BatteryLand")
   })
 
   it("sets the tab title on the not-found page, which has no PageHeader", () => {
