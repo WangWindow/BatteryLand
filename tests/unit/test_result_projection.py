@@ -4,13 +4,12 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from batteryland.db.database import Database
 from batteryland.db.models import ExperimentRow, MetricRow
+from tests.app_support import open_database
 
 
 def test_publish_keeps_final_metrics_only_in_the_result_document(tmp_path: Path) -> None:
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     try:
         with database.unit_of_work() as unit:
             draft = unit.documents.publish("experiment_draft", "owner", 1, {})

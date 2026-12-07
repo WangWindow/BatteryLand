@@ -6,22 +6,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.factory import build_scheduler as build_local_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
 GIB = 1024**3
-CONFIG_AUTO = """mate:
-  seed: 7
-  device: auto
-  experiment: demo
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+CONFIG_AUTO = train_config(seed=7, experiment="demo")
 CONFIG_CUDA0 = CONFIG_AUTO.replace("device: auto", "device: cuda:0")
 
 
@@ -214,7 +206,7 @@ def setup(settings):
 
 def test_two_experiments_start_concurrently_on_two_gpus(settings):
     configured, registered = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure(client)
         first = submit(client, registered, CONFIG_AUTO, "first")
         second = submit(client, registered, CONFIG_AUTO, "second")
@@ -231,7 +223,7 @@ def test_two_experiments_start_concurrently_on_two_gpus(settings):
 
 def test_a_job_pinned_to_a_busy_gpu_waits_while_auto_proceeds(settings):
     configured, registered = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure(client)
         first = submit(client, registered, CONFIG_CUDA0, "pinned-first")
         scheduler, training = scheduler_fixture(client, configured.data_dir, MultiGpuSampler(2))
@@ -252,7 +244,7 @@ def test_a_job_pinned_to_a_busy_gpu_waits_while_auto_proceeds(settings):
 
 def test_the_per_gpu_slot_limit_holds(settings):
     configured, registered = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure(client)
         identities = [submit(client, registered, CONFIG_AUTO, f"job-{index}") for index in range(3)]
         scheduler, training = scheduler_fixture(
@@ -270,7 +262,7 @@ def test_the_per_gpu_slot_limit_holds(settings):
 
 def test_an_index_job_is_admitted_alongside_a_training_job(settings):
     configured, registered = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure(client)
         train_job = submit(client, registered, CONFIG_AUTO, "train")
         created = client.post("/api/v1/jobs/analysis-index", json={})
@@ -299,7 +291,7 @@ def test_an_index_job_is_admitted_alongside_a_training_job(settings):
 
 def test_starting_the_same_index_job_twice_returns_the_live_job(settings):
     configured, _ = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         first = client.post("/api/v1/jobs/analysis-index", json={})
         second = client.post("/api/v1/jobs/analysis-index", json={})
         assert first.status_code == 202
@@ -309,7 +301,7 @@ def test_starting_the_same_index_job_twice_returns_the_live_job(settings):
 
 def test_index_job_pause_resume_and_cancel(settings):
     configured, _ = setup(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         job = client.post("/api/v1/jobs/analysis-index", json={}).json()["data"]
         paused = client.post(f"/api/v1/jobs/analysis-index/{job['id']}/pause")
         assert paused.status_code == 200
@@ -327,7 +319,7 @@ def test_index_job_pause_resume_and_cancel(settings):
 
 def test_startup_sweep_pauses_a_stale_running_job(settings):
     configured = replace(settings, auto_index_catalog=False)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         job = client.post("/api/v1/jobs/analysis-index", json={}).json()["data"]
         update_job(container, job["id"], "running", started_at="2026-01-01")
@@ -341,7 +333,7 @@ def test_startup_sweep_pauses_a_stale_running_job(settings):
                 battery["id"], content_sha256=None, file_stamp=None, state="running"
             )
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         jobs = client.get("/api/v1/scheduler/jobs").json()["data"]
         paused = next(item for item in jobs if item["kind"] == "analysis_index")
         assert paused["state"] == "paused"
@@ -352,7 +344,7 @@ def test_startup_sweep_pauses_a_stale_running_job(settings):
 
 def test_a_forced_job_is_named_rebuild_and_keeps_its_flag_after_a_restart(settings):
     configured = replace(settings, auto_index_catalog=False)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         created = client.post("/api/v1/jobs/analysis-index", json={"force": True})
         assert created.status_code == 202
         job = created.json()["data"]
@@ -361,7 +353,7 @@ def test_a_forced_job_is_named_rebuild_and_keeps_its_flag_after_a_restart(settin
         container = client.app.state.container
         update_job(container, job["id"], "running", started_at="2026-01-01")
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         jobs = client.get("/api/v1/scheduler/jobs").json()["data"]
         paused = next(item for item in jobs if item["id"] == job["id"])
         assert paused["state"] == "paused"
@@ -371,7 +363,7 @@ def test_a_forced_job_is_named_rebuild_and_keeps_its_flag_after_a_restart(settin
 
 def test_the_scheduler_stays_idle_without_the_monitor(settings):
     configured = replace(settings, auto_index_catalog=False)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         assert client.app.state.scheduler is None
         job = client.post("/api/v1/jobs/analysis-index", json={}).json()["data"]
         time.sleep(0.1)

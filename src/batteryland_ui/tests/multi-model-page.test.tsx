@@ -1,9 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import MultiModelPage from "../src/pages/multi-model"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -65,14 +64,7 @@ function experimentDetail(id: string, model: string, splitSha = "same-split") {
 }
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <MultiModelPage />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  return renderWithProviders(<MultiModelPage />)
 }
 
 describe("multi model page", () => {

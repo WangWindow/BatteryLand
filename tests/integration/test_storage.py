@@ -12,11 +12,11 @@ from batteryland.container import Container
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.db.documents.types import DocumentRef
+from tests.app_support import open_database
 
 
 def make_store(tmp_path: Path) -> tuple[Database, SQLiteDocumentStore]:
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     return database, SQLiteDocumentStore(database.unit_of_work)
 
 
@@ -55,8 +55,7 @@ def test_document_rows_and_payload_roll_back_together(tmp_path: Path) -> None:
 
 
 def test_database_migrations_foreign_keys_and_existing_rows(tmp_path: Path) -> None:
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     with database.engine.begin() as connection:
         connection.exec_driver_sql(
             "INSERT INTO data_sources (id, name, root_alias) VALUES ('source', 'demo', 'demo')"

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { envelope } from "./fixtures"
 
 const completedId = "55555555-5555-4555-8555-555555555555"
 const activeId = "66666666-6666-4666-8666-666666666666"
@@ -37,14 +38,6 @@ function experiment(id: string) {
     split_counts: { train: 0, val: 0, test: 0 },
     receipt: { execution_supported: true },
     provider_commit: "provider-commit",
-  }
-}
-
-function envelope(data: unknown, status = 200) {
-  return {
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
   }
 }
 

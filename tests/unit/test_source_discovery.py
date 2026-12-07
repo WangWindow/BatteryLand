@@ -9,8 +9,8 @@ from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.app_support import open_database
 from tests.support import data_formats
 
 
@@ -100,8 +100,7 @@ def test_resource_service_reads_indexed_files_without_scanning_the_source_root(
     root.mkdir()
     (root / "a.pkl").write_bytes(b"a")
     settings = Settings(data_dir=tmp_path / "data", source_roots={"demo": root})
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     service = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     splits = SplitService(database.unit_of_work, SQLiteDocumentStore(database.unit_of_work))
     indexer = FixedCatalogIndexer(

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { successFor } from "./fixtures"
 
 const sourceId = "11111111-1111-4111-8111-111111111111"
 const splitId = "22222222-2222-4222-8222-222222222222"
@@ -109,12 +110,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace("/api/v1", "")
-    const success = (data: unknown, status = 200) =>
-      route.fulfill({
-        status,
-        contentType: "application/json",
-        body: JSON.stringify({ code: 0, message: "ok", data }),
-      })
+    const success = successFor(route)
 
     if (request.method() === "GET" && path === "/data-sources") {
       return success({ items: [source], total: 1, page: 1, page_size: 200 })
@@ -479,12 +475,7 @@ test("switches task types and imports YAML on the single creation screen", async
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace("/api/v1", "")
-    const success = (data: unknown, status = 200) =>
-      route.fulfill({
-        status,
-        contentType: "application/json",
-        body: JSON.stringify({ code: 0, message: "ok", data }),
-      })
+    const success = successFor(route)
     if (request.method() === "GET" && path === "/components") return success(components)
     if (request.method() === "GET" && path === "/scheduler/resources") return success([])
     if (request.method() === "GET" && path === "/splits") {

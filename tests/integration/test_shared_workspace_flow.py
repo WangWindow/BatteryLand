@@ -17,10 +17,10 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.experiments.scheduler.factory import build_scheduler
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 from tests.waits import LIVENESS_TIMEOUT
 
 COMPONENTS = [
@@ -40,15 +40,7 @@ def unfreeze_temporary_workspaces(tmp_path: Path):
             path.chmod(0o755)
 
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: shared-workspace
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+CONFIG = train_config(seed=7, experiment="shared-workspace")
 
 
 class GpuSampler:
@@ -131,7 +123,7 @@ def test_shared_workspace_lifecycle_through_routes(settings: Settings, tmp_path:
         auto_index_catalog=False,
     )
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         provider = container.provider
         experiment_root = configured.data_dir / "experiments"

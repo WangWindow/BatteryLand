@@ -1,9 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import SingleModelPage from "../src/pages/single-model"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -15,14 +14,7 @@ vi.mock("../src/api/client", () => ({
 }))
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <SingleModelPage />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  return renderWithProviders(<SingleModelPage />)
 }
 
 describe("single model page", () => {

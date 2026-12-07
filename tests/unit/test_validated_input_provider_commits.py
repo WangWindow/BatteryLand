@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from batteryland.db.database import Database
+from tests.app_support import open_database
 
 
 def add_validated_input(units, identity: str, provider_commit: str) -> None:
@@ -55,8 +55,7 @@ def add_validated_input(units, identity: str, provider_commit: str) -> None:
 
 
 def test_provider_commits_are_distinct_and_skip_blank_values(tmp_path: Path):
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     try:
         add_validated_input(database.unit_of_work, "one", "rev-a")
         add_validated_input(database.unit_of_work, "two", "rev-b")
@@ -70,8 +69,7 @@ def test_provider_commits_are_distinct_and_skip_blank_values(tmp_path: Path):
 
 
 def test_provider_commits_is_empty_without_validated_inputs(tmp_path: Path):
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     try:
         with database.unit_of_work() as unit:
             assert unit.validated_inputs.provider_commits() == set()

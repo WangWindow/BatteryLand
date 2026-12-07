@@ -20,11 +20,11 @@ from batteryland.db.models import (
     BatteryAnalysisStatusRow,
     SchedulerJobRow,
 )
+from tests.app_support import open_database
 
 
 def database(tmp_path: Path) -> Database:
-    instance = Database(tmp_path / "platform.sqlite")
-    instance.initialize()
+    instance = open_database(tmp_path / "platform.sqlite")
     return instance
 
 

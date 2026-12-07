@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
-from batteryland.db.database import Database
 from batteryland.db.models import ArtifactRow, DocumentRow, ExperimentRow, ValidatedInputRow
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
@@ -21,6 +20,7 @@ from batteryland.provider.records import PROCESS_ORIGIN
 from batteryland.providers.deeplatform.federated.support import federated_support
 from batteryland.providers.deeplatform.provider import operations
 from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from tests.app_support import open_database
 
 COMMIT = "federated-test-commit"
 
@@ -369,8 +369,7 @@ def test_register_run_creates_best_and_last_bundles(tmp_path: Path) -> None:
         },
         "model": {"type": "CPMLP", "params": {}},
     }
-    database = Database(storage / "platform.sqlite")
-    database.initialize()
+    database = open_database(storage / "platform.sqlite")
     with Session(database.engine) as session, session.begin():
         session.add(
             DocumentRow(

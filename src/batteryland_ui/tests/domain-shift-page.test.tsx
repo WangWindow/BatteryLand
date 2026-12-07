@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { DomainShiftAnalysis, DomainShiftJob, DomainShiftModelOption } from "../src/api/types"
 import DomainShiftPage from "../src/pages/domain-shift"
+import { renderWithProviders } from "./render"
 
 vi.mock("echarts/core", () => ({
   use: vi.fn(),
@@ -173,12 +173,7 @@ const commonConfig = {
 }
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <DomainShiftPage />
-    </QueryClientProvider>,
-  )
+  return renderWithProviders(<DomainShiftPage />, { router: false })
 }
 
 async function enterAnalysis(mode: "物理特征" | "模型特征") {

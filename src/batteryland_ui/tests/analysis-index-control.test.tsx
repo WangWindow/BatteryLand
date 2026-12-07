@@ -1,9 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { Job } from "../src/api/types"
 import { AnalysisIndexControl } from "../src/components/analysis-index-control"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -48,12 +48,7 @@ function analysisJob(state: Job["state"], id = "job-1"): Job {
 }
 
 function renderControl(props: { sourceIds?: string[]; compact?: boolean } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <AnalysisIndexControl {...props} />
-    </QueryClientProvider>,
-  )
+  return renderWithProviders(<AnalysisIndexControl {...props} />, { router: false })
 }
 
 describe("analysis index control", () => {

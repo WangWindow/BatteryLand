@@ -1,12 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { Route, Routes } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { AnalysisRunDetail } from "../src/api/types"
 import { NotFound } from "../src/app/not-found"
 import { PageHeader } from "../src/components/layout"
 import AnalysisRunDetailPage from "../src/pages/analysis-run-detail"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -36,14 +36,6 @@ const detail: AnalysisRunDetail = {
   result: null,
 }
 
-function Page({ children }: { children: React.ReactNode }) {
-  return (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={["/analysis/runs/run-1"]}>{children}</MemoryRouter>
-    </QueryClientProvider>
-  )
-}
-
 describe("usePageTitle", () => {
   it("sets the tab title from PageHeader on a page that uses it", () => {
     render(<PageHeader title="调度与资源" />)
@@ -51,12 +43,11 @@ describe("usePageTitle", () => {
   })
 
   it("sets the tab title on the not-found page, which has no PageHeader", () => {
-    render(
-      <Page>
-        <Routes>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Page>,
+    renderWithProviders(
+      <Routes>
+        <Route path="*" element={<NotFound />} />
+      </Routes>,
+      { entry: "/analysis/runs/run-1" },
     )
     expect(screen.getByRole("heading", { name: "页面不存在" })).toBeInTheDocument()
     expect(document.title).toBe("页面不存在 · BatteryLand")
@@ -64,12 +55,11 @@ describe("usePageTitle", () => {
 
   it("titles the analysis run detail page, which keeps its own header", async () => {
     vi.mocked(api.analysisRun).mockResolvedValue(detail)
-    render(
-      <Page>
-        <Routes>
-          <Route path="/analysis/runs/:id" element={<AnalysisRunDetailPage />} />
-        </Routes>
-      </Page>,
+    renderWithProviders(
+      <Routes>
+        <Route path="/analysis/runs/:id" element={<AnalysisRunDetailPage />} />
+      </Routes>,
+      { entry: "/analysis/runs/run-1" },
     )
     expect(await screen.findByRole("heading", { name: "全库分析索引" })).toBeInTheDocument()
     expect(document.title).toBe("全库分析索引 · BatteryLand")

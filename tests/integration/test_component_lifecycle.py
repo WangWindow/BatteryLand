@@ -4,23 +4,10 @@ from dataclasses import replace
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: custom
-model:
-  type: {model}
-  name: model
-  params: {{}}
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: custom
-"""
 SOURCE = """from core.register.registryhub import R
 
 
@@ -65,13 +52,13 @@ def validated(client: TestClient, split: dict, config: str) -> dict:
 
 
 def test_component_state_persists_across_a_container_restart(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         disabled = client.patch("/api/v1/components/model/cpmlp", json={"state": "disabled"})
         assert disabled.status_code == 200, disabled.text
         assert disabled.json()["data"]["state"] == "disabled"
         assert disabled.json()["data"]["origin"] == "provider"
 
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         value = component(client, "model", "cpmlp")
         assert value["state"] == "disabled"
         enabled = client.patch("/api/v1/components/model/cpmlp", json={"state": "enabled"})
@@ -88,8 +75,13 @@ def test_disabled_component_limits_validation_and_refuses_submission(settings) -
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )["split"]
-    config = CONFIG.format(model="CPMLP")
-    with TestClient(create_app(configured)) as client:
+    config = train_config(
+        seed=7,
+        experiment="custom",
+        dataset="custom",
+        model={"type": "CPMLP", "name": "model", "params": {}},
+    )
+    with api_client(configured) as client:
         allowed = validated(client, split, config)
         assert allowed["execution_supported"] is True
         assert allowed["limitations"] == []
@@ -139,7 +131,7 @@ def test_disabled_component_limits_validation_and_refuses_submission(settings) -
 
 
 def test_deleted_uploaded_component_is_removed_from_the_catalog(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         uploaded = upload(client, "LifecycleDemo", marker=3)
         relative = uploaded["resource_ref"].split(":", 1)[1]
         runtime = client.app.state.container.provider.runtime
@@ -160,7 +152,7 @@ def test_deleted_uploaded_component_is_removed_from_the_catalog(settings) -> Non
 
 
 def test_provider_component_is_tombstoned_and_restored(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         deleted = client.delete("/api/v1/components/model/cpmlp")
         assert deleted.status_code == 200, deleted.text
         assert deleted.json()["data"]["state"] == "deleted"
@@ -178,7 +170,7 @@ def test_provider_component_is_tombstoned_and_restored(settings) -> None:
 
 
 def test_uploaded_component_source_update_keeps_identity(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         upload(client, "LifecycleUpdate", marker=1)
         before = client.get("/api/v1/components/model/LifecycleUpdate/source").json()["data"]
         assert "marker = 1" in before["source"]
@@ -216,7 +208,7 @@ def test_uploaded_component_source_update_keeps_identity(settings) -> None:
 
 
 def test_only_uploaded_components_can_be_updated(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         response = client.put(
             "/api/v1/components/model/CPMLP",
             files={"file": ("CPMLP.py", SOURCE.format(name="CPMLP", marker=9), "text/x-python")},

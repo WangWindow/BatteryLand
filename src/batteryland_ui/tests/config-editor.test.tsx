@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
@@ -6,6 +6,7 @@ import { parse } from "yaml"
 import { api } from "../src/api/client"
 import type { Component } from "../src/api/types"
 import { ConfigOutline } from "../src/features/experiment-editor/config-outline"
+import { createQueryClient } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -120,7 +121,7 @@ const components: Component[] = [
 ]
 
 function OutlineHarness({ initialText = "mate:\n  device: auto\nmetric:\n  - type: mape\n" }) {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [client] = useState(() => createQueryClient())
   const [text, setText] = useState(initialText)
   return (
     <QueryClientProvider client={client}>
@@ -193,7 +194,7 @@ const optimizerChoices: Component[] = [
 ]
 
 function OptimizerHarness({ initialType }: { initialType: string }) {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [client] = useState(() => createQueryClient())
   const [text, setText] = useState(
     `mate:\n  device: auto\noptimizers:\n  type: ${initialType}\n  name: optimizer\n  params: {}\n`,
   )
@@ -216,7 +217,7 @@ function OptimizerHarness({ initialType }: { initialType: string }) {
 }
 
 function DatafactoryOutlineHarness() {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [client] = useState(() => createQueryClient())
   const [text, setText] = useState("datafactory:\n  type: batterylifedatasetfactory\n  params: {}\n")
   const datafactory: Component = {
     id: "datafactory",
@@ -250,7 +251,7 @@ function DatafactoryOutlineHarness() {
 }
 
 function LinkedOutlineHarness() {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [client] = useState(() => createQueryClient())
   const [text, setText] = useState(
     "mate:\n  device: auto\nmodel:\n  type: CPMLP\n  name: model\n  params:\n    charge_discharge_length: 300\n    early_cycle_threshold: 100\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: CALCE\n    charge_discharge_len: 300\n    early_cycle_threshold: 100\n",
   )

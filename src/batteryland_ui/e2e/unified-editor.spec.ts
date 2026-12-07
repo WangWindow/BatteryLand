@@ -1,4 +1,5 @@
-import { expect, type Page, type Route, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
+import { mockEditor } from "./fixtures"
 
 // The unified configuration card: one outline for bindings and all scopes,
 // the 结构化/YAML switch, catalog-driven completion, inline lint markers,
@@ -6,10 +7,6 @@ import { expect, type Page, type Route, test } from "@playwright/test"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const now = "2026-10-25T10:00:00Z"
-
-function envelope(data: unknown, status = 200) {
-  return { status, contentType: "application/json", body: JSON.stringify({ code: 0, message: "ok", data }) }
-}
 
 const split = {
   id: splitId,
@@ -100,40 +97,10 @@ const tasks = [
   },
 ]
 
-async function mockEditor(page: Page) {
-  await page.route("**/api/v1/**", async (route: Route) => {
-    const path = new URL(route.request().url()).pathname.replace("/api/v1", "")
-    const method = route.request().method()
-    if (path === "/training/tasks") return route.fulfill(envelope(tasks))
-    if (path === "/components") return route.fulfill(envelope(components))
-    if (path === "/scheduler/resources") return route.fulfill(envelope([]))
-    if (path === "/splits") {
-      return route.fulfill(envelope({ items: [split], total: 1, page: 1, page_size: 100 }))
-    }
-    if (method === "POST" && path === "/training/validation") {
-      return route.fulfill(
-        envelope({
-          valid: true,
-          config: {},
-          split: {},
-          split_text: "{}",
-          split_id: splitId,
-          split_version: 3,
-          receipt: { execution_supported: true },
-          execution_supported: true,
-          limitations: [],
-          checkpoint: null,
-        }),
-      )
-    }
-    return route.fulfill(envelope({}))
-  })
-}
-
 const nav = (page: Page) => page.locator('nav[aria-label="配置条目"]')
 
 test("shows the whole configuration as one outline with bindings inside", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
@@ -167,7 +134,7 @@ test("shows the whole configuration as one outline with bindings inside", async 
 })
 
 test("switching 结构化 and YAML keeps every edit", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "运行设置", exact: true }).click()
@@ -188,7 +155,7 @@ test("switching 结构化 and YAML keeps every edit", async ({ page }) => {
 })
 
 test("completes YAML from the component catalog and inserts a parameter", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "YAML", exact: true }).click()
@@ -211,7 +178,7 @@ test("completes YAML from the component catalog and inserts a parameter", async 
 })
 
 test("marks unknown types, unresolved references and missing required parameters", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "YAML", exact: true }).click()
@@ -229,7 +196,7 @@ test("marks unknown types, unresolved references and missing required parameters
 })
 
 test("gives Literal annotations a select and reference datalists to text fields", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "损失函数", exact: true }).click()

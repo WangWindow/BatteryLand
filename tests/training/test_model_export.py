@@ -23,6 +23,7 @@ from batteryland.db.models import (
     ValidatedInputRow,
 )
 from batteryland.experiments.scheduler.factory import build_scheduler
+from tests.app_support import make_settings
 from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
@@ -190,8 +191,9 @@ def platform(settings: Settings) -> Iterator[tuple[TestClient, Any, Any]]:
 
 
 def _settings(tmp_path: Path) -> Settings:
-    return Settings(
-        data_dir=tmp_path / "runtime",
+    return make_settings(
+        tmp_path,
+        data_dir="runtime",
         source_roots={"battery-life": SOURCE},
         provider_root=PROVIDER,
         training_python=Path(os.path.abspath(DEFAULT_TRAINING_PYTHON)),

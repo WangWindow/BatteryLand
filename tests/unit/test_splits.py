@@ -8,8 +8,8 @@ from batteryland.common.storage import LocalSourceFiles
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.rules import make_split
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.app_support import open_database
 
 
 def source_selection(
@@ -116,8 +116,7 @@ def test_hybrid_accepts_three_fixed_members_for_small_dataset() -> None:
 def test_hybrid_preview_preserves_fixed_groups_for_small_dataset(tmp_path: Path) -> None:
     root = tmp_path / "source"
     root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles({"demo": root}))
     source = resources.create_source("Demo", "demo")
     resources.import_batteries(source["id"], [{"file_name": f"{name}.pkl"} for name in "abc"])
@@ -154,8 +153,7 @@ def test_manual_empty_groups_are_preserved_and_bad_proportions_fail() -> None:
 def test_whole_source_split_uses_registered_members_and_expected_revision(tmp_path: Path) -> None:
     root = tmp_path / "source"
     root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     files = LocalSourceFiles({"demo": root})
     resources = ResourceService(database.unit_of_work, files)
     source = resources.create_source("Demo", "demo")
@@ -213,8 +211,7 @@ def test_created_split_rejects_duplicate_file_names_across_sources(tmp_path: Pat
     (roots["first"] / "only-first.pkl").write_bytes(b"first-only")
     (roots["second"] / "same.pkl").write_bytes(b"second")
     (roots["second"] / "only-second.pkl").write_bytes(b"second-only")
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     files = LocalSourceFiles(roots)
     resources = ResourceService(database.unit_of_work, files)
     first = resources.create_source("First", "first")
@@ -282,8 +279,7 @@ def test_manual_split_combines_members_and_revisions_from_multiple_sources(tmp_p
     roots = {"first": tmp_path / "first", "second": tmp_path / "second"}
     for root in roots.values():
         root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles(roots))
     first = resources.create_source("First", "first")
     second = resources.create_source("Second", "second")
@@ -330,8 +326,7 @@ def test_manual_split_combines_members_and_revisions_from_multiple_sources(tmp_p
 def test_preview_returns_exact_counts_without_saving_a_split(tmp_path: Path) -> None:
     root = tmp_path / "source"
     root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles({"demo": root}))
     source = resources.create_source("Demo", "demo")
     resources.import_batteries(source["id"], [{"file_name": name} for name in ("a.pkl", "b.pkl")])
@@ -371,8 +366,7 @@ def test_preview_returns_exact_counts_without_saving_a_split(tmp_path: Path) -> 
 def test_preview_rejects_a_source_without_registered_batteries(tmp_path: Path) -> None:
     root = tmp_path / "source"
     root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles({"demo": root}))
     source = resources.create_source("Empty", "demo")
     source_revision = resources.list_sources(1, 10)["items"][0]["revision"]

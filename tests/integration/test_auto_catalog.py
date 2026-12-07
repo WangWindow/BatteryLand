@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
+from tests.app_support import api_client
 from tests.waits import LIVENESS_TIMEOUT
 
 
@@ -27,7 +27,7 @@ def test_configured_fixed_files_are_indexed_without_manual_import(settings):
     (root / "group-a" / "one.pkl").write_bytes(b"one")
     (root / "group-a" / "two.pkl").write_bytes(b"two")
     configured = replace(settings, auto_index_catalog=True)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         wait_for_catalog(client)
         sources = client.get("/api/v1/data-sources").json()["data"]["items"]
         indexed = next(item for item in sources if item["root_alias"] == "demo")
@@ -46,7 +46,7 @@ def test_same_filename_in_two_original_groups_keeps_two_battery_identities(setti
         (root / group).mkdir()
         (root / group / "repeat.pkl").write_bytes(group.encode())
     configured = replace(settings, auto_index_catalog=True)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         wait_for_catalog(client)
         sources = client.get("/api/v1/data-sources").json()["data"]["items"]
         groups = [item for item in sources if item["root_alias"] == "demo"]
@@ -80,7 +80,7 @@ def test_provider_split_is_indexed_as_read_only_training_split(settings, tmp_pat
     configured = replace(
         settings, source_roots={"pool": root}, provider_root=provider, auto_index_catalog=True
     )
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         wait_for_catalog(client)
         assert (configured.data_dir / "cache" / "fingerprints.json").is_file()
         sources = client.get("/api/v1/data-sources").json()["data"]
@@ -133,7 +133,7 @@ def test_provider_split_keeps_different_bytes_at_the_same_name_ambiguous(setting
     configured = replace(
         settings, source_roots={"pool": root}, provider_root=provider, auto_index_catalog=True
     )
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         wait_for_catalog(client)
         builtin = client.get("/api/v1/splits").json()["data"]["items"][0]
         assert builtin["execution_ready"] is False
@@ -157,7 +157,7 @@ def test_provider_split_index_is_stable_and_versions_manifest_changes(settings, 
     configured = replace(
         settings, source_roots={"pool": root}, provider_root=provider, auto_index_catalog=True
     )
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         wait_for_catalog(client)
         first = client.get("/api/v1/splits").json()["data"]["items"][0]
         time.sleep(0.01)

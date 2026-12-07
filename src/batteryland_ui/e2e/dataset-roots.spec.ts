@@ -1,4 +1,5 @@
 import { expect, type Page, type Route, test } from "@playwright/test"
+import { success } from "./fixtures"
 
 const now = "2026-10-25T10:00:00Z"
 const calceSourceId = "11111111-1111-4111-8111-111111111111"
@@ -92,14 +93,6 @@ const split = {
   payload: null,
   statistics: null,
   created_at: now,
-}
-
-function success(route: Route, data: unknown, status = 200) {
-  return route.fulfill({
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  })
 }
 
 async function mockApi(

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { successFor } from "./fixtures"
 
 const now = "2026-12-05T10:00:00Z"
 
@@ -103,12 +104,7 @@ async function mockApi(page: import("@playwright/test").Page, scenario: Scenario
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace("/api/v1", "")
-    const success = (data: unknown) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ code: 0, message: "ok", data }),
-      })
+    const success = successFor(route)
     let body: unknown = null
     try {
       body = request.postDataJSON()

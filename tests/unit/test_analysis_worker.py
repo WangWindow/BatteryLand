@@ -10,11 +10,8 @@ from pathlib import Path
 import pytest
 
 from batteryland.datasets.analysis import cell_io, incremental, rules
-from tests.analysis_support import (
-    example_cycle,
-    write_battery_cell,
-    write_compressed_cell,
-)
+from tests.analysis_support import write_compressed_cell
+from tests.support import example_cycle, write_battery_cell
 
 
 def run_worker(tmp_path: Path, request: dict) -> tuple[int, dict | None]:

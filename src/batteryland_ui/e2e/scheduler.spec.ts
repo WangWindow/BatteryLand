@@ -1,42 +1,7 @@
 import { expect, test } from "@playwright/test"
+import { type Job, job, successFor } from "./fixtures"
 
 const now = "2026-12-05T10:00:00Z"
-
-type Job = {
-  id: string
-  kind: "train" | "analysis_index"
-  name: string
-  state: string
-  requested_device: string | null
-  assigned_device: string | null
-  created_at: string
-  started_at: string | null
-  finished_at: string | null
-  progress: {
-    analyzed: number
-    failed: number
-    pending: number
-    total: number
-    job_total?: number
-    job_done?: number
-  } | null
-  error: string | null
-  experiment_id: string | null
-}
-
-function job(patch: Partial<Job> & Pick<Job, "id" | "kind" | "name" | "state">): Job {
-  return {
-    requested_device: "auto",
-    assigned_device: patch.state === "queued" ? null : "cuda:0",
-    created_at: now,
-    started_at: patch.state === "queued" ? null : "2026-12-05T10:00:02Z",
-    finished_at: null,
-    progress: null,
-    error: null,
-    experiment_id: patch.kind === "train" ? patch.id : null,
-    ...patch,
-  }
-}
 
 test("shows both job kinds, GPU slots and the three analysis index actions", async ({ page }) => {
   const progress = { analyzed: 420, failed: 3, pending: 1297, total: 1720, job_total: 1720, job_done: 120 }
@@ -100,12 +65,7 @@ test("shows both job kinds, GPU slots and the three analysis index actions", asy
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace("/api/v1", "")
-    const success = (data: unknown, status = 200) =>
-      route.fulfill({
-        status,
-        contentType: "application/json",
-        body: JSON.stringify({ code: 0, message: "ok", data }),
-      })
+    const success = successFor(route)
 
     if (request.method() === "GET" && path === "/scheduler/jobs") {
       return success(jobs)

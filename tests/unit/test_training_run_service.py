@@ -9,7 +9,6 @@ from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.experiments.receipt import issue_receipt
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
@@ -17,17 +16,11 @@ from batteryland.provider.records import Decision
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from batteryland.providers.deeplatform.provider import policy
+from tests.app_support import open_database
+from tests.support import train_config
 
 SECRET = "local-validation-secret"
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: custom
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: custom
-"""
+CONFIG = train_config(seed=7, experiment="custom", dataset="custom")
 LEGACY_CONFIG = CONFIG.replace("BatteryLifeDatasetFactory", "BatteryLandBatteryLifeDatasetFactory")
 XQ_CONFIG = CONFIG.replace("BatteryLifeDatasetFactory", "BatteryLifeXQDateset")
 COMPONENTS = [
@@ -148,8 +141,7 @@ def create_service(
         source_roots={"pool": root},
         validation_secret=SECRET,
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     source = resources.create_source("Pool", "pool")
     resources.import_batteries(

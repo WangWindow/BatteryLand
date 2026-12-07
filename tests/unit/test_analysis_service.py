@@ -14,7 +14,7 @@ from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.datasets.analysis.tasks import BULK, ON_DEMAND
 from batteryland.datasets.analysis.worker_runner import WorkerFailure, WorkerRunner
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
-from tests.analysis_support import example_cycle, write_battery_cell
+from tests.support import example_cycle, write_battery_cell
 from tests.waits import LIVENESS_TIMEOUT
 
 

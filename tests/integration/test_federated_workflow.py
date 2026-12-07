@@ -8,35 +8,26 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: federated
-  epochs: 99
-task:
-  type: BatteryLifeFederated
-  params:
-    strategy:
-      name: fedavg
-      parameters: {}
-    rounds: 2
-    local_epochs: 1
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-model:
-  type: CPMLP
-  params:
-    d_model: 8
-    d_ff: 8
-"""
+CONFIG = train_config(
+    seed=7,
+    experiment="federated",
+    epochs=99,
+    task={
+        "type": "BatteryLifeFederated",
+        "params": {
+            "strategy": {"name": "fedavg", "parameters": {}},
+            "rounds": 2,
+            "local_epochs": 1,
+        },
+    },
+    model={"type": "CPMLP", "params": {"d_model": 8, "d_ff": 8}},
+)
 
 
 class GpuSampler:
@@ -201,7 +192,7 @@ def validate(client: TestClient, config: str, federated_split_id: str) -> dict:
 
 def test_federated_validate_create_submit_and_collect(settings):
     configured, base = configure(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         stub_gateway(client)
         federated = create_federated_split(client, base)
 
@@ -299,7 +290,7 @@ def test_federated_validate_create_submit_and_collect(settings):
 
 def test_federated_validation_refuses_unknown_strategy_and_missing_support(settings):
     configured, base = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         federated = create_federated_split(client, base)
         unknown = CONFIG.replace("name: fedavg", "name: mystery")
@@ -330,7 +321,7 @@ def safetensors_blob(tag: int) -> bytes:
 
 def test_federated_checkpoint_is_optional_and_checked_for_compatibility(settings):
     configured, base = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         gateway = client.app.state.container.training_runs.gateway
         gateway.check_checkpoint = lambda config, path: {"matches": True, "differences": []}
@@ -388,7 +379,7 @@ def test_federated_checkpoint_is_optional_and_checked_for_compatibility(settings
 
 def test_split_reference_must_be_exactly_one(settings):
     configured, base = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         federated = create_federated_split(client, base)
 
@@ -422,7 +413,7 @@ def test_split_reference_must_be_exactly_one(settings):
 
 def test_federated_create_requires_a_matching_receipt(settings):
     configured, base = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         federated = create_federated_split(client, base)
         validated = validate(client, CONFIG, federated["id"])

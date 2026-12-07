@@ -1,18 +1,11 @@
 import { expect, test } from "@playwright/test"
+import { envelope } from "./fixtures"
 
 // Deep links must offer an explicit way back: opening a detail page by URL
 // shows the back link to its list, and following it lands on that list.
 const timestamp = "2026-12-05T10:00:00Z"
 const experimentId = "77777777-7777-4777-8777-777777777777"
 const runId = "run-42"
-
-function envelope(data: unknown) {
-  return {
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  }
-}
 
 const experiment = {
   id: experimentId,

@@ -1,11 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
+import { Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api, download } from "../src/api/client"
 import type { CheckpointBundle } from "../src/api/types"
 import WeightsPage from "../src/pages/weights"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -67,16 +67,12 @@ function LocationDisplay() {
 }
 
 function renderPage(entry = "/weights") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <QueryClientProvider client={client}>
-        <Routes>
-          <Route path="/weights" element={<WeightsPage />} />
-          <Route path="/experiments/new" element={<LocationDisplay />} />
-        </Routes>
-      </QueryClientProvider>
-    </MemoryRouter>,
+  return renderWithProviders(
+    <Routes>
+      <Route path="/weights" element={<WeightsPage />} />
+      <Route path="/experiments/new" element={<LocationDisplay />} />
+    </Routes>,
+    { entry },
   )
 }
 

@@ -13,6 +13,7 @@ from batteryland.db.migrations.integrity import (
     MigrationIntegrityError,
     verify_migrations,
 )
+from tests.app_support import open_database
 
 
 def copy_migrations(tmp_path: Path) -> Path:
@@ -121,8 +122,7 @@ def test_database_initialize_uses_the_same_guard(tmp_path: Path, monkeypatch) ->
     monkeypatch.setattr(database_module, "migration_config", lambda: config)
     path = tmp_path / "platform.sqlite"
 
-    database = Database(path)
-    database.initialize()
+    database = open_database(path)
     database.engine.dispose()
 
     target = migrations / "versions/0016_analysis_index_force.py"

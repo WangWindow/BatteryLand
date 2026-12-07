@@ -4,7 +4,7 @@ from pathlib import Path
 
 from batteryland.config import Settings
 from batteryland.container import Container
-from batteryland.db.database import Database
+from tests.app_support import open_database
 from tests.providers.fake_provider import FakeProvider
 
 
@@ -70,8 +70,7 @@ def test_container_prunes_runtime_after_start_with_referenced_commits(
         training_python=tmp_path / "missing-training-python",
         auto_index_catalog=False,
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         add_validated_input(database.unit_of_work, "one", "rev-a")
         add_validated_input(database.unit_of_work, "two", "rev-b")

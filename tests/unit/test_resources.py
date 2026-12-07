@@ -2,14 +2,13 @@ from pathlib import Path
 
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.datasets.assets.service import ResourceService
-from batteryland.db.database import Database
+from tests.app_support import open_database
 
 
 def test_source_listing_counts_registered_batteries_and_revision_updates(tmp_path: Path) -> None:
     source_root = tmp_path / "source"
     source_root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     service = ResourceService(database.unit_of_work, LocalSourceFiles({"demo": source_root}))
 
     source = service.create_source("Demo", "demo")
@@ -33,8 +32,7 @@ def test_source_listing_counts_are_scoped_and_paged(tmp_path: Path) -> None:
     other_root = tmp_path / "other"
     source_root.mkdir()
     other_root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     service = ResourceService(
         database.unit_of_work,
         LocalSourceFiles({"demo": source_root, "other": other_root}),

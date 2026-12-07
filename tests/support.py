@@ -7,18 +7,48 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
+from tests.app_support import open_database
 
 
 def data_formats(settings: Settings) -> DeeplatformDataFormats:
     """Build the provider's data-format capability for dataset unit tests."""
     return DeeplatformDataFormats(settings.provider_root)
+
+
+def train_config(
+    *,
+    seed: int | None = None,
+    device: str = "auto",
+    experiment: str | None = None,
+    epochs: int | None = None,
+    dataset: str = "demo",
+    factory: str = "BatteryLifeDatasetFactory",
+    task: str | dict[str, Any] | None = None,
+    model: dict[str, Any] | None = None,
+) -> str:
+    """Render the mate/datafactory training YAML shared by training API tests."""
+    mate: dict[str, Any] = {"device": device}
+    if seed is not None:
+        mate = {"seed": seed, **mate}
+    if experiment is not None:
+        mate["experiment"] = experiment
+    if epochs is not None:
+        mate["epochs"] = epochs
+    document: dict[str, Any] = {"mate": mate}
+    if task is not None:
+        document["task"] = {"type": task} if isinstance(task, str) else task
+    document["datafactory"] = {"type": factory, "params": {"dataset": dataset}}
+    if model is not None:
+        document["model"] = model
+    return yaml.safe_dump(document, allow_unicode=True, sort_keys=False)
 
 
 def register_split(
@@ -39,8 +69,7 @@ def register_split(
         if not matches:
             (root / name_on_disk).write_bytes(name_on_disk.encode())
 
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
         source = resources.create_source(name, alias)

@@ -4,11 +4,9 @@ import json
 import time
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from batteryland.api.app import create_app
 from batteryland.config import Settings
-from tests.analysis_support import write_battery_cell
+from tests.app_support import api_client
+from tests.support import write_battery_cell
 
 
 def write_json(path: Path, payload) -> None:
@@ -53,7 +51,7 @@ def test_descriptor_root_flows_through_catalog_splits_and_analysis(tmp_path: Pat
         auto_index_catalog=False,
     )
 
-    with TestClient(create_app(settings, start_monitor=False)) as client:
+    with api_client(settings, start_monitor=False) as client:
         container = client.app.state.container
         container.catalog_indexer.index()
 

@@ -12,7 +12,8 @@ from batteryland.datasets.analysis import contract
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.db.database import Database
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
-from tests.analysis_support import example_cycle, write_battery_cell
+from tests.app_support import open_database
+from tests.support import example_cycle, write_battery_cell
 from tests.waits import LIVENESS_TIMEOUT
 
 
@@ -83,8 +84,7 @@ class GateRunner:
 
 @pytest.fixture
 def database(tmp_path: Path) -> Database:
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     return database
 
 

@@ -1,12 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { DataSource, Schema, Split } from "../src/api/types"
 import { SelectionProvider } from "../src/app/context"
 import DataPage from "../src/pages/data"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -109,15 +108,11 @@ const calceSplit: Split = {
 }
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter initialEntries={["/data"]}>
-      <QueryClientProvider client={client}>
-        <SelectionProvider>
-          <DataPage />
-        </SelectionProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
+  return renderWithProviders(
+    <SelectionProvider>
+      <DataPage />
+    </SelectionProvider>,
+    { entry: "/data" },
   )
 }
 

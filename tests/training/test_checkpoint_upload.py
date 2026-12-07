@@ -5,7 +5,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
+from tests.app_support import api_client
 
 pytestmark = pytest.mark.training
 
@@ -37,7 +37,7 @@ def test_pth_upload_loads_with_weights_only_in_the_training_environment(settings
         capture_output=True,
         timeout=120,
     )
-    with TestClient(create_app(settings, start_monitor=False)) as client:
+    with api_client(settings, start_monitor=False) as client:
         identity = component_id(client)
         response = client.post(
             "/api/v1/checkpoints",
@@ -91,7 +91,7 @@ torch.save({{"state_dict": model.state_dict()}}, sys.argv[2])
         capture_output=True,
         timeout=120,
     )
-    with TestClient(create_app(settings, start_monitor=False)) as client:
+    with api_client(settings, start_monitor=False) as client:
         container = client.app.state.container
         response = client.post(
             "/api/v1/checkpoints",

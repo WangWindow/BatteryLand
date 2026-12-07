@@ -8,18 +8,12 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.db.models import ExperimentRow, SchedulerJobRow
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client, selection, setup_batteries
+from tests.support import register_split, train_config
 
-CONFIG = """mate:
-  device: auto
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+CONFIG = train_config()
 
 
 def configure_gateway(client: TestClient) -> None:
@@ -94,7 +88,7 @@ def test_experiment_actions_are_recorded(settings) -> None:
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )["split"]
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure_gateway(client)
         created = create_experiment(client, split, "audited")
         identity = created["id"]
@@ -128,31 +122,6 @@ def test_experiment_actions_are_recorded(settings) -> None:
         doomed = create_experiment(client, split, "to-delete")
         assert client.delete(f"/api/v1/validated-experiments/{doomed['id']}").status_code == 200
         assert_logged(client, "删除实验", target_id=doomed["id"])
-
-
-def setup_batteries(client: TestClient) -> tuple[str, list[str]]:
-    root = client.app.state.settings.source_roots["demo"]
-    for name in "abcd":
-        (root / f"{name}.pkl").write_bytes(name.encode())
-    resources = client.app.state.container.resources
-    source = resources.create_source("demo", "demo")
-    resources.import_batteries(source["id"], [{"file_name": f"{name}.pkl"} for name in "abcd"])
-    batteries = client.get("/api/v1/batteries").json()["data"]["items"]
-    return source["id"], [
-        item["id"] for item in sorted(batteries, key=lambda item: item["file_name"])
-    ]
-
-
-def selection(client: TestClient, source_id: str, battery_ids: list[str]) -> list[dict]:
-    sources = client.get("/api/v1/data-sources", params={"page_size": 200}).json()["data"]["items"]
-    source = next(item for item in sources if item["id"] == source_id)
-    return [
-        {
-            "source_id": source_id,
-            "expected_revision": source["revision"],
-            "battery_ids": battery_ids,
-        }
-    ]
 
 
 def test_dataset_actions_are_recorded(client: TestClient) -> None:
@@ -207,7 +176,7 @@ def test_federated_split_actions_are_recorded(settings) -> None:
         {"train": ("a.pkl", "b.pkl"), "val": ("c.pkl",), "test": ("d.pkl",)},
         root_alias="demo",
     )["split"]
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         created = client.post(
             "/api/v1/federated-splits",
             json={
@@ -240,7 +209,7 @@ def model_component(client: TestClient) -> str:
 
 
 def test_checkpoint_actions_are_recorded(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         component_id = model_component(client)
         uploaded = client.post(
             "/api/v1/checkpoints",
@@ -266,7 +235,7 @@ def test_checkpoint_actions_are_recorded(settings) -> None:
 
 
 def test_component_actions_are_recorded(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         disabled = client.patch("/api/v1/components/model/cpmlp", json={"state": "disabled"})
         assert disabled.status_code == 200, disabled.text
         assert_logged(client, "禁用组件", target_id=disabled.json()["data"]["id"])
@@ -286,7 +255,7 @@ def test_component_actions_are_recorded(settings) -> None:
 
 def test_analysis_index_start_and_cancel_are_recorded(settings) -> None:
     configured = replace(settings, auto_index_catalog=False)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         created = client.post("/api/v1/jobs/analysis-index", json={})
         assert created.status_code == 202, created.text
         identity = created.json()["data"]["id"]
@@ -331,7 +300,7 @@ def scheduler_fixture(settings):
 
 def test_clear_finished_keeps_failed_visible_and_experiments_readable(settings) -> None:
     configured, split = scheduler_fixture(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure_gateway(client)
         succeeded = create_experiment(client, split, "succeeded")
         failed = create_experiment(client, split, "failed")
@@ -389,7 +358,7 @@ def test_clear_finished_keeps_failed_visible_and_experiments_readable(settings) 
 
 def test_clear_abnormal_keeps_succeeded_until_it_is_cleared(settings) -> None:
     configured, split = scheduler_fixture(settings)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         configure_gateway(client)
         succeeded = create_experiment(client, split, "succeeded")
         failed = create_experiment(client, split, "failed")
@@ -435,7 +404,7 @@ def test_clear_abnormal_keeps_succeeded_until_it_is_cleared(settings) -> None:
 
 
 def test_operation_log_paging_search_and_category_filter(settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         client.patch("/api/v1/components/model/cpmlp", json={"state": "disabled"})
         client.patch("/api/v1/components/model/cpmlp", json={"state": "enabled"})
         page = client.get("/api/v1/operation-logs", params={"page_size": 1}).json()["data"]

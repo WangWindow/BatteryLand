@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, renderHook } from "@testing-library/react"
-import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { queryClientWrapper } from "./render"
 
 const echarts = vi.hoisted(() => {
   const listeners = new Map<string, (payload?: unknown) => void>()
@@ -92,13 +91,6 @@ function readyPage(number: number[], overrides: Partial<CyclePage> = {}): CycleP
   }
 }
 
-function makeWrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  )
-}
-
 beforeEach(() => {
   batteryCycles.mockReset()
   echarts.reset()
@@ -128,7 +120,7 @@ describe("decimation detection", () => {
 describe("cycle zoom window", () => {
   it("sends one debounced exact request for a decimated series", async () => {
     batteryCycles.mockResolvedValue({ kind: "ready", data: readyPage([100, 150, 200]) })
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     const view = renderHook(
       ({ window }: { window: CycleWindow | null }) =>
         useCycleZoomWindow({ batteryId: "b1", window, decimated: true }),
@@ -160,7 +152,7 @@ describe("cycle zoom window", () => {
 
   it("collapses a moving zoom into one request for the final window", async () => {
     batteryCycles.mockResolvedValue({ kind: "ready", data: readyPage([1]) })
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     const view = renderHook(
       ({ window }: { window: CycleWindow | null }) =>
         useCycleZoomWindow({ batteryId: "b1", window, decimated: true }),
@@ -191,7 +183,7 @@ describe("cycle zoom window", () => {
   })
 
   it("skips the refetch for a series that was never decimated", async () => {
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     const view = renderHook(
       ({ window }: { window: CycleWindow | null }) =>
         useCycleZoomWindow({ batteryId: "b1", window, decimated: false }),
@@ -210,7 +202,7 @@ describe("cycle zoom window", () => {
     batteryCycles
       .mockResolvedValueOnce({ kind: "pending", status: "running" })
       .mockResolvedValue({ kind: "ready", data: readyPage([10, 20]) })
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     renderHook(
       ({ window }: { window: CycleWindow | null }) =>
         useCycleZoomWindow({ batteryId: "b1", window, decimated: true }),
@@ -314,7 +306,7 @@ describe("trends cycle windows", () => {
       Promise.resolve({ kind: "ready", data: readyPage([1, 50, 100], { battery_id: id }) }),
     )
     const decimated = new Set(["a"])
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     const view = renderHook(
       ({ maxCycle }: { maxCycle: number | null }) =>
         useAbsoluteCycleWindows(["a", "b"], maxCycle, decimated, true),
@@ -341,7 +333,7 @@ describe("trends cycle windows", () => {
   })
 
   it("requests nothing without a decimated series", async () => {
-    const wrapper = makeWrapper()
+    const wrapper = queryClientWrapper()
     const view = renderHook(
       ({ maxCycle }: { maxCycle: number | null }) =>
         useAbsoluteCycleWindows(["a", "b"], maxCycle, new Set<string>(), true),

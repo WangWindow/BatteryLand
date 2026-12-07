@@ -6,15 +6,10 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.experiments.validated import parse_inputs
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway
+from tests.support import train_config
 
 CONFIG = "mate:\n  device: auto\n"
-LEGACY_CONFIG = """mate:
-  device: auto
-datafactory:
-  type: BatteryLandBatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+LEGACY_CONFIG = train_config(factory="BatteryLandBatteryLifeDatasetFactory")
 SPLIT = '{"dataset":"demo","train":["a.pkl"],"val":["b.pkl"],"test":["c.pkl"]}'
 
 

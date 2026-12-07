@@ -6,15 +6,14 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.app_support import open_database
 from tests.support import data_formats
 
 
 def _services(root: Path, data_dir: Path):
     settings = Settings(data_dir=data_dir, source_roots={"open_data": root})
-    database = Database(data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(data_dir / "platform.sqlite")
     resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
     documents = SQLiteDocumentStore(database.unit_of_work)
     splits = SplitService(database.unit_of_work, documents)

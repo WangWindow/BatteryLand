@@ -14,29 +14,21 @@ from dataclasses import replace
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.experiments.scheduler.factory import build_scheduler
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 from tests.waits import LIVENESS_TIMEOUT
 
 SELECTOR = "tests.providers.fake_provider:create_provider"
 REVISION = "fake-provider-v1"
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: fake
-datafactory:
-  type: FakeDatasetFactory
-  params:
-    dataset: demo
-task:
-  type: FakeTrain
-model:
-  type: FakeModel
-  name: model
-  params: {}
-"""
+CONFIG = train_config(
+    seed=7,
+    experiment="fake",
+    factory="FakeDatasetFactory",
+    task="FakeTrain",
+    model={"type": "FakeModel", "name": "model", "params": {}},
+)
 
 FINETUNE_CONFIG = CONFIG.replace("type: FakeTrain", "type: FakeFinetune")
 
@@ -130,7 +122,7 @@ def test_fake_provider_is_selected_and_serves_catalog_tasks_and_schema(settings,
     configured = _configured(settings)
 
     with caplog.at_level(logging.INFO):
-        with TestClient(create_app(configured)) as client:
+        with api_client(configured) as client:
             container = client.app.state.container
             assert container.provider.facts().name == "fake"
             assert container.provider.facts().revision == REVISION
@@ -175,7 +167,7 @@ def test_fake_train_task_completes_with_results_and_a_checkpoint(settings):
     configured = _configured(settings)
     registered = _register(configured)
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         validated = _validate(client, CONFIG, registered)
         assert validated["execution_supported"] is True, validated
         assert validated["limitations"] == []
@@ -224,7 +216,7 @@ def test_checkpoint_task_is_refused_without_a_checkpoint(settings):
     configured = _configured(settings)
     registered = _register(configured)
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         validated = _validate(client, FINETUNE_CONFIG, registered)
         assert validated["execution_supported"] is False
         assert "checkpoint_required" in validated["limitations"]

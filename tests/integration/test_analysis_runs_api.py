@@ -11,11 +11,11 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.common.errors import DomainError
 from batteryland.datasets.analysis import contract
 from batteryland.db.models import SchedulerJobRow
-from tests.analysis_support import example_cycle, write_battery_cell
+from tests.app_support import api_client
+from tests.support import example_cycle, write_battery_cell
 
 
 class GateRunner:
@@ -73,7 +73,7 @@ def register_batteries(client: TestClient) -> str:
 def test_index_job_creates_a_run_with_progress_and_a_terminal_summary(
     settings, tmp_path: Path
 ) -> None:
-    with TestClient(create_app(analysis_settings(settings, tmp_path))) as client:
+    with api_client(analysis_settings(settings, tmp_path)) as client:
         register_batteries(client)
         runner = GateRunner()
         container = client.app.state.container
@@ -149,7 +149,7 @@ def test_index_job_creates_a_run_with_progress_and_a_terminal_summary(
 
 def test_startup_sweep_pauses_the_linked_run(settings, tmp_path: Path) -> None:
     configured = analysis_settings(settings, tmp_path)
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         register_batteries(client)
         created = client.post("/api/v1/jobs/analysis-index", json={})
         job_id = created.json()["data"]["id"]
@@ -161,7 +161,7 @@ def test_startup_sweep_pauses_the_linked_run(settings, tmp_path: Path) -> None:
             job.state = "running"
             job.started_at = "2026-01-01T00:00:00+00:00"
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         run = client.get(f"/api/v1/analysis-runs/{run_id}").json()["data"]
         assert run["state"] == "paused"
         assert "restart" in (run["error"] or "").lower()

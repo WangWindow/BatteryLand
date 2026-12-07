@@ -3,32 +3,7 @@ import json
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
-
-def setup_batteries(client: TestClient) -> tuple[str, list[str]]:
-    root = client.app.state.settings.source_roots["demo"]
-    for name in "abcd":
-        (root / f"{name}.pkl").write_bytes(name.encode())
-    resources = client.app.state.container.resources
-    source = resources.create_source("demo", "demo")
-    resources.import_batteries(source["id"], [{"file_name": f"{name}.pkl"} for name in "abcd"])
-    batteries = client.get("/api/v1/batteries").json()["data"]["items"]
-    return source["id"], [
-        item["id"] for item in sorted(batteries, key=lambda item: item["file_name"])
-    ]
-
-
-def selection(
-    client: TestClient, source_id: str, battery_ids: list[str]
-) -> list[dict[str, object]]:
-    sources = client.get("/api/v1/data-sources", params={"page_size": 200}).json()["data"]["items"]
-    source = next(item for item in sources if item["id"] == source_id)
-    return [
-        {
-            "source_id": source_id,
-            "expected_revision": source["revision"],
-            "battery_ids": battery_ids,
-        }
-    ]
+from tests.app_support import selection, setup_batteries
 
 
 def test_split_versions_members_and_provider_export(client: TestClient) -> None:

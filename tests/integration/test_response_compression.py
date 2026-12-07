@@ -4,21 +4,9 @@ import gzip
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.api.compression import STATIC_GZIP
-from batteryland.config import Settings
-
-
-def make_settings(tmp_path: Path, ui_dist: Path) -> Settings:
-    source = tmp_path / "source"
-    source.mkdir(exist_ok=True)
-    return Settings(
-        data_dir=tmp_path / "data",
-        source_roots={"demo": source},
-        ui_dist=ui_dist,
-    )
+from tests.app_support import api_client, ui_settings
 
 
 def build_ui(ui_dist: Path) -> None:
@@ -42,7 +30,7 @@ def clear_static_cache():
 def test_api_json_is_compressed_only_when_gzip_is_accepted(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         identity = client.get("/openapi.json", headers={"Accept-Encoding": "identity"})
         compressed = client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
         refused = client.get("/openapi.json", headers={"Accept-Encoding": "gzip;q=0"})
@@ -70,7 +58,7 @@ def test_hashed_assets_are_compressed_once_and_keep_immutable_caching(tmp_path, 
         return original(data, *args, **kwargs)
 
     monkeypatch.setattr("batteryland.api.compression.gzip.compress", counting)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         first = client.get("/assets/app-abc123.js", headers={"Accept-Encoding": "gzip"})
         second = client.get("/assets/app-abc123.js", headers={"Accept-Encoding": "gzip"})
         identity = client.get("/assets/app-abc123.js", headers={"Accept-Encoding": "identity"})
@@ -86,7 +74,7 @@ def test_hashed_assets_are_compressed_once_and_keep_immutable_caching(tmp_path, 
 def test_entry_page_is_compressed_and_client_routes_still_fall_back(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         root = client.get("/", headers={"Accept-Encoding": "gzip"})
         deep_link = client.get("/data/overview", headers={"Accept-Encoding": "gzip"})
 
@@ -100,7 +88,7 @@ def test_entry_page_is_compressed_and_client_routes_still_fall_back(tmp_path):
 def test_images_are_never_double_compressed(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         image = client.get("/assets/photo-abc123.png", headers={"Accept-Encoding": "gzip"})
 
     assert image.status_code == 200

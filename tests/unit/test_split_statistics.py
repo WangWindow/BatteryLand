@@ -8,15 +8,14 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.repository import SqlSplitRepository
 from batteryland.datasets.splits.routes import Split
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
+from tests.app_support import open_database
 
 
 def setup_split(tmp_path: Path):
     root = tmp_path / "source"
     root.mkdir()
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     units = database.unit_of_work
     resources = ResourceService(units, LocalSourceFiles({"demo": root}))
     source = resources.create_source("Demo", "demo")
@@ -72,8 +71,7 @@ def test_split_statistics_are_versioned_and_survive_reopen(tmp_path: Path) -> No
     assert new_version["statistics"]["scopes"]["train"]["attributes"]["capacity"]["mean"] == 2.0
 
     database.engine.dispose()
-    reopened = Database(tmp_path / "platform.sqlite")
-    reopened.initialize()
+    reopened = open_database(tmp_path / "platform.sqlite")
     restored = SplitService(
         reopened.unit_of_work,
         SQLiteDocumentStore(reopened.unit_of_work),

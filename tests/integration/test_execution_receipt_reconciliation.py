@@ -14,12 +14,12 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.db.models import ExecutionRow
 from batteryland.experiments.training.runs import StartCommand
 from batteryland.scheduler.contract import JobEvent
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
 COMPONENTS = [
     {
@@ -29,15 +29,7 @@ COMPONENTS = [
     }
 ]
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: receipts
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+CONFIG = train_config(seed=7, experiment="receipts")
 
 
 @pytest.fixture(autouse=True)
@@ -193,7 +185,7 @@ def test_the_started_event_stores_both_receipts_and_status_reads_them_after_file
     registered = register(configured)
     experiment_root = configured.data_dir / "experiments"
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         patch_provider(monkeypatch, container, experiment_root)
         identity, validated = submit(client, registered["split"], "receipts")
@@ -247,7 +239,7 @@ def test_startup_reconciles_a_crash_between_spawn_and_started_and_reports_it(
     registered = register(configured)
     experiment_root = configured.data_dir / "experiments"
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         patch_provider(monkeypatch, container, experiment_root)
         identity, validated = submit(client, registered["split"], "crash")
@@ -260,7 +252,7 @@ def test_startup_reconciles_a_crash_between_spawn_and_started_and_reports_it(
             assert row is not None and row.receipt is None and row.prepare_receipt is None
 
     with caplog.at_level(logging.INFO, logger="batteryland.logging_setup"):
-        with TestClient(create_app(configured)) as client:
+        with api_client(configured) as client:
             container = client.app.state.container
             reconciled = container.receipt_reconciliation
             assert reconciled is not None
@@ -298,7 +290,7 @@ def test_inconsistent_file_receipts_are_not_copied_into_the_row(
     registered = register(configured)
     experiment_root = configured.data_dir / "experiments"
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         patch_provider(monkeypatch, container, experiment_root)
         identity, validated = submit(client, registered["split"], "tampered")
@@ -309,7 +301,7 @@ def test_inconsistent_file_receipts_are_not_copied_into_the_row(
         receipt["provider_config_sha256"] = "0" * 64
         receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
 
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         reconciled = container.receipt_reconciliation
         assert reconciled is not None

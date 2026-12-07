@@ -3,11 +3,10 @@
 from dataclasses import replace
 
 import pytest
-from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
 
 def test_custom_split_is_supported_by_the_provider_data_factory(settings):
@@ -19,16 +18,8 @@ def test_custom_split_is_supported_by_the_provider_data_factory(settings):
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )
-    config = """mate:
-  seed: 7
-  device: auto
-  experiment: custom
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: custom
-"""
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    config = train_config(seed=7, experiment="custom", dataset="custom")
+    with api_client(configured, start_monitor=False) as client:
         service = client.app.state.container.training_runs
         service.gateway.identity = lambda: PROVIDER_COMMIT
         service.gateway.validate_structure = lambda value: {
@@ -59,16 +50,8 @@ def test_custom_split_rejects_a_dataset_name_that_differs_from_config(settings):
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )
-    config = """mate:
-  seed: 7
-  device: auto
-  experiment: custom
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: configured-name
-"""
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    config = train_config(seed=7, experiment="custom", dataset="configured-name")
+    with api_client(configured, start_monitor=False) as client:
         service = client.app.state.container.training_runs
         service.gateway.identity = lambda: PROVIDER_COMMIT
         service.gateway.validate_structure = lambda value: {
@@ -97,13 +80,8 @@ def test_checkpoint_tasks_validate_as_drafts_but_cannot_be_submitted(settings, t
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )["split"]
-    config = f"""mate: {{seed: 7, device: auto, experiment: custom}}
-task: {{type: {task}}}
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params: {{dataset: custom}}
-"""
-    with TestClient(create_app(configured)) as client:
+    config = train_config(seed=7, experiment="custom", dataset="custom", task=task)
+    with api_client(configured) as client:
         gateway = client.app.state.container.training_runs.gateway
         gateway.identity = lambda: PROVIDER_COMMIT
         gateway.validate_structure = lambda config: {"valid": True, "components": []}

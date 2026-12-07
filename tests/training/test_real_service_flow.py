@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.experiments.training.runs import StartCommand
+from tests.app_support import api_client
 from tests.support import calce_config, register_split
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +46,7 @@ def test_real_gpu_experiment_uses_a_fresh_id_and_returns_results(tmp_path, reque
         root_alias="provider",
     )
     split = registered["split"]
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         container = client.app.state.container
         validated = client.post(
             "/api/v1/training/validation",

@@ -5,23 +5,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
-CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: demo
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: demo
-"""
+CONFIG = train_config(seed=7, experiment="demo")
 
 STOPPING_CONFIG = (
     CONFIG
@@ -152,7 +143,7 @@ def test_one_backend_port_validates_and_runs_once_with_local_coordinator(setting
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
         container.training_runs.gateway.validate_structure = lambda config: {
@@ -267,7 +258,7 @@ def test_stopping_checkpoint_result_reports_the_metrics_best_epoch(settings):
         "test": {"mape": 0.2},
         "test_predictions": [{"file_name": "c.pkl", "prediction": 9, "target": 10}],
     }
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
         container.training_runs.gateway.validate_structure = lambda config: {
@@ -334,7 +325,7 @@ def test_local_stop_never_restarts_an_experiment(settings):
         {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)},
         root_alias="demo",
     )
-    with TestClient(create_app(configured)) as client:
+    with api_client(configured) as client:
         container = client.app.state.container
         container.training_runs.gateway.identity = lambda: PROVIDER_COMMIT
         container.training_runs.gateway.validate_structure = lambda config: {

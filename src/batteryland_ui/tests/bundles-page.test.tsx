@@ -1,10 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BundleDetail, BundleManifest, BundleSummary } from "../src/features/bundles/api"
 import { bundlesApi } from "../src/features/bundles/api"
 import BundlesPage from "../src/pages/bundles"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/features/bundles/api", () => ({
   bundlesApi: { list: vi.fn(), detail: vi.fn() },
@@ -76,14 +75,7 @@ function detail(summary: BundleSummary): BundleDetail {
 }
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <BundlesPage />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  return renderWithProviders(<BundlesPage />)
 }
 
 beforeEach(() => {

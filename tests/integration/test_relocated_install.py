@@ -6,9 +6,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from batteryland.api.app import create_app
 from batteryland.config import Settings
-from tests.analysis_support import write_battery_cell
+from tests.app_support import api_client
+from tests.support import write_battery_cell
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -78,7 +78,7 @@ def test_relocated_install_indexes_data_and_reports_honest_gaps(
     settings = Settings.from_env()
     assert any(str(missing_python) in problem for problem in settings.problems())
 
-    with TestClient(create_app(settings, start_monitor=True)) as client:
+    with api_client(settings, start_monitor=True) as client:
         assert client.get("/health").status_code == 200
 
         container = client.app.state.container

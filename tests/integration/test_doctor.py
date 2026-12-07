@@ -6,11 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from batteryland.api.app import create_app
 from batteryland.config import Settings
-from batteryland.db.database import Database
+from tests.app_support import api_client, open_database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -196,7 +193,7 @@ def test_startup_logs_every_configuration_problem(tmp_path: Path, caplog) -> Non
     )
 
     with caplog.at_level(logging.WARNING, logger="batteryland.api.app"):
-        with TestClient(create_app(settings, start_monitor=False)) as client:
+        with api_client(settings, start_monitor=False) as client:
             assert client.get("/health").status_code == 200
 
     messages = [record.getMessage() for record in caplog.records]
@@ -228,8 +225,7 @@ def test_doctor_warns_about_registered_datasets_under_an_unconfigured_root(
         )
     )
     # A catalogue registered under an alias that the configuration no longer has.
-    database = Database(tmp_path / "data" / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "data" / "platform.sqlite")
     with database.engine.begin() as connection:
         connection.exec_driver_sql(
             "INSERT INTO data_sources (id, name, root_alias, group_prefix, revision, "

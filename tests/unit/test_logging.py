@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from batteryland.config import Settings
-from batteryland.db.database import Database
 from batteryland.logging_setup import (
     FailureReporter,
     configure_logging,
@@ -12,6 +11,7 @@ from batteryland.logging_setup import (
     reset_logging,
 )
 from batteryland.provider.records import ProviderFacts
+from tests.app_support import open_database
 
 
 @pytest.fixture(autouse=True)
@@ -104,8 +104,7 @@ def test_startup_facts_name_every_deployment_fact(tmp_path: Path, monkeypatch, c
         "batteryland.logging_setup.provider_facts",
         lambda *args, **kwargs: ProviderFacts("deeplatform", "provider-2"),
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         with caplog.at_level(logging.INFO, logger="batteryland.logging_setup"):
             log_startup_facts(settings, database)

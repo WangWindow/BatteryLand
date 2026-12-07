@@ -10,6 +10,7 @@ from sqlalchemy import event
 
 from batteryland.db.database import Database
 from batteryland.db.migrations.integrity import migration_config
+from tests.app_support import open_database
 
 BASE_REVISION = "0024_analysis_runs"
 
@@ -33,8 +34,7 @@ def test_pending_migration_takes_a_consistent_backup_then_upgrades(tmp_path: Pat
     database = build_at_base(path)
     database.engine.dispose()
 
-    database = Database(path)
-    database.initialize()
+    database = open_database(path)
     database.engine.dispose()
 
     backups = backup_files(path)
@@ -54,8 +54,7 @@ def test_pending_migration_takes_a_consistent_backup_then_upgrades(tmp_path: Pat
 
 def test_already_at_head_takes_no_backup(tmp_path: Path) -> None:
     path = tmp_path / "platform.sqlite"
-    database = Database(path)
-    database.initialize()
+    database = open_database(path)
     shutil.rmtree(path.parent / "backups", ignore_errors=True)
     database.initialize()
     database.engine.dispose()
@@ -73,8 +72,7 @@ def test_backup_keeps_the_two_newest_files(tmp_path: Path) -> None:
     for stamp in ("20200101T000000.000000Z", "20210101T000000.000000Z", "20220101T000000.000000Z"):
         (backups / f"platform-{stamp}-pre-0020_old.sqlite").write_bytes(b"old")
 
-    database = Database(path)
-    database.initialize()
+    database = open_database(path)
     database.engine.dispose()
 
     kept = backup_files(path)

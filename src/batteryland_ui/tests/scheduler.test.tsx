@@ -1,10 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { Job, NodeResources } from "../src/api/types"
 import SchedulerPage from "../src/pages/scheduler"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -74,14 +73,7 @@ const node: NodeResources = {
 }
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <SchedulerPage />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  return renderWithProviders(<SchedulerPage />)
 }
 
 const indexProgress = { analyzed: 420, failed: 3, pending: 1297, total: 1720, job_total: 0, job_done: 0 }

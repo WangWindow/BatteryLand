@@ -1,13 +1,12 @@
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
 from sqlalchemy import event
 
-from batteryland.api.app import create_app
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 
-CONFIG = """mate:\n  device: auto\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: demo\n"""
+CONFIG = train_config()
 
 
 def test_only_provider_validated_original_documents_are_saved(settings, monkeypatch):
@@ -22,7 +21,7 @@ def test_only_provider_validated_original_documents_are_saved(settings, monkeypa
     split = registered["split"]
     reference = {"split_id": split["id"], "split_version": split["version"]}
 
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         service = client.app.state.container.training_runs
         service.gateway.identity = lambda: PROVIDER_COMMIT
         service.gateway.validate_structure = lambda value: {

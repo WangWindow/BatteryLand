@@ -9,12 +9,12 @@ from batteryland.audit.record import OperationLogEntry
 from batteryland.audit.service import OperationLogService
 from batteryland.db.database import Database
 from batteryland.db.models import OperationLogRow
+from tests.app_support import open_database
 
 
 @pytest.fixture
 def database(tmp_path: Path) -> Iterator[Database]:
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     yield database
     database.engine.dispose()
 

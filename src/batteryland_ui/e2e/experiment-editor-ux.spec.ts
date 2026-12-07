@@ -1,4 +1,5 @@
-import { expect, type Page, type Route, test } from "@playwright/test"
+import { expect, type Route, test } from "@playwright/test"
+import { envelope, mockEditor } from "./fixtures"
 
 // UX coverage for the experiment editor (part B) and the recently added pages
 // (part A): unsaved-changes guard, task switch, YAML/import errors, validation
@@ -9,10 +10,6 @@ const splitId = "22222222-2222-4222-8222-222222222222"
 const fedSplitId = "44444444-4444-4444-8444-444444444444"
 const checkpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const now = "2026-10-25T10:00:00Z"
-
-function envelope(data: unknown, status = 200) {
-  return { status, contentType: "application/json", body: JSON.stringify({ code: 0, message: "ok", data }) }
-}
 
 const split = {
   id: splitId,
@@ -138,47 +135,22 @@ const savedExperiment = {
   updated_at: now,
 }
 
-type MockOptions = {
-  /** Response queue for POST /training/validation; last item repeats. */
-  validations?: Array<Record<string, unknown>>
-  resourcesFail?: boolean
-  validateBodies?: Record<string, unknown>[]
-}
-
-async function mockEditor(page: Page, options: MockOptions = {}) {
-  const state = { validations: options.validations ?? [], validateBodies: options.validateBodies ?? [] }
-  const defaultValidation = {
-    valid: true,
-    config: {},
-    split: {},
-    split_text: "{}",
-    split_id: splitId,
-    split_version: 3,
-    receipt: { execution_supported: true },
-    execution_supported: true,
-    limitations: [],
-    checkpoint: null,
-  }
-  await page.route("**/api/v1/**", async (route: Route) => {
-    const request = route.request()
-    const path = new URL(request.url()).pathname.replace("/api/v1", "")
-    const method = request.method()
-    if (path === "/training/tasks") return route.fulfill(envelope(tasks))
-    if (path === "/components") return route.fulfill(envelope([]))
-    if (path === "/scheduler/resources") {
-      if (options.resourcesFail) return route.fulfill({ status: 500, body: "boom" })
-      return route.fulfill(envelope([]))
-    }
-    if (path === "/splits") {
-      return route.fulfill(envelope({ items: [split], total: 1, page: 1, page_size: 100 }))
-    }
-    if (path === `/splits/${splitId}`) return route.fulfill(envelope(split))
+const editorOptions = {
+  tasks,
+  components: [],
+  split,
+  splitId,
+  extraRoutes: async (route: Route, path: string, method: string) => {
     if (path === "/federated-splits") {
-      return route.fulfill(envelope({ items: [fedSplit], total: 1, page: 1, page_size: 30 }))
+      await route.fulfill(envelope({ items: [fedSplit], total: 1, page: 1, page_size: 30 }))
+      return true
     }
-    if (path === `/federated-splits/${fedSplitId}`) return route.fulfill(envelope(fedSplit))
+    if (path === `/federated-splits/${fedSplitId}`) {
+      await route.fulfill(envelope(fedSplit))
+      return true
+    }
     if (path === "/federated-splits/preview") {
-      return route.fulfill(
+      await route.fulfill(
         envelope({
           dataset: "CALCE",
           method: "random",
@@ -191,32 +163,38 @@ async function mockEditor(page: Page, options: MockOptions = {}) {
           test_count: 6,
         }),
       )
+      return true
     }
-    if (path === `/checkpoints/${checkpointId}`) return route.fulfill(envelope(bundle))
+    if (path === `/checkpoints/${checkpointId}`) {
+      await route.fulfill(envelope(bundle))
+      return true
+    }
     if (path === "/checkpoints") {
-      return route.fulfill(envelope({ items: [bundle], total: 1, page: 1, page_size: 200 }))
-    }
-    if (method === "POST" && path === "/training/validation") {
-      state.validateBodies.push(request.postDataJSON() as Record<string, unknown>)
-      const response =
-        state.validations.length > 1 ? state.validations.shift() : (state.validations[0] ?? defaultValidation)
-      return route.fulfill(envelope({ ...defaultValidation, ...response }))
+      await route.fulfill(envelope({ items: [bundle], total: 1, page: 1, page_size: 200 }))
+      return true
     }
     if (method === "POST" && path === "/validated-experiments") {
-      return route.fulfill(envelope(savedExperiment, 201))
+      await route.fulfill(envelope(savedExperiment, 201))
+      return true
     }
-    if (path === "/validated-experiments/exp-new") return route.fulfill(envelope(savedExperiment))
+    if (path === "/validated-experiments/exp-new") {
+      await route.fulfill(envelope(savedExperiment))
+      return true
+    }
     if (path === "/validated-experiments/exp-new/status") {
-      return route.fulfill(envelope({ state: "draft", revision: 1 }))
+      await route.fulfill(envelope({ state: "draft", revision: 1 }))
+      return true
     }
-    if (path === "/experiments/exp-new/artifacts") return route.fulfill(envelope([]))
-    return route.fulfill(envelope({}))
-  })
-  return state
+    if (path === "/experiments/exp-new/artifacts") {
+      await route.fulfill(envelope([]))
+      return true
+    }
+    return false
+  },
 }
 
 test("guards unsaved edits before leaving the page", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
   // Make the draft dirty by editing a config value in 运行设置.
@@ -241,7 +219,7 @@ test("guards unsaved edits before leaving the page", async ({ page }) => {
 })
 
 test("asks before switching task type with edits and converts the draft", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "运行设置", exact: true }).click()
@@ -259,7 +237,7 @@ test("asks before switching task type with edits and converts the draft", async 
 })
 
 test("surfaces YAML errors next to the editor and reports import errors", async ({ page }) => {
-  await mockEditor(page)
+  await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "YAML", exact: true }).click()
@@ -297,6 +275,7 @@ test("surfaces YAML errors next to the editor and reports import errors", async 
 
 test("runs validation by itself and points federated limits at their fields", async ({ page }) => {
   const state = await mockEditor(page, {
+    ...editorOptions,
     validations: [
       { valid: false, execution_supported: false, limitations: ["federated_rounds_invalid"] },
       { valid: true, execution_supported: true, limitations: [] },
@@ -328,6 +307,7 @@ test("runs validation by itself and points federated limits at their fields", as
 
 test("points a checkpoint mismatch at the checkpoint binding", async ({ page }) => {
   await mockEditor(page, {
+    ...editorOptions,
     validations: [
       {
         valid: false,
@@ -349,7 +329,7 @@ test("points a checkpoint mismatch at the checkpoint binding", async ({ page }) 
 })
 
 test("keeps the device selector usable when the resource list fails", async ({ page }) => {
-  await mockEditor(page, { resourcesFail: true })
+  await mockEditor(page, { ...editorOptions, resourcesFail: true })
   await page.goto(`/experiments/new?split=${splitId}`)
 
   await page.getByRole("button", { name: "运行设置", exact: true }).click()
@@ -361,7 +341,7 @@ test("keeps the device selector usable when the resource list fails", async ({ p
 })
 
 test("saves a valid draft and lands on the 待提交 detail page", async ({ page }) => {
-  const state = await mockEditor(page)
+  const state = await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByLabel("实验名称")).toHaveValue("CALCE 实验")
 
@@ -374,7 +354,7 @@ test("saves a valid draft and lands on the 待提交 detail page", async ({ page
 })
 
 test("opens the editor from a federated split via 用于新建实验", async ({ page }) => {
-  const state = await mockEditor(page)
+  const state = await mockEditor(page, editorOptions)
   await page.goto("/data/federated")
   await page.getByRole("button", { name: "CALCE 联邦", exact: true }).click()
   await expect(page.getByRole("dialog")).toBeVisible()

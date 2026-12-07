@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { envelope, mockEditor } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const now = "2026-10-25T10:00:00Z"
@@ -52,51 +53,17 @@ const tasks = [
   { type: "mytask", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
 ]
 
-function envelope(data: unknown, status = 200) {
-  return {
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  }
-}
-
-async function mockEditor(page: import("@playwright/test").Page, taskList: unknown) {
-  let validationBody: Record<string, unknown> = {}
-  await page.route("**/api/v1/**", async (route) => {
-    const request = route.request()
-    const path = new URL(request.url()).pathname.replace("/api/v1", "")
-    if (request.method() === "GET" && path === "/training/tasks") return route.fulfill(envelope(taskList))
-    if (request.method() === "GET" && path === "/components") return route.fulfill(envelope([]))
-    if (request.method() === "GET" && path === "/scheduler/resources") return route.fulfill(envelope([]))
-    if (request.method() === "GET" && path === "/splits") {
-      return route.fulfill(envelope({ items: [split], total: 1, page: 1, page_size: 100 }))
-    }
-    if (request.method() === "POST" && path === "/training/validation") {
-      validationBody = request.postDataJSON() as Record<string, unknown>
-      return route.fulfill(
-        envelope({
-          valid: true,
-          config: {},
-          split: {},
-          split_text: "{}",
-          split_id: splitId,
-          split_version: 3,
-          receipt: { execution_supported: true },
-          execution_supported: true,
-          limitations: [],
-          checkpoint: null,
-        }),
-      )
-    }
-    return route.fulfill({ status: 404, body: `Unmocked ${request.method()} ${path}` })
-  })
-  return () => validationBody
-}
-
 test("drives task types, the LPFT draft and fine-tune presets from the training endpoint", async ({
   page,
 }) => {
-  const validation = await mockEditor(page, tasks)
+  const state = await mockEditor(page, {
+    tasks,
+    components: [],
+    split,
+    splitId,
+    notFoundFallback: true,
+  })
+  const validation = () => state.validateBodies.at(-1) ?? {}
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
   await page.getByRole("button", { name: "任务", exact: true }).click()

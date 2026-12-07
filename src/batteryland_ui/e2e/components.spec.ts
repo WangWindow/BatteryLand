@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { envelope } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const timestamp = "2026-12-05T10:00:00Z"
@@ -59,14 +60,6 @@ const split = {
   version: 3,
   counts: { train: 2, val: 1, test: 1 },
   execution_ready: true,
-}
-
-function envelope(data: unknown, status = 200) {
-  return {
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  }
 }
 
 test("manages component state, source, update and deletion from the detail panel", async ({ page }) => {

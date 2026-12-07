@@ -1,4 +1,5 @@
 import { expect, type Page, type Route, test } from "@playwright/test"
+import { success } from "./fixtures"
 
 const now = "2026-10-25T10:00:00Z"
 const baseSplitId = "33333333-3333-4333-8333-333333333333"
@@ -59,14 +60,6 @@ function previewFor(body: Record<string, unknown>) {
     val_count: 1,
     test_count: 1,
   }
-}
-
-function success(route: Route, data: unknown, status = 200) {
-  return route.fulfill({
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  })
 }
 
 function failure(route: Route, message: string, fields: { path: string; message: string }[] = []) {

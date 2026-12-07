@@ -1,4 +1,5 @@
-import { expect, type Page, type Route, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
+import { success } from "./fixtures"
 
 const now = "2026-12-06T10:00:00Z"
 const federatedSplitId = "77777777-7777-4777-8777-777777777777"
@@ -143,14 +144,6 @@ const clientsArtifact = {
   availability: "available",
   is_directory: false,
   created_at: now,
-}
-
-function success(route: Route, data: unknown, status = 200) {
-  return route.fulfill({
-    status,
-    contentType: "application/json",
-    body: JSON.stringify({ code: 0, message: "ok", data }),
-  })
 }
 
 async function mockApi(page: Page, mode: "success" | "limitation") {

@@ -14,6 +14,7 @@ from batteryland.audit.service import OperationLogService
 from batteryland.common.errors import DomainError
 from batteryland.db.database import Database
 from batteryland.scheduler.contract import JobRecord, ResourceRequest
+from tests.app_support import open_database
 
 
 class FakeScheduler:
@@ -111,8 +112,7 @@ class FakeScheduler:
 
 
 def fixture(tmp_path: Path):
-    db = Database(tmp_path / "platform.sqlite")
-    db.initialize()
+    db = open_database(tmp_path / "platform.sqlite")
     scheduler = FakeScheduler()
     runs = AnalysisRunService(db.unit_of_work, scheduler, SimpleNamespace())
     operations = OperationLogService(db.unit_of_work)

@@ -1,45 +1,12 @@
 import { expect, test } from "@playwright/test"
-
-const now = "2026-12-05T10:00:00Z"
-
-type Job = {
-  id: string
-  kind: "train" | "analysis_index"
-  name: string
-  state: string
-  requested_device: string | null
-  assigned_device: string | null
-  created_at: string
-  started_at: string | null
-  finished_at: string | null
-  error: string | null
-  experiment_id: string | null
-}
-
-function job(patch: Partial<Job> & Pick<Job, "id" | "kind" | "name" | "state">): Job {
-  return {
-    requested_device: "auto",
-    assigned_device: patch.state === "queued" ? null : "cuda:0",
-    created_at: now,
-    started_at: patch.state === "queued" ? null : "2026-12-05T10:00:02Z",
-    finished_at: null,
-    error: null,
-    experiment_id: patch.kind === "train" ? patch.id : null,
-    ...patch,
-  }
-}
+import { type Job, job, successFor } from "./fixtures"
 
 function mockBackend(jobs: Job[]) {
   return async (page: import("@playwright/test").Page) => {
     await page.route("**/api/v1/**", async (route) => {
       const request = route.request()
       const path = new URL(request.url()).pathname.replace("/api/v1", "")
-      const success = (data: unknown, status = 200) =>
-        route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify({ code: 0, message: "ok", data }),
-        })
+      const success = successFor(route)
       if (request.method() === "GET" && path === "/scheduler/jobs") return success(jobs)
       if (request.method() === "GET" && path === "/scheduler/resources") return success([])
       if (request.method() === "GET" && path === "/scheduler/status") {

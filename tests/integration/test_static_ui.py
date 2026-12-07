@@ -5,17 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
-from batteryland.config import Settings
-
-
-def make_settings(tmp_path: Path, ui_dist: Path) -> Settings:
-    source = tmp_path / "source"
-    source.mkdir(exist_ok=True)
-    return Settings(
-        data_dir=tmp_path / "data",
-        source_roots={"demo": source},
-        ui_dist=ui_dist,
-    )
+from tests.app_support import api_client, ui_settings
 
 
 def build_ui(ui_dist: Path) -> None:
@@ -29,7 +19,7 @@ def build_ui(ui_dist: Path) -> None:
 def test_the_entry_page_is_not_cached_and_client_routes_fall_back(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         root = client.get("/")
         deep_link = client.get("/data/overview")
 
@@ -44,7 +34,7 @@ def test_the_entry_page_is_not_cached_and_client_routes_fall_back(tmp_path):
 def test_hashed_assets_are_served_with_immutable_caching(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         response = client.get("/assets/index-abc123.js")
 
     assert response.status_code == 200
@@ -56,7 +46,7 @@ def test_hashed_assets_are_served_with_immutable_caching(tmp_path):
 def test_unknown_api_paths_still_answer_the_json_error(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         response = client.get("/api/v1/does-not-exist")
 
     assert response.status_code == 404
@@ -68,7 +58,7 @@ def test_unknown_api_paths_still_answer_the_json_error(tmp_path):
 def test_docs_and_the_openapi_schema_are_unaffected(tmp_path):
     ui_dist = tmp_path / "dist"
     build_ui(ui_dist)
-    app = create_app(make_settings(tmp_path, ui_dist))
+    app = create_app(ui_settings(tmp_path, ui_dist))
     with TestClient(app) as client:
         docs = client.get("/docs")
         openapi = client.get("/openapi.json")
@@ -82,7 +72,7 @@ def test_docs_and_the_openapi_schema_are_unaffected(tmp_path):
 
 def test_a_missing_build_answers_root_with_a_plain_text_hint(tmp_path):
     ui_dist = tmp_path / "dist"
-    with TestClient(create_app(make_settings(tmp_path, ui_dist))) as client:
+    with api_client(ui_settings(tmp_path, ui_dist)) as client:
         root = client.get("/")
         deep_link = client.get("/data/overview")
 

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from batteryland.api.app import create_app
 from batteryland.config import Settings
 from batteryland.db.models import InstalledBundleRow
+from tests.app_support import api_client
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "bundles" / "hello"
 
@@ -37,7 +38,7 @@ def register(client: TestClient, *, active: bool = True, status: str = "enabled"
 
 def test_bundles_api_lists_and_opens_an_on_disk_bundle(settings: Settings) -> None:
     install(settings.data_dir)
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         listing = client.get("/api/v1/bundles")
         assert listing.status_code == 200
         body = listing.json()
@@ -73,7 +74,7 @@ def test_bundles_api_lists_and_opens_an_on_disk_bundle(settings: Settings) -> No
 
 def test_registered_rows_keep_registry_origin_and_status(settings: Settings) -> None:
     install(settings.data_dir)
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         register(client)
 
         listing = client.get("/api/v1/bundles").json()["data"]["items"]
@@ -83,7 +84,7 @@ def test_registered_rows_keep_registry_origin_and_status(settings: Settings) -> 
 
 
 def test_unknown_bundle_uses_the_not_found_symbol(settings: Settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with api_client(settings) as client:
         response = client.get("/api/v1/bundles/batteryland.missing")
 
     assert response.status_code == 404

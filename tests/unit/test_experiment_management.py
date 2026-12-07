@@ -10,6 +10,7 @@ from batteryland.db.models import DocumentRow, ExperimentRow
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.experiments.validated_routes import delete as delete_experiment_route
 from batteryland.provider.registry import load_provider
+from tests.app_support import open_database
 
 
 def seed_experiment(database: Database, identity: str, state: str = "draft") -> None:
@@ -43,8 +44,7 @@ def seed_experiment(database: Database, identity: str, state: str = "draft") -> 
 
 
 def test_delete_removes_a_draft_experiment(tmp_path):
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     seed_experiment(database, "draft-experiment")
     service = ValidatedExperimentService(
         database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))
@@ -58,8 +58,7 @@ def test_delete_removes_a_draft_experiment(tmp_path):
 
 
 def test_delete_removes_owned_draft_versions_and_keeps_other_documents(tmp_path):
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     with database.unit_of_work() as unit:
         draft_v1 = unit.documents.publish("experiment_draft", "experiment", 1, {"revision": 1})
         draft_v2 = unit.documents.publish("experiment_draft", "experiment", 2, {"revision": 2})
@@ -105,8 +104,7 @@ def test_delete_removes_owned_draft_versions_and_keeps_other_documents(tmp_path)
 
 
 def test_delete_rejects_an_active_experiment(tmp_path):
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     seed_experiment(database, "running-experiment", "running")
     service = ValidatedExperimentService(
         database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))
@@ -123,8 +121,7 @@ def test_delete_rejects_an_active_experiment(tmp_path):
 
 def test_delete_route_returns_a_deleted_result(tmp_path):
     identity = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-    database = Database(tmp_path / "platform.sqlite")
-    database.initialize()
+    database = open_database(tmp_path / "platform.sqlite")
     seed_experiment(database, identity)
     service = ValidatedExperimentService(
         database.unit_of_work, "", None, provider=load_provider(Settings(data_dir=tmp_path))

@@ -5,6 +5,7 @@ import pytest
 from batteryland.common.errors import DomainError
 from batteryland.db.database import Database
 from batteryland.db.models import InstalledBundleRow
+from tests.app_support import open_database
 
 
 def add(
@@ -35,8 +36,7 @@ def add(
 
 @pytest.fixture
 def database(tmp_path: Path):
-    instance = Database(tmp_path / "platform.sqlite")
-    instance.initialize()
+    instance = open_database(tmp_path / "platform.sqlite")
     yield instance
     instance.engine.dispose()
 

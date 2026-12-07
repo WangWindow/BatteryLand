@@ -11,10 +11,10 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.descriptor import DESCRIPTOR_FILENAME, DatasetDescriptors
 from batteryland.datasets.splits.service import SplitService
-from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from tests.app_support import open_database
 
 
 def write_json(path: Path, payload) -> None:
@@ -55,8 +55,7 @@ def test_descriptor_splits_replace_provider_splits_for_that_root(tmp_path: Path)
     settings = Settings(
         data_dir=tmp_path / "state", source_roots={"demo": root}, provider_root=provider
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
         splits = SplitService(
@@ -90,8 +89,7 @@ def test_invalid_descriptor_split_is_skipped_without_failing_the_scan(tmp_path: 
     settings = Settings(
         data_dir=tmp_path / "state", source_roots={"demo": root}, provider_root=provider
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
         splits = SplitService(
@@ -157,8 +155,7 @@ def test_directory_created_after_first_scan_is_picked_up(tmp_path: Path) -> None
     settings = Settings(
         data_dir=tmp_path / "state", source_roots={"demo": root}, provider_root=provider
     )
-    database = Database(settings.data_dir / "platform.sqlite")
-    database.initialize()
+    database = open_database(settings.data_dir / "platform.sqlite")
     try:
         resources = ResourceService(database.unit_of_work, LocalSourceFiles(settings.source_roots))
         splits = SplitService(

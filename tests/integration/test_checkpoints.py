@@ -11,7 +11,6 @@ import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from batteryland.api.app import create_app
 from batteryland.db.models import (
     ArtifactRow,
     DocumentRow,
@@ -21,27 +20,19 @@ from batteryland.db.models import (
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from tests.support import register_split
+from tests.app_support import api_client
+from tests.support import register_split, train_config
 from tests.waits import LIVENESS_TIMEOUT
 
 SPLIT_FILES = ("a.pkl", "b.pkl", "c.pkl")
 SPLIT_PARTITIONS = {"train": ("a.pkl",), "val": ("b.pkl",), "test": ("c.pkl",)}
-TRAIN_CONFIG = """mate:
-  seed: 7
-  device: auto
-  experiment: checkpoint
-task:
-  type: BatteryLifeRun
-datafactory:
-  type: BatteryLifeDatasetFactory
-  params:
-    dataset: custom
-model:
-  type: CPMLP
-  params:
-    d_model: 8
-    d_ff: 8
-"""
+TRAIN_CONFIG = train_config(
+    seed=7,
+    experiment="checkpoint",
+    dataset="custom",
+    task="BatteryLifeRun",
+    model={"type": "CPMLP", "params": {"d_model": 8, "d_ff": 8}},
+)
 
 
 def safetensors_blob(tag: int) -> bytes:
@@ -147,7 +138,7 @@ def create(
 
 def test_upload_lists_metadata_and_downloads_each_file(settings):
     configured, _ = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         component_id = model_component(client)
         bundle = upload(
             client,
@@ -188,7 +179,7 @@ def test_upload_lists_metadata_and_downloads_each_file(settings):
 
 def test_duplicate_weights_are_refused_and_name_the_existing_bundle(settings):
     configured, _ = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         component_id = model_component(client)
         first = upload(client, component_id, tag=2, name="first")
         response = client.post(
@@ -209,7 +200,7 @@ def test_duplicate_weights_are_refused_and_name_the_existing_bundle(settings):
 
 def test_invalid_weights_format_is_rejected(settings):
     configured, _ = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         component_id = model_component(client)
         response = client.post(
             "/api/v1/checkpoints",
@@ -224,7 +215,7 @@ def test_validation_outcomes_for_bound_checkpoints(settings):
     configured, split = configure(settings)
     finetune = config_for("BatteryLifeFinetune")
     evaluate = config_for("BatteryLifeEvaluate")
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         gateway = stub_gateway(client)
         component_id = model_component(client)
         weights_only = upload(client, component_id, tag=3)
@@ -269,7 +260,7 @@ def test_validation_outcomes_for_bound_checkpoints(settings):
 def test_lpft_uses_the_same_checkpoint_binding_as_finetune(settings):
     configured, split = configure(settings)
     lpft = config_for("LPFT")
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         component_id = model_component(client)
         bundle = upload(client, component_id, tag=21, scalers=True)
@@ -293,7 +284,7 @@ def test_lpft_uses_the_same_checkpoint_binding_as_finetune(settings):
 def test_delete_is_blocked_while_queued_and_drafts_keep_a_dangling_reference(settings):
     configured, split = configure(settings)
     finetune = config_for("BatteryLifeFinetune")
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         component_id = model_component(client)
         running = upload(client, component_id, tag=5, scalers=True)
@@ -321,7 +312,7 @@ def test_delete_is_blocked_while_queued_and_drafts_keep_a_dangling_reference(set
 
 def test_uploaded_checkpoint_artifacts_download_and_disappear_with_the_bundle(settings):
     configured, split = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         component_id = model_component(client)
         validated = validate(client, config_for("BatteryLifeRun"), split, None)
@@ -454,7 +445,7 @@ class CheckpointTrainingStub:
 
 def test_successful_run_registers_a_bundle_and_copies_scalers_on_upload(settings):
     configured, split = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         stub_gateway(client)
         component_id = model_component(client)
         validated = validate(client, TRAIN_CONFIG, split, None)
@@ -517,7 +508,7 @@ def test_successful_run_registers_a_bundle_and_copies_scalers_on_upload(settings
 
 def test_export_never_uses_an_arbitrary_uploaded_scaler(settings):
     configured, _ = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         container = client.app.state.container
         experiment_id = str(uuid4())
         config = json.loads(json.dumps(yaml.safe_load(TRAIN_CONFIG)))
@@ -584,7 +575,7 @@ def test_export_never_uses_an_arbitrary_uploaded_scaler(settings):
 
 def test_evaluate_runs_never_register_an_output_bundle(settings):
     configured, _ = configure(settings)
-    with TestClient(create_app(configured, start_monitor=False)) as client:
+    with api_client(configured, start_monitor=False) as client:
         container = client.app.state.container
         experiment_id = str(uuid4())
         config = json.loads(json.dumps(yaml.safe_load(config_for("BatteryLifeEvaluate"))))

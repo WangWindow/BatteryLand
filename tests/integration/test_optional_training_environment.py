@@ -1,14 +1,12 @@
 import sys
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
-
-from batteryland.api.app import create_app
+from tests.app_support import api_client
 
 
 def test_api_and_static_components_work_when_training_environment_is_missing(settings, tmp_path):
     settings = replace(settings, training_python=tmp_path / "absent/bin/python")
-    with TestClient(create_app(settings, start_monitor=False)) as client:
+    with api_client(settings, start_monitor=False) as client:
         assert client.get("/api/v1/data-sources").status_code == 200
         assert client.get("/api/v1/components").status_code == 200
         failure = client.get("/api/v1/components/model/cpmlp/schema")

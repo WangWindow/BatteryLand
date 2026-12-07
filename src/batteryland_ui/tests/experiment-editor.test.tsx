@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { CheckpointBundle, Validation } from "../src/api/types"
 import ExperimentEditorPage from "../src/pages/experiment-editor"
+import { renderWithProviders } from "./render"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -86,7 +86,6 @@ function validation(executionSupported = true, patch: Partial<Validation> = {}):
 }
 
 function renderPage(entry = "/experiments/new?split=split-a") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   // The page uses useBlocker for its unsaved-changes guard, which needs the
   // same data router the app ships with.
   const router = createMemoryRouter(
@@ -96,11 +95,7 @@ function renderPage(entry = "/experiments/new?split=split-a") {
     ],
     { initialEntries: [entry] },
   )
-  return render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  )
+  return renderWithProviders(<RouterProvider router={router} />, { router: false })
 }
 
 /** The unified outline shows one section at a time; tests pick what they need. */
