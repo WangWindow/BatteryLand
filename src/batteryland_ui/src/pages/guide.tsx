@@ -1,8 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { isValidElement, type ReactNode, useEffect, useMemo, useState } from "react"
-import ReactMarkdown, { type Components } from "react-markdown"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
-import remarkGfm from "remark-gfm"
 import { NotFound } from "@/app/not-found"
 import { Loading } from "@/components/common"
 import { PageHeader, PageShell } from "@/components/layout"
@@ -16,116 +14,14 @@ import {
   guideSlugForAnchor,
 } from "@/content/guide/manifest"
 
-// One lazy module per markdown page; the key matches the manifest `file` field.
-const guideSources = import.meta.glob<string>("../content/guide/*.md", {
-  query: "?raw",
-  import: "default",
-})
+// One lazy module per markdown page, rendered to HTML at build time by the
+// guide-markdown Vite plugin; the key matches the manifest `file` field.
+const guideModules = import.meta.glob<{ html: string; headings: GuidePageHeadings }>(
+  "../content/guide/*.md",
+  { query: "?guide", import: "default" },
+)
 
-type TocItem = { id: string; text: string; level: 2 | 3 }
-
-function slugify(text: string): string {
-  return text
-    .trim()
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .replace(/\s+/g, "-")
-}
-
-function plainText(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node)
-  if (Array.isArray(node)) return node.map(plainText).join("")
-  if (isValidElement<{ children?: ReactNode }>(node)) return plainText(node.props.children)
-  return ""
-}
-
-function extractToc(markdown: string): TocItem[] {
-  return markdown.split("\n").flatMap((line) => {
-    const match = /^(##|###)\s+(.+)$/.exec(line)
-    if (!match) return []
-    const text = match[2].replace(/[*_`]/g, "").trim()
-    return [{ id: slugify(text), text, level: match[1].length as 2 | 3 }]
-  })
-}
-
-const markdownComponents: Components = {
-  h2: ({ children }) => (
-    <h2
-      id={slugify(plainText(children))}
-      className="mt-8 mb-3 scroll-mt-6 border-b border-border pb-2 text-base font-semibold first:mt-0"
-    >
-      {children}
-    </h2>
-  ),
-  h3: ({ children }) => (
-    <h3 id={slugify(plainText(children))} className="mt-6 mb-2 scroll-mt-6 text-sm font-semibold">
-      {children}
-    </h3>
-  ),
-  p: ({ children }) => <p className="my-3">{children}</p>,
-  ul: ({ children }) => <ul className="my-3 list-disc pl-5">{children}</ul>,
-  ol: ({ children }) => <ol className="my-3 list-decimal pl-5">{children}</ol>,
-  li: ({ children }) => <li className="my-1">{children}</li>,
-  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-  blockquote: ({ children }) => (
-    <blockquote className="my-4 border-l-2 border-border pl-4 text-muted-foreground">{children}</blockquote>
-  ),
-  hr: () => <hr className="my-8 border-border" />,
-  a: ({ href, children }) => {
-    const external = Boolean(href?.startsWith("http"))
-    return (
-      <a
-        href={href}
-        className="font-medium text-primary underline-offset-4 hover:underline"
-        target={external ? "_blank" : undefined}
-        rel={external ? "noopener noreferrer" : undefined}
-      >
-        {children}
-      </a>
-    )
-  },
-  img: ({ alt, node: _node, src, ...props }) => (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      title="打开原图"
-      aria-label={alt ? `打开原图：${alt}` : "打开原图"}
-      className="my-5 block"
-    >
-      <img
-        {...props}
-        src={src}
-        alt={alt ?? ""}
-        loading="lazy"
-        className="block h-auto max-w-full rounded-lg border border-border bg-muted"
-      />
-    </a>
-  ),
-  pre: ({ children }) => (
-    <pre className="my-4 overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 text-xs">
-      {children}
-    </pre>
-  ),
-  code: ({ className, children }) =>
-    className ? (
-      <code className="font-mono text-xs">{children}</code>
-    ) : (
-      <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">{children}</code>
-    ),
-  table: ({ children }) => (
-    <div className="my-4 overflow-x-auto rounded-lg border border-border">
-      <table className="w-full border-collapse text-sm">{children}</table>
-    </div>
-  ),
-  thead: ({ children }) => <thead className="bg-muted/40">{children}</thead>,
-  th: ({ children }) => (
-    <th className="border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => <td className="border-b border-border px-3 py-2 last:border-b-0">{children}</td>,
-}
+type GuidePageHeadings = { id: string; text: string; level: 2 | 3 }[]
 
 /** `/guide` redirects to the first page; legacy `#anchor` hashes map by manifest. */
 export function GuideIndex() {
@@ -134,22 +30,21 @@ export function GuideIndex() {
   return <Navigate to={`/guide/${slug}`} replace />
 }
 
-function useGuideSource(meta: GuidePageMeta): string | undefined {
-  const key = `../content/guide/${meta.file}`
-  const load = guideSources[key]
-  const [source, setSource] = useState<string>()
+function useGuideModule(meta: GuidePageMeta): { html: string; headings: GuidePageHeadings } | undefined {
+  const load = guideModules[`../content/guide/${meta.file}`]
+  const [module, setModule] = useState<{ html: string; headings: GuidePageHeadings }>()
   useEffect(() => {
-    setSource(undefined)
+    setModule(undefined)
     if (!load) return
     let cancelled = false
-    void load().then((text) => {
-      if (!cancelled) setSource(text)
+    void load().then((next) => {
+      if (!cancelled) setModule(next)
     })
     return () => {
       cancelled = true
     }
   }, [load])
-  return source
+  return module
 }
 
 function GuideRail({ current }: { current: GuidePageMeta }) {
@@ -189,8 +84,8 @@ function GuideRail({ current }: { current: GuidePageMeta }) {
   )
 }
 
-function GuideToc({ toc }: { toc: TocItem[] }) {
-  if (toc.length === 0) return null
+function GuideToc({ headings }: { headings: GuidePageHeadings }) {
+  if (headings.length === 0) return null
   return (
     <nav
       aria-label="本页目录"
@@ -198,7 +93,7 @@ function GuideToc({ toc }: { toc: TocItem[] }) {
     >
       <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">本页目录</p>
       <div className="flex max-h-[calc(100dvh-8rem)] flex-col gap-0.5 overflow-y-auto">
-        {toc.map((item) => (
+        {headings.map((item) => (
           <a
             key={item.id}
             href={`#${item.id}`}
@@ -278,17 +173,19 @@ export function GuideRoute() {
   const params = useParams()
   const meta = guidePageBySlug(params.slug)
   if (!meta) return <NotFound />
-  // Remounting per page resets the scroll and the async source state.
+  // Remounting per page resets the scroll and the async module state.
   return <GuideArticle key={meta.slug} meta={meta} />
 }
 
 function GuideArticle({ meta }: { meta: GuidePageMeta }) {
-  const source = useGuideSource(meta)
-  const toc = useMemo(() => (source ? extractToc(source) : []), [source])
+  const module = useGuideModule(meta)
+  const headings = useMemo(() => module?.headings ?? [], [module])
+  const navigate = useNavigate()
   const anchor = useLocation().hash
+  const articleRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!source) return
+    if (!module) return
     const anchorId = anchor ? decodeURIComponent(anchor.slice(1)) : null
     const target = anchorId ? document.getElementById(anchorId) : null
     if (target) {
@@ -296,7 +193,24 @@ function GuideArticle({ meta }: { meta: GuidePageMeta }) {
     } else {
       window.scrollTo(0, 0)
     }
-  }, [source, anchor])
+  }, [module, anchor])
+
+  // Markdown is rendered at build time; route /guide links through the router
+  // so cross-page references do not trigger a full document load.
+  useEffect(() => {
+    const article = articleRef.current
+    if (!module || !article) return
+    function onClick(event: globalThis.MouseEvent) {
+      const link = (event.target as HTMLElement).closest("a")
+      const href = link?.getAttribute("href")
+      if (link && href?.startsWith("/guide")) {
+        event.preventDefault()
+        navigate(href)
+      }
+    }
+    article.addEventListener("click", onClick)
+    return () => article.removeEventListener("click", onClick)
+  }, [module, navigate])
 
   return (
     <PageShell>
@@ -306,16 +220,17 @@ function GuideArticle({ meta }: { meta: GuidePageMeta }) {
         <div className="hidden self-start lg:sticky lg:top-8 lg:block">
           <GuideRail current={meta} />
         </div>
-        {source ? (
-          <article className="min-w-0 max-w-[760px] text-[15px] leading-[1.7] text-foreground">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-              {source}
-            </ReactMarkdown>
-          </article>
+        {module ? (
+          <div
+            ref={articleRef}
+            className="guide-prose min-w-0 max-w-[760px] text-[15px] leading-[1.7] text-foreground"
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: first-party HTML rendered from our own guide markdown at build time
+            dangerouslySetInnerHTML={{ __html: module.html }}
+          />
         ) : (
           <Loading label="正在加载指南" />
         )}
-        <GuideToc toc={toc} />
+        <GuideToc headings={headings} />
       </div>
       <GuidePager meta={meta} />
     </PageShell>

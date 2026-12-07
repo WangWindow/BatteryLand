@@ -173,3 +173,144 @@
     cursor: pointer;
   }
 }
+
+/* Guide article: markdown rendered at build time (guide-markdown.ts). */
+.guide-prose h2 {
+  margin: 2rem 0 0.75rem;
+  scroll-margin-top: 1.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.guide-prose > h2:first-child {
+  margin-top: 0;
+}
+
+.guide-prose h3 {
+  margin: 1.5rem 0 0.5rem;
+  scroll-margin-top: 1.5rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.guide-prose p {
+  margin: 0.75rem 0;
+}
+
+.guide-prose ul {
+  margin: 0.75rem 0;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.guide-prose ol {
+  margin: 0.75rem 0;
+  padding-left: 1.25rem;
+  list-style: decimal;
+}
+
+.guide-prose li {
+  margin: 0.25rem 0;
+}
+
+.guide-prose strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.guide-prose a {
+  font-weight: 500;
+  color: var(--primary);
+  text-underline-offset: 4px;
+}
+
+.guide-prose a:hover {
+  text-decoration: underline;
+}
+
+.guide-prose blockquote {
+  margin: 1rem 0;
+  padding-left: 1rem;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.guide-prose hr {
+  margin: 2rem 0;
+  border-color: var(--border);
+}
+
+.guide-prose pre {
+  margin: 1rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--muted) 60%, transparent);
+  padding: 0.75rem;
+  font-size: 0.75rem;
+}
+
+.guide-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.guide-prose :not(pre) > code {
+  border-radius: 4px;
+  background: var(--muted);
+  padding: 0.1em 0.3em;
+  font-size: 12px;
+}
+
+.guide-prose .guide-figure {
+  display: block;
+  margin: 1.25rem 0;
+}
+
+.guide-prose .guide-figure img {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+
+.guide-prose .guide-table {
+  margin: 1rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.guide-prose .guide-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.guide-prose .guide-table thead {
+  background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+
+.guide-prose .guide-table th {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.guide-prose .guide-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+}
+
+.guide-prose .guide-table tr:last-child td {
+  border-bottom: none;
+}
