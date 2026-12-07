@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { Link } from "react-router-dom"
 import { ErrorNotice, PageHeader } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
@@ -171,7 +172,17 @@ export function FederatedSplitCreate({
               ))}
             </NativeSelect>
             {fieldError("base_split")}
-            <FieldDescription>以一个现有划分的训练成员为底生成客户端。</FieldDescription>
+            {!baseSplits.isPending && !baseSplits.error && usable.length === 0 ? (
+              <FieldDescription>
+                还没有可运行的基础划分。请先在
+                <Link to="/data?view=datasets" className="text-primary hover:underline">
+                  电池与数据集
+                </Link>
+                保存一个可运行的划分。
+              </FieldDescription>
+            ) : (
+              <FieldDescription>以一个现有划分的训练成员为底生成客户端。</FieldDescription>
+            )}
           </Field>
           <Field>
             <FieldLabel htmlFor="fl-method">生成方式</FieldLabel>

@@ -81,6 +81,8 @@ type ConfigEditorProps = {
   devicesLoading?: boolean
   devicesError?: unknown
   onRefreshDevices?: () => void
+  /** Validation can ask the outline to reveal a scope, e.g. a component limitation. */
+  revealRequest?: { scope: string; nonce: number } | null
   onChange: (text: string) => void
 }
 
@@ -91,6 +93,7 @@ export function ConfigEditor({
   devicesLoading = false,
   devicesError,
   onRefreshDevices,
+  revealRequest,
   onChange,
 }: ConfigEditorProps) {
   const parsed = useMemo(() => parseYamlDocument(text), [text])
@@ -128,6 +131,15 @@ export function ConfigEditor({
     outlineRefs.current[focusRequest]?.focus()
     setFocusRequest(null)
   }, [focusRequest])
+
+  useEffect(() => {
+    if (!revealRequest) return
+    setFocus(revealRequest.scope)
+    setExpanded(null)
+    const node = outlineRefs.current[revealRequest.scope]
+    node?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    node?.focus()
+  }, [revealRequest])
 
   if (parsed.error) {
     return <p className="text-sm text-destructive">{parsed.error.message}</p>

@@ -3,6 +3,7 @@ import type { Validation } from "../src/api/types"
 import {
   currentValidation,
   limitationLines,
+  limitationTargets,
   limitationText,
   validationFingerprint,
 } from "../src/lib/validation"
@@ -53,8 +54,18 @@ describe("limitation messages", () => {
     )
 
     expect(limitationLines(result)).toEqual([
-      { code: "component_disabled", text: "组件 模型 CPMLP 已禁用。", componentAction: "启用" },
-      { code: "component_deleted", text: "组件 评估指标 mape 已删除。", componentAction: "恢复" },
+      {
+        code: "component_disabled",
+        text: "组件 模型 CPMLP 已禁用。",
+        componentAction: "启用",
+        scope: "model",
+      },
+      {
+        code: "component_deleted",
+        text: "组件 评估指标 mape 已删除。",
+        componentAction: "恢复",
+        scope: "metric",
+      },
     ])
     expect(limitationText(result)).toBe("组件 模型 CPMLP 已禁用。；组件 评估指标 mape 已删除。")
   })
@@ -102,8 +113,42 @@ describe("limitation messages", () => {
     } as Validation
 
     expect(limitationLines(result)).toEqual([
-      { code: "component_disabled", text: "组件 损失函数 mse 已禁用。", componentAction: "启用" },
+      {
+        code: "component_disabled",
+        text: "组件 损失函数 mse 已禁用。",
+        componentAction: "启用",
+        scope: "loss",
+      },
       { code: "checkpoint_required", text: "请选择源模型（权重）。" },
     ])
+  })
+})
+
+describe("limitation targets", () => {
+  it("maps each known limitation to the editor control it concerns", () => {
+    expect(limitationTargets(["federated_rounds_invalid"])).toEqual(["rounds"])
+    expect(limitationTargets(["federated_local_epochs_invalid"])).toEqual(["localEpochs"])
+    expect(limitationTargets(["checkpoint_required", "checkpoint_model_mismatch"])).toEqual(["checkpoint"])
+    expect(limitationTargets(["federated_strategy_unknown"])).toEqual(["strategy"])
+    expect(limitationTargets(["federated_strategy_parameters_invalid"])).toEqual(["strategyParams"])
+    expect(limitationTargets(["federated_split_missing", "federated_split_unusable"])).toEqual([
+      "federatedSplit",
+    ])
+    expect(limitationTargets(["empty_training_partition"])).toEqual(["dataset"])
+  })
+
+  it("keeps the first mention order and deduplicates", () => {
+    expect(
+      limitationTargets([
+        "checkpoint_required",
+        "federated_rounds_invalid",
+        "checkpoint_missing",
+        "federated_rounds_invalid",
+      ]),
+    ).toEqual(["checkpoint", "rounds"])
+  })
+
+  it("ignores codes the editor cannot point at", () => {
+    expect(limitationTargets(["component_disabled", "made_up_code"])).toEqual([])
   })
 })

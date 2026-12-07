@@ -50,6 +50,7 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
       round: data.last,
     })
   }
+  const numericHeads = new Set(["样本", "训练损失", "MAPE", "Acc@15%", "RMSE"])
   return (
     <div className="flex flex-col gap-3">
       {rounds.map(({ key, title, round }) => (
@@ -60,7 +61,13 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {["客户端", "样本", "训练损失", "MAPE", "Acc@15%", "RMSE"].map((head) => (
-                    <TableHead key={head} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
+                    <TableHead
+                      key={head}
+                      className={cn(
+                        "h-9 bg-muted/40 px-3 text-xs text-muted-foreground",
+                        numericHeads.has(head) && "text-right",
+                      )}
+                    >
                       {head}
                     </TableHead>
                   ))}
@@ -70,19 +77,19 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
                 {round.clients.map((client) => (
                   <TableRow key={client.name}>
                     <TableCell className="px-3 py-2">{client.name}</TableCell>
-                    <TableCell className="px-3 py-2 tabular-nums">
+                    <TableCell className="px-3 py-2 text-right tabular-nums">
                       {client.samples === null ? "—" : client.samples.toLocaleString()}
                     </TableCell>
-                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
                       {metricText(client.loss)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
                       {metricText(client.mape)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
                       {metricText(client.acc15)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 font-mono text-[12px] tabular-nums">
+                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
                       {metricText(client.rmse)}
                     </TableCell>
                   </TableRow>

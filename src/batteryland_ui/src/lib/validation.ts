@@ -12,6 +12,8 @@ export type ValidationLimitationLine = {
   text: string
   /** Component limitations link to 组件库 with the matching lifecycle action. */
   componentAction?: "启用" | "恢复"
+  /** Config scope of a component limitation, so the editor can jump there. */
+  scope?: string
 }
 
 const limitationLabels: Record<string, string> = {
@@ -60,12 +62,14 @@ export function limitationLines(validation: Validation): ValidationLimitationLin
         code: detail.code,
         text: `组件 ${name} 已禁用。`,
         componentAction: "启用",
+        scope: detail.scope ?? undefined,
       })
     } else {
       lines.push({
         code: detail.code,
         text: `组件 ${name} 已删除。`,
         componentAction: "恢复",
+        scope: detail.scope ?? undefined,
       })
     }
   }
@@ -123,4 +127,49 @@ export function limitationText(validation: Validation): string {
   return limitationLines(validation)
     .map((line) => line.text)
     .join("；")
+}
+
+/**
+ * Editor surface a limitation concerns: a bound field at the top, a config
+ * scope, or nothing when the fix lives outside the page. The editor marks the
+ * matching control and lets a limitation line jump to it.
+ */
+export type ValidationTarget =
+  | "split"
+  | "federatedSplit"
+  | "checkpoint"
+  | "strategy"
+  | "strategyParams"
+  | "rounds"
+  | "localEpochs"
+  | "dataset"
+
+const targetByCode: Record<string, ValidationTarget> = {
+  checkpoint_required: "checkpoint",
+  checkpoint_missing: "checkpoint",
+  checkpoint_missing_scalers: "checkpoint",
+  checkpoint_model_mismatch: "checkpoint",
+  empty_training_partition: "dataset",
+  source_files_missing_or_unreadable: "dataset",
+  ambiguous_member_file_names: "dataset",
+  federated_unsupported: "strategy",
+  federated_parameters_invalid: "rounds",
+  federated_strategy_unknown: "strategy",
+  federated_strategy_parameters_invalid: "strategyParams",
+  federated_rounds_invalid: "rounds",
+  federated_local_epochs_invalid: "localEpochs",
+  federated_split_missing: "federatedSplit",
+  federated_split_unusable: "federatedSplit",
+  federated_split_requires_federated_task: "federatedSplit",
+  federated_task_requires_federated_split: "federatedSplit",
+}
+
+/** Targets named by a validation result, first mentioned first, deduplicated. */
+export function limitationTargets(limitations: string[]): ValidationTarget[] {
+  const targets: ValidationTarget[] = []
+  for (const code of limitations) {
+    const target = targetByCode[code]
+    if (target && !targets.includes(target)) targets.push(target)
+  }
+  return targets
 }

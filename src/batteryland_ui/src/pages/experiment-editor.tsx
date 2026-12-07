@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, CheckCircle2, FileCode2, Loader2, TriangleAlert, Upload, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useBlocker, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../api/client"
 import type {
   CheckpointBundle,
@@ -62,6 +62,7 @@ import { cn } from "../lib/utils"
 import {
   currentValidation,
   limitationLines,
+  limitationTargets,
   type ValidationState,
   validationFingerprint,
 } from "../lib/validation"
@@ -130,9 +131,12 @@ export default function ExperimentEditorPage() {
       ? "BatteryLifeFinetune"
       : entryTask === "evaluate"
         ? "BatteryLifeEvaluate"
-        : "BatteryLifeRun",
+        : entryTask === "federated"
+          ? "BatteryLifeFederated"
+          : "BatteryLifeRun",
   )
   const [name, setName] = useState("")
+  const nameBaseline = useRef("")
   const [splitId, setSplitId] = useState(params.get("split") ?? "")
   const [federatedSplitId, setFederatedSplitId] = useState(params.get("federated_split") ?? "")
   const [checkpointId, setCheckpointId] = useState(params.get("checkpoint") ?? "")
@@ -226,6 +230,10 @@ export default function ExperimentEditorPage() {
     (item) => item.name.toLowerCase() === federatedForm.strategy.toLowerCase(),
   )
   const parameterFields = strategyFields(selectedStrategy)
+  const positiveInteger = (text: string) => /^\d+$/.test(text.trim()) && Number(text) > 0
+  const roundsInvalid = federatedForm.rounds.trim() !== "" && !positiveInteger(federatedForm.rounds)
+  const localEpochsInvalid =
+    federatedForm.localEpochs.trim() !== "" && !positiveInteger(federatedForm.localEpochs)
   const datasetName = federated ? (selectedFederatedSplit?.dataset ?? "") : (selectedSplit?.name ?? "")
   const options = useMemo(() => taskOptions(tasks, currentTaskType), [tasks, currentTaskType])
   const selectedTaskToken =
@@ -254,6 +262,7 @@ export default function ExperimentEditorPage() {
     const key = `edit:${editId}`
     if (initialized.current === key) return
     setName(existingQuery.data.name)
+    nameBaseline.current = existingQuery.data.name
     setSplitId(existingQuery.data.split_id ?? "")
     setCheckpointId(existingQuery.data.checkpoint_id ?? "")
     checkpointApplied.current = existingQuery.data.checkpoint_id ?? null
@@ -270,7 +279,12 @@ export default function ExperimentEditorPage() {
     if (editId) return
     const source = federated ? selectedFederatedSplit?.name : selectedSplit?.name
     if (!source) return
-    setName((current) => current || `${source} 实验`)
+    setName((current) => {
+      if (current) return current
+      const suggested = `${source} 实验`
+      nameBaseline.current = suggested
+      return suggested
+    })
   }, [editId, federated, selectedFederatedSplit, selectedSplit])
 
   useEffect(() => {
@@ -300,7 +314,6 @@ export default function ExperimentEditorPage() {
     if (checkpoint) checkpointApplied.current = checkpoint.id
     setConfigText(text)
     setDraftBaseline(text)
-    setValidationState(null)
   }, [
     checkpoint,
     components,
@@ -326,7 +339,6 @@ export default function ExperimentEditorPage() {
     if (next === configText) return
     setConfigText(next)
     setDraftBaseline(next)
-    setValidationState(null)
   }, [checkpoint, configText, draftBaseline, editId])
 
   const splitReference = federated
@@ -336,6 +348,31 @@ export default function ExperimentEditorPage() {
   const fingerprintRef = useRef(fingerprint)
   fingerprintRef.current = fingerprint
   const validation = currentValidation(validationState, fingerprint)
+  // The last result stays visible (dimmed) after an edit until auto-validation replaces it.
+  const staleValidation =
+    validationState && validationState.fingerprint !== fingerprint ? validationState.validation : null
+
+  const validateBlocked = !name.trim()
+    ? "请填写实验名称"
+    : federated
+      ? !federatedSplitId
+        ? "请选择联邦划分"
+        : !configText
+          ? "请先导入或生成配置"
+          : yamlError
+            ? "请先修复 YAML"
+            : undefined
+      : !splitId
+        ? "请选择数据集"
+        : !configText
+          ? "请先导入或生成配置"
+          : yamlError
+            ? "请先修复 YAML"
+            : !selectedSplit
+              ? "数据集尚未加载"
+              : selectedSplit.execution_ready === false
+                ? "数据集尚未就绪"
+                : undefined
 
   const validate = useMutation({
     mutationFn: (request: ValidationRequest) =>
@@ -350,7 +387,6 @@ export default function ExperimentEditorPage() {
 
   function updateConfig(text: string) {
     setConfigText(text)
-    setValidationState(null)
   }
 
   function selectCheckpoint(bundle: CheckpointBundle) {
@@ -358,7 +394,6 @@ export default function ExperimentEditorPage() {
     setCheckpointId(bundle.id)
     checkpointApplied.current = bundle.id
     setPickerOpen(false)
-    setValidationState(null)
     if (!configText.trim()) return
     const next = setModelFromCheckpoint(configText, bundle.model)
     if (next === configText) return
@@ -369,7 +404,6 @@ export default function ExperimentEditorPage() {
   function clearCheckpoint() {
     setCheckpointId("")
     checkpointApplied.current = null
-    setValidationState(null)
   }
 
   function requestTaskType(token: string) {
@@ -377,7 +411,6 @@ export default function ExperimentEditorPage() {
     if (!option || option.type.toLowerCase() === currentTaskType.toLowerCase()) return
     if (!configText.trim()) {
       setTaskType(option.type)
-      setValidationState(null)
       return
     }
     if (configText !== draftBaseline) {
@@ -399,7 +432,6 @@ export default function ExperimentEditorPage() {
     setTaskType(option.type)
     setConfigText(text)
     setDraftBaseline(text)
-    setValidationState(null)
     setPendingTask(null)
   }
 
@@ -408,7 +440,6 @@ export default function ExperimentEditorPage() {
     if (text === configText) return
     const pristine = configText === draftBaseline
     setConfigText(text)
-    setValidationState(null)
     if (pristine) setDraftBaseline(text)
   }
 
@@ -422,14 +453,12 @@ export default function ExperimentEditorPage() {
     if (text === configText) return
     const pristine = configText === draftBaseline
     setConfigText(text)
-    setValidationState(null)
     if (pristine) setDraftBaseline(text)
   }
 
   function changeFederatedSplit(id: string) {
     const wasPristine = configText === draftBaseline
     setFederatedSplitId(id)
-    setValidationState(null)
     const splitToUse =
       federatedItems.find((item) => item.id === id) ??
       (federatedFallback.data?.id === id ? federatedFallback.data : undefined)
@@ -446,7 +475,6 @@ export default function ExperimentEditorPage() {
   function changeSplit(id: string) {
     const wasPristine = configText === draftBaseline
     setSplitId(id)
-    setValidationState(null)
     const splitToUse =
       splitsQuery.data?.items.find((item) => item.id === id) ??
       (splitFallback.data?.id === id ? splitFallback.data : undefined)
@@ -525,10 +553,87 @@ export default function ExperimentEditorPage() {
       return experiment
     },
     onSuccess: (experiment: Experiment) => {
+      allowLeave.current = true
       client.invalidateQueries({ queryKey: ["experiments"] })
       navigate(`/experiments/${experiment.id}`)
     },
   })
+
+  // Validation runs by itself once the bindings are complete; the button stays
+  // for an explicit re-check after a failed attempt.
+  const autoRequested = useRef("")
+  const autoValidateReady =
+    !validateBlocked &&
+    Boolean(configText.trim()) &&
+    !validate.isPending &&
+    validationState?.fingerprint !== fingerprint
+  useEffect(() => {
+    if (!autoValidateReady) return
+    if (autoRequested.current === fingerprint) return
+    const timer = window.setTimeout(() => {
+      // Recorded when fired, not when scheduled: StrictMode runs this effect
+      // twice per render and the first timer is cleaned up.
+      autoRequested.current = fingerprint
+      validate.mutate({
+        configText,
+        splitId,
+        version: selectedSplit?.version ?? 0,
+        federatedSplitId: federated ? federatedSplitId : null,
+        checkpointId: boundCheckpointId || null,
+        fingerprint,
+      })
+    }, 600)
+    return () => window.clearTimeout(timer)
+  }, [
+    autoValidateReady,
+    boundCheckpointId,
+    configText,
+    federated,
+    federatedSplitId,
+    fingerprint,
+    selectedSplit,
+    splitId,
+    validate,
+  ])
+
+  // Leaving with unsaved edits asks first; saving releases the guard itself.
+  const dirty = configText !== draftBaseline || name !== nameBaseline.current
+  const allowLeave = useRef(false)
+  const [guardOpen, setGuardOpen] = useState(false)
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty &&
+      !allowLeave.current &&
+      (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
+  )
+  useEffect(() => {
+    if (blocker.state === "blocked") setGuardOpen(true)
+  }, [blocker.state])
+  useEffect(() => {
+    if (!dirty) return
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", handler)
+    return () => window.removeEventListener("beforeunload", handler)
+  }, [dirty])
+
+  // Server limitations can name the control they concern; the footer lines and
+  // the highlighted fields below share these targets.
+  const problemTargets = useMemo(
+    () => new Set(validation ? limitationTargets(validation.limitations) : []),
+    [validation],
+  )
+  const [configFocusRequest, setConfigFocusRequest] = useState<{ scope: string; nonce: number } | null>(null)
+  function jumpToTarget(target: string) {
+    const node = document.querySelector<HTMLElement>(`[data-editor-target="${target}"]`)
+    if (!node) return
+    node.scrollIntoView({ behavior: "smooth", block: "center" })
+    const control = node.querySelector<HTMLElement>("select, input, button")
+    control?.focus({ preventScroll: true })
+  }
+
   const validationLimited = Boolean(validation && (!validation.valid || !validation.execution_supported))
   const validationTitle = validation
     ? !validation.valid
@@ -549,36 +654,23 @@ export default function ExperimentEditorPage() {
         : validationLines.length
           ? ""
           : "可保存为草稿；当前配置暂不可运行。"
-    : validationSeen
-      ? "配置已变更，请重新校验。"
-      : "保存前需要校验配置。"
-  const validateBlocked = !name.trim()
-    ? "请填写实验名称"
-    : federated
-      ? !federatedSplitId
-        ? "请选择联邦划分"
-        : !configText
-          ? "请先导入或生成配置"
-          : yamlError
-            ? "请先修复 YAML"
-            : undefined
-      : !splitId
-        ? "请选择数据集"
-        : !configText
-          ? "请先导入或生成配置"
-          : yamlError
-            ? "请先修复 YAML"
-            : !selectedSplit
-              ? "数据集尚未加载"
-              : selectedSplit.execution_ready === false
-                ? "数据集尚未就绪"
-                : undefined
+    : staleValidation
+      ? validate.isPending
+        ? "配置已修改，正在重新校验…"
+        : "配置已修改，校验结果已过期。"
+      : validationSeen
+        ? "配置已变更，请重新校验。"
+        : autoValidateReady
+          ? "正在准备校验…"
+          : "保存前需要校验配置。"
   const saveBlocked = !name.trim()
     ? "请填写实验名称"
     : !validation
-      ? validationSeen
-        ? "配置已变更，请重新校验"
-        : "请先校验配置"
+      ? validate.isPending || staleValidation
+        ? "正在重新校验，请稍候"
+        : validationSeen
+          ? "配置已变更，请重新校验"
+          : "请先校验配置"
       : !validation.valid
         ? "配置未通过校验"
         : undefined
@@ -612,6 +704,9 @@ export default function ExperimentEditorPage() {
               checkpointRequired || federated ? "xl:grid-cols-4" : "xl:grid-cols-3",
             )}
           >
+            <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-full">
+              这里是实验绑定：任务类型、数据集或联邦划分、源模型。训练参数在下方「任务配置」里调整。
+            </p>
             <Field>
               <FieldLabel htmlFor="experiment-name">实验名称</FieldLabel>
               <Input
@@ -663,11 +758,18 @@ export default function ExperimentEditorPage() {
             )}
             {federated && (
               <>
-                <Field>
+                <Field
+                  data-editor-target="strategy"
+                  className={cn(
+                    problemTargets.has("strategy") &&
+                      "rounded-md bg-destructive/5 ring-2 ring-destructive/30",
+                  )}
+                >
                   <FieldLabel htmlFor="experiment-federated-strategy">算法</FieldLabel>
                   <NativeSelect
                     id="experiment-federated-strategy"
                     aria-label="算法"
+                    aria-invalid={problemTargets.has("strategy") || undefined}
                     className="w-full"
                     value={federatedForm.strategy}
                     onChange={(event) => updateFederated({ strategy: event.target.value, parameters: {} })}
@@ -684,7 +786,14 @@ export default function ExperimentEditorPage() {
                   </FieldDescription>
                 </Field>
                 {parameterFields.map((field) => (
-                  <Field key={field.name}>
+                  <Field
+                    key={field.name}
+                    data-editor-target="strategyParams"
+                    className={cn(
+                      problemTargets.has("strategyParams") &&
+                        "rounded-md bg-destructive/5 ring-2 ring-destructive/30",
+                    )}
+                  >
                     <FieldLabel htmlFor={`experiment-federated-${field.name}`}>
                       {field.name}
                       {field.required ? "" : "（可选）"}
@@ -692,6 +801,7 @@ export default function ExperimentEditorPage() {
                     <Input
                       id={`experiment-federated-${field.name}`}
                       aria-label={`参数 ${field.name}`}
+                      aria-invalid={problemTargets.has("strategyParams") || undefined}
                       inputMode={field.kind === "number" || field.kind === "integer" ? "decimal" : undefined}
                       value={federatedForm.parameters[field.name] ?? ""}
                       onChange={(event) =>
@@ -708,27 +818,51 @@ export default function ExperimentEditorPage() {
                     </FieldDescription>
                   </Field>
                 ))}
-                <Field>
+                <Field
+                  data-editor-target="rounds"
+                  className={cn(
+                    (roundsInvalid || problemTargets.has("rounds")) &&
+                      "rounded-md bg-destructive/5 ring-2 ring-destructive/30",
+                  )}
+                >
                   <FieldLabel htmlFor="experiment-federated-rounds">轮数</FieldLabel>
                   <Input
                     id="experiment-federated-rounds"
                     aria-label="轮数"
+                    aria-invalid={roundsInvalid || problemTargets.has("rounds") || undefined}
                     inputMode="numeric"
                     value={federatedForm.rounds}
                     onChange={(event) => updateFederated({ rounds: event.target.value })}
                   />
                   <FieldDescription>所有客户端训练一次并聚合一次记为一轮。</FieldDescription>
+                  {roundsInvalid && (
+                    <FieldDescription className="text-destructive">
+                      轮数需要是正整数，例如 10。
+                    </FieldDescription>
+                  )}
                 </Field>
-                <Field>
+                <Field
+                  data-editor-target="localEpochs"
+                  className={cn(
+                    (localEpochsInvalid || problemTargets.has("localEpochs")) &&
+                      "rounded-md bg-destructive/5 ring-2 ring-destructive/30",
+                  )}
+                >
                   <FieldLabel htmlFor="experiment-federated-local-epochs">本地轮数</FieldLabel>
                   <Input
                     id="experiment-federated-local-epochs"
                     aria-label="本地轮数"
+                    aria-invalid={localEpochsInvalid || problemTargets.has("localEpochs") || undefined}
                     inputMode="numeric"
                     value={federatedForm.localEpochs}
                     onChange={(event) => updateFederated({ localEpochs: event.target.value })}
                   />
                   <FieldDescription>每个客户端在每轮中本地训练的遍数。</FieldDescription>
+                  {localEpochsInvalid && (
+                    <FieldDescription className="text-destructive">
+                      本地轮数需要是正整数，例如 1。
+                    </FieldDescription>
+                  )}
                 </Field>
               </>
             )}
@@ -744,13 +878,17 @@ export default function ExperimentEditorPage() {
               </Alert>
             )}
             {federated ? (
-              <Field className="sm:col-span-2 xl:col-span-1">
+              <Field className="sm:col-span-2 xl:col-span-1" data-editor-target="federatedSplit">
                 <FieldLabel htmlFor="experiment-federated-split">联邦划分</FieldLabel>
                 <NativeSelect
                   id="experiment-federated-split"
                   aria-label="联邦划分"
                   aria-required="true"
-                  className="w-full"
+                  aria-invalid={problemTargets.has("federatedSplit") || undefined}
+                  className={cn(
+                    "w-full",
+                    problemTargets.has("federatedSplit") && "border-destructive ring-2 ring-destructive/30",
+                  )}
                   disabled={federatedQuery.isPending}
                   value={federatedSplitId}
                   onChange={(event) => changeFederatedSplit(event.target.value)}
@@ -769,13 +907,17 @@ export default function ExperimentEditorPage() {
                 </FieldDescription>
               </Field>
             ) : (
-              <Field className="sm:col-span-2 xl:col-span-1">
+              <Field className="sm:col-span-2 xl:col-span-1" data-editor-target="dataset">
                 <FieldLabel htmlFor="experiment-split">数据集</FieldLabel>
                 <NativeSelect
                   id="experiment-split"
                   aria-label="数据集"
                   aria-required="true"
-                  className="w-full"
+                  aria-invalid={problemTargets.has("dataset") || undefined}
+                  className={cn(
+                    "w-full",
+                    problemTargets.has("dataset") && "border-destructive ring-2 ring-destructive/30",
+                  )}
                   disabled={splitsQuery.isPending}
                   value={splitId}
                   onChange={(event) => changeSplit(event.target.value)}
@@ -802,7 +944,14 @@ export default function ExperimentEditorPage() {
               </Field>
             )}
             {(checkpointRequired || federated) && (
-              <Field className="sm:col-span-2 xl:col-span-1">
+              <Field
+                className={cn(
+                  "sm:col-span-2 xl:col-span-1",
+                  problemTargets.has("checkpoint") &&
+                    "rounded-md bg-destructive/5 ring-2 ring-destructive/30",
+                )}
+                data-editor-target="checkpoint"
+              >
                 <FieldLabel htmlFor="experiment-checkpoint">{federated ? "初始权重" : "源模型"}</FieldLabel>
                 <div className="flex items-center gap-1">
                   <Button
@@ -810,6 +959,7 @@ export default function ExperimentEditorPage() {
                     type="button"
                     variant="outline"
                     aria-haspopup="dialog"
+                    aria-invalid={problemTargets.has("checkpoint") || undefined}
                     aria-label={checkpoint ? `源模型：${checkpoint.name}，更换` : "选择源模型"}
                     className="h-8 min-w-0 flex-1 justify-start px-2.5 font-normal"
                     onClick={() => setPickerOpen(true)}
@@ -996,6 +1146,20 @@ export default function ExperimentEditorPage() {
           )}
           <ErrorNotice error={importError} />
 
+          {yamlError && (
+            <Alert variant="destructive" role="alert">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription className="flex flex-col gap-1">
+                <span className="break-all">YAML 解析失败：{yamlError.message}</span>
+                <span className="text-xs opacity-80">
+                  {showYaml
+                    ? "请在下方编辑器修正缩进或语法；修正后自动恢复。"
+                    : "已切换到 YAML 视图，修正后属性编辑自动恢复。"}
+                </span>
+              </AlertDescription>
+            </Alert>
+          )}
+
           {showYaml || yamlError ? (
             <CodeEditor
               ariaLabel="YAML 配置编辑器"
@@ -1013,6 +1177,7 @@ export default function ExperimentEditorPage() {
               devicesLoading={resourcesQuery.isPending}
               devicesError={resourcesQuery.error}
               onRefreshDevices={() => resourcesQuery.refetch()}
+              revealRequest={configFocusRequest}
               onChange={updateConfig}
             />
           ) : (
@@ -1025,44 +1190,91 @@ export default function ExperimentEditorPage() {
               </Button>
             </div>
           )}
-          {yamlError && <ErrorNotice error={yamlError} />}
 
           <footer className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div
               className={cn(
                 "flex min-w-0 items-start flex-wrap gap-2 text-sm",
-                validationLimited ? "text-warning" : validation ? "text-success" : "text-muted-foreground",
+                validationLimited
+                  ? "text-warning"
+                  : validation
+                    ? "text-success"
+                    : staleValidation
+                      ? "text-muted-foreground"
+                      : "text-muted-foreground",
               )}
               role="status"
               aria-live="polite"
             >
-              {validation &&
-                (validationLimited ? (
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                ))}
+              {validation
+                ? validationLimited && <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                : staleValidation &&
+                  (limitationLines(staleValidation).length > 0 || !staleValidation.valid ? (
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 opacity-60" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 opacity-60" aria-hidden="true" />
+                  ))}
               <div className="flex min-w-0 flex-col gap-1">
-                <span className={cn(validation && "font-medium")}>{validationTitle ?? validationDetail}</span>
+                <span className={cn((validation || staleValidation) && "font-medium")}>
+                  {validationTitle ??
+                    (staleValidation
+                      ? staleValidation.valid && staleValidation.execution_supported
+                        ? "修改前的校验已通过"
+                        : "修改前的校验未通过"
+                      : validationDetail)}
+                </span>
                 {validationTitle && validationLimited && validationLines.length > 0 && (
                   <ul className="flex flex-col gap-0.5 text-xs font-normal text-muted-foreground">
-                    {validationLines.map((line) => (
-                      <li key={`${line.code}:${line.text}`}>
-                        {line.text}
-                        {line.componentAction && (
-                          <>
-                            {" "}
-                            <Link to="/components" className="text-primary hover:underline">
-                              前往组件库{line.componentAction}
-                            </Link>
-                          </>
-                        )}
-                      </li>
-                    ))}
+                    {validationLines.map((line) => {
+                      const target = limitationTargets([line.code])[0]
+                      return (
+                        <li key={`${line.code}:${line.text}`}>
+                          {target ? (
+                            <button
+                              type="button"
+                              className="text-left underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                              title="点击定位到相关设置"
+                              onClick={() => jumpToTarget(target)}
+                            >
+                              {line.text}
+                            </button>
+                          ) : (
+                            <span>{line.text}</span>
+                          )}
+                          {line.componentAction && (
+                            <>
+                              {" "}
+                              <Link to="/components" className="text-primary hover:underline">
+                                前往组件库{line.componentAction}
+                              </Link>
+                            </>
+                          )}
+                          {line.scope && (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                className="text-primary underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                                onClick={() =>
+                                  setConfigFocusRequest({ scope: line.scope as string, nonce: Date.now() })
+                                }
+                              >
+                                在配置中定位
+                              </button>
+                            </>
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
                 {validationTitle && (!validationLimited || validationLines.length === 0) && (
                   <span className="text-xs text-muted-foreground">{validationDetail}</span>
+                )}
+                {!validationTitle && staleValidation && (
+                  <span className="text-xs text-muted-foreground">
+                    {validate.isPending ? "正在按当前配置重新校验…" : "校验完成后会更新这条结果。"}
+                  </span>
                 )}
               </div>
             </div>
@@ -1121,6 +1333,40 @@ export default function ExperimentEditorPage() {
           }
         >
           <p>当前配置有尚未保存的修改。{switchDescription(pendingTask.type, tasks)}</p>
+        </Modal>
+      )}
+      {guardOpen && blocker.state === "blocked" && (
+        <Modal
+          title="离开实验编辑？"
+          onClose={() => {
+            setGuardOpen(false)
+            blocker.reset()
+          }}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setGuardOpen(false)
+                  blocker.reset()
+                }}
+              >
+                继续编辑
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  allowLeave.current = true
+                  setGuardOpen(false)
+                  blocker.proceed()
+                }}
+              >
+                放弃修改并离开
+              </Button>
+            </div>
+          }
+        >
+          <p>当前配置还没有保存。离开这一页后，未保存的修改会丢失；先保存草稿可以保留它们。</p>
         </Modal>
       )}
     </div>

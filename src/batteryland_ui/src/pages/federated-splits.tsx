@@ -12,6 +12,7 @@ import { FederatedSplitCreate } from "../features/federated-splits/create"
 import { FederatedSplitDetail } from "../features/federated-splits/detail"
 import { methodLabels } from "../features/federated-splits/model"
 import { date, number } from "../lib/format"
+import { useDebouncedValue } from "../lib/use-debounced-value"
 
 /** 数据 group page: federated splits list, create view and detail modal. */
 export default function FederatedSplitsPage() {
@@ -19,11 +20,13 @@ export default function FederatedSplitsPage() {
   const client = useQueryClient()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
+  // The query waits for typing to settle so it does not refetch per keystroke.
+  const debouncedSearch = useDebouncedValue(search)
   const [deleteTarget, setDeleteTarget] = useState<FederatedSplit | null>(null)
 
   const query = useQuery({
-    queryKey: ["federated-splits", page, search],
-    queryFn: ({ signal }) => api.federatedSplits({ page, page_size: 30, q: search }, signal),
+    queryKey: ["federated-splits", page, debouncedSearch],
+    queryFn: ({ signal }) => api.federatedSplits({ page, page_size: 30, q: debouncedSearch }, signal),
     placeholderData: keepPreviousData,
   })
   // Base split names for the list column; shared with the create view's picker.  The

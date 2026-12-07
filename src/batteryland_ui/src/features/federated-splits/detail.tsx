@@ -3,8 +3,10 @@ import { Loader2, Search } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import { Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { cn } from "@/lib/utils"
 import { ApiError, api } from "../../api/client"
 import type { FederatedPreviewClient, FederatedSplit, Split } from "../../api/types"
@@ -107,9 +109,12 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
     enabled: Boolean(previewBody),
     queryFn: () => api.previewFederatedSplit(previewBody as NonNullable<typeof previewBody>),
   })
-  const stats = statsQuery.data
-    ? new Map<string, FederatedPreviewClient>(statsQuery.data.clients.map((client) => [client.name, client]))
-    : null
+  const stats =
+    statsQuery.data && Array.isArray(statsQuery.data.clients)
+      ? new Map<string, FederatedPreviewClient>(
+          statsQuery.data.clients.map((client) => [client.name, client]),
+        )
+      : null
 
   // Only a lookup of the base split itself may say that it is gone: the list of
   // split summaries covers a page, and its absence there proves nothing.
@@ -126,10 +131,11 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
   const [selected, setSelected] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search)
   const membersQuery = useQuery({
-    queryKey: ["federated-split-members", id, selected, page, search],
+    queryKey: ["federated-split-members", id, selected, page, debouncedSearch],
     enabled: Boolean(selected),
-    queryFn: ({ signal }) => api.federatedSplitMembers(id, selected as string, page, search, signal),
+    queryFn: ({ signal }) => api.federatedSplitMembers(id, selected as string, page, debouncedSearch, signal),
     placeholderData: keepPreviousData,
   })
 
@@ -140,7 +146,26 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
   }
 
   return (
-    <Modal title={split ? `${split.name}（${split.dataset}）` : "联邦划分详情"} onClose={onClose} extraWide>
+    <Modal
+      title={split ? `${split.name}（${split.dataset}）` : "联邦划分详情"}
+      onClose={onClose}
+      extraWide
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">把训练成员分给多个客户端的联邦数据输入。</span>
+          <div className="flex flex-wrap gap-2">
+            {split && (
+              <Button asChild variant="outline">
+                <Link to={`/experiments/new?task=federated&federated_split=${encodeURIComponent(split.id)}`}>
+                  用于新建实验
+                </Link>
+              </Button>
+            )}
+            <Button onClick={onClose}>关闭</Button>
+          </div>
+        </div>
+      }
+    >
       {splitQuery.isPending ? (
         <Loading />
       ) : splitQuery.isError ? (
@@ -225,7 +250,7 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
                 <ErrorNotice error={membersQuery.error} />
               ) : !membersQuery.data?.items.length ? (
                 <p className="text-sm text-muted-foreground">
-                  {search ? "没有匹配的成员。" : "该客户端暂无成员。"}
+                  {debouncedSearch ? "没有匹配的成员。" : "该客户端暂无成员。"}
                 </p>
               ) : (
                 <>

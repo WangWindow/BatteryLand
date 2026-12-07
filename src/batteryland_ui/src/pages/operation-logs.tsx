@@ -8,6 +8,7 @@ import { api } from "../api/client"
 import { Empty, ErrorNotice, Loading, PageHeader, Pager } from "../components/common"
 import { date } from "../lib/format"
 import { categoryLabel, categoryOptions, entrySummary, targetDisplay } from "../lib/operation-log"
+import { useDebouncedValue } from "../lib/use-debounced-value"
 
 const PAGE_SIZE = 50
 
@@ -15,16 +16,18 @@ export default function OperationLogsPage() {
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState("")
   const [page, setPage] = useState(1)
+  // The query waits for typing to settle so it does not refetch per keystroke.
+  const debouncedSearch = useDebouncedValue(search)
   const meta = useQuery({
     queryKey: ["operation-log-meta"],
     queryFn: ({ signal }) => api.operationLogMeta(signal),
     staleTime: 5 * 60_000,
   })
   const query = useQuery({
-    queryKey: ["operation-logs", search, category, page],
+    queryKey: ["operation-logs", debouncedSearch, category, page],
     queryFn: ({ signal }) =>
       api.operationLogs(
-        { q: search || undefined, category: category || undefined, page, page_size: PAGE_SIZE },
+        { q: debouncedSearch || undefined, category: category || undefined, page, page_size: PAGE_SIZE },
         signal,
       ),
     placeholderData: keepPreviousData,

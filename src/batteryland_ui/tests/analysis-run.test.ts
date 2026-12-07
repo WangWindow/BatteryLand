@@ -82,6 +82,21 @@ describe("progressText and progressPercent", () => {
     expect(progressPercent(run({ progress_done: 0, progress_total: 0 }))).toBeNull()
   })
 
+  it("survives runs whose counters have not been written yet", () => {
+    // The generated schema types counters as numbers, but a run created and not
+    // yet started can report null; the list must not crash on it.
+    const notStarted = {
+      progress_done: null,
+      progress_total: null,
+      progress_unit: null,
+    } as unknown as Partial<AnalysisRun>
+    expect(progressText(run(notStarted))).toBeNull()
+    expect(progressPercent(run(notStarted))).toBeNull()
+    expect(
+      progressText(run({ progress_done: null, progress_total: 30 } as unknown as Partial<AnalysisRun>)),
+    ).toBe("0 / 30 块电池")
+  })
+
   it("still renders counts when the unit is missing but progress exists", () => {
     expect(progressText(run({ progress_unit: null }))).toBe("12 / 30")
   })

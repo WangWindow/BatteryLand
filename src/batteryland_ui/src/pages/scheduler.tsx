@@ -76,9 +76,12 @@ export default function SchedulerPage() {
   const jobs = useQuery({
     queryKey: ["scheduler-jobs"],
     queryFn: ({ signal }) => api.schedulerJobs(signal),
-    refetchInterval: (query) => (query.state.data?.some(autoRefreshJob) ? 5000 : false),
+    refetchInterval: (query) =>
+      Array.isArray(query.state.data) && query.state.data.some(autoRefreshJob) ? 5000 : false,
   })
-  const autoRefresh = Boolean(jobs.data?.some(autoRefreshJob))
+  // A malformed payload must not white-screen the page; render the empty state instead.
+  const jobRows: Job[] = Array.isArray(jobs.data) ? jobs.data : []
+  const autoRefresh = jobRows.some(autoRefreshJob)
   const resources = useQuery({
     queryKey: ["resources"],
     queryFn: ({ signal }) => api.resources(signal),
@@ -145,7 +148,7 @@ export default function SchedulerPage() {
   }
 
   const rows = useMemo(() => {
-    return [...(jobs.data ?? [])].sort((left, right) => {
+    return [...jobRows].sort((left, right) => {
       const rank = jobRank(left) - jobRank(right)
       if (rank !== 0) return rank
       if (jobRank(left) === 2) {
@@ -155,11 +158,11 @@ export default function SchedulerPage() {
       }
       return timestamp(left.created_at) - timestamp(right.created_at)
     })
-  }, [jobs.data])
+  }, [jobRows])
   const waitingCount = rows.filter((job) => job.state === "queued").length
   const activeCount = rows.filter((job) => runningStates.has(job.state)).length
   const counts = queueCounts(rows)
-  const nodes = resources.data ?? []
+  const nodes: NodeResources[] = Array.isArray(resources.data) ? resources.data : []
   const gpuTotals = nodes.reduce(
     (total, node) => {
       for (const gpu of node.resources.gpus ?? []) {
@@ -197,8 +200,8 @@ export default function SchedulerPage() {
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
             <Summary label="调度器" value={status.data ? (status.data.enabled ? "运行中" : "未启动") : "—"} />
             <Summary label="计算节点" value={resources.data ? `${nodes.length} 个` : "—"} />
-            <Summary label="等待任务" value={jobs.data ? waitingCount : "—"} />
-            <Summary label="进行中" value={jobs.data ? activeCount : "—"} />
+            <Summary label="等待任务" value={jobRows.length ? waitingCount : "—"} />
+            <Summary label="进行中" value={jobRows.length ? activeCount : "—"} />
           </div>
           {schedulerNote && (
             <Alert className="bg-card">
@@ -357,7 +360,7 @@ export default function SchedulerPage() {
           footer={
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={stop.isPending} onClick={() => setStopTarget(null)}>
-                返回
+                取消
               </Button>
               <Button
                 variant="destructive"
@@ -383,7 +386,7 @@ export default function SchedulerPage() {
           footer={
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={cancel.isPending} onClick={() => setCancelTarget(null)}>
-                返回
+                取消
               </Button>
               <Button
                 variant="destructive"
@@ -412,7 +415,7 @@ export default function SchedulerPage() {
           footer={
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={clear.isPending} onClick={() => setClearTarget(null)}>
-                返回
+                取消
               </Button>
               <Button
                 variant="destructive"

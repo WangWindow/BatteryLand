@@ -38,21 +38,29 @@ export function stateLabel(meta: AnalysisRunMeta | null | undefined, state: stri
 
 /**
  * Step progress as text. Only battery-index runs carry step counters;
- * domain-shift runs report 0 / 0 and render as "—" in the list.
+ * domain-shift runs report 0 / 0 and render as "—" in the list. Runs that have
+ * not started may report null counters; they render as "—" too.
  */
 export function progressText(
   run: Pick<AnalysisRun, "progress_done" | "progress_total" | "progress_unit">,
 ): string | null {
-  const hasUnit = Boolean(run.progress_unit)
-  if (!hasUnit && run.progress_total === 0 && run.progress_done === 0) return null
+  const total =
+    typeof run.progress_total === "number" && Number.isFinite(run.progress_total) ? run.progress_total : 0
+  const done =
+    typeof run.progress_done === "number" && Number.isFinite(run.progress_done) ? run.progress_done : 0
+  if (!run.progress_unit && total === 0 && done === 0) return null
   const unit = run.progress_unit ? ` ${run.progress_unit}` : ""
-  return `${run.progress_done.toLocaleString()} / ${run.progress_total.toLocaleString()}${unit}`
+  return `${done.toLocaleString()} / ${total.toLocaleString()}${unit}`
 }
 
 /** Completion percentage for the subtle list bar; null when there is nothing to compare. */
 export function progressPercent(run: Pick<AnalysisRun, "progress_done" | "progress_total">): number | null {
-  if (run.progress_total <= 0) return null
-  return Math.min(100, Math.round((run.progress_done / run.progress_total) * 100))
+  const total =
+    typeof run.progress_total === "number" && Number.isFinite(run.progress_total) ? run.progress_total : 0
+  const done =
+    typeof run.progress_done === "number" && Number.isFinite(run.progress_done) ? run.progress_done : 0
+  if (total <= 0) return null
+  return Math.min(100, Math.round((done / total) * 100))
 }
 
 function compact(value: string): string {

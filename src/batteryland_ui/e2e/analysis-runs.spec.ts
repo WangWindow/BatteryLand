@@ -268,18 +268,20 @@ test("search and kind/state filters hit the endpoint with the right params", asy
   await expect(page.locator("tbody tr")).toHaveCount(2)
 
   await page.getByRole("textbox", { name: "搜索分析记录" }).fill("CALCE")
+  // The search is debounced, so wait for the request instead of the rows.
+  await expect.poll(() => queries.at(-1)).toMatchObject({ q: "CALCE", page: "1" })
   await expect(page.locator("tbody tr").filter({ hasText: "CALCE → HNEI 物理特征" })).toHaveCount(1)
-  expect(queries.at(-1)).toMatchObject({ q: "CALCE", page: "1" })
 
   await page.getByRole("combobox", { name: "分析类型" }).selectOption("battery_index")
   await expect(page.getByText("没有匹配的分析记录")).toBeVisible()
   expect(queries.at(-1)).toMatchObject({ q: "CALCE", kind: "battery_index", page: "1" })
 
   await page.getByRole("textbox", { name: "搜索分析记录" }).fill("")
+  await expect.poll(() => queries.at(-1)).toMatchObject({ q: "" })
   await page.getByRole("combobox", { name: "分析类型" }).selectOption("")
   await page.getByRole("combobox", { name: "分析状态" }).selectOption("succeeded")
   await expect(page.locator("tbody tr").filter({ hasText: "CALCE → HNEI 物理特征" })).toHaveCount(1)
-  expect(queries.at(-1)).toMatchObject({ kind: "", state: "succeeded", q: "" })
+  await expect.poll(() => queries.at(-1)).toMatchObject({ kind: "", state: "succeeded", q: "" })
 })
 
 test("pages through the list 50 at a time", async ({ page }) => {

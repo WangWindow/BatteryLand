@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { RotateCw, Search, Trash2 } from "lucide-react"
+import { Loader2, RotateCw, Search, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { api } from "../api/client"
@@ -19,6 +19,7 @@ import {
   stateOptions,
 } from "../lib/analysis-run"
 import { date } from "../lib/format"
+import { useDebouncedValue } from "../lib/use-debounced-value"
 import { cn } from "../lib/utils"
 
 const PAGE_SIZE = 50
@@ -31,17 +32,19 @@ export default function AnalysisRunsPage() {
   const [deleteTarget, setDeleteTarget] = useState<AnalysisRun | null>(null)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // The query waits for typing to settle so it does not refetch per keystroke.
+  const debouncedSearch = useDebouncedValue(search)
   const meta = useQuery({
     queryKey: ["analysis-run-meta"],
     queryFn: ({ signal }) => api.analysisRunMeta(signal),
     staleTime: 5 * 60_000,
   })
   const query = useQuery({
-    queryKey: ["analysis-runs", search, kind, state, page],
+    queryKey: ["analysis-runs", debouncedSearch, kind, state, page],
     queryFn: ({ signal }) =>
       api.analysisRuns(
         {
-          q: search || undefined,
+          q: debouncedSearch || undefined,
           kind: kind || undefined,
           state: state || undefined,
           page,
@@ -257,10 +260,12 @@ export default function AnalysisRunsPage() {
       {deleteTarget && (
         <Modal
           title="删除分析记录"
-          onClose={() => setDeleteTarget(null)}
+          onClose={() => {
+            if (!archive.isPending) setDeleteTarget(null)
+          }}
           footer={
             <>
-              <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              <Button variant="outline" disabled={archive.isPending} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
               <Button
@@ -268,6 +273,7 @@ export default function AnalysisRunsPage() {
                 disabled={archive.isPending}
                 onClick={() => archive.mutate(deleteTarget.id)}
               >
+                {archive.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除分析记录
               </Button>
             </>

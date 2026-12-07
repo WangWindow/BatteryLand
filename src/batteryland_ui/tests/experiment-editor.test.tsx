@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { createMemoryRouter, RouterProvider } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { CheckpointBundle, Validation } from "../src/api/types"
@@ -84,15 +84,19 @@ function validation(executionSupported = true, patch: Partial<Validation> = {}):
 
 function renderPage(entry = "/experiments/new?split=split-a") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // The page uses useBlocker for its unsaved-changes guard, which needs the
+  // same data router the app ships with.
+  const router = createMemoryRouter(
+    [
+      { path: "/experiments/new", element: <ExperimentEditorPage /> },
+      { path: "/experiments/:id", element: <p>实验详情页</p> },
+    ],
+    { initialEntries: [entry] },
+  )
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <QueryClientProvider client={client}>
-        <Routes>
-          <Route path="/experiments/new" element={<ExperimentEditorPage />} />
-          <Route path="/experiments/:id" element={<p>实验详情页</p>} />
-        </Routes>
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
   )
 }
 

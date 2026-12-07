@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, RotateCw, Trash2 } from "lucide-react"
+import { ArrowLeft, Loader2, RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -116,13 +116,16 @@ export default function AnalysisRunDetailPage() {
       {confirmDelete && (
         <Modal
           title="删除分析记录"
-          onClose={() => setConfirmDelete(false)}
+          onClose={() => {
+            if (!archive.isPending) setConfirmDelete(false)
+          }}
           footer={
             <>
-              <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+              <Button variant="outline" disabled={archive.isPending} onClick={() => setConfirmDelete(false)}>
                 取消
               </Button>
               <Button variant="destructive" disabled={archive.isPending} onClick={() => archive.mutate()}>
+                {archive.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 删除分析记录
               </Button>
             </>

@@ -85,6 +85,11 @@ export function MatePanel({
             <p className="text-xs text-destructive">平台只支持 auto 或 cuda:N，请更换计算设备。</p>
           )}
           {devicesLoading && <p className="text-xs text-muted-foreground">正在读取 GPU 列表…</p>}
+          {!devicesLoading && !devicesError && devices.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              资源列表没有发现 GPU；自动选择会用 CPU 训练。节点上报 GPU 后会显示在这里。
+            </p>
+          )}
           {Boolean(devicesError) && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               无法读取 GPU 列表。
