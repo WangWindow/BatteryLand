@@ -86,7 +86,8 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 **训练与集成**：[自定义划分训练接入](docs/integrations/deeplatform-custom-split.md) ·
 [编写训练 provider](docs/integrations/writing-a-provider.md) ·
 [联邦学习设计](docs/architecture/federated-learning.md) ·
-[与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md)
+[与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
+[原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
 **部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级） ·
 [任务调度器](docs/architecture/scheduler.md) ·

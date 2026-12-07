@@ -79,6 +79,8 @@ class BatteryLifeFinetune(Task):
 
 参考实现：`Federal-Plugin-for-SoH-Model`（单机模拟，算法 FedAvg、FedProx、FedOpt、SCAFFOLD，另有集中式基线）。它依赖的底层仓库接口与 DeepPlatform 不同，不能直接运行，需要按下面的方式接入。
 
+发给 DeepPlatform 作者的完整需求见[原生联邦学习任务需求](deeplatform-federated-request.md)；本节是它背后的通用规则。
+
 ### 7. 算法注册表与统一的策略接口
 
 **问题**：参考实现为每种算法复制了一份训练流程，本地训练写死为 Adam 和加权均方误差。
