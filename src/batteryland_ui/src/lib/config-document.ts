@@ -1,4 +1,5 @@
 import { isMap, isSeq, parseDocument, YAMLSeq } from "yaml"
+import { isRecord } from "./record"
 
 export type Data = Record<string, unknown>
 export type ConfigComponent = {
@@ -22,9 +23,7 @@ export type ComponentEntry = {
   repeated: boolean
 }
 
-export function isRecord(value: unknown): value is Data {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
+export { isRecord }
 
 export function parseYamlDocument(text: string): ParsedConfig {
   try {

@@ -1,12 +1,15 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
-import { Loader2, Search } from "lucide-react"
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react"
+import { Loader2 } from "lucide-react"
+import { type FormEvent, useEffect, useMemo, useState } from "react"
 import { axisUnit, tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
-import { formatCount, formatValue } from "@/components/battery-detail/model"
+import { formatValue } from "@/components/battery-detail/model"
 import { Segmented } from "@/components/battery-detail/panel"
+import { ChartMessage } from "@/components/chart-frame"
 import { Panel } from "@/components/layout"
+import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { escapeHtml, formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import {
   type CapacityUnit,
@@ -16,10 +19,6 @@ import {
   formatNumber,
   type SeriesPoint,
 } from "./model"
-
-function escapeText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-}
 
 function niceStep(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return 1
@@ -60,14 +59,6 @@ function nearestValue(points: [number, number][], target: number): [number, numb
   if (!candidates.length) return null
   return candidates.reduce((best, point) =>
     Math.abs(point[0] - target) < Math.abs(best[0] - target) ? point : best,
-  )
-}
-
-function ChartMessage({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex h-[300px] items-center justify-center px-6 text-center text-sm text-muted-foreground sm:h-[440px]">
-      {children}
-    </div>
   )
 }
 
@@ -173,7 +164,7 @@ export function TrajectoryChart({
             )
           }
           if (inRange.length > 12) lines.push(`另有 ${inRange.length - 12} 条曲线未显示`)
-          return lines.map(escapeText).join("<br/>")
+          return lines.map(escapeHtml).join("<br/>")
         },
       },
       xAxis: {
@@ -277,14 +268,14 @@ export function TrajectoryChart({
         )}
         {!hasChart ? (
           loading ? (
-            <ChartMessage>
+            <ChartMessage className="h-[300px] sm:h-[440px]">
               <span className="flex items-center gap-2">
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 正在读取电池数据…
               </span>
             </ChartMessage>
           ) : (
-            <ChartMessage>{emptyMessage}</ChartMessage>
+            <ChartMessage className="h-[300px] sm:h-[440px]">{emptyMessage}</ChartMessage>
           )
         ) : (
           <div
@@ -381,22 +372,17 @@ export function TrajectoryChart({
               显示 {formatNumber(visible.length, 0)} / {formatNumber(series.length, 0)} 条
             </span>
           </div>
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              className="pl-8"
-              aria-label="查找曲线"
-              placeholder="输入来源或电池编号"
-              autoComplete="off"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              disabled={!series.length}
-            />
-          </div>
+          <SearchField
+            label="查找曲线"
+            className="sm:max-w-none"
+            iconClassName="size-3.5"
+            type="search"
+            placeholder="输入来源或电池编号"
+            autoComplete="off"
+            value={query}
+            disabled={!series.length}
+            onChange={setQuery}
+          />
           <ul className="max-h-56 overflow-y-auto rounded-lg border border-border" aria-label="曲线图例">
             {visible.length ? (
               visible.map((item) => {

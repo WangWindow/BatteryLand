@@ -1,8 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, MoreHorizontal, Plus, Search, Square, Trash2 } from "lucide-react"
+import { Loader2, MoreHorizontal, Plus, Square, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { SearchField, TotalCount } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -11,12 +13,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
-import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
+import { Empty, Pager, StateTag } from "../components/common"
+import { QueryState } from "../components/query-state"
 import { date } from "../lib/format"
+import { experimentScopedKeys, invalidateQueries, qk, removeQueries } from "../lib/query-keys"
 
 const states = [
   ["", "全部状态"],
@@ -44,7 +47,7 @@ export default function ExperimentsPage() {
   const [page, setPage] = useState(1)
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const query = useQuery({
-    queryKey: ["experiments", search, state, page],
+    queryKey: qk.experiments(search, state, page),
     queryFn: ({ signal }) =>
       api.experiments({ q: search || undefined, state: state || undefined, page, page_size: 30 }, signal),
     placeholderData: keepPreviousData,
@@ -56,17 +59,15 @@ export default function ExperimentsPage() {
   const stop = useMutation({
     mutationFn: (id: string) => api.stop(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["experiments"] })
+      void invalidateQueries(client, qk.experimentsPrefix())
     },
   })
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteExperiment(id),
     onSuccess: (_, id) => {
-      for (const key of ["experiment", "result", "artifacts", "logs"]) {
-        client.removeQueries({ queryKey: [key, id] })
-      }
+      removeQueries(client, ...experimentScopedKeys(id))
       if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
-      void client.invalidateQueries({ queryKey: ["experiments"] })
+      void invalidateQueries(client, qk.experimentsPrefix())
       setDeleteTarget(null)
     },
   })
@@ -84,22 +85,15 @@ export default function ExperimentsPage() {
         }
       />
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索实验"
-            placeholder="搜索实验名称或 ID…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
-          />
-        </div>
+        <SearchField
+          label="搜索实验"
+          placeholder="搜索实验名称或 ID…"
+          value={search}
+          onChange={(value) => {
+            setSearch(value)
+            setPage(1)
+          }}
+        />
         <NativeSelect
           aria-label="实验状态"
           className="w-full sm:w-36"
@@ -115,146 +109,125 @@ export default function ExperimentsPage() {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {query.data?.total.toLocaleString() ?? "—"} 项
-        </span>
+        <TotalCount total={query.data?.total} />
       </Toolbar>
-      <ErrorNotice error={query.error ?? stop.error} />
-      {query.isPending ? (
-        <Loading />
-      ) : !query.data?.items.length ? (
-        <Empty title="没有匹配的实验">
-          <Button asChild>
-            <Link to="/experiments/new">新建实验</Link>
-          </Button>
-        </Empty>
-      ) : (
-        <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>实验</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>请求设备</TableHead>
-                  <TableHead>实际设备</TableHead>
-                  <TableHead>创建时间</TableHead>
-                  <TableHead className="w-10">
-                    <span className="sr-only">操作</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {query.data.items.map((experiment) => {
-                  const deletable = deletableStates.has(experiment.state)
-                  const stoppable = stoppableStates.has(experiment.state)
-                  const stopping = stop.isPending && stop.variables === experiment.id
-                  return (
-                    <TableRow key={experiment.id}>
-                      <TableCell>
-                        <Link
-                          to={`/experiments/${experiment.id}`}
-                          className="flex flex-col gap-0.5 text-foreground hover:text-primary"
-                        >
-                          <span className="font-medium">{experiment.name}</span>
-                          <span className="font-mono text-[11px] break-all text-muted-foreground">
-                            {experiment.id}
-                          </span>
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <StateTag state={experiment.state} />
-                      </TableCell>
-                      <TableCell>{experiment.requested_device ?? "—"}</TableCell>
-                      <TableCell>
-                        {experiment.actual_device ?? experiment.effective_device ?? "等待调度"}
-                      </TableCell>
-                      <TableCell>{date(experiment.created_at)}</TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`实验操作：${experiment.name}`}
-                            >
-                              <MoreHorizontal aria-hidden="true" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem onSelect={() => navigate(`/experiments/${experiment.id}`)}>
-                              查看实验
-                            </DropdownMenuItem>
-                            {experiment.state === "draft" && (
-                              <DropdownMenuItem
-                                onSelect={() => navigate(`/experiments/new?edit=${experiment.id}`)}
-                              >
-                                编辑配置
-                              </DropdownMenuItem>
-                            )}
-                            {stoppable && (
-                              <DropdownMenuItem
-                                disabled={stopping}
-                                onSelect={() => stop.mutate(experiment.id)}
-                              >
-                                {stopping ? (
-                                  <Loader2 className="animate-spin" aria-hidden="true" />
-                                ) : (
-                                  <Square aria-hidden="true" />
-                                )}
-                                终止实验
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
+      <QueryState
+        pending={query.isPending}
+        error={query.error ?? stop.error}
+        empty={
+          !query.data?.items.length ? (
+            <Empty title="没有匹配的实验">
+              <Button asChild>
+                <Link to="/experiments/new">新建实验</Link>
+              </Button>
+            </Empty>
+          ) : undefined
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>实验</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>请求设备</TableHead>
+                <TableHead>实际设备</TableHead>
+                <TableHead>创建时间</TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">操作</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {query.data?.items.map((experiment) => {
+                const deletable = deletableStates.has(experiment.state)
+                const stoppable = stoppableStates.has(experiment.state)
+                const stopping = stop.isPending && stop.variables === experiment.id
+                return (
+                  <TableRow key={experiment.id}>
+                    <TableCell>
+                      <Link
+                        to={`/experiments/${experiment.id}`}
+                        className="flex flex-col gap-0.5 text-foreground hover:text-primary"
+                      >
+                        <span className="font-medium">{experiment.name}</span>
+                        <span className="font-mono text-[11px] break-all text-muted-foreground">
+                          {experiment.id}
+                        </span>
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <StateTag state={experiment.state} />
+                    </TableCell>
+                    <TableCell>{experiment.requested_device ?? "—"}</TableCell>
+                    <TableCell>
+                      {experiment.actual_device ?? experiment.effective_device ?? "等待调度"}
+                    </TableCell>
+                    <TableCell>{date(experiment.created_at)}</TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon-sm" aria-label={`实验操作：${experiment.name}`}>
+                            <MoreHorizontal aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem onSelect={() => navigate(`/experiments/${experiment.id}`)}>
+                            查看实验
+                          </DropdownMenuItem>
+                          {experiment.state === "draft" && (
                             <DropdownMenuItem
-                              variant="destructive"
-                              disabled={!deletable}
-                              title={deletable ? undefined : deleteBlockedReason(experiment.state)}
-                              onSelect={() => {
-                                remove.reset()
-                                setDeleteTarget({ id: experiment.id, name: experiment.name })
-                              }}
+                              onSelect={() => navigate(`/experiments/new?edit=${experiment.id}`)}
                             >
-                              <Trash2 aria-hidden="true" />
-                              删除实验
+                              编辑配置
                             </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
-        </>
-      )}
+                          )}
+                          {stoppable && (
+                            <DropdownMenuItem disabled={stopping} onSelect={() => stop.mutate(experiment.id)}>
+                              {stopping ? (
+                                <Loader2 className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Square aria-hidden="true" />
+                              )}
+                              终止实验
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={!deletable}
+                            title={deletable ? undefined : deleteBlockedReason(experiment.state)}
+                            onSelect={() => {
+                              remove.reset()
+                              setDeleteTarget({ id: experiment.id, name: experiment.name })
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                            删除实验
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+        <Pager page={page} size={30} total={query.data?.total ?? 0} onChange={setPage} />
+      </QueryState>
       {deleteTarget && (
-        <Modal
+        <ConfirmDialog
           title="删除实验"
-          onClose={() => {
-            if (!remove.isPending) setDeleteTarget(null)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(deleteTarget.id)}
-              >
-                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                删除实验
-              </Button>
-            </>
+          description={
+            <p>确定删除“{deleteTarget.name}”吗？实验记录和结果索引会移除，磁盘产物会保留。此操作无法撤销。</p>
           }
-        >
-          <p>确定删除“{deleteTarget.name}”吗？实验记录和结果索引会移除，磁盘产物会保留。此操作无法撤销。</p>
-          <ErrorNotice error={remove.error} />
-        </Modal>
+          confirmLabel="删除实验"
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
     </PageShell>
   )

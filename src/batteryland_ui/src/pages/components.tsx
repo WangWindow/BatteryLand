@@ -10,7 +10,6 @@ import {
   Power,
   PowerOff,
   RotateCcw,
-  Search,
   Trash2,
   TriangleAlert,
   Upload,
@@ -18,13 +17,13 @@ import {
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { SearchField } from "@/components/list-toolbar"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -33,7 +32,10 @@ import type { Component } from "../api/types"
 import { Empty, ErrorNotice, Loading, Modal } from "../components/common"
 import { FileField } from "../components/file-field"
 import { LazyCodeEditor } from "../components/lazy-code-editor"
+import { QueryState } from "../components/query-state"
+import { downloadText } from "../lib/download"
 import { categories } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { type ComponentState, componentState } from "../lib/task-support"
 import { cn } from "../lib/utils"
 
@@ -72,7 +74,7 @@ function originLabel(origin: string): string {
 export default function ComponentsPage() {
   const client = useQueryClient()
   const query = useQuery({
-    queryKey: ["components"],
+    queryKey: qk.components(),
     queryFn: ({ signal }) => api.components(signal),
     staleTime: 300_000,
   })
@@ -101,7 +103,7 @@ export default function ComponentsPage() {
   const hiddenDeleted = components.some((item) => componentState(item) === "deleted")
   const mutate = useMutation({
     mutationFn: ({ scope, file }: { scope: string; file: File }) => api.uploadComponent(scope, file),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["components"] }),
+    onSuccess: () => invalidateQueries(client, qk.components()),
   })
   return (
     <PageShell>
@@ -121,19 +123,7 @@ export default function ComponentsPage() {
         }
       />
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索组件"
-            placeholder="搜索组件名称…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
+        <SearchField label="搜索组件" placeholder="搜索组件名称…" value={search} onChange={setSearch} />
         <label
           htmlFor="show-deleted-components"
           className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground"
@@ -146,27 +136,30 @@ export default function ComponentsPage() {
           显示已删除
         </label>
       </Toolbar>
-      <ErrorNotice error={query.error} />
-      {query.isPending ? (
-        <Loading />
-      ) : !components.length ? (
-        <Empty title="暂无可用组件" />
-      ) : !scopes.length ? (
-        <Empty title={term ? "没有匹配的组件" : hiddenDeleted ? "组件都已删除" : "暂无可用组件"}>
-          <p className="text-sm text-muted-foreground">
-            {term
-              ? "调整搜索词。"
-              : hiddenDeleted
-                ? "勾选“显示已删除”查看已删除的组件。"
-                : "上传组件后再试。"}
-          </p>
-          {term && (
-            <Button variant="outline" onClick={() => setSearch("")}>
-              清除搜索
-            </Button>
-          )}
-        </Empty>
-      ) : (
+      <QueryState
+        pending={query.isPending}
+        error={query.error}
+        empty={
+          !components.length ? (
+            <Empty title="暂无可用组件" />
+          ) : !scopes.length ? (
+            <Empty title={term ? "没有匹配的组件" : hiddenDeleted ? "组件都已删除" : "暂无可用组件"}>
+              <p className="text-sm text-muted-foreground">
+                {term
+                  ? "调整搜索词。"
+                  : hiddenDeleted
+                    ? "勾选“显示已删除”查看已删除的组件。"
+                    : "上传组件后再试。"}
+              </p>
+              {term && (
+                <Button variant="outline" onClick={() => setSearch("")}>
+                  清除搜索
+                </Button>
+              )}
+            </Empty>
+          ) : undefined
+        }
+      >
         <Tabs value={active} onValueChange={setActiveScope}>
           <TabsList variant="line" aria-label="组件分类" className="w-full justify-start overflow-x-auto">
             {scopes.map((scope) => (
@@ -220,7 +213,7 @@ export default function ComponentsPage() {
             </TabsContent>
           ))}
         </Tabs>
-      )}
+      </QueryState>
       {selected && (
         <ComponentDetails
           item={selected}
@@ -325,12 +318,12 @@ function ComponentDetails({
   const references = item.referenced_by ?? 0
   const restorable = item.origin !== "uploaded"
   const schema = useQuery({
-    queryKey: ["component-schema", item.scope, item.type],
+    queryKey: qk.componentSchema(item.scope, item.type),
     queryFn: ({ signal }) => api.componentSchema(item.scope, item.type, signal),
     staleTime: 300_000,
   })
   const source = useQuery({
-    queryKey: ["component-source", item.scope, item.type],
+    queryKey: qk.componentSource(item.scope, item.type),
     queryFn: ({ signal }) => api.componentSource(item.scope, item.type, signal),
     enabled: view === "source",
     staleTime: 300_000,
@@ -338,14 +331,14 @@ function ComponentDetails({
   const setState = useMutation({
     mutationFn: (next: "enabled" | "disabled") => api.setComponentState(item.scope, item.type, next),
     onSuccess: (updated) => {
-      void client.invalidateQueries({ queryKey: ["components"] })
+      void invalidateQueries(client, qk.components())
       onChanged(updated)
     },
   })
   const remove = useMutation({
     mutationFn: () => api.deleteComponent(item.scope, item.type),
     onSuccess: (removed) => {
-      void client.invalidateQueries({ queryKey: ["components"] })
+      void invalidateQueries(client, qk.components())
       setConfirmDelete(false)
       if (restorable) onChanged(removed)
       else onClose()
@@ -354,7 +347,7 @@ function ComponentDetails({
   const restore = useMutation({
     mutationFn: () => api.restoreComponent(item.scope, item.type),
     onSuccess: (updated) => {
-      void client.invalidateQueries({ queryKey: ["components"] })
+      void invalidateQueries(client, qk.components())
       onChanged(updated)
     },
   })
@@ -363,8 +356,8 @@ function ComponentDetails({
     onSuccess: (updated) => {
       setNewHash(updated.source_hash)
       setUpdateFile(null)
-      void client.invalidateQueries({ queryKey: ["components"] })
-      void client.invalidateQueries({ queryKey: ["component-source", item.scope, item.type] })
+      void invalidateQueries(client, qk.components())
+      void invalidateQueries(client, qk.componentSource(item.scope, item.type))
       onChanged(updated)
     },
   })
@@ -400,7 +393,7 @@ function ComponentDetails({
             <Button
               disabled={!source.data}
               onClick={() => {
-                if (source.data) downloadSource(source.data.file_name, source.data.source)
+                if (source.data) downloadText(source.data.file_name, source.data.source, "text/x-python")
               }}
             >
               <Download aria-hidden="true" />
@@ -660,13 +653,4 @@ function ComponentDetails({
       )}
     </Modal>
   )
-}
-
-function downloadSource(fileName: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/x-python" }))
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

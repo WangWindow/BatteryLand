@@ -9,6 +9,7 @@ import { Field, FieldLabel } from "../../components/ui/field"
 import { Input } from "../../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select"
 import { type ConfigComponent, effectiveComponentName, isRecord } from "../../lib/config-document"
+import { qk } from "../../lib/query-keys"
 import { componentStateLabel, isEnabledComponent } from "../../lib/task-support"
 import { defaultHint } from "./annotations"
 import { FieldEditor } from "./parameter-field"
@@ -85,7 +86,7 @@ export function ComponentEditor({
     ? (embeddedSchema.params as ParameterSchema[])
     : null
   const schemaQuery = useQuery({
-    queryKey: ["component-schema", scope, type],
+    queryKey: qk.componentSchema(scope, type),
     queryFn: ({ signal }) => api.componentSchema(scope, type, signal),
     enabled: Boolean(type) && embeddedParams === null,
     staleTime: 300_000,

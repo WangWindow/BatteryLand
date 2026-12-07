@@ -1,8 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload } from "lucide-react"
+import { Download, Loader2, MoreHorizontal, Pencil, Plus, Trash2, Upload } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { SearchField, TotalCount } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,10 +19,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { api, download } from "../api/client"
 import type { CheckpointBundle, Component, ExperimentSummary } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Modal, Pager, StateTag } from "../components/common"
+import { ConfirmDialog } from "../components/confirm-dialog"
 import { FileField } from "../components/file-field"
+import { QueryState } from "../components/query-state"
 import { missingScalerRoles } from "../lib/checkpoints"
 import { bytes, date } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 
 const pageSize = 30
 
@@ -40,7 +44,7 @@ export default function WeightsPage() {
   const search = params.get("q") ?? ""
   const componentId = params.get("component") ?? ""
   const query = useQuery({
-    queryKey: ["checkpoints", componentId, search, page],
+    queryKey: qk.checkpoints(componentId, search, page),
     queryFn: ({ signal }) =>
       api.checkpoints(
         {
@@ -54,12 +58,12 @@ export default function WeightsPage() {
     placeholderData: keepPreviousData,
   })
   const componentsQuery = useQuery({
-    queryKey: ["components"],
+    queryKey: qk.components(),
     queryFn: ({ signal }) => api.components(signal),
     staleTime: 300_000,
   })
   const experimentsQuery = useQuery({
-    queryKey: ["experiments", "checkpoint-sources"],
+    queryKey: qk.experimentSources(),
     queryFn: ({ signal }) => api.experiments({ page_size: 200 }, signal),
     staleTime: 60_000,
   })
@@ -106,19 +110,12 @@ export default function WeightsPage() {
         }
       />
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索权重"
-            placeholder="搜索权重名称…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => updateFilter("q", event.target.value)}
-          />
-        </div>
+        <SearchField
+          label="搜索权重"
+          placeholder="搜索权重名称…"
+          value={search}
+          onChange={(value) => updateFilter("q", value)}
+        />
         <NativeSelect
           aria-label="模型组件"
           className="w-full sm:w-56"
@@ -132,164 +129,156 @@ export default function WeightsPage() {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {query.data ? `${query.data.total.toLocaleString()} 项` : "—"}
-        </span>
+        <TotalCount total={query.data?.total} fallback="—" />
       </Toolbar>
       {missingScalers && (
         <p className="text-xs text-muted-foreground">缺 scaler 的权重可用于微调，不能用于评估。</p>
       )}
-      <ErrorNotice
+      <QueryState
+        pending={query.isPending}
         error={query.error ?? componentsQuery.error ?? experimentsQuery.error ?? downloadFile.error}
-      />
-      {query.isPending ? (
-        <Loading />
-      ) : !rows.length ? (
-        <Empty title={filtered ? "没有匹配的权重" : "还没有模型权重"}>
-          <p className="text-sm text-muted-foreground">
-            {filtered ? "调整搜索或模型组件筛选。" : "上传一份权重后，微调与评估即可绑定它运行。"}
-          </p>
-          {filtered ? (
-            <Button variant="outline" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
-              清除筛选
-            </Button>
-          ) : (
-            <Button onClick={() => setUploadOpen(true)}>
-              <Upload aria-hidden="true" />
-              上传权重
-            </Button>
-          )}
-        </Empty>
-      ) : (
-        <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>权重</TableHead>
-                  <TableHead>模型</TableHead>
-                  <TableHead>来源</TableHead>
-                  <TableHead numeric>大小</TableHead>
-                  <TableHead>创建时间</TableHead>
-                  <TableHead numeric>使用</TableHead>
-                  <TableHead className="w-10">
-                    <span className="sr-only">操作</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((bundle) => {
-                  const sourceName = bundle.source_experiment_id
-                    ? sourceNames.get(bundle.source_experiment_id)
-                    : undefined
-                  const used = bundle.experiments.length
-                  return (
-                    <TableRow key={bundle.id}>
-                      <TableCell className="max-w-[320px]">
-                        <span className="block truncate font-medium">{bundle.name}</span>
-                        {bundle.description && (
-                          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                            {bundle.description}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>{modelName(bundle)}</TableCell>
-                      <TableCell>
-                        {bundle.source_experiment_id ? (
-                          <Link
-                            to={`/experiments/${bundle.source_experiment_id}`}
-                            className="text-primary hover:underline"
-                          >
-                            {sourceName ?? "查看来源实验"}
-                          </Link>
-                        ) : (
-                          <span className="text-muted-foreground">上传</span>
-                        )}
-                      </TableCell>
-                      <TableCell numeric>
-                        <span className="block tabular-nums">{bytes(bundle.size)}</span>
-                        <span className="text-xs text-muted-foreground">{bundle.files.length} 个文件</span>
-                      </TableCell>
-                      <TableCell>{date(bundle.created_at)}</TableCell>
-                      <TableCell numeric>
-                        <span
-                          title={
-                            used ? bundle.experiments.map((item) => item.name).join("、") : "没有实验引用"
+        empty={
+          !rows.length ? (
+            <Empty title={filtered ? "没有匹配的权重" : "还没有模型权重"}>
+              <p className="text-sm text-muted-foreground">
+                {filtered ? "调整搜索或模型组件筛选。" : "上传一份权重后，微调与评估即可绑定它运行。"}
+              </p>
+              {filtered ? (
+                <Button variant="outline" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                  清除筛选
+                </Button>
+              ) : (
+                <Button onClick={() => setUploadOpen(true)}>
+                  <Upload aria-hidden="true" />
+                  上传权重
+                </Button>
+              )}
+            </Empty>
+          ) : undefined
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>权重</TableHead>
+                <TableHead>模型</TableHead>
+                <TableHead>来源</TableHead>
+                <TableHead numeric>大小</TableHead>
+                <TableHead>创建时间</TableHead>
+                <TableHead numeric>使用</TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">操作</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((bundle) => {
+                const sourceName = bundle.source_experiment_id
+                  ? sourceNames.get(bundle.source_experiment_id)
+                  : undefined
+                const used = bundle.experiments.length
+                return (
+                  <TableRow key={bundle.id}>
+                    <TableCell className="max-w-[320px]">
+                      <span className="block truncate font-medium">{bundle.name}</span>
+                      {bundle.description && (
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                          {bundle.description}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>{modelName(bundle)}</TableCell>
+                    <TableCell>
+                      {bundle.source_experiment_id ? (
+                        <Link
+                          to={`/experiments/${bundle.source_experiment_id}`}
+                          className="text-primary hover:underline"
+                        >
+                          {sourceName ?? "查看来源实验"}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">上传</span>
+                      )}
+                    </TableCell>
+                    <TableCell numeric>
+                      <span className="block tabular-nums">{bytes(bundle.size)}</span>
+                      <span className="text-xs text-muted-foreground">{bundle.files.length} 个文件</span>
+                    </TableCell>
+                    <TableCell>{date(bundle.created_at)}</TableCell>
+                    <TableCell numeric>
+                      <span
+                        title={used ? bundle.experiments.map((item) => item.name).join("、") : "没有实验引用"}
+                      >
+                        {used ? `${used} 个实验` : "—"}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            navigate(
+                              `/experiments/new?task=evaluate&checkpoint=${encodeURIComponent(bundle.id)}`,
+                            )
                           }
                         >
-                          {used ? `${used} 个实验` : "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              navigate(
-                                `/experiments/new?task=evaluate&checkpoint=${encodeURIComponent(bundle.id)}`,
-                              )
-                            }
-                          >
-                            用于新实验
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" aria-label={`权重操作：${bundle.name}`}>
-                                <MoreHorizontal aria-hidden="true" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
+                          用于新实验
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label={`权重操作：${bundle.name}`}>
+                              <MoreHorizontal aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem
+                              disabled={downloadFile.isPending}
+                              onSelect={() => downloadFile.mutate({ bundle, role: "weights" })}
+                            >
+                              <Download aria-hidden="true" />
+                              下载权重
+                            </DropdownMenuItem>
+                            {bundle.files.some((item) => item.role === "label_scaler") && (
                               <DropdownMenuItem
                                 disabled={downloadFile.isPending}
-                                onSelect={() => downloadFile.mutate({ bundle, role: "weights" })}
+                                onSelect={() => downloadFile.mutate({ bundle, role: "label_scaler" })}
                               >
                                 <Download aria-hidden="true" />
-                                下载权重
+                                下载 label_scaler
                               </DropdownMenuItem>
-                              {bundle.files.some((item) => item.role === "label_scaler") && (
-                                <DropdownMenuItem
-                                  disabled={downloadFile.isPending}
-                                  onSelect={() => downloadFile.mutate({ bundle, role: "label_scaler" })}
-                                >
-                                  <Download aria-hidden="true" />
-                                  下载 label_scaler
-                                </DropdownMenuItem>
-                              )}
-                              {bundle.files.some((item) => item.role === "life_class_scaler") && (
-                                <DropdownMenuItem
-                                  disabled={downloadFile.isPending}
-                                  onSelect={() => downloadFile.mutate({ bundle, role: "life_class_scaler" })}
-                                >
-                                  <Download aria-hidden="true" />
-                                  下载 life_class_scaler
-                                </DropdownMenuItem>
-                              )}
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => setEditTarget(bundle)}>
-                                <Pencil aria-hidden="true" />
-                                编辑信息
-                              </DropdownMenuItem>
+                            )}
+                            {bundle.files.some((item) => item.role === "life_class_scaler") && (
                               <DropdownMenuItem
-                                variant="destructive"
-                                onSelect={() => setDeleteTarget(bundle)}
+                                disabled={downloadFile.isPending}
+                                onSelect={() => downloadFile.mutate({ bundle, role: "life_class_scaler" })}
                               >
-                                <Trash2 aria-hidden="true" />
-                                删除权重
+                                <Download aria-hidden="true" />
+                                下载 life_class_scaler
                               </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          <Pager page={page} size={pageSize} total={query.data?.total ?? 0} onChange={setPage} />
-        </>
-      )}
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => setEditTarget(bundle)}>
+                              <Pencil aria-hidden="true" />
+                              编辑信息
+                            </DropdownMenuItem>
+                            <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(bundle)}>
+                              <Trash2 aria-hidden="true" />
+                              删除权重
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+        <Pager page={page} size={pageSize} total={query.data?.total ?? 0} onChange={setPage} />
+      </QueryState>
       {uploadOpen && (
         <UploadDialog
           components={modelComponents}
@@ -297,7 +286,7 @@ export default function WeightsPage() {
           experiments={experimentsQuery.data?.items ?? []}
           onClose={() => setUploadOpen(false)}
           onUploaded={() => {
-            void client.invalidateQueries({ queryKey: ["checkpoints"] })
+            void invalidateQueries(client, qk.checkpointsPrefix())
             setUploadOpen(false)
           }}
         />
@@ -307,8 +296,8 @@ export default function WeightsPage() {
           bundle={editTarget}
           onClose={() => setEditTarget(null)}
           onSaved={() => {
-            void client.invalidateQueries({ queryKey: ["checkpoints"] })
-            void client.invalidateQueries({ queryKey: ["checkpoint", editTarget.id] })
+            void invalidateQueries(client, qk.checkpointsPrefix())
+            void invalidateQueries(client, qk.checkpoint(editTarget.id))
             setEditTarget(null)
           }}
         />
@@ -319,7 +308,7 @@ export default function WeightsPage() {
           onClose={() => setDeleteTarget(null)}
           onDeleted={() => {
             if (query.data && query.data.items.length === 1 && page > 1) setPage((current) => current - 1)
-            void client.invalidateQueries({ queryKey: ["checkpoints"] })
+            void invalidateQueries(client, qk.checkpointsPrefix())
             setDeleteTarget(null)
           }}
         />
@@ -552,40 +541,36 @@ function DeleteDialog({
     onSuccess: onDeleted,
   })
   return (
-    <Modal
+    <ConfirmDialog
       title="删除权重"
-      onClose={onClose}
-      footer={
+      description={
         <>
-          <Button variant="outline" disabled={remove.isPending} onClick={onClose}>
-            取消
-          </Button>
-          <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            删除权重
-          </Button>
+          <p>确定删除“{bundle.name}”吗？权重文件和登记信息会移除，此操作无法撤销。</p>
+          {bundle.experiments.length ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm">
+                {bundle.experiments.length}{" "}
+                个实验引用此权重。排队或运行中的实验会阻止删除；其他状态只保留引用。
+              </p>
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {bundle.experiments.map((item) => (
+                  <li key={item.id} className="flex items-center gap-2 px-3 py-2">
+                    <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
+                    <StateTag state={item.state} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">没有实验引用它。</p>
+          )}
         </>
       }
-    >
-      <p>确定删除“{bundle.name}”吗？权重文件和登记信息会移除，此操作无法撤销。</p>
-      {bundle.experiments.length ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm">
-            {bundle.experiments.length} 个实验引用此权重。排队或运行中的实验会阻止删除；其他状态只保留引用。
-          </p>
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {bundle.experiments.map((item) => (
-              <li key={item.id} className="flex items-center gap-2 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
-                <StateTag state={item.state} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">没有实验引用它。</p>
-      )}
-      <ErrorNotice error={remove.error} />
-    </Modal>
+      confirmLabel="删除权重"
+      pending={remove.isPending}
+      error={remove.error}
+      onConfirm={() => remove.mutate()}
+      onClose={onClose}
+    />
   )
 }

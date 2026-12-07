@@ -6,6 +6,7 @@ import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
 import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
+import { ConfirmDialog } from "../components/confirm-dialog"
 import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
 import { LazyCodeEditor } from "../components/lazy-code-editor"
 import { Alert, AlertDescription } from "../components/ui/alert"
@@ -25,6 +26,7 @@ import {
   parseFederatedClients,
 } from "../lib/federated"
 import { date, partitions } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { cn } from "../lib/utils"
 
 const activeStates = new Set(["queued", "starting", "running", "stopping"])
@@ -117,11 +119,11 @@ export default function ExperimentDetailPage() {
   const [stopOpen, setStopOpen] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
   const experiment = useQuery({
-    queryKey: ["experiment", id],
+    queryKey: qk.experiment(id),
     queryFn: ({ signal }) => api.experiment(id, signal),
   })
   const status = useQuery({
-    queryKey: ["experiment-status", id],
+    queryKey: qk.experimentStatus(id),
     queryFn: ({ signal }) => api.experimentStatus(id, signal),
     enabled: activeStates.has(experiment.data?.state ?? ""),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 2000),
@@ -133,46 +135,46 @@ export default function ExperimentDetailPage() {
   const state = row?.state ?? ""
   const active = activeStates.has(state)
   const result = useQuery({
-    queryKey: ["result", id],
+    queryKey: qk.result(id),
     queryFn: ({ signal }) => api.results(id, signal),
     enabled: terminal.has(state),
     refetchInterval: false,
   })
   const artifacts = useQuery({
-    queryKey: ["artifacts", id],
+    queryKey: qk.artifacts(id),
     queryFn: ({ signal }) => api.artifacts(id, signal),
     enabled: Boolean(experiment.data),
   })
   const checkpoint = useQuery({
-    queryKey: ["checkpoint", row?.checkpoint_id],
+    queryKey: qk.checkpoint(row?.checkpoint_id),
     queryFn: ({ signal }) => api.checkpoint(row?.checkpoint_id ?? "", signal),
     enabled: Boolean(row?.checkpoint_id),
   })
   const federatedSplit = useQuery({
-    queryKey: ["federated-split", row?.federated_split_id],
+    queryKey: qk.federatedSplit(row?.federated_split_id),
     queryFn: ({ signal }) => api.federatedSplit(row?.federated_split_id ?? "", signal),
     enabled: Boolean(row?.federated_split_id),
   })
   const clientsArtifact = (artifacts.data ?? []).find((item) => item.name === "federated_clients.json")
   const clientsFile = useQuery({
-    queryKey: ["artifact-preview", clientsArtifact?.id],
+    queryKey: qk.artifactPreview(clientsArtifact?.id),
     queryFn: ({ signal }) => api.artifactText(clientsArtifact?.id ?? "", signal),
     enabled: Boolean(clientsArtifact),
   })
   const federatedClients = useMemo(() => parseFederatedClients(clientsFile.data), [clientsFile.data])
   useEffect(() => {
     if (status.data && terminal.has(status.data.state)) {
-      void client.invalidateQueries({ queryKey: ["artifacts", id] })
+      void invalidateQueries(client, qk.artifacts(id))
     }
   }, [client, id, status.data])
   const artifactPreviewable = previewArtifact ? isTextPreviewable(previewArtifact.name) : false
   const artifactPreviewText = useQuery({
-    queryKey: ["artifact-preview", previewArtifact?.id],
+    queryKey: qk.artifactPreview(previewArtifact?.id),
     queryFn: ({ signal }) => api.artifactText(previewArtifact?.id ?? "", signal),
     enabled: Boolean(previewArtifact) && artifactPreviewable,
   })
   const logs = useQuery({
-    queryKey: ["logs", id, stream, cursor],
+    queryKey: qk.logs(id, stream, cursor),
     queryFn: ({ signal }) => api.logs(id, stream, cursor, signal),
     enabled: Boolean(state && state !== "draft" && state !== "cancelled"),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 1500),
@@ -194,7 +196,7 @@ export default function ExperimentDetailPage() {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [logText])
   async function updateRun(response: Experiment) {
-    const statusKey = ["experiment-status", id]
+    const statusKey = qk.experimentStatus(id)
     await client.cancelQueries({ queryKey: statusKey })
     client.setQueryData(statusKey, {
       id: response.id,
@@ -204,8 +206,8 @@ export default function ExperimentDetailPage() {
       actual_device: response.actual_device,
       actual_gpu_uuid: response.actual_gpu_uuid,
     })
-    client.setQueryData(["experiment", id], response)
-    void client.invalidateQueries({ queryKey: ["experiments"] })
+    client.setQueryData(qk.experiment(id), response)
+    void invalidateQueries(client, qk.experimentsPrefix())
   }
   const submit = useMutation({ mutationFn: () => api.submit(id), onSuccess: updateRun })
   const stop = useMutation({
@@ -632,26 +634,17 @@ export default function ExperimentDetailPage() {
         )
       )}
       {stopOpen && (
-        <Modal
+        <ConfirmDialog
           title="终止实验"
-          onClose={() => {
-            if (!stop.isPending) setStopOpen(false)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={stop.isPending} onClick={() => setStopOpen(false)}>
-                取消
-              </Button>
-              <Button variant="destructive" disabled={stop.isPending} onClick={() => stop.mutate()}>
-                {stop.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                终止实验
-              </Button>
-            </>
+          description={
+            <p>确定终止“{row?.name ?? "此实验"}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
           }
-        >
-          <p>确定终止“{row?.name ?? "此实验"}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
-          <ErrorNotice error={stop.error} />
-        </Modal>
+          confirmLabel="终止实验"
+          pending={stop.isPending}
+          error={stop.error}
+          onConfirm={() => stop.mutate()}
+          onClose={() => setStopOpen(false)}
+        />
       )}
       {previewArtifact && artifactPreviewable && (
         <Modal

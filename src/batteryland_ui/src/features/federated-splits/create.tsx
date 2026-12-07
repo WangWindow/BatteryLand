@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { api } from "../../api/client"
 import type { FederatedSplit, FederatedSplitPreview, Split } from "../../api/types"
+import { invalidateQueries, qk } from "../../lib/query-keys"
 import {
   buildBody,
   type FederatedField,
@@ -35,7 +36,7 @@ export function FederatedSplitCreate({
 }) {
   const client = useQueryClient()
   const baseSplits = useQuery({
-    queryKey: ["splits"],
+    queryKey: qk.splitsPrefix(),
     queryFn: ({ signal }) => api.splits({ page_size: 200 }, signal),
   })
   const usable = useMemo(
@@ -117,7 +118,7 @@ export function FederatedSplitCreate({
     setSaveError(null)
     try {
       const created = await api.createFederatedSplit(buildBody(form, seedFallback))
-      client.invalidateQueries({ queryKey: ["federated-splits"] })
+      void invalidateQueries(client, qk.federatedSplitsPrefix())
       onCreated(created)
     } catch (error: unknown) {
       setSaveError(error)

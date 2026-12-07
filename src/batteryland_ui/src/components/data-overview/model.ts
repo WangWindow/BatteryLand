@@ -88,12 +88,6 @@ export function baseFileName(name: string): string {
   return name.replace(/\.pkl(?:\.xz)?$/i, "")
 }
 
-export function formatCount(value: number | null | undefined): string {
-  return typeof value === "number" && Number.isFinite(value)
-    ? value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })
-    : "—"
-}
-
 export function formatLabel(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value)
     ? value.toLocaleString("zh-CN", { maximumFractionDigits: 1 })

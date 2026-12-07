@@ -8,8 +8,10 @@ import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import { useSelection } from "../app/context"
 import { BatteryExplorer } from "../components/battery-explorer"
+import { ErrorNotice } from "../components/common"
 import { DatasetRootsSection } from "../components/dataset-roots"
 import { buildDatasetDescriptionIndex } from "../lib/dataset-roots"
+import { qk } from "../lib/query-keys"
 import { countSelection } from "../lib/selection"
 import { SplitWorkspace } from "./splits"
 
@@ -60,15 +62,15 @@ export default function DataPage() {
   const wizardActive = params.has("create") || params.has("edit")
   const datasetView = location.pathname === "/splits" || params.get("view") === "datasets" || wizardActive
   const sourcesQuery = useQuery({
-    queryKey: ["sources"],
+    queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
   })
   const splitsQuery = useQuery({
-    queryKey: ["splits-summary"],
+    queryKey: qk.splitsSummary(),
     queryFn: ({ signal }) => api.splits({ page: 1, page_size: 1 }, signal),
   })
   const rootsQuery = useQuery({
-    queryKey: ["dataset-roots"],
+    queryKey: qk.datasetRoots(),
     queryFn: ({ signal }) => api.datasetRoots(signal),
     refetchInterval: 300_000,
     refetchOnWindowFocus: true,
@@ -125,6 +127,7 @@ export default function DataPage() {
           </span>
         </div>
       </Toolbar>
+      <ErrorNotice error={datasetView ? (sourcesQuery.error ?? splitsQuery.error) : splitsQuery.error} />
       <DatasetRootsSection query={rootsQuery} />
       {datasetView && selectedCount > 0 && (
         <div

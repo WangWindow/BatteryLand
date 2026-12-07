@@ -7,30 +7,20 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NativeSelect } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { downloadText } from "@/lib/download"
+import { formatCount } from "@/lib/format"
 import {
   baseFileName,
   type CartItem,
   type ClassificationRow,
   catalogCsv,
   formatCapacity,
-  formatCount,
   formatLabel,
   PAGE_SIZE,
   SORT_OPTIONS,
   type SortKey,
   sortCells,
 } from "./model"
-
-function saveCsv(text: string, name: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }))
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = name
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 
 export function BatteryCatalog({
   cells,
@@ -99,7 +89,9 @@ export function BatteryCatalog({
             variant="outline"
             size="sm"
             disabled={!sorted.length}
-            onClick={() => saveCsv(catalogCsv(sorted), "BatteryLife-当前筛选目录.csv")}
+            onClick={() =>
+              downloadText("BatteryLife-当前筛选目录.csv", catalogCsv(sorted), "text/csv;charset=utf-8")
+            }
             title={sorted.length ? "导出当前筛选的全部电池" : "筛选结果为空"}
           >
             <Download aria-hidden="true" />

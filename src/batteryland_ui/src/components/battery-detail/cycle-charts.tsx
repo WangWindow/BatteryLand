@@ -2,6 +2,7 @@ import type { EChartsCoreOption as EChartsOption } from "echarts/core"
 import { Maximize2 } from "lucide-react"
 import { useMemo } from "react"
 import type { CycleSample } from "@/api/client"
+import { ChartMessage } from "@/components/chart-frame"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { multiCycleColor, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
@@ -183,9 +184,7 @@ function CycleLineChart({
         )}
       </div>
       {empty ? (
-        <div className="flex h-[210px] items-center justify-center px-4 text-center text-xs text-muted-foreground">
-          暂无曲线数据
-        </div>
+        <ChartMessage className="h-[210px] px-4 text-xs">暂无曲线数据</ChartMessage>
       ) : (
         <div
           ref={chart.host}

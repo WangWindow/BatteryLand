@@ -42,3 +42,16 @@ export function bytes(value?: number | null): string {
 export function date(value: string): string {
   return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
 }
+export function formatCount(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })
+    : "—"
+}
+export function formatTime(value: string | undefined): string {
+  if (!value) return "未记录"
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false })
+}
+export function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+}

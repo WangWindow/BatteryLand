@@ -22,22 +22,14 @@ import {
 } from "../features/single-model/data"
 import { PredictionScatter } from "../features/single-model/prediction-scatter"
 import { SohCurveGrid } from "../features/single-model/soh-curve-grid"
+import { downloadText } from "../lib/download"
+import { formatTime } from "../lib/format"
+import { qk } from "../lib/query-keys"
+import { nestedText } from "../lib/record"
 import { cn } from "../lib/utils"
 
 type RowFilter = "all" | "failed" | "missing"
 const PREDICTION_PAGE_SIZE = 100
-
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
-
-function nestedText(value: unknown, ...path: string[]): string | null {
-  let current: unknown = value
-  for (const key of path) current = record(current)?.[key]
-  return typeof current === "string" && current.trim() ? current : null
-}
 
 function finite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null
@@ -74,25 +66,9 @@ function granularityName(granularity: string): string {
   return labels[granularity] ?? granularity
 }
 
-function formatTime(value: string | undefined): string {
-  if (!value) return "未记录"
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false })
-}
-
-function saveText(name: string, content: string, type: string) {
-  const blob = new Blob([content], { type })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = name
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
-
 function downloadCsv(name: string, rows: Prediction[]) {
   const safeName = name.replaceAll(/[\\/:*?"<>|]/g, "_") || "单模型预测"
-  saveText(`${safeName}-预测结果.csv`, predictionCsv(rows), "text/csv;charset=utf-8")
+  downloadText(`${safeName}-预测结果.csv`, predictionCsv(rows), "text/csv;charset=utf-8")
 }
 
 export default function SingleModelPage() {
@@ -102,7 +78,7 @@ export default function SingleModelPage() {
   const [tablePage, setTablePage] = useState(1)
 
   const experiments = useQuery({
-    queryKey: ["experiments", "single-model", "succeeded"],
+    queryKey: qk.experimentsSucceeded("single-model"),
     queryFn: ({ signal }) => api.experiments({ state: "succeeded", page_size: 100 }, signal),
   })
 
@@ -113,12 +89,12 @@ export default function SingleModelPage() {
   }, [experimentId, experiments.data])
 
   const experiment = useQuery({
-    queryKey: ["experiment", experimentId],
+    queryKey: qk.experiment(experimentId),
     queryFn: ({ signal }) => api.experiment(experimentId, signal),
     enabled: Boolean(experimentId),
   })
   const result = useQuery({
-    queryKey: ["result", experimentId],
+    queryKey: qk.result(experimentId),
     queryFn: ({ signal }) => api.results(experimentId, signal),
     enabled: Boolean(experimentId),
   })
@@ -136,7 +112,7 @@ export default function SingleModelPage() {
   )
   const sohAvailable = hasData && curveFiles.length > 0 && dataset !== "未记录"
   const sohCurves = useQuery({
-    queryKey: ["single-model-soh-curves", experimentId, dataset, curveFiles],
+    queryKey: qk.singleModelSohCurves(experimentId, dataset, curveFiles),
     queryFn: () => api.sohCurves({ dataset_name: dataset, file_names: curveFiles, max_points: 300 }),
     enabled: sohAvailable,
   })

@@ -1,8 +1,10 @@
 import type { EChartsCoreOption as EChartsOption } from "echarts/core"
 import { GitCompareArrows, Loader2, Maximize2, RotateCw, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef } from "react"
+import { ChartMessage } from "@/components/chart-frame"
 import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
+import { escapeHtml, formatCount } from "@/lib/format"
 import { axisUnit, tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
 import type { CapacityUnit, CycleRow, TrajectoryWindow } from "./model"
 import {
@@ -12,7 +14,6 @@ import {
   EARLY_CYCLES,
   EOL_HALF_WINDOW,
   finiteNumber,
-  formatCount,
   formatValue,
   stripPkl,
   trajectoryDomain,
@@ -27,18 +28,6 @@ export type TrajectoryBattery = {
   rows: CycleRow[]
   baseline: number | null
   label: number | null
-}
-
-function escapeText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-}
-
-function ChartEmpty({ message }: { message: string }) {
-  return (
-    <div className="flex h-[360px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-      {message}
-    </div>
-  )
 }
 
 export function CapacityTrajectory({
@@ -237,7 +226,7 @@ export function CapacityTrajectory({
               `${entry.seriesName ?? ""}  ${formatValue(value, unit === "relative" ? 1 : 4)}${unit === "relative" ? "%" : " Ah"}`,
             )
           }
-          return lines.map(escapeText).join("\n")
+          return lines.map(escapeHtml).join("\n")
         },
       },
       xAxis: {
@@ -508,7 +497,7 @@ export function CapacityTrajectory({
             </Button>
           </div>
         ) : !hasData ? (
-          <ChartEmpty message={emptyMessage} />
+          <ChartMessage>{emptyMessage}</ChartMessage>
         ) : (
           <div
             ref={chart.host}

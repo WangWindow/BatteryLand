@@ -1,11 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, Plus, Search, Trash2 } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
+import { Empty, Pager } from "@/components/common"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { SearchField } from "@/components/list-toolbar"
+import { QueryState } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { FederatedSplit } from "../api/types"
@@ -13,6 +15,7 @@ import { FederatedSplitCreate } from "../features/federated-splits/create"
 import { FederatedSplitDetail } from "../features/federated-splits/detail"
 import { methodLabels } from "../features/federated-splits/model"
 import { date, number } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { useDebouncedValue } from "../lib/use-debounced-value"
 
 /** 数据 group page: federated splits list, create view and detail modal. */
@@ -26,14 +29,14 @@ export default function FederatedSplitsPage() {
   const [deleteTarget, setDeleteTarget] = useState<FederatedSplit | null>(null)
 
   const query = useQuery({
-    queryKey: ["federated-splits", page, debouncedSearch],
+    queryKey: qk.federatedSplits(page, debouncedSearch),
     queryFn: ({ signal }) => api.federatedSplits({ page, page_size: 30, q: debouncedSearch }, signal),
     placeholderData: keepPreviousData,
   })
   // Base split names for the list column; shared with the create view's picker.  The
   // summaries cover one page only, so an absent name never means the split is gone.
   const baseSplits = useQuery({
-    queryKey: ["splits"],
+    queryKey: qk.splitsPrefix(),
     queryFn: ({ signal }) => api.splits({ page_size: 200 }, signal),
   })
   const baseSplitNames = useMemo(
@@ -44,7 +47,7 @@ export default function FederatedSplitsPage() {
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteFederatedSplit(id),
     onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["federated-splits"] })
+      invalidateQueries(client, qk.federatedSplitsPrefix())
       if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
       setDeleteTarget(null)
     },
@@ -73,148 +76,128 @@ export default function FederatedSplitsPage() {
         }
       />
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索联邦划分"
-            placeholder="搜索名称…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
-          />
-        </div>
+        <SearchField
+          label="搜索联邦划分"
+          iconClassName="size-3.5"
+          placeholder="搜索名称…"
+          value={search}
+          onChange={(value) => {
+            setSearch(value)
+            setPage(1)
+          }}
+        />
       </Toolbar>
-      <ErrorNotice error={query.error} />
-      {query.isPending ? (
-        <Loading />
-      ) : !query.data?.items.length ? (
-        <Empty title={search ? "没有匹配的联邦划分" : "还没有联邦划分"}>
-          {search ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearch("")
-                setPage(1)
-              }}
-            >
-              清除搜索
-            </Button>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">
-                先在「电池与数据集」创建数据集，再把它的训练成员分给多个客户端。
-              </p>
-              <Button onClick={() => setParams({ create: "1" })}>新建联邦划分</Button>
-            </>
-          )}
-        </Empty>
-      ) : (
-        <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>名称</TableHead>
-                  <TableHead>数据集</TableHead>
-                  <TableHead>基础划分</TableHead>
-                  <TableHead>生成方式</TableHead>
-                  <TableHead numeric>客户端</TableHead>
-                  <TableHead numeric>成员</TableHead>
-                  <TableHead>创建时间</TableHead>
-                  <TableHead className="w-10" aria-label="操作" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {query.data.items.map((split) => {
-                  const baseSplit = split.base_split_id ? baseSplitNames.get(split.base_split_id) : undefined
-                  return (
-                    <TableRow key={split.id}>
-                      <TableCell>
-                        <button
-                          type="button"
-                          className="text-sm font-medium text-foreground hover:text-primary"
-                          onClick={() => setParams({ open: split.id })}
+      <QueryState
+        pending={query.isPending}
+        error={query.error}
+        empty={
+          !query.data?.items.length ? (
+            <Empty title={search ? "没有匹配的联邦划分" : "还没有联邦划分"}>
+              {search ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearch("")
+                    setPage(1)
+                  }}
+                >
+                  清除搜索
+                </Button>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    先在「电池与数据集」创建数据集，再把它的训练成员分给多个客户端。
+                  </p>
+                  <Button onClick={() => setParams({ create: "1" })}>新建联邦划分</Button>
+                </>
+              )}
+            </Empty>
+          ) : undefined
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>名称</TableHead>
+                <TableHead>数据集</TableHead>
+                <TableHead>基础划分</TableHead>
+                <TableHead>生成方式</TableHead>
+                <TableHead numeric>客户端</TableHead>
+                <TableHead numeric>成员</TableHead>
+                <TableHead>创建时间</TableHead>
+                <TableHead className="w-10" aria-label="操作" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {query.data?.items.map((split) => {
+                const baseSplit = split.base_split_id ? baseSplitNames.get(split.base_split_id) : undefined
+                return (
+                  <TableRow key={split.id}>
+                    <TableCell>
+                      <button
+                        type="button"
+                        className="text-sm font-medium text-foreground hover:text-primary"
+                        onClick={() => setParams({ open: split.id })}
+                      >
+                        {split.name}
+                      </button>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{split.dataset}</TableCell>
+                    <TableCell>
+                      {!split.base_split_id ? (
+                        "—"
+                      ) : (
+                        <Link
+                          to={`/data?view=datasets&open=${encodeURIComponent(split.base_split_id)}`}
+                          className="text-muted-foreground hover:text-primary"
                         >
-                          {split.name}
-                        </button>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{split.dataset}</TableCell>
-                      <TableCell>
-                        {!split.base_split_id ? (
-                          "—"
-                        ) : (
-                          <Link
-                            to={`/data?view=datasets&open=${encodeURIComponent(split.base_split_id)}`}
-                            className="text-muted-foreground hover:text-primary"
-                          >
-                            {baseSplits.isPending
-                              ? "…"
-                              : baseSplit
-                                ? `${baseSplit.name} · v${split.base_split_version}`
-                                : "基础划分"}
-                          </Link>
-                        )}
-                      </TableCell>
-                      <TableCell>{methodLabels[split.method]}</TableCell>
-                      <TableCell numeric>{number(split.counts.clients)}</TableCell>
-                      <TableCell numeric>{number(split.counts.members)}</TableCell>
-                      <TableCell className="text-muted-foreground">{date(split.created_at)}</TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`删除 ${split.name}`}
-                          onClick={() => setDeleteTarget(split)}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          {(query.data.total ?? 0) > 30 && (
-            <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
-          )}
-        </>
-      )}
+                          {baseSplits.isPending
+                            ? "…"
+                            : baseSplit
+                              ? `${baseSplit.name} · v${split.base_split_version}`
+                              : "基础划分"}
+                        </Link>
+                      )}
+                    </TableCell>
+                    <TableCell>{methodLabels[split.method]}</TableCell>
+                    <TableCell numeric>{number(split.counts.clients)}</TableCell>
+                    <TableCell numeric>{number(split.counts.members)}</TableCell>
+                    <TableCell className="text-muted-foreground">{date(split.created_at)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`删除 ${split.name}`}
+                        onClick={() => setDeleteTarget(split)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+        {(query.data?.total ?? 0) > 30 && (
+          <Pager page={page} size={30} total={query.data?.total ?? 0} onChange={setPage} />
+        )}
+      </QueryState>
       {params.get("open") && (
         <FederatedSplitDetail id={params.get("open") ?? ""} onClose={() => setParams({})} />
       )}
       {deleteTarget && (
-        <Modal
+        <ConfirmDialog
           title="删除联邦划分"
-          onClose={() => {
-            if (!remove.isPending) setDeleteTarget(null)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(deleteTarget.id)}
-              >
-                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                删除联邦划分
-              </Button>
-            </>
-          }
-        >
-          <p>确定删除“{deleteTarget.name}”吗？此操作无法撤销。</p>
-          <ErrorNotice error={remove.error} />
-        </Modal>
+          description={<p>确定删除“{deleteTarget.name}”吗？此操作无法撤销。</p>}
+          confirmLabel="删除联邦划分"
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
     </PageShell>
   )

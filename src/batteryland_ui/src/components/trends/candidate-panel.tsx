@@ -1,11 +1,11 @@
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react"
+import { Check, ChevronDown, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useId, useMemo, useState } from "react"
 import { Empty, ErrorNotice, Loading } from "@/components/common"
 import { Panel } from "@/components/layout"
+import { SearchField } from "@/components/list-toolbar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { cn } from "@/lib/utils"
 import {
@@ -185,22 +185,17 @@ export function CandidatePanel({
             ))}
             <label className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-2" htmlFor={searchId}>
               <span className="text-xs text-muted-foreground">搜索编号</span>
-              <span className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  id={searchId}
-                  type="search"
-                  className="pl-8"
-                  aria-label="搜索编号"
-                  placeholder="输入编号或来源"
-                  autoComplete="off"
-                  value={filters.query}
-                  onChange={(event) => set("query", event.target.value)}
-                />
-              </span>
+              <SearchField
+                as="span"
+                label="搜索编号"
+                className="sm:max-w-none"
+                id={searchId}
+                type="search"
+                autoComplete="off"
+                placeholder="输入编号或来源"
+                value={filters.query}
+                onChange={(value) => set("query", value)}
+              />
             </label>
           </div>
 

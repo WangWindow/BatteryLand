@@ -1,9 +1,10 @@
 import { ArrowRight } from "lucide-react"
 import { Link } from "react-router-dom"
-import { formatCount, formatValue } from "@/components/battery-detail/model"
+import { formatValue } from "@/components/battery-detail/model"
 import { Panel } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { formatCount } from "@/lib/format"
 import { type Classification, capacityText, displayName } from "./model"
 
 export function RecordRanges({ selected }: { selected: Classification[] }) {

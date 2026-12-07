@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
-import { Check, Search } from "lucide-react"
+import { Check } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import type { CheckpointBundle } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal } from "./common"
+import { qk } from "../lib/query-keys"
+import { Empty, Modal } from "./common"
+import { SearchField } from "./list-toolbar"
+import { QueryState } from "./query-state"
 import { Badge } from "./ui/badge"
 
 const PAGE_SIZE = 200
@@ -35,7 +37,7 @@ export function CheckpointPicker({
 }) {
   const [search, setSearch] = useState("")
   const query = useQuery({
-    queryKey: ["checkpoints", "picker"],
+    queryKey: qk.checkpointPicker(),
     queryFn: ({ signal }) => allCheckpoints(signal),
   })
   const rows = useMemo(() => {
@@ -65,37 +67,35 @@ export function CheckpointPicker({
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:max-w-sm">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索权重"
-            autoFocus
-            className="pl-8"
-            placeholder="按权重名称或模型搜索…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
+        <SearchField
+          label="搜索权重"
+          className="sm:max-w-sm"
+          autoFocus
+          placeholder="按权重名称或模型搜索…"
+          value={search}
+          onChange={setSearch}
+        />
         <span className="text-xs text-muted-foreground">
           {query.isFetching ? "读取中…" : `${rows.length} 项`}
         </span>
       </div>
-      <ErrorNotice error={query.error} />
-      {query.isPending ? (
-        <Loading label="正在读取模型权重" />
-      ) : !rows.length ? (
-        <Empty title={search ? "没有匹配的模型权重" : "还没有模型权重"}>
-          <p className="text-sm text-muted-foreground">
-            {search ? "换一个名称或模型试试。" : "先上传一份权重，再回来选择。"}
-          </p>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/weights">前往模型权重</Link>
-          </Button>
-        </Empty>
-      ) : (
+      <QueryState
+        pending={query.isPending}
+        error={query.error}
+        loadingLabel="正在读取模型权重"
+        empty={
+          !rows.length ? (
+            <Empty title={search ? "没有匹配的模型权重" : "还没有模型权重"}>
+              <p className="text-sm text-muted-foreground">
+                {search ? "换一个名称或模型试试。" : "先上传一份权重，再回来选择。"}
+              </p>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/weights">前往模型权重</Link>
+              </Button>
+            </Empty>
+          ) : undefined
+        }
+      >
         <div className="max-h-[min(56dvh,560px)] overflow-y-auto rounded-lg border border-border">
           <div className="divide-y divide-border">
             {rows.map((bundle) => {
@@ -127,7 +127,7 @@ export function CheckpointPicker({
             })}
           </div>
         </div>
-      )}
+      </QueryState>
     </Modal>
   )
 }

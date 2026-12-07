@@ -1,18 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  Check,
-  CircleAlert,
-  CircleCheck,
-  Download,
-  Loader2,
-  Plus,
-  Search,
-  Trash2,
-  TriangleAlert,
-} from "lucide-react"
+import { Check, CircleAlert, CircleCheck, Download, Loader2, Plus, Trash2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { PageHeader, Toolbar } from "@/components/layout"
+import { SearchField, TotalCount } from "@/components/list-toolbar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,8 +19,11 @@ import type { Battery, Schema, Split, SplitWrite } from "../api/types"
 import { useSelection } from "../app/context"
 import { AvailabilityTag, BatteryExplorer, IndeterminateCheckbox } from "../components/battery-explorer"
 import { Details, Empty, ErrorNotice, Loading, Modal, Pager } from "../components/common"
+import { ConfirmDialog } from "../components/confirm-dialog"
+import { QueryState } from "../components/query-state"
 import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, partitions, partLabel } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { countSelection, type Selection } from "../lib/selection"
 
 async function collectRows(selection: Selection): Promise<Battery[]> {
@@ -145,15 +139,15 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
   const [importOpen, setImportOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Split | null>(null)
   const query = useQuery({
-    queryKey: ["splits", page, search],
+    queryKey: qk.splitList(page, search),
     queryFn: ({ signal }) => api.splits({ page, page_size: 30, q: search }, signal),
     placeholderData: keepPreviousData,
   })
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteSplit(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["splits"] })
-      void client.invalidateQueries({ queryKey: ["sources"] })
+      void invalidateQueries(client, qk.splitsPrefix())
+      void invalidateQueries(client, qk.sources())
       if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
       setDeleteTarget(null)
     },
@@ -174,22 +168,16 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
   return (
     <>
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索数据集"
-            placeholder="搜索数据集名称…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
-          />
-        </div>
+        <SearchField
+          label="搜索数据集"
+          iconClassName="size-3.5"
+          placeholder="搜索数据集名称…"
+          value={search}
+          onChange={(value) => {
+            setSearch(value)
+            setPage(1)
+          }}
+        />
         <div className="split-actions ml-auto flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             导入 JSON
@@ -200,98 +188,99 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
           </Button>
         </div>
       </Toolbar>
-      <ErrorNotice error={query.error} />
-      {query.isPending ? (
-        <Loading />
-      ) : !query.data?.items.length ? (
-        <Empty title={search ? "没有匹配的数据集" : "还没有可用的数据集"}>
-          {search ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearch("")
-                setPage(1)
-              }}
-            >
-              清除搜索
-            </Button>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">
-                直接选择电池并分配训练、验证和测试数据，或导入已有划分 JSON。
-              </p>
-              <Button onClick={() => setParams({ view: "datasets", create: "1" })}>新建数据集</Button>
-            </>
-          )}
-        </Empty>
-      ) : (
-        <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>数据集</TableHead>
-                  <TableHead>版本</TableHead>
-                  <TableHead title="训练 / 验证 / 测试">训练 / 验证 / 测试</TableHead>
-                  {hasCustomDatasets && <TableHead>类型</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {query.data.items.map((split) => {
-                  const description = findDatasetDescription(
-                    datasetDescriptions,
-                    splitRootAliases(split),
-                    split.name,
-                  )
-                  return (
-                    <TableRow key={split.id}>
-                      <TableCell>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              className="text-sm font-medium text-foreground hover:text-primary"
-                              onClick={() => setParams({ view: "datasets", open: split.id })}
+      <QueryState
+        pending={query.isPending}
+        error={query.error}
+        empty={
+          !query.data?.items.length ? (
+            <Empty title={search ? "没有匹配的数据集" : "还没有可用的数据集"}>
+              {search ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearch("")
+                    setPage(1)
+                  }}
+                >
+                  清除搜索
+                </Button>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    直接选择电池并分配训练、验证和测试数据，或导入已有划分 JSON。
+                  </p>
+                  <Button onClick={() => setParams({ view: "datasets", create: "1" })}>新建数据集</Button>
+                </>
+              )}
+            </Empty>
+          ) : undefined
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>数据集</TableHead>
+                <TableHead>版本</TableHead>
+                <TableHead title="训练 / 验证 / 测试">训练 / 验证 / 测试</TableHead>
+                {hasCustomDatasets && <TableHead>类型</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {query.data?.items.map((split) => {
+                const description = findDatasetDescription(
+                  datasetDescriptions,
+                  splitRootAliases(split),
+                  split.name,
+                )
+                return (
+                  <TableRow key={split.id}>
+                    <TableCell>
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            className="text-sm font-medium text-foreground hover:text-primary"
+                            onClick={() => setParams({ view: "datasets", open: split.id })}
+                          >
+                            {split.name}
+                          </button>
+                          {!split.execution_ready && (
+                            <Badge
+                              variant="outline"
+                              className="h-5 rounded-full border-warning/30 bg-warning/10 px-2 text-[11px] font-medium text-warning"
                             >
-                              {split.name}
-                            </button>
-                            {!split.execution_ready && (
-                              <Badge
-                                variant="outline"
-                                className="h-5 rounded-full border-warning/30 bg-warning/10 px-2 text-[11px] font-medium text-warning"
-                              >
-                                未就绪
-                              </Badge>
-                            )}
-                          </div>
-                          {description && (
-                            <span className="line-clamp-1 text-xs text-muted-foreground" title={description}>
-                              {description}
-                            </span>
+                              未就绪
+                            </Badge>
                           )}
                         </div>
+                        {description && (
+                          <span className="line-clamp-1 text-xs text-muted-foreground" title={description}>
+                            {description}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">v{split.version}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {split.counts.train} / {split.counts.val} / {split.counts.test}
+                    </TableCell>
+                    {hasCustomDatasets && (
+                      <TableCell className="text-muted-foreground">
+                        {split.origin === "builtin" ? "内置" : "自建"}
                       </TableCell>
-                      <TableCell className="font-mono text-xs">v{split.version}</TableCell>
-                      <TableCell className="tabular-nums">
-                        {split.counts.train} / {split.counts.val} / {split.counts.test}
-                      </TableCell>
-                      {hasCustomDatasets && (
-                        <TableCell className="text-muted-foreground">
-                          {split.origin === "builtin" ? "内置" : "自建"}
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          {(query.data.total ?? 0) > 30 && (
-            <Pager page={page} size={30} total={query.data.total} onChange={setPage} />
-          )}
-        </>
-      )}
+                    )}
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+        {(query.data?.total ?? 0) > 30 && (
+          <Pager page={page} size={30} total={query.data?.total ?? 0} onChange={setPage} />
+        )}
+      </QueryState>
       {params.get("open") && (
         <SplitDetails
           id={params.get("open") ?? ""}
@@ -304,32 +293,20 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
       )}
       {importOpen && <SplitImport onClose={() => setImportOpen(false)} />}
       {deleteTarget && (
-        <Modal
+        <ConfirmDialog
           title="删除数据集"
-          onClose={() => {
-            if (!remove.isPending) setDeleteTarget(null)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(deleteTarget.id)}
-              >
-                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                删除数据集
-              </Button>
-            </>
+          description={
+            <p>
+              确定删除“{deleteTarget.name}
+              ”吗？已被实验引用的版本会由后端保护，其余版本将删除。此操作无法撤销。
+            </p>
           }
-        >
-          <p>
-            确定删除“{deleteTarget.name}”吗？已被实验引用的版本会由后端保护，其余版本将删除。此操作无法撤销。
-          </p>
-          <ErrorNotice error={remove.error} />
-        </Modal>
+          confirmLabel="删除数据集"
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
     </>
   )
@@ -345,14 +322,14 @@ function SplitDetails({
   onDelete: (split: Split) => void
 }) {
   const navigate = useNavigate()
-  const split = useQuery({ queryKey: ["split", id], queryFn: ({ signal }) => api.split(id, signal) })
-  const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
+  const split = useQuery({ queryKey: qk.split(id), queryFn: ({ signal }) => api.split(id, signal) })
+  const sources = useQuery({ queryKey: qk.sources(), queryFn: ({ signal }) => api.sources(signal) })
   const [partition, setPartition] = useState("train"),
     [page, setPage] = useState(1),
     [showMembers, setShowMembers] = useState(false),
     [memberSearch, setMemberSearch] = useState("")
   const members = useQuery({
-    queryKey: ["split-members", id, partition, page, memberSearch],
+    queryKey: qk.splitMembers(id, partition, page, memberSearch),
     enabled: showMembers,
     queryFn: ({ signal }) => api.splitMembers(id, partition, page, memberSearch, signal),
   })
@@ -529,25 +506,17 @@ function SplitDetails({
                   })}
                 </fieldset>
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative w-full sm:max-w-xs">
-                    <Search
-                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      aria-label="搜索电池成员"
-                      placeholder="按文件名或路径搜索…"
-                      className="pl-8"
-                      value={memberSearch}
-                      onChange={(event) => {
-                        setMemberSearch(event.target.value)
-                        setPage(1)
-                      }}
-                    />
-                  </div>
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    {members.data?.total.toLocaleString() ?? "—"} 项匹配
-                  </span>
+                  <SearchField
+                    label="搜索电池成员"
+                    iconClassName="size-3.5"
+                    placeholder="按文件名或路径搜索…"
+                    value={memberSearch}
+                    onChange={(value) => {
+                      setMemberSearch(value)
+                      setPage(1)
+                    }}
+                  />
+                  <TotalCount total={members.data?.total} suffix="项匹配" />
                 </div>
                 <ErrorNotice error={members.error} />
                 {members.isPending ? (
@@ -760,7 +729,7 @@ function SplitImport({ onClose }: { onClose: () => void }) {
       return api.importSplit(file, bindings)
     },
     onSuccess: (split) => {
-      client.invalidateQueries({ queryKey: ["splits"] })
+      invalidateQueries(client, qk.splitsPrefix())
       onClose()
       navigate(`/data?view=datasets&open=${encodeURIComponent(split.id)}`)
     },
@@ -957,14 +926,14 @@ function SplitWizard({
   const navigate = useNavigate(),
     client = useQueryClient()
   const { value: selection, setValue: setSelection } = useSelection()
-  const sourcesQuery = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
+  const sourcesQuery = useQuery({ queryKey: qk.sources(), queryFn: ({ signal }) => api.sources(signal) })
   const logicalDataset = useQuery({
-    queryKey: ["logical-dataset", logicalDatasetId],
+    queryKey: qk.logicalDataset(logicalDatasetId),
     queryFn: ({ signal }) => api.logicalDataset(logicalDatasetId ?? "", signal),
     enabled: Boolean(logicalDatasetId),
   })
   const editSplit = useQuery({
-    queryKey: ["split", editSplitId],
+    queryKey: qk.split(editSplitId),
     queryFn: ({ signal }) => api.split(editSplitId ?? "", signal),
     enabled: Boolean(editSplitId),
   })
@@ -1083,9 +1052,9 @@ function SplitWizard({
         : api.createSplit(body)
     },
     onSuccess: (split) => {
-      client.setQueryData(["split", split.id], split)
-      client.invalidateQueries({ queryKey: ["splits"] })
-      client.invalidateQueries({ queryKey: ["sources"] })
+      client.setQueryData(qk.split(split.id), split)
+      invalidateQueries(client, qk.splitsPrefix())
+      invalidateQueries(client, qk.sources())
       if (!logicalDatasetId && !editSplitId) setSelection({})
       navigate(`/data?view=datasets&open=${split.id}`)
     },
@@ -1299,22 +1268,16 @@ function SplitWizard({
                 未指定电池按比例分配
               </label>
               <div className="flex flex-wrap items-center gap-3">
-                <div className="relative w-full sm:max-w-xs">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    aria-label="搜索电池成员"
-                    placeholder="搜索文件名…"
-                    className="pl-8"
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value)
-                      setPage(1)
-                    }}
-                  />
-                </div>
+                <SearchField
+                  label="搜索电池成员"
+                  iconClassName="size-3.5"
+                  placeholder="搜索文件名…"
+                  value={search}
+                  onChange={(value) => {
+                    setSearch(value)
+                    setPage(1)
+                  }}
+                />
                 <span className="ml-auto text-xs text-muted-foreground">
                   已指定 {Object.keys(assigned).length} / {rows.length}
                 </span>

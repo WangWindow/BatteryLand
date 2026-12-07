@@ -35,6 +35,7 @@ import {
   PhysicalShift,
   PhysicalSpace,
 } from "../features/domain-shift/physical-results"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { cn } from "../lib/utils"
 
 type FeatureSpace = "physical" | "model"
@@ -117,9 +118,9 @@ function FeatureChoice({ onSelect }: { onSelect: (space: FeatureSpace) => void }
 
 function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace; onBack: () => void }) {
   const queryClient = useQueryClient()
-  const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
+  const sources = useQuery({ queryKey: qk.sources(), queryFn: ({ signal }) => api.sources(signal) })
   const models = useQuery({
-    queryKey: ["domain-shift-models"],
+    queryKey: qk.domainShiftModels(),
     queryFn: ({ signal }) => api.domainShiftModels(signal),
     enabled: featureSpace === "model",
   })
@@ -205,7 +206,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
     ],
   )
   const cache = useQuery({
-    queryKey: ["domain-shift-cache", selected, stride, context],
+    queryKey: qk.domainShiftCache(selected, stride, context),
     queryFn: () => api.domainShiftCacheStatus(selected, stride, context),
     enabled: selected.length > 0 && modelReady && strideValid,
   })
@@ -219,7 +220,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
     },
   })
   const job = useQuery({
-    queryKey: ["domain-shift-job", jobId],
+    queryKey: qk.domainShiftJob(jobId),
     queryFn: ({ signal }) => api.domainShiftJob(jobId, signal),
     enabled: Boolean(jobId),
     refetchInterval: (query) => {
@@ -229,7 +230,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
   })
   useEffect(() => {
     if (job.data && ["completed", "completed_with_errors"].includes(job.data.state)) {
-      void queryClient.invalidateQueries({ queryKey: ["domain-shift-cache"] })
+      void invalidateQueries(queryClient, qk.domainShiftCachePrefix())
     }
   }, [job.data, queryClient])
   const analyze = useMutation({

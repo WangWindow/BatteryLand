@@ -1,6 +1,7 @@
 import { StatCard } from "@/components/common"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCount, type SummaryCounts } from "./model"
+import { formatCount } from "@/lib/format"
+import type { SummaryCounts } from "./model"
 
 export function OverviewSummary({
   counts,

@@ -1,7 +1,8 @@
 import type { Schema } from "@/api/types"
 import { StatCard } from "@/components/common"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatAh, formatCount } from "./model"
+import { formatCount } from "@/lib/format"
+import { formatAh } from "./model"
 
 export function BatterySummary({
   summary,

@@ -27,6 +27,7 @@ import { SelectedPanel } from "@/components/trends/selected-panel"
 import { TrajectoryChart } from "@/components/trends/trajectory-chart"
 import { useAbsoluteCycles, useAbsoluteCycleWindows } from "@/components/trends/use-absolute-cycles"
 import { useTrajectoryDraw } from "@/components/trends/use-trajectory-draw"
+import { qk } from "@/lib/query-keys"
 
 async function fetchClassifications(signal: AbortSignal): Promise<Classification[]> {
   const rows: Classification[] = []
@@ -43,7 +44,7 @@ export default function TrendsPage() {
   const palette = useChartPalette()
   const { resolvedMode } = useTheme()
   const candidates = useQuery({
-    queryKey: ["trends", "classifications"],
+    queryKey: qk.trendsClassifications(),
     queryFn: ({ signal }) => fetchClassifications(signal),
     staleTime: 60_000,
   })

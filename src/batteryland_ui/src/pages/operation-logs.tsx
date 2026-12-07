@@ -1,14 +1,15 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Search } from "lucide-react"
 import { useState } from "react"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
-import { Input } from "@/components/ui/input"
+import { SearchField, TotalCount } from "@/components/list-toolbar"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
-import { Empty, ErrorNotice, Loading, Pager } from "../components/common"
+import { Empty, Pager } from "../components/common"
+import { QueryState } from "../components/query-state"
 import { date } from "../lib/format"
 import { categoryLabel, categoryOptions, entrySummary, targetDisplay } from "../lib/operation-log"
+import { qk } from "../lib/query-keys"
 import { useDebouncedValue } from "../lib/use-debounced-value"
 
 const PAGE_SIZE = 50
@@ -20,12 +21,12 @@ export default function OperationLogsPage() {
   // The query waits for typing to settle so it does not refetch per keystroke.
   const debouncedSearch = useDebouncedValue(search)
   const meta = useQuery({
-    queryKey: ["operation-log-meta"],
+    queryKey: qk.operationLogMeta(),
     queryFn: ({ signal }) => api.operationLogMeta(signal),
     staleTime: 5 * 60_000,
   })
   const query = useQuery({
-    queryKey: ["operation-logs", debouncedSearch, category, page],
+    queryKey: qk.operationLogs(debouncedSearch, category, page),
     queryFn: ({ signal }) =>
       api.operationLogs(
         { q: debouncedSearch || undefined, category: category || undefined, page, page_size: PAGE_SIZE },
@@ -39,22 +40,15 @@ export default function OperationLogsPage() {
     <PageShell>
       <PageHeader title="操作日志" description="尚未接入登录，操作不关联执行人。" />
       <Toolbar>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="搜索操作日志"
-            placeholder="搜索操作或对象…"
-            className="pl-8"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
-          />
-        </div>
+        <SearchField
+          label="搜索操作日志"
+          placeholder="搜索操作或对象…"
+          value={search}
+          onChange={(value) => {
+            setSearch(value)
+            setPage(1)
+          }}
+        />
         <NativeSelect
           aria-label="操作类别"
           className="w-full sm:w-36"
@@ -70,61 +64,60 @@ export default function OperationLogsPage() {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {query.data?.total.toLocaleString() ?? "—"} 项
-        </span>
+        <TotalCount total={query.data?.total} />
       </Toolbar>
-      <ErrorNotice error={query.error ?? meta.error} />
-      {query.isPending ? (
-        <Loading />
-      ) : !entries.length ? (
-        <Empty title="暂无操作记录">
-          <p className="text-sm text-muted-foreground">
-            {search || category ? "换个关键词或类别再试。" : "执行创建、编辑、删除等操作后会在这里留痕。"}
-          </p>
-        </Empty>
-      ) : (
-        <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>时间</TableHead>
-                  <TableHead>类别</TableHead>
-                  <TableHead>操作</TableHead>
-                  <TableHead>对象</TableHead>
+      <QueryState
+        pending={query.isPending}
+        error={query.error ?? meta.error}
+        empty={
+          !entries.length ? (
+            <Empty title="暂无操作记录">
+              <p className="text-sm text-muted-foreground">
+                {search || category ? "换个关键词或类别再试。" : "执行创建、编辑、删除等操作后会在这里留痕。"}
+              </p>
+            </Empty>
+          ) : undefined
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>时间</TableHead>
+                <TableHead>类别</TableHead>
+                <TableHead>操作</TableHead>
+                <TableHead>对象</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry) => (
+                <TableRow key={entry.id}>
+                  <TableCell className="whitespace-nowrap">{date(entry.created_at)}</TableCell>
+                  <TableCell>
+                    <span className="text-xs text-muted-foreground">
+                      {categoryLabel(meta.data, entry.category)}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-medium">{entry.action}</div>
+                    {entrySummary(entry) && (
+                      <div className="mt-0.5 max-w-[360px] text-xs text-muted-foreground">
+                        {entrySummary(entry)}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-[280px] whitespace-normal">
+                    <span className="break-all" title={entry.target_id ?? undefined}>
+                      {targetDisplay(entry)}
+                    </span>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries.map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell className="whitespace-nowrap">{date(entry.created_at)}</TableCell>
-                    <TableCell>
-                      <span className="text-xs text-muted-foreground">
-                        {categoryLabel(meta.data, entry.category)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium">{entry.action}</div>
-                      {entrySummary(entry) && (
-                        <div className="mt-0.5 max-w-[360px] text-xs text-muted-foreground">
-                          {entrySummary(entry)}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-[280px] whitespace-normal">
-                      <span className="break-all" title={entry.target_id ?? undefined}>
-                        {targetDisplay(entry)}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-          <Pager page={page} size={PAGE_SIZE} total={query.data?.total ?? 0} onChange={setPage} />
-        </>
-      )}
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <Pager page={page} size={PAGE_SIZE} total={query.data?.total ?? 0} onChange={setPage} />
+      </QueryState>
     </PageShell>
   )
 }

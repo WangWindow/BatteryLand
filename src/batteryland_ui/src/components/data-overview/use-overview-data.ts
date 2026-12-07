@@ -2,10 +2,10 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
 import { api, TRAJECTORY_SERIES_MAX_POINTS } from "@/api/client"
 import type { Schema } from "@/api/types"
+import { qk } from "@/lib/query-keys"
 import type { ClassificationRow } from "./model"
 import { trajectorySampleCells } from "./trajectory"
 
-const KEY = "data-overview"
 const CLASSIFICATION_PAGE_SIZE = 1000
 export const TRAJECTORY_REQUEST_LIMIT = 200
 
@@ -20,7 +20,7 @@ type AutoPager = {
 /** Page through every classification row; the overview aggregates them client side. */
 export function useClassifications() {
   const query = useInfiniteQuery({
-    queryKey: [KEY, "classifications"],
+    queryKey: qk.dataOverviewClassifications(),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       api.batteryClassifications({ cursor: pageParam, limit: CLASSIFICATION_PAGE_SIZE }, signal),
@@ -40,7 +40,7 @@ export function useSampledTrajectories(cells: ClassificationRow[], ready = true,
   const total = useMemo(() => cells.filter((cell) => cell.valid_discharge_points > 0).length, [cells])
   const ids = useMemo(() => sampled.map((cell) => cell.battery_id), [sampled])
   const query = useQuery({
-    queryKey: [KEY, "trajectories", ids],
+    queryKey: qk.dataOverviewTrajectories(ids),
     queryFn: async ({ signal }) => {
       const chunks: string[][] = []
       for (let index = 0; index < ids.length; index += TRAJECTORY_REQUEST_LIMIT) {
@@ -69,14 +69,14 @@ export function useSampledTrajectories(cells: ClassificationRow[], ready = true,
 
 export function useQuality() {
   return useQuery({
-    queryKey: [KEY, "quality"],
+    queryKey: qk.dataOverviewQuality(),
     queryFn: ({ signal }) => api.batteryQuality(signal),
   })
 }
 
 export function useIntegrity() {
   return useQuery({
-    queryKey: [KEY, "integrity"],
+    queryKey: qk.dataOverviewIntegrity(),
     queryFn: ({ signal }) => api.batteryIntegrity(signal),
   })
 }
@@ -84,7 +84,7 @@ export function useIntegrity() {
 /** Shared with AnalysisIndexControl, which owns polling while a job runs. */
 export function useAnalysisIndex() {
   return useQuery({
-    queryKey: ["battery-analysis-index"],
+    queryKey: qk.batteryAnalysisIndex(),
     queryFn: ({ signal }) => api.batteryAnalysisIndex(signal),
   })
 }

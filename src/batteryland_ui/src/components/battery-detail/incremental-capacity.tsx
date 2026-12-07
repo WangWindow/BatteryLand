@@ -5,16 +5,18 @@ import { useMemo } from "react"
 import { api, type IncrementalCapacity } from "@/api/client"
 import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
+import { formatCount } from "@/lib/format"
+import { qk } from "@/lib/query-keys"
 import { useInView } from "@/lib/use-in-view"
 import { tooltipStyle, useChartPalette, useZoomableEChart } from "./echarts"
-import { formatCount, formatValue, incrementalPoints } from "./model"
+import { formatValue, incrementalPoints } from "./model"
 import { PendingBlock, Segmented } from "./panel"
 
 type Phase = "charge" | "discharge"
 
 function useIncrementalCapacity(batteryId: string, index: number | null, enabled: boolean) {
   return useQuery({
-    queryKey: ["battery-detail", "incremental", batteryId, index],
+    queryKey: qk.batteryIncremental(batteryId, index),
     enabled: enabled && index != null,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async ({ signal }) => {

@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Job, NodeResources } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, StatCard, StateTag } from "../components/common"
+import { ConfirmDialog } from "../components/confirm-dialog"
 import { bytes, date } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { queueCounts } from "../lib/queue"
 import { cn } from "../lib/utils"
 
@@ -75,7 +77,7 @@ export default function SchedulerPage() {
   const [clearTarget, setClearTarget] = useState<ClearCategory | null>(null)
   const [clearNote, setClearNote] = useState<string | null>(null)
   const jobs = useQuery({
-    queryKey: ["scheduler-jobs"],
+    queryKey: qk.schedulerJobs(),
     queryFn: ({ signal }) => api.schedulerJobs(signal),
     refetchInterval: (query) =>
       Array.isArray(query.state.data) && query.state.data.some(autoRefreshJob) ? 5000 : false,
@@ -84,22 +86,22 @@ export default function SchedulerPage() {
   const jobRows: Job[] = Array.isArray(jobs.data) ? jobs.data : []
   const autoRefresh = jobRows.some(autoRefreshJob)
   const resources = useQuery({
-    queryKey: ["resources"],
+    queryKey: qk.resources(),
     queryFn: ({ signal }) => api.resources(signal),
     refetchInterval: autoRefresh ? 5000 : false,
   })
   const status = useQuery({
-    queryKey: ["scheduler-status"],
+    queryKey: qk.schedulerStatus(),
     queryFn: ({ signal }) => api.scheduler(signal),
     refetchInterval: autoRefresh ? 5000 : false,
   })
 
   async function invalidateScheduler() {
     await Promise.all([
-      client.invalidateQueries({ queryKey: ["scheduler-jobs"] }),
-      client.invalidateQueries({ queryKey: ["scheduler-status"] }),
-      client.invalidateQueries({ queryKey: ["resources"] }),
-      client.invalidateQueries({ queryKey: ["battery-analysis-index"] }),
+      invalidateQueries(client, qk.schedulerJobs()),
+      invalidateQueries(client, qk.schedulerStatus()),
+      invalidateQueries(client, qk.resources()),
+      invalidateQueries(client, qk.batteryAnalysisIndex()),
     ])
   }
 
@@ -108,7 +110,7 @@ export default function SchedulerPage() {
     onSuccess: () => {
       setStopTarget(null)
       void invalidateScheduler()
-      void client.invalidateQueries({ queryKey: ["experiments"] })
+      void invalidateQueries(client, qk.experimentsPrefix())
     },
   })
   const pause = useMutation({
@@ -341,89 +343,54 @@ export default function SchedulerPage() {
         </>
       )}
       {stopTarget && (
-        <Modal
+        <ConfirmDialog
           title="终止实验"
-          onClose={() => {
-            if (!stop.isPending) setStopTarget(null)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={stop.isPending} onClick={() => setStopTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={stop.isPending}
-                onClick={() => stop.mutate(stopTarget.id)}
-              >
-                {stop.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                终止实验
-              </Button>
-            </>
+          description={
+            <p>确定终止实验“{stopTarget.name}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
           }
-        >
-          <p>确定终止实验“{stopTarget.name}”吗？正在运行的训练会停止，已产生的日志和产物会保留。</p>
-          <ErrorNotice error={stop.error} />
-        </Modal>
+          confirmLabel="终止实验"
+          pending={stop.isPending}
+          error={stop.error}
+          onConfirm={() => stop.mutate(stopTarget.id)}
+          onClose={() => setStopTarget(null)}
+        />
       )}
       {cancelTarget && (
-        <Modal
+        <ConfirmDialog
           title="取消分析索引任务"
-          onClose={() => {
-            if (!cancel.isPending) setCancelTarget(null)
-          }}
-          footer={
+          description={
             <>
-              <Button variant="outline" disabled={cancel.isPending} onClick={() => setCancelTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={cancel.isPending}
-                onClick={() => cancel.mutate(cancelTarget.id)}
-              >
-                {cancel.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                取消任务
-              </Button>
+              <p>确定取消分析索引“{cancelTarget.name}”吗？</p>
+              <p className="text-muted-foreground">
+                取消会清空尚未开始的分析任务；正在读取的文件会完成，已分析的结果会保留。
+              </p>
             </>
           }
-        >
-          <p>确定取消分析索引“{cancelTarget.name}”吗？</p>
-          <p className="text-muted-foreground">
-            取消会清空尚未开始的分析任务；正在读取的文件会完成，已分析的结果会保留。
-          </p>
-          <ErrorNotice error={cancel.error} />
-        </Modal>
+          confirmLabel="取消任务"
+          pending={cancel.isPending}
+          error={cancel.error}
+          onConfirm={() => cancel.mutate(cancelTarget.id)}
+          onClose={() => setCancelTarget(null)}
+        />
       )}
       {clearTarget && (
-        <Modal
+        <ConfirmDialog
           title={clearCategories[clearTarget].title}
-          onClose={() => {
-            if (!clear.isPending) setClearTarget(null)
-          }}
-          footer={
+          description={
             <>
-              <Button variant="outline" disabled={clear.isPending} onClick={() => setClearTarget(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={clear.isPending}
-                onClick={() => clear.mutate(clearTarget)}
-              >
-                {clear.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                清理任务
-              </Button>
+              <p>
+                确定清理 {clearTarget === "finished" ? counts.finished : counts.abnormal} 个
+                {clearCategories[clearTarget].noun}吗？任务会从队列移除，实验和分析索引的记录与结果仍保留。
+              </p>
+              <p className="text-muted-foreground">运行中和等待中的任务不受影响。</p>
             </>
           }
-        >
-          <p>
-            确定清理 {clearTarget === "finished" ? counts.finished : counts.abnormal} 个
-            {clearCategories[clearTarget].noun}吗？任务会从队列移除，实验和分析索引的记录与结果仍保留。
-          </p>
-          <p className="text-muted-foreground">运行中和等待中的任务不受影响。</p>
-          <ErrorNotice error={clear.error} />
-        </Modal>
+          confirmLabel="清理任务"
+          pending={clear.isPending}
+          error={clear.error}
+          onConfirm={() => clear.mutate(clearTarget)}
+          onClose={() => setClearTarget(null)}
+        />
       )}
     </PageShell>
   )

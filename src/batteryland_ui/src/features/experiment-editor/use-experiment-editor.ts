@@ -22,6 +22,7 @@ import {
 } from "../../lib/federated"
 import { applyFineTuneVariant, type FineTuneVariant, fineTuneVariant } from "../../lib/fine-tune"
 import { convertConfigShape, initialConfig } from "../../lib/initial-config"
+import { invalidateQueries, qk } from "../../lib/query-keys"
 import {
   fallbackTasks,
   type TaskOption,
@@ -72,27 +73,27 @@ export function useExperimentEditor() {
   const client = useQueryClient()
 
   const componentsQuery = useQuery({
-    queryKey: ["components"],
+    queryKey: qk.components(),
     queryFn: ({ signal }) => api.components(signal),
     staleTime: 300_000,
   })
   const tasksQuery = useQuery({
-    queryKey: ["training", "tasks"],
+    queryKey: qk.trainingTasks(),
     queryFn: ({ signal }) => api.tasks(signal),
     staleTime: 300_000,
   })
   const splitsQuery = useQuery({
-    queryKey: ["splits", "select"],
+    queryKey: qk.splitSelect(),
     queryFn: ({ signal }) => api.splits({ page_size: 100 }, signal),
   })
   // Device metadata is loaded once. It is not polled and never blocks the editor.
   const resourcesQuery = useQuery({
-    queryKey: ["resources"],
+    queryKey: qk.resources(),
     queryFn: ({ signal }) => api.resources(signal),
     staleTime: 300_000,
   })
   const existingQuery = useQuery({
-    queryKey: ["experiment", editId],
+    queryKey: qk.experiment(editId),
     queryFn: ({ signal }) => api.experiment(editId as string, signal),
     enabled: Boolean(editId),
   })
@@ -133,12 +134,12 @@ export function useExperimentEditor() {
   // ordinary editor never asks for them.
   const hasFederatedTask = Boolean(tasksQuery.data?.some((task) => task.kind === "federated"))
   const federatedQuery = useQuery({
-    queryKey: ["federated-splits", "select"],
+    queryKey: qk.federatedSplitSelect(),
     queryFn: ({ signal }) => api.federatedSplits({ page_size: 100 }, signal),
     enabled: hasFederatedTask,
   })
   const federatedFallback = useQuery({
-    queryKey: ["federated-split", federatedSplitId],
+    queryKey: qk.federatedSplit(federatedSplitId),
     queryFn: ({ signal }) => api.federatedSplit(federatedSplitId, signal),
     enabled:
       hasFederatedTask &&
@@ -147,7 +148,7 @@ export function useExperimentEditor() {
   })
 
   const checkpointQuery = useQuery({
-    queryKey: ["checkpoint", checkpointId],
+    queryKey: qk.checkpoint(checkpointId),
     queryFn: ({ signal }) => api.checkpoint(checkpointId, signal),
     enabled: Boolean(checkpointId),
   })
@@ -158,7 +159,7 @@ export function useExperimentEditor() {
   const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
   const listSplit = splitsQuery.data?.items.find((item) => item.id === splitId)
   const splitFallback = useQuery({
-    queryKey: ["split", splitId],
+    queryKey: qk.split(splitId),
     queryFn: ({ signal }) => api.split(splitId, signal),
     enabled: Boolean(splitId) && !listSplit && !splitsQuery.isPending,
   })
@@ -530,7 +531,7 @@ export function useExperimentEditor() {
     },
     onSuccess: (experiment: Experiment) => {
       allowLeave.current = true
-      client.invalidateQueries({ queryKey: ["experiments"] })
+      invalidateQueries(client, qk.experimentsPrefix())
       navigate(`/experiments/${experiment.id}`)
     },
   })

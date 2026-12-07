@@ -1,8 +1,8 @@
-import { Search } from "lucide-react"
 import { Modal } from "@/components/common"
+import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
+import { formatCount } from "@/lib/format"
 import { FilterChips } from "./filter-chips"
 import {
   applyFieldFilters,
@@ -10,7 +10,6 @@ import {
   type FilterChip,
   type Filters,
   FLOW_DIMENSIONS,
-  formatCount,
   LABEL_OPTIONS,
   optionValues,
   setLabelFilter,
@@ -141,22 +140,17 @@ export function BatteryFilterDialog({
         </fieldset>
         <div className="grid gap-1.5 text-xs font-medium text-foreground">
           <label htmlFor="filter-search">搜索编号</label>
-          <span className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              id="filter-search"
-              type="search"
-              value={filters.search}
-              onChange={(event) => onChange(setSearchFilter(filters, event.target.value))}
-              placeholder="输入来源或电池编号"
-              autoComplete="off"
-              className="pl-8"
-              aria-label="搜索编号"
-            />
-          </span>
+          <SearchField
+            as="span"
+            label="搜索编号"
+            className="sm:max-w-none"
+            id="filter-search"
+            type="search"
+            placeholder="输入来源或电池编号"
+            autoComplete="off"
+            value={filters.search}
+            onChange={(value) => onChange(setSearchFilter(filters, value))}
+          />
         </div>
         <FilterChips filters={filters} onRemove={(id) => onRemoveChip(id)} />
         <p className="text-xs text-muted-foreground" role="status" aria-live="polite">

@@ -20,6 +20,7 @@ import { Empty, ErrorNotice, Loading, Modal } from "@/components/common"
 import { PageHeader, PageShell } from "@/components/layout"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { qk } from "@/lib/query-keys"
 
 type Summary = Schema["BatteryAnalysisSummary"]
 type Mode = "multi" | "single"
@@ -50,7 +51,7 @@ function analysisFailure(response: { kind: string; data?: Summary } | undefined)
 
 function useAnalysis(id: string | null) {
   return useQuery({
-    queryKey: ["battery-detail", "analysis", id],
+    queryKey: qk.batteryAnalysis(id),
     enabled: Boolean(id),
     queryFn: ({ signal }) => api.batteryAnalysis(id as string, signal),
     refetchInterval: (query) =>
@@ -60,7 +61,7 @@ function useAnalysis(id: string | null) {
 
 function useCycles(id: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: ["battery-detail", "cycles", id],
+    queryKey: qk.batteryCycles(id),
     enabled: enabled && Boolean(id),
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: ({ signal }) => api.batteryCycles(id as string, 0, undefined, CYCLE_CHART_MAX_POINTS, signal),
@@ -71,7 +72,7 @@ function useCycles(id: string | null, enabled: boolean) {
 
 function useSample(id: string, index: number | null, enabled: boolean) {
   return useQuery({
-    queryKey: ["battery-detail", "sample", id, index],
+    queryKey: qk.batterySample(id, index),
     enabled: enabled && index != null,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: ({ signal }) => api.batteryCycleSamples(id, index as number, signal),
@@ -86,7 +87,7 @@ export default function BatteryDetailPage() {
   const [params, setParams] = useSearchParams()
   const batteryId = params.get("battery")?.trim() || null
   const sources = useQuery({
-    queryKey: ["sources"],
+    queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
   })
 
@@ -131,11 +132,11 @@ function BatteryDetailView({
   onChangeBattery: (battery: Battery) => void
 }) {
   const sources = useQuery({
-    queryKey: ["sources"],
+    queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
   })
   const identity = useQuery({
-    queryKey: ["battery-detail", "battery", batteryId],
+    queryKey: qk.batteryDetail(batteryId),
     queryFn: ({ signal }) => api.battery(batteryId, signal),
   })
   const analysis = useAnalysis(batteryId)

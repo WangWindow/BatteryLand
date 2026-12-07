@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, RotateCw, Trash2 } from "lucide-react"
+import { RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
@@ -9,7 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "../api/client"
 import type { AnalysisRunDetail } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag, usePageTitle } from "../components/common"
+import { Empty, ErrorNotice, Loading, StatCard, StateTag, usePageTitle } from "../components/common"
+import { ConfirmDialog } from "../components/confirm-dialog"
 import { ModelEmbeddingResults } from "../features/domain-shift/model-embedding"
 import { PhysicalOverview, PhysicalShift, PhysicalSpace } from "../features/domain-shift/physical-results"
 import {
@@ -21,6 +22,7 @@ import {
   storedFeatureSpace,
 } from "../lib/analysis-run"
 import { date } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 
 type ResultTab = "overview" | "space" | "shift"
 
@@ -30,26 +32,26 @@ export default function AnalysisRunDetailPage() {
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const meta = useQuery({
-    queryKey: ["analysis-run-meta"],
+    queryKey: qk.analysisRunMeta(),
     queryFn: ({ signal }) => api.analysisRunMeta(signal),
     staleTime: 5 * 60_000,
   })
   const run = useQuery({
-    queryKey: ["analysis-run", id],
+    queryKey: qk.analysisRun(id),
     queryFn: ({ signal }) => api.analysisRun(id ?? "", signal),
     enabled: Boolean(id),
   })
   const rerun = useMutation({
     mutationFn: () => api.rerunAnalysisRun(id ?? ""),
     onSuccess: (fresh) => {
-      void queryClient.invalidateQueries({ queryKey: ["analysis-runs"] })
+      void invalidateQueries(queryClient, qk.analysisRunsPrefix())
       navigate(`/analysis/runs/${encodeURIComponent(fresh.id)}`)
     },
   })
   const archive = useMutation({
     mutationFn: () => api.archiveAnalysisRun(id ?? ""),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["analysis-runs"] })
+      void invalidateQueries(queryClient, qk.analysisRunsPrefix())
       navigate("/analysis/runs")
     },
   })
@@ -95,7 +97,13 @@ export default function AnalysisRunDetailPage() {
               <RotateCw aria-hidden="true" />
               重新运行
             </Button>
-            <Button variant="outline" onClick={() => setConfirmDelete(true)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                archive.reset()
+                setConfirmDelete(true)
+              }}
+            >
               <Trash2 aria-hidden="true" />
               删除
             </Button>
@@ -111,28 +119,20 @@ export default function AnalysisRunDetailPage() {
       <RunBody detail={detail} />
 
       {confirmDelete && (
-        <Modal
+        <ConfirmDialog
           title="删除分析记录"
-          onClose={() => {
-            if (!archive.isPending) setConfirmDelete(false)
-          }}
-          footer={
-            <>
-              <Button variant="outline" disabled={archive.isPending} onClick={() => setConfirmDelete(false)}>
-                取消
-              </Button>
-              <Button variant="destructive" disabled={archive.isPending} onClick={() => archive.mutate()}>
-                {archive.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                删除分析记录
-              </Button>
-            </>
+          description={
+            <p>
+              确定删除“{detail.title}”吗？这条{kindLabel(meta.data, detail.kind)}记录（
+              {stateLabel(meta.data, detail.state)}）将从列表移除，保存的结果不再保留。
+            </p>
           }
-        >
-          <p>
-            确定删除“{detail.title}”吗？这条{kindLabel(meta.data, detail.kind)}记录（
-            {stateLabel(meta.data, detail.state)}）将从列表移除，保存的结果不再保留。
-          </p>
-        </Modal>
+          confirmLabel="删除分析记录"
+          pending={archive.isPending}
+          error={archive.error}
+          onConfirm={() => archive.mutate()}
+          onClose={() => setConfirmDelete(false)}
+        />
       )}
     </PageShell>
   )

@@ -3,6 +3,7 @@ import { ChevronDown, Download } from "lucide-react"
 import { useState } from "react"
 import { api } from "../../api/client"
 import type { DomainShiftAnalysis, DomainShiftConfig, DomainShiftDistribution } from "../../api/types"
+import { ChartFrame } from "../../components/chart-frame"
 import { ChartView, type ViewChart } from "../../components/chart-view"
 import { Empty, ErrorNotice, Loading, StatCard } from "../../components/common"
 import { Button } from "../../components/ui/button"
@@ -12,6 +13,8 @@ import { Field, FieldError, FieldLabel } from "../../components/ui/field"
 import { Input } from "../../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table"
+import { downloadBlob } from "../../lib/download"
+import { qk } from "../../lib/query-keys"
 
 /** Fixed-digits number cell; "—" for missing or non-finite values. */
 export const fixedNumber = (value: number | null | undefined, digits = 3) =>
@@ -50,14 +53,7 @@ export function downloadShiftCsv(rows: DomainShiftAnalysis["shift"]) {
   const blob = new Blob(["\ufeff", [header.map(csvCell).join(","), ...lines].join("\n")], {
     type: "text/csv;charset=utf-8",
   })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = `电池域差异表-${new Date().toISOString().slice(0, 10)}.csv`
-  document.body.append(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, `电池域差异表-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
 export function pcaChart(result: DomainShiftAnalysis, colorBy: "dataset" | "domain"): ViewChart {
@@ -149,14 +145,6 @@ function distributionBoxChart(result: DomainShiftDistribution): ViewChart {
     staticLegendTopRight: true,
     warnings: [],
   }
-}
-
-export function ChartBox({ chart }: { chart: ViewChart }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-border bg-card p-4">
-      <ChartView chart={chart} />
-    </div>
-  )
 }
 
 export function Metric({ label, value }: { label: string; value: number }) {
@@ -255,7 +243,9 @@ export function PhysicalSpace({ result }: { result: DomainShiftAnalysis }) {
           </NativeSelect>
         </Field>
       </div>
-      <ChartBox chart={pcaChart(result, colorBy)} />
+      <ChartFrame>
+        <ChartView chart={pcaChart(result, colorBy)} />
+      </ChartFrame>
       <div className="grid gap-4 md:grid-cols-2">
         {Object.entries(result.pca.loadings).map(([component, rows]) => (
           <section key={component} className="flex flex-col gap-2">
@@ -289,7 +279,13 @@ export function PhysicalSpace({ result }: { result: DomainShiftAnalysis }) {
 export function PhysicalShift({ result }: { result: DomainShiftAnalysis }) {
   return (
     <div className="flex flex-col gap-4">
-      {result.shift.length > 0 ? <ChartBox chart={shiftChart(result)} /> : <Empty title="暂无可比较的特征" />}
+      {result.shift.length > 0 ? (
+        <ChartFrame>
+          <ChartView chart={shiftChart(result)} />
+        </ChartFrame>
+      ) : (
+        <Empty title="暂无可比较的特征" />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">特征差异明细</h3>
         <Button variant="outline" size="sm" onClick={() => downloadShiftCsv(result.shift)}>
@@ -384,7 +380,7 @@ export function PhysicalDistribution({
     ? selectedFeature
     : (result.features[0]?.name ?? "")
   const distribution = useQuery({
-    queryKey: ["domain-shift-distribution", config, feature, groupBy, distributionBins, clip],
+    queryKey: qk.domainShiftDistribution(config, feature, groupBy, distributionBins, clip),
     queryFn: () =>
       api.domainShiftDistribution({ ...config, feature, group_by: groupBy, bins: distributionBins, clip }),
     enabled: Boolean(feature) && (distributionKind === "boxplot" || binsValid),
@@ -472,13 +468,15 @@ export function PhysicalDistribution({
         <Loading />
       ) : distribution.data ? (
         <>
-          <ChartBox
-            chart={
-              distributionKind === "boxplot"
-                ? distributionBoxChart(distribution.data)
-                : distributionChart(distribution.data)
-            }
-          />
+          <ChartFrame>
+            <ChartView
+              chart={
+                distributionKind === "boxplot"
+                  ? distributionBoxChart(distribution.data)
+                  : distributionChart(distribution.data)
+              }
+            />
+          </ChartFrame>
           <div className="overflow-hidden rounded-lg border border-border">
             <Table className="min-w-[720px]">
               <TableHeader>

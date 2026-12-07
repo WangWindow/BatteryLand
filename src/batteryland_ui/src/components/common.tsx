@@ -35,13 +35,24 @@ export function StatCard({ label, value, unit }: { label: ReactNode; value: Reac
 }
 
 /** Inline error surface. Renders nothing when there is no error. */
-export function ErrorNotice({ error }: { error: unknown }) {
+export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   if (!error) return null
   const message = error instanceof Error ? error.message : String(error)
   return (
     <Alert variant="destructive" className="my-3">
       <AlertCircle aria-hidden="true" />
-      <AlertDescription className="text-current">{message}</AlertDescription>
+      {onRetry ? (
+        <AlertDescription className="text-current">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">{message}</span>
+            <Button variant="outline" size="xs" onClick={onRetry}>
+              重试
+            </Button>
+          </div>
+        </AlertDescription>
+      ) : (
+        <AlertDescription className="text-current">{message}</AlertDescription>
+      )}
     </Alert>
   )
 }

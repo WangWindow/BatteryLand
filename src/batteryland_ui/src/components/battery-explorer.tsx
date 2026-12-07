@@ -14,7 +14,6 @@ import {
   type LucideIcon,
   MoreHorizontal,
   Plus,
-  Search,
   Trash2,
   X,
 } from "lucide-react"
@@ -49,8 +48,11 @@ import { api } from "../api/client"
 import type { Battery, DataSource, Schema } from "../api/types"
 import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, display, metadataNames, number } from "../lib/format"
+import { invalidateQueries, qk } from "../lib/query-keys"
 import { batterySelection, countSelection, includes, type Selection, sourceSelection } from "../lib/selection"
 import { Details, Empty, ErrorNotice, Loading, Modal, Pager, StatCard } from "./common"
+import { ConfirmDialog } from "./confirm-dialog"
+import { SearchField } from "./list-toolbar"
 
 type ViewMode = "physical" | "logical"
 
@@ -193,7 +195,7 @@ export function BatteryExplorer({
   const lastCompletedCatalog = useRef<string | null>(null)
 
   const scanQuery = useQuery({
-    queryKey: ["catalog-status"],
+    queryKey: qk.catalogStatus(),
     queryFn: ({ signal }) => api.catalogStatus(signal),
     // Poll while a scan runs; when idle, re-check on window focus instead of
     // spending a request every twenty seconds.
@@ -202,7 +204,7 @@ export function BatteryExplorer({
   })
   const catalogRunning = scanQuery.data?.state === "running"
   const sourceQuery = useQuery({
-    queryKey: ["sources"],
+    queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
     refetchInterval: catalogRunning ? 5_000 : false,
   })
@@ -220,7 +222,7 @@ export function BatteryExplorer({
   const selectionKey = JSON.stringify(selectionRows)
 
   const batteryQuery = useQuery({
-    queryKey: ["batteries", openSourceId, search, page],
+    queryKey: qk.batteries(openSourceId, search, page),
     enabled: mode === "physical" && openSourceId !== null,
     queryFn: ({ signal }) =>
       api.batteries(
@@ -238,7 +240,7 @@ export function BatteryExplorer({
   })
   const batteries = batteryQuery.data?.items ?? []
   const logicalQuery = useQuery({
-    queryKey: ["logical-datasets"],
+    queryKey: qk.logicalDatasets(),
     queryFn: ({ signal }) => api.logicalDatasets(1, signal),
     enabled: mode === "logical",
     refetchInterval: catalogRunning ? 5_000 : false,
@@ -249,12 +251,12 @@ export function BatteryExplorer({
     const token = `${status.generation}:${status.completed_at ?? ""}`
     if (lastCompletedCatalog.current === token) return
     lastCompletedCatalog.current = token
-    void client.invalidateQueries({ queryKey: ["sources"] })
-    void client.invalidateQueries({ queryKey: ["batteries"] })
-    void client.invalidateQueries({ queryKey: ["logical-datasets"] })
+    void invalidateQueries(client, qk.sources())
+    void invalidateQueries(client, qk.batteriesPrefix())
+    void invalidateQueries(client, qk.logicalDatasets())
   }, [scanQuery.data, client])
   const cartPreview = useQuery({
-    queryKey: ["selection-preview", selectionKey, cartPage],
+    queryKey: qk.selectionPreview(selectionKey, cartPage),
     queryFn: ({ signal }) => api.selectionPreview(selectionBody, cartPage, signal),
     enabled: cartOpen && selectedCount > 0,
     placeholderData: keepPreviousData,
@@ -270,8 +272,8 @@ export function BatteryExplorer({
       })
     },
     onSuccess: (dataset) => {
-      client.invalidateQueries({ queryKey: ["logical-datasets"] })
-      client.invalidateQueries({ queryKey: ["sources"] })
+      invalidateQueries(client, qk.logicalDatasets())
+      invalidateQueries(client, qk.sources())
       setSelection({})
       setCreateOpen(false)
       setCartOpen(false)
@@ -284,7 +286,7 @@ export function BatteryExplorer({
   const deleteDataset = useMutation({
     mutationFn: (id: string) => api.deleteLogicalDataset(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["logical-datasets"] })
+      void invalidateQueries(client, qk.logicalDatasets())
       setDeleteTarget(null)
     },
   })
@@ -446,22 +448,16 @@ export function BatteryExplorer({
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-full sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                aria-label="搜索电池文件"
-                placeholder="在当前数据集中搜索文件名…"
-                className="pl-8"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value)
-                  setPage(1)
-                }}
-              />
-            </div>
+            <SearchField
+              label="搜索电池文件"
+              iconClassName="size-3.5"
+              placeholder="在当前数据集中搜索文件名…"
+              value={search}
+              onChange={(value) => {
+                setSearch(value)
+                setPage(1)
+              }}
+            />
             <label
               htmlFor="select-current-page"
               className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -644,19 +640,13 @@ export function BatteryExplorer({
       ) : (
         <section className="overflow-hidden rounded-lg border border-border" aria-label="物理数据集文件夹">
           <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 py-2.5">
-            <div className="relative w-full sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                aria-label="搜索物理数据集"
-                placeholder="搜索数据集文件夹…"
-                className="pl-8"
-                value={folderSearch}
-                onChange={(event) => setFolderSearch(event.target.value)}
-              />
-            </div>
+            <SearchField
+              label="搜索物理数据集"
+              iconClassName="size-3.5"
+              placeholder="搜索数据集文件夹…"
+              value={folderSearch}
+              onChange={setFolderSearch}
+            />
             <span className="text-xs text-muted-foreground">打开文件夹浏览电池；勾选可整目录选择。</span>
           </div>
           {filteredSources.length === 0 ? (
@@ -978,36 +968,20 @@ export function BatteryExplorer({
       )}
 
       {deleteTarget && (
-        <Modal
+        <ConfirmDialog
           title="删除逻辑数据集"
-          onClose={() => {
-            if (!deleteDataset.isPending) setDeleteTarget(null)
-          }}
-          footer={
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="outline"
-                disabled={deleteDataset.isPending}
-                onClick={() => setDeleteTarget(null)}
-              >
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={deleteDataset.isPending}
-                onClick={() => deleteDataset.mutate(deleteTarget.id)}
-              >
-                {deleteDataset.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                删除数据集
-              </Button>
-            </div>
+          description={
+            <p>
+              确定删除逻辑数据集“{deleteTarget.name}
+              ”吗？成员清单会移除，原始电池文件不受影响。此操作无法撤销。
+            </p>
           }
-        >
-          <p>
-            确定删除逻辑数据集“{deleteTarget.name}”吗？成员清单会移除，原始电池文件不受影响。此操作无法撤销。
-          </p>
-          <ErrorNotice error={deleteDataset.error} />
-        </Modal>
+          confirmLabel="删除数据集"
+          pending={deleteDataset.isPending}
+          error={deleteDataset.error}
+          onConfirm={() => deleteDataset.mutate(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
 
       {detail && <BatteryDetails id={detail} sources={sources} onClose={() => setDetail(null)} />}
@@ -1195,11 +1169,11 @@ function LogicalDatasetDetails({
 }) {
   const [page, setPage] = useState(1)
   const dataset = useQuery({
-    queryKey: ["logical-dataset", id],
+    queryKey: qk.logicalDataset(id),
     queryFn: ({ signal }) => api.logicalDataset(id, signal),
   })
   const members = useQuery({
-    queryKey: ["logical-dataset-members", id, page],
+    queryKey: qk.logicalDatasetMembers(id, page),
     queryFn: ({ signal }) => api.logicalDatasetMembers(id, page, signal),
     placeholderData: keepPreviousData,
   })
@@ -1293,7 +1267,7 @@ function BatteryDetails({
   sources: DataSource[]
   onClose: () => void
 }) {
-  const query = useQuery({ queryKey: ["battery", id], queryFn: ({ signal }) => api.battery(id, signal) })
+  const query = useQuery({ queryKey: qk.battery(id), queryFn: ({ signal }) => api.battery(id, signal) })
   const battery = query.data
   const numbers = Object.entries(battery?.metadata ?? {}).filter(
     (entry): entry is [string, number] => typeof entry[1] === "number",

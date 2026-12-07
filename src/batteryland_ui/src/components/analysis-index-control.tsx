@@ -3,6 +3,7 @@ import { Loader2, Pause, Play, RefreshCw } from "lucide-react"
 import type { ReactNode } from "react"
 import { ErrorNotice } from "@/components/common"
 import { Button } from "@/components/ui/button"
+import { invalidateQueries, qk } from "@/lib/query-keys"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import type { Job } from "../api/types"
@@ -46,7 +47,7 @@ function liveAnalysisJob(jobs: Job[] | undefined): Job | undefined {
 export function AnalysisIndexControl({ sourceIds, compact = false, className }: Props) {
   const client = useQueryClient()
   const jobs = useQuery({
-    queryKey: ["scheduler-jobs"],
+    queryKey: qk.schedulerJobs(),
     queryFn: ({ signal }) => api.schedulerJobs(signal),
     refetchInterval: (query) =>
       query.state.data?.some((job) => job.kind === "analysis_index" && pollingStates.has(job.state))
@@ -55,7 +56,7 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
   })
   const current = liveAnalysisJob(jobs.data)
   const index = useQuery({
-    queryKey: ["battery-analysis-index"],
+    queryKey: qk.batteryAnalysisIndex(),
     queryFn: ({ signal }) => api.batteryAnalysisIndex(signal),
     refetchInterval: (query) => {
       const state = query.state.data?.state
@@ -64,7 +65,7 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
   })
 
   function putJob(job: Job) {
-    client.setQueryData<Job[]>(["scheduler-jobs"], (existing = []) => {
+    client.setQueryData<Job[]>(qk.schedulerJobs(), (existing = []) => {
       const position = existing.findIndex((item) => item.id === job.id)
       if (position < 0) return [job, ...existing]
       const next = [...existing]
@@ -72,7 +73,7 @@ export function AnalysisIndexControl({ sourceIds, compact = false, className }: 
       return next
     })
   }
-  const refreshProgress = () => client.invalidateQueries({ queryKey: ["battery-analysis-index"] })
+  const refreshProgress = () => invalidateQueries(client, qk.batteryAnalysisIndex())
   const start = useMutation({
     mutationFn: (force: boolean) => api.startAnalysisIndexJob(sourceIds, force),
     onSuccess: (job) => {

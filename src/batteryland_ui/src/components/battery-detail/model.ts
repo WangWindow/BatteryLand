@@ -249,10 +249,6 @@ export function protocolStageText(stage: unknown): string {
   return parts.join("、") || "控制字段未提供"
 }
 
-export function formatCount(value: number | null | undefined): string {
-  return finiteNumber(value) ? value.toLocaleString("zh-CN", { maximumFractionDigits: 0 }) : "—"
-}
-
 export function formatValue(value: number | null | undefined, digits = 4): string {
   if (!finiteNumber(value)) return "—"
   if (Math.abs(value) > 0 && Math.abs(value) < 0.01) {

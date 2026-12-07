@@ -24,6 +24,10 @@ import {
   winnerCounts,
 } from "../features/multi-model/data"
 import { ErrorHeatmap } from "../features/multi-model/error-heatmap"
+import { downloadText } from "../lib/download"
+import { formatTime } from "../lib/format"
+import { qk } from "../lib/query-keys"
+import { nestedText } from "../lib/record"
 import { cn } from "../lib/utils"
 
 const colors = ["var(--chart-1)", "var(--chart-4)", "var(--chart-2)", "var(--chart-3)"]
@@ -38,29 +42,12 @@ type Candidate = {
   compatibilityKey: string
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
-
-function nestedText(value: unknown, ...path: string[]): string | null {
-  let current: unknown = value
-  for (const key of path) current = record(current)?.[key]
-  return typeof current === "string" && current.trim() ? current : null
-}
-
 function candidate(summary: ExperimentSummary, detail: Experiment | undefined): Candidate {
   const model = nestedText(detail?.config, "model", "type") ?? "未记录模型"
   const dataset = nestedText(detail?.config, "datafactory", "params", "dataset") ?? "未记录数据集"
   const task = nestedText(detail?.config, "task", "type") ?? "未记录任务"
   const split = detail?.split_sha256 || `${detail?.split_id ?? "unknown"}:v${detail?.split_version ?? "?"}`
   return { summary, detail, model, dataset, task, compatibilityKey: `${dataset}|${task}|${split}` }
-}
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false })
 }
 
 function display(value: number | null, percent = false): string {
@@ -81,13 +68,7 @@ function isPercent(metric: MetricKey): boolean {
 }
 
 function saveComparison(runs: ComparedRun[], batteries: CommonBattery[]) {
-  const blob = new Blob([comparisonCsv(runs, batteries)], { type: "text/csv;charset=utf-8" })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = "多模型共同测试集对比.csv"
-  anchor.click()
-  URL.revokeObjectURL(url)
+  downloadText("多模型共同测试集对比.csv", comparisonCsv(runs, batteries), "text/csv;charset=utf-8")
 }
 
 export default function MultiModelPage() {
@@ -96,13 +77,13 @@ export default function MultiModelPage() {
   const autoSelected = useRef(false)
   const candidatePrefix = useId().replaceAll(":", "")
   const experiments = useQuery({
-    queryKey: ["experiments", "multi-model", "succeeded"],
+    queryKey: qk.experimentsSucceeded("multi-model"),
     queryFn: ({ signal }) => api.experiments({ state: "succeeded", page_size: 100 }, signal),
   })
   const summaries = experiments.data?.items ?? []
   const detailQueries = useQueries({
     queries: summaries.map((item) => ({
-      queryKey: ["experiment", item.id],
+      queryKey: qk.experiment(item.id),
       queryFn: ({ signal }: { signal: AbortSignal }) => api.experiment(item.id, signal),
     })),
   })
@@ -131,7 +112,7 @@ export default function MultiModelPage() {
   const baseline = selectedCandidates[0]
   const resultQueries = useQueries({
     queries: selectedIds.map((id) => ({
-      queryKey: ["result", id],
+      queryKey: qk.result(id),
       queryFn: ({ signal }: { signal: AbortSignal }) => api.results(id, signal),
     })),
   })
@@ -157,7 +138,7 @@ export default function MultiModelPage() {
   const wins = useMemo(() => winnerCounts(runs, batteries), [runs, batteries])
   const curveFiles = useMemo(() => batteries.map((battery) => battery.fileName).slice(0, 200), [batteries])
   const curves = useQuery({
-    queryKey: ["multi-model-soh-curves", baseline?.dataset, curveFiles],
+    queryKey: qk.multiModelSohCurves(baseline?.dataset, curveFiles),
     queryFn: () =>
       api.sohCurves({ dataset_name: baseline?.dataset ?? "", file_names: curveFiles, max_points: 300 }),
     enabled: runs.length >= 2 && curveFiles.length > 0 && Boolean(baseline?.dataset),

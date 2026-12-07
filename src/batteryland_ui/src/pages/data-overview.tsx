@@ -16,7 +16,6 @@ import {
   type FilterChip,
   type Filters,
   filterCells,
-  formatCount,
   hasFilters,
   pushHistory,
   removeFilter,
@@ -36,6 +35,8 @@ import {
 } from "@/components/data-overview/use-overview-data"
 import { PageHeader, PageShell, Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
+import { formatCount } from "@/lib/format"
+import { invalidateQueries, qk } from "@/lib/query-keys"
 import { useInView } from "@/lib/use-in-view"
 
 export default function DataOverviewPage() {
@@ -77,8 +78,8 @@ export default function DataOverviewPage() {
 
   const invalidateOverview = useCallback(async () => {
     await Promise.all([
-      client.invalidateQueries({ queryKey: ["data-overview"] }),
-      client.invalidateQueries({ queryKey: ["battery-analysis-index"] }),
+      invalidateQueries(client, qk.dataOverviewPrefix()),
+      invalidateQueries(client, qk.batteryAnalysisIndex()),
     ])
   }, [client])
 
@@ -87,10 +88,10 @@ export default function DataOverviewPage() {
   // detects. Re-reading it on every click was the slowest part of the button.
   const refreshOverview = useCallback(async () => {
     await Promise.all([
-      client.invalidateQueries({ queryKey: ["data-overview", "quality"] }),
-      client.invalidateQueries({ queryKey: ["data-overview", "integrity"] }),
-      client.invalidateQueries({ queryKey: ["data-overview", "trajectories"] }),
-      client.invalidateQueries({ queryKey: ["battery-analysis-index"] }),
+      invalidateQueries(client, qk.dataOverviewQuality()),
+      invalidateQueries(client, qk.dataOverviewIntegrity()),
+      invalidateQueries(client, qk.dataOverviewTrajectoriesPrefix()),
+      invalidateQueries(client, qk.batteryAnalysisIndex()),
     ])
   }, [client])
 

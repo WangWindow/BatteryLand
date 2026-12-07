@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { api, CYCLE_CHART_MAX_POINTS, type CyclePage } from "@/api/client"
+import { qk } from "@/lib/query-keys"
 
 /** A zoomed-in window in recorded cycle numbers. */
 export type CycleWindow = { start: number; end: number }
@@ -55,7 +56,7 @@ export function useCycleZoomWindow({
 
   const active = Boolean(batteryId) && decimated && enabled && settled != null && settled.end > settled.start
   const query = useQuery({
-    queryKey: ["battery-detail", "cycles-window", batteryId, settled?.start, settled?.end],
+    queryKey: qk.batteryCyclesWindow(batteryId, settled?.start, settled?.end),
     enabled: active,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: ({ signal }) =>

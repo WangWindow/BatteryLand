@@ -1,14 +1,16 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { BatteryMedium, ChevronRight, Search } from "lucide-react"
+import { BatteryMedium, ChevronRight } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { api } from "../../api/client"
 import type { Battery, DataSource } from "../../api/types"
+import { qk } from "../../lib/query-keys"
 import { ErrorNotice } from "../common"
-import { formatCount, stripPkl } from "./model"
+import { SearchField } from "../list-toolbar"
+import { stripPkl } from "./model"
 
 type SortOrder = "name" | "label-asc" | "label-desc"
 
@@ -63,7 +65,7 @@ export function BatteryPicker({
   }, [available, defaultSourceId, sourceId])
 
   const batteries = useQuery({
-    queryKey: ["battery-detail", "picker", sourceId, search],
+    queryKey: qk.batteryPicker(sourceId, search),
     enabled: Boolean(sourceId),
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
@@ -131,20 +133,15 @@ export function BatteryPicker({
         dialog ? "flex-1" : "border-b border-border px-4 py-3",
       )}
     >
-      <div className={cn("relative w-full", dialog ? "min-w-48 flex-1" : "sm:max-w-xs")}>
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          aria-label="搜索电池文件"
-          placeholder="搜索电池文件名…"
-          className="pl-8"
-          value={search}
-          autoFocus={dialog}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </div>
+      <SearchField
+        label="搜索电池文件"
+        iconClassName="size-3.5"
+        className={dialog ? "min-w-48 flex-1 sm:max-w-none" : undefined}
+        placeholder="搜索电池文件名…"
+        value={search}
+        autoFocus={dialog}
+        onChange={setSearch}
+      />
       <NativeSelect
         aria-label="电池排序"
         size="sm"

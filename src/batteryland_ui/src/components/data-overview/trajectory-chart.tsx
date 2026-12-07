@@ -3,13 +3,15 @@ import { RotateCw } from "lucide-react"
 import { type FormEvent, useMemo, useState } from "react"
 import { useTheme } from "@/app/theme"
 import { tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
+import { ChartMessage } from "@/components/chart-frame"
 import { Empty, Loading } from "@/components/common"
 import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
+import { escapeHtml, formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { baseFileName, type ClassificationRow, formatCount, formatLabel } from "./model"
+import { baseFileName, type ClassificationRow, formatLabel } from "./model"
 import {
   labelRanks,
   TRAJECTORY_GROUPS,
@@ -21,10 +23,6 @@ import {
   trajectoryIssueReason,
   trajectorySeriesData,
 } from "./trajectory"
-
-function escapeText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-}
 
 const RANGE_OPTIONS = [
   { label: "前 500", value: 500 },
@@ -183,7 +181,7 @@ export function RelativeTrajectory({
           lines.push(
             `原有寿命标签：${formatLabel(entry.cell.label)}${entry.cell.label_beyond_detail ? "（超出详细记录）" : ""}`,
           )
-          return lines.map(escapeText).join("\n")
+          return lines.map(escapeHtml).join("\n")
         },
       },
       xAxis: {
@@ -386,19 +384,13 @@ export function RelativeTrajectory({
             </p>
           </Empty>
         ) : !cells.length ? (
-          <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            当前筛选没有电池。
-          </div>
+          <ChartMessage className="h-[420px]">当前筛选没有电池。</ChartMessage>
         ) : !drawableTotal ? (
-          <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            当前筛选范围暂无可绘制曲线。
-          </div>
+          <ChartMessage className="h-[420px]">当前筛选范围暂无可绘制曲线。</ChartMessage>
         ) : loading && !drawn.length ? (
           <Loading label={`正在读取 ${formatCount(sampledCount)} 块电池的轨迹`} />
         ) : !drawn.length ? (
-          <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {emptyMessage}
-          </div>
+          <ChartMessage className="h-[420px]">{emptyMessage}</ChartMessage>
         ) : (
           <div
             ref={host}

@@ -5,10 +5,12 @@ import { ArrowLeft, ArrowRight, Filter, Plus, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useTheme } from "@/app/theme"
 import { interpolateHex, tooltipStyle, useChartPalette, useEChart } from "@/components/battery-detail/echarts"
+import { ChartMessage } from "@/components/chart-frame"
 import { Empty, Loading } from "@/components/common"
 import { Section } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { NativeSelect } from "@/components/ui/native-select"
+import { escapeHtml, formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { FilterChips } from "./filter-chips"
 import {
@@ -20,7 +22,6 @@ import {
   FLOW_DIMENSIONS,
   FLOW_PRESETS,
   type FlowDimensionKey,
-  formatCount,
   hasFilters,
   type SankeyLink,
   type SankeyNode,
@@ -41,10 +42,6 @@ const CHEMISTRY_COLORS: Record<string, string> = {
 
 function sameAxes(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index])
-}
-
-function escapeText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 
 function AxisCard({
@@ -222,11 +219,11 @@ export function DataComposition({
           const data = params.data
           if (!data) return ""
           if ("left" in data && "right" in data) {
-            return escapeText(
+            return escapeHtml(
               `${DIMENSION_LABELS.get(data.left.dimension)} ${data.left.value} → ${DIMENSION_LABELS.get(data.right.dimension)} ${data.right.value}：${formatCount(data.value)} 块电池`,
             )
           }
-          return escapeText(
+          return escapeHtml(
             `${DIMENSION_LABELS.get(data.dimension)} ${data.displayName}：${formatCount(data.value)} 块电池`,
           )
         },
@@ -376,9 +373,7 @@ export function DataComposition({
           {loading ? (
             <Loading label="正在读取电池目录" />
           ) : error && !allCells.length ? (
-            <div className="flex h-[240px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              电池目录暂不可用。
-            </div>
+            <ChartMessage className="h-[240px]">电池目录暂不可用。</ChartMessage>
           ) : !allCells.length ? (
             <Empty title="还没有已分析的电池">
               <p className="text-sm text-muted-foreground">

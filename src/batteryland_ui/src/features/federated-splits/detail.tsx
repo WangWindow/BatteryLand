@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Loader2, Search } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import { Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
+import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { cn } from "@/lib/utils"
@@ -12,6 +12,7 @@ import { ApiError, api } from "../../api/client"
 import type { FederatedPreviewClient, FederatedSplit, Split } from "../../api/types"
 import { AvailabilityTag } from "../../components/battery-explorer"
 import { date, number } from "../../lib/format"
+import { qk } from "../../lib/query-keys"
 import { labelRangeText, methodLabels, storedPreviewBody } from "./model"
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -86,7 +87,7 @@ function ClientTable({
 /** Detail modal: generation facts, per-client sizes and label statistics, and paged member browsing. */
 export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const splitQuery = useQuery({
-    queryKey: ["federated-split", id],
+    queryKey: qk.federatedSplit(id),
     queryFn: ({ signal }) => api.federatedSplit(id, signal),
   })
   const split = splitQuery.data
@@ -94,7 +95,7 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
   // The preview endpoint reproduces the stored partition from the base split and stored parameters.
   const previewBody = split ? storedPreviewBody(split) : null
   const statsQuery = useQuery({
-    queryKey: ["federated-split-stats", id],
+    queryKey: qk.federatedSplitStats(id),
     enabled: Boolean(previewBody),
     queryFn: () => api.previewFederatedSplit(previewBody as NonNullable<typeof previewBody>),
   })
@@ -109,7 +110,7 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
   // split summaries covers a page, and its absence there proves nothing.
   const baseSplitId = split?.base_split_id ?? null
   const baseSplitQuery = useQuery({
-    queryKey: ["split", baseSplitId],
+    queryKey: qk.split(baseSplitId),
     enabled: Boolean(baseSplitId),
     queryFn: ({ signal }) => api.split(baseSplitId as string, signal),
     retry: false,
@@ -122,7 +123,7 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebouncedValue(search)
   const membersQuery = useQuery({
-    queryKey: ["federated-split-members", id, selected, page, debouncedSearch],
+    queryKey: qk.federatedSplitMembers(id, selected, page, debouncedSearch),
     enabled: Boolean(selected),
     queryFn: ({ signal }) => api.federatedSplitMembers(id, selected as string, page, debouncedSearch, signal),
     placeholderData: keepPreviousData,
@@ -216,22 +217,17 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{selected} 的成员</h3>
-                <div className="relative w-full sm:w-56">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    aria-label={`搜索 ${selected} 的成员`}
-                    placeholder="搜索文件名…"
-                    className="h-8 pl-8"
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value)
-                      setPage(1)
-                    }}
-                  />
-                </div>
+                <SearchField
+                  label={`搜索 ${selected} 的成员`}
+                  className="sm:w-56 sm:max-w-none"
+                  iconClassName="size-3.5"
+                  placeholder="搜索文件名…"
+                  value={search}
+                  onChange={(value) => {
+                    setSearch(value)
+                    setPage(1)
+                  }}
+                />
               </div>
               {membersQuery.isPending ? (
                 <Loading label="正在加载成员" />

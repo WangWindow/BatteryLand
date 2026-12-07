@@ -7,8 +7,8 @@ import { Section } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { formatCount } from "./model"
 
 type IntegritySourceRow = Record<string, unknown>
 
