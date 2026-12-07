@@ -1,11 +1,13 @@
 """Compose concrete infrastructure at the outside edge of the application."""
 
+from __future__ import annotations
+
+import threading
 from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 from batteryland.analysis.comparisons.basic import BasicChartBuilder, BasicDifferenceAnalyzer
 from batteryland.analysis.comparisons.service import AnalysisService
-from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
-from batteryland.analysis.domain_shift.service import DomainShiftService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
@@ -41,6 +43,20 @@ from batteryland.scheduler.core import (
     SchedulerCore,
 )
 
+if TYPE_CHECKING:
+    from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
+    from batteryland.analysis.domain_shift.service import DomainShiftService
+
+
+class _LazyDomainShift:
+    """Forward domain-shift calls to the container's cached service."""
+
+    def __init__(self, container: Container) -> None:
+        self._container = container
+
+    def analyze(self, request: dict[str, Any]) -> dict[str, Any]:
+        return self._container.domain_shift.analyze(request)
+
 
 class Container:
     def __init__(
@@ -49,6 +65,11 @@ class Container:
     ) -> None:
         self.settings = settings
         self.lease = RuntimeLease(settings.data_dir)
+        # Domain-shift and model-feature services pull in pandas/scipy/sklearn. Build
+        # them on first use so ordinary API and CLI startup never pays for them.
+        self._lazy_lock = threading.RLock()
+        self._model_features: ModelFeatureExtractor | None = None
+        self._domain_shift: DomainShiftService | None = None
         try:
             self.database = Database(settings.data_dir / "platform.sqlite")
             self.database.initialize()
@@ -143,12 +164,6 @@ class Container:
             BasicDifferenceAnalyzer(),
             BasicChartBuilder(),
         )
-        self.model_features = ModelFeatureExtractor(
-            settings, self.database.unit_of_work, self.provider.model_features()
-        )
-        self.domain_shift = DomainShiftService(
-            settings, self.database.unit_of_work, self.model_features
-        )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
         self.model_exports = ModelExportService(
             settings,
@@ -212,13 +227,43 @@ class Container:
         self.analysis_runs = AnalysisRunService(
             self.database.unit_of_work,
             self.scheduler,
-            self.domain_shift,
+            # The forwarding service keeps listing runs (and API startup) from
+            # importing the domain-shift stack just because this is constructed.
+            _LazyDomainShift(self),
         )
+
+    @property
+    def model_features(self) -> ModelFeatureExtractor:
+        # Sync route handlers run in a threadpool, so two first requests can arrive together.
+        if self._model_features is None:
+            with self._lazy_lock:
+                if self._model_features is None:
+                    from batteryland.analysis.domain_shift.model_features import (
+                        ModelFeatureExtractor,
+                    )
+
+                    self._model_features = ModelFeatureExtractor(
+                        self.settings, self.database.unit_of_work, self.provider.model_features()
+                    )
+        return self._model_features
+
+    @property
+    def domain_shift(self) -> DomainShiftService:
+        if self._domain_shift is None:
+            with self._lazy_lock:
+                if self._domain_shift is None:
+                    from batteryland.analysis.domain_shift.service import DomainShiftService
+
+                    self._domain_shift = DomainShiftService(
+                        self.settings, self.database.unit_of_work, self.model_features
+                    )
+        return self._domain_shift
 
     def close(self) -> None:
         self.provider.close()
         self.battery_analysis.close()
         self.model_exports.close()
-        self.domain_shift.close()
+        if self._domain_shift is not None:
+            self._domain_shift.close()
         self.database.engine.dispose()
         self.lease.close()

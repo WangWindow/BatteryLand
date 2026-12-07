@@ -16,11 +16,13 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from batteryland.config import Settings
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import ProviderFacts
+
+if TYPE_CHECKING:
+    from batteryland.provider.interface import TrainingProvider
+    from batteryland.provider.records import ProviderFacts
 
 LOG_FILENAME = "backend.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -162,6 +164,8 @@ def provider_facts(settings: Settings, provider: TrainingProvider | None = None)
             provider = load_provider(settings)
         return provider.facts()
     except Exception:  # noqa: BLE001 - startup facts must not stop the backend
+        from batteryland.provider.records import ProviderFacts
+
         return ProviderFacts(name=settings.provider, revision="unknown")
 
 

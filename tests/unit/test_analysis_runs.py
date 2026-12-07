@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.common.errors import DomainError
@@ -328,4 +329,86 @@ def test_a_failing_domain_analysis_is_recorded_and_raised(tmp_path: Path) -> Non
     rerun = service.rerun(page["items"][0]["id"])
     assert rerun["state"] == "failed"
     assert rerun["id"] != page["items"][0]["id"]
+    db.engine.dispose()
+
+
+def test_list_defers_the_stored_result_column(tmp_path: Path) -> None:
+    db = database(tmp_path)
+    with db.unit_of_work() as unit:
+        unit.analysis_runs.create(
+            kind="domain_shift",
+            title="large result",
+            state="succeeded",
+            params={},
+            result={"blob": "x" * 100_000},
+        )
+
+    statements: list[str] = []
+
+    def capture(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        statements.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        with db.unit_of_work() as unit:
+            page = unit.analysis_runs.list(q=None, kind=None, state=None, page=1, page_size=10)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", capture)
+
+    page_selects = [
+        statement
+        for statement in statements
+        if statement.lstrip().startswith("SELECT analysis_runs.")
+    ]
+    assert len(page_selects) == 1
+    assert "analysis_runs.result" not in page_selects[0]
+    assert "analysis_runs.title" in page_selects[0]
+    assert "result" not in page["items"][0]
+    db.engine.dispose()
+
+
+def test_list_mirrors_a_page_of_index_runs_with_one_job_query(tmp_path: Path) -> None:
+    db = database(tmp_path)
+    with db.unit_of_work() as unit:
+        jobs = []
+        for done in (1, 2, 3):
+            job = SchedulerJobRow(
+                kind="analysis_index",
+                state="succeeded",
+                progress={"job_done": done, "job_total": 3},
+                started_at="2026-01-01T00:00:00+00:00",
+                finished_at="2026-01-01T00:10:00+00:00",
+            )
+            unit.session.add(job)
+            unit.session.flush()
+            jobs.append(job)
+            unit.analysis_runs.create(
+                kind="battery_index",
+                title=f"索引 {done}",
+                state="queued",
+                params={},
+                scheduler_job_id=job.id,
+            )
+
+    service = AnalysisRunService(db.unit_of_work, SimpleNamespace(), SimpleNamespace())
+    statements: list[str] = []
+
+    def capture(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        statements.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        page = service.list_runs(q=None, kind=None, state=None, page=1, page_size=10)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", capture)
+
+    job_selects = [
+        statement
+        for statement in statements
+        if "FROM jobs" in statement and statement.lstrip().startswith("SELECT")
+    ]
+    assert len(job_selects) == 1
+    progress = {item["scheduler_job_id"]: item["progress_done"] for item in page["items"]}
+    assert progress == {job.id: done for job, done in zip(jobs, (1, 2, 3), strict=True)}
+    assert all(item["state"] == "succeeded" for item in page["items"])
     db.engine.dispose()

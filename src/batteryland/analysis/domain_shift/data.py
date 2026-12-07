@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from joblib import Parallel, delayed
 
 from batteryland.common.errors import DomainError
 
@@ -122,6 +121,8 @@ def build_features(
         for done, (name, path) in enumerate(tasks, 1):
             handle(_build_one(name, path, stride, cache_dir), done)
     elif tasks:
+        from joblib import Parallel, delayed
+
         generated = Parallel(n_jobs=workers, backend="loky", return_as="generator_unordered")(
             delayed(_build_one)(name, path, stride, cache_dir) for name, path in tasks
         )

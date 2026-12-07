@@ -1,23 +1,27 @@
 """Application service for safe, cached source/target domain analysis."""
 
+from __future__ import annotations
+
 import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import numpy as np
-import pandas as pd
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
-from . import analysis, data
 from .features import feature_group
-from .model_features import ModelFeatureExtractor
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from .model_features import ModelFeatureExtractor
 
 
 def _finite(value: object) -> Any:
@@ -85,6 +89,8 @@ class DomainShiftService:
     def cache_status(
         self, source_ids: list[str], stride: int, model: Record | None = None
     ) -> Record:
+        from . import data
+
         datasets, names = self._datasets(source_ids)
         specification = self.model_features.resolve(model) if model else None
         cache_dir = (
@@ -185,12 +191,14 @@ class DomainShiftService:
         with self._lock:
             self._jobs[identity].update(state="running", updated_at=datetime.now(UTC).isoformat())
         try:
-            result = (
-                self.model_features.build(
+            if specification:
+                result = self.model_features.build(
                     specification, datasets, source_ids, stride, batch_size, device, update
                 )
-                if specification
-                else data.build_features(
+            else:
+                from . import data
+
+                result = data.build_features(
                     datasets,
                     source_ids,
                     stride,
@@ -198,7 +206,6 @@ class DomainShiftService:
                     workers=workers,
                     progress=update,
                 )
-            )
             with self._lock:
                 self._jobs[identity].update(
                     state="completed" if not result["failed"] else "completed_with_errors",
@@ -237,6 +244,10 @@ class DomainShiftService:
         excluded_features: list[str],
         model: Record | None = None,
     ) -> tuple[pd.DataFrame, list[str], pd.DataFrame, dict[str, str], dict[str, int]]:
+        import pandas as pd
+
+        from . import analysis, data
+
         selected = list(dict.fromkeys(source_ids + target_ids))
         if set(source_ids) & set(target_ids):
             raise DomainError("invalid_input", "同一数据集不能同时属于源域和目标域")
@@ -284,6 +295,10 @@ class DomainShiftService:
         return frame, features, dropped, names, raw_counts
 
     def analyze(self, request: Record) -> Record:
+        import pandas as pd
+
+        from . import analysis
+
         specification = (
             self.model_features.resolve(request["model"]) if request.get("model") else None
         )
@@ -452,6 +467,8 @@ class DomainShiftService:
         )
 
     def distribution(self, request: Record) -> Record:
+        from . import analysis
+
         frame, features, _, names, _ = self._prepared(
             request["source_ids"],
             request["target_ids"],

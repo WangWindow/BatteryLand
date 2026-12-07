@@ -2,12 +2,6 @@
 
 import numpy as np
 import pandas as pd
-from scipy.stats import wasserstein_distance
-from sklearn.decomposition import PCA
-from sklearn.impute import SimpleImputer
-from sklearn.manifold import TSNE
-from sklearn.neighbors import NearestNeighbors
-from sklearn.preprocessing import StandardScaler
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record
@@ -95,6 +89,8 @@ def _model_similarities(
     frame: pd.DataFrame, features: list[str], pool_dim: int, names: dict[str, str]
 ) -> Record:
     """Compare full pooled vectors; each battery contributes exactly one mean vector."""
+    from sklearn.neighbors import NearestNeighbors
+
     cells = aggregate_cells(frame, features, "mean")
     values = pool_embeddings(cells[features].to_numpy(dtype=float), pool_dim)
     unit_values, valid = _unit_vectors(values)
@@ -186,6 +182,9 @@ def model_embedding_analysis(
     frame: pd.DataFrame, features: list[str], names: dict[str, str], request: Record
 ) -> Record:
     """Fit one PCA/t-SNE to all domains, preserving the supplied script's geometry."""
+    from sklearn.decomposition import PCA
+    from sklearn.manifold import TSNE
+
     if len(frame) < 2:
         raise DomainError("invalid_input", "模型特征可视化至少需要 2 个样本")
     if not {SOURCE_LABEL, TARGET_LABEL}.issubset(set(frame["domain"])):
@@ -299,6 +298,9 @@ def select_features(
 
 
 def _prepare(frame: pd.DataFrame, features: list[str], fit_mask: np.ndarray) -> np.ndarray:
+    from sklearn.impute import SimpleImputer
+    from sklearn.preprocessing import StandardScaler
+
     values = frame[features].replace([np.inf, -np.inf], np.nan).to_numpy(dtype=float)
     imputer = SimpleImputer(strategy="median", keep_empty_features=True).fit(values[fit_mask])
     scaler = StandardScaler().fit(imputer.transform(values[fit_mask]))
@@ -308,6 +310,8 @@ def _prepare(frame: pd.DataFrame, features: list[str], fit_mask: np.ndarray) -> 
 def embed_pca(
     frame: pd.DataFrame, features: list[str], fit_on: str, seed: int
 ) -> tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+    from sklearn.decomposition import PCA
+
     fit_mask = (
         (frame["domain"] == SOURCE_LABEL).to_numpy()
         if fit_on == "source"
@@ -329,6 +333,8 @@ def embed_pca(
 
 
 def feature_shift(source: pd.DataFrame, target: pd.DataFrame, features: list[str]) -> pd.DataFrame:
+    from scipy.stats import wasserstein_distance
+
     rows: list[dict[str, object]] = []
     for feature in features:
         a = source[feature].to_numpy(dtype=float)

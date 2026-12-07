@@ -105,7 +105,23 @@ class AnalysisRunService:
             result = unit.analysis_runs.list(
                 q=q, kind=kind, state=state, page=page, page_size=page_size
             )
-            result["items"] = [self._mirror(unit, item) for item in result["items"]]
+            job_ids = [
+                item["scheduler_job_id"]
+                for item in result["items"]
+                if item["kind"] == BATTERY_INDEX
+                and item["state"] not in TERMINAL_STATES
+                and item["scheduler_job_id"]
+            ]
+            jobs = unit.analysis_runs.jobs(job_ids)
+            result["items"] = [
+                self._mirror(
+                    unit,
+                    item,
+                    job=jobs.get(item["scheduler_job_id"]),
+                    jobs_loaded=True,
+                )
+                for item in result["items"]
+            ]
             return result
 
     def detail(self, identity: str) -> Record:
@@ -154,14 +170,22 @@ class AnalysisRunService:
                 self._log_rerun(unit, run, rerun_of)
             return run
 
-    def _mirror(self, unit: UnitOfWork, run: Record) -> Record:
+    def _mirror(
+        self,
+        unit: UnitOfWork,
+        run: Record,
+        *,
+        job: Record | None = None,
+        jobs_loaded: bool = False,
+    ) -> Record:
         if (
             run["kind"] != BATTERY_INDEX
             or run["state"] in TERMINAL_STATES
             or not run["scheduler_job_id"]
         ):
             return run
-        job = unit.analysis_runs.job(run["scheduler_job_id"])
+        if not jobs_loaded:
+            job = unit.analysis_runs.job(run["scheduler_job_id"])
         if job is None:
             return run
 

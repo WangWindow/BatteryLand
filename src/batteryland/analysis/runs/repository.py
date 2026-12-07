@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from batteryland.db.contracts import Record
 from batteryland.db.models import AnalysisRunRow, SchedulerJobRow
@@ -129,7 +131,13 @@ class SqlAnalysisRunRepository:
         page: int,
         page_size: int,
     ) -> Record:
-        statement = select(AnalysisRunRow).where(AnalysisRunRow.archived_at.is_(None))
+        # The list response never includes the stored result; defer it so SQLAlchemy
+        # does not decode every JSON document just to throw it away.
+        statement = (
+            select(AnalysisRunRow)
+            .options(defer(AnalysisRunRow.result))
+            .where(AnalysisRunRow.archived_at.is_(None))
+        )
         if q:
             statement = statement.where(
                 or_(
@@ -180,3 +188,13 @@ class SqlAnalysisRunRepository:
     def job(self, job_id: str) -> Record | None:
         row = self.session.get(SchedulerJobRow, job_id)
         return _job_value(row) if row is not None else None
+
+    def jobs(self, job_ids: Sequence[str]) -> dict[str, Record]:
+        """Load several linked jobs in one query for a paged list mirror."""
+        identifiers = list(dict.fromkeys(job_ids))
+        if not identifiers:
+            return {}
+        rows = self.session.scalars(
+            select(SchedulerJobRow).where(SchedulerJobRow.id.in_(identifiers))
+        )
+        return {row.id: _job_value(row) for row in rows}

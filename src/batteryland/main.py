@@ -8,8 +8,6 @@ import typer
 
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
-from batteryland.container import Container
-from batteryland.db.migrations.integrity import MigrationIntegrityError
 from batteryland.logging_setup import configure_logging, log_startup_facts
 
 app = typer.Typer(
@@ -26,6 +24,12 @@ def _execute(
     host: str = "127.0.0.1",
     port: int = 8000,
 ) -> None:
+    # Keep the application composition and Alembic out of ``--help``, ``doctor`` and
+    # ``preflight``; only init/serve need to construct a container or translate its
+    # migration failures.
+    from batteryland.container import Container
+    from batteryland.db.migrations.integrity import MigrationIntegrityError
+
     try:
         settings = Settings.from_env(data_dir)
         configure_logging(settings)
