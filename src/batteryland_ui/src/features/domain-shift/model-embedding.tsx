@@ -276,23 +276,17 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 {["目标域", "电池数", "中心余弦距离", "最近源域电池平均距离"].map((label) => (
-                  <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                    {label}
-                  </TableHead>
+                  <TableHead key={label}>{label}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
             <TableBody>
               {analysis.similarities.map((row) => (
                 <TableRow key={row.target_id}>
-                  <TableCell className="px-3 py-2">{row.target_name}</TableCell>
-                  <TableCell className="px-3 py-2 text-right tabular-nums">{row.samples}</TableCell>
-                  <TableCell className="px-3 py-2 text-right tabular-nums">
-                    {display(row.centroid_cosine_distance)}
-                  </TableCell>
-                  <TableCell className="px-3 py-2 text-right tabular-nums">
-                    {display(row.mean_nearest_source_distance)}
-                  </TableCell>
+                  <TableCell>{row.target_name}</TableCell>
+                  <TableCell numeric>{row.samples}</TableCell>
+                  <TableCell numeric>{display(row.centroid_cosine_distance)}</TableCell>
+                  <TableCell numeric>{display(row.mean_nearest_source_distance)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -346,24 +340,20 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 {["目标域", "目标电池", "最近源域", "源域电池", "余弦距离"].map((label) => (
-                  <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                    {label}
-                  </TableHead>
+                  <TableHead key={label}>{label}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
             <TableBody>
               {matches.slice(0, 2000).map((row) => (
                 <TableRow key={`${row.target_id}:${row.cell_uid}`}>
-                  <TableCell className="px-3 py-2">{row.target_name}</TableCell>
-                  <TableCell className="px-3 py-2 font-mono text-xs break-words">{row.cell_uid}</TableCell>
-                  <TableCell className="px-3 py-2">{row.nearest_source_name || "—"}</TableCell>
-                  <TableCell className="px-3 py-2 font-mono text-xs break-words">
+                  <TableCell>{row.target_name}</TableCell>
+                  <TableCell className="font-mono text-xs break-words">{row.cell_uid}</TableCell>
+                  <TableCell>{row.nearest_source_name || "—"}</TableCell>
+                  <TableCell className="font-mono text-xs break-words">
                     {row.nearest_source_cell_uid || "—"}
                   </TableCell>
-                  <TableCell className="px-3 py-2 text-right tabular-nums">
-                    {display(row.cosine_distance)}
-                  </TableCell>
+                  <TableCell numeric>{display(row.cosine_distance)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -392,22 +382,18 @@ export function ModelEmbeddingResults({ result }: { result: DomainShiftAnalysis 
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {["数据集", "域", "电池数", "提取窗口", "分析样本"].map((label) => (
-                    <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                      {label}
-                    </TableHead>
+                    <TableHead key={label}>{label}</TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {result.datasets.map((row) => (
                   <TableRow key={row.source_id}>
-                    <TableCell className="px-3 py-2">{row.name}</TableCell>
-                    <TableCell className="px-3 py-2">{row.domain}</TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">{row.cells}</TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {row.extracted_cycles}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">{row.samples}</TableCell>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell>{row.domain}</TableCell>
+                    <TableCell numeric>{row.cells}</TableCell>
+                    <TableCell numeric>{row.extracted_cycles}</TableCell>
+                    <TableCell numeric>{row.samples}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

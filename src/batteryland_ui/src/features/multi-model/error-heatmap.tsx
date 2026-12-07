@@ -51,15 +51,15 @@ export function ErrorHeatmap({ runs, batteries }: { runs: ComparedRun[]; batteri
         <Table className="min-w-[760px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="h-10 bg-muted/40 px-3 text-xs text-muted-foreground">测试电池</TableHead>
-              <TableHead className="h-10 bg-muted/40 px-3 text-xs text-muted-foreground">真实EOL</TableHead>
+              <TableHead>测试电池</TableHead>
+              <TableHead>真实EOL</TableHead>
               {runs.map((run) => (
-                <TableHead key={run.id} className="h-10 bg-muted/40 px-3 text-xs text-muted-foreground">
+                <TableHead key={run.id}>
                   <span className="block">{run.model}</span>
                   <span className="block text-[11px] font-normal">预测值 / 相对误差</span>
                 </TableHead>
               ))}
-              <TableHead className="h-10 bg-muted/40 px-3 text-xs text-muted-foreground">最优模型</TableHead>
+              <TableHead>最优模型</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -71,14 +71,12 @@ export function ErrorHeatmap({ runs, batteries }: { runs: ComparedRun[]; batteri
                 <TableRow key={battery.key}>
                   <TableHead
                     scope="row"
-                    className="max-w-[220px] truncate px-3 py-2 text-xs font-normal"
+                    className="max-w-[220px] truncate py-2 font-normal"
                     title={battery.fileName}
                   >
                     {battery.id}
                   </TableHead>
-                  <TableCell className="px-3 py-2 text-right tabular-nums">
-                    {battery.target.toFixed(0)}
-                  </TableCell>
+                  <TableCell numeric>{battery.target.toFixed(0)}</TableCell>
                   {errors.map(({ run, value }) => {
                     const isBest = Math.abs(value - best) <= 1e-12
                     return (
@@ -99,7 +97,7 @@ export function ErrorHeatmap({ runs, batteries }: { runs: ComparedRun[]; batteri
                       </TableCell>
                     )
                   })}
-                  <TableCell className="px-3 py-2 text-xs">
+                  <TableCell className="text-xs">
                     {winners.map((item) => item.run.model).join("、")}
                   </TableCell>
                 </TableRow>

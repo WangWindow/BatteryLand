@@ -165,15 +165,13 @@ export default function WeightsPage() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">权重</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">模型</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">来源</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">大小</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    创建时间
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">使用</TableHead>
-                  <TableHead className="h-9 w-10 bg-muted/40 px-2">
+                  <TableHead>权重</TableHead>
+                  <TableHead>模型</TableHead>
+                  <TableHead>来源</TableHead>
+                  <TableHead numeric>大小</TableHead>
+                  <TableHead>创建时间</TableHead>
+                  <TableHead numeric>使用</TableHead>
+                  <TableHead className="w-10">
                     <span className="sr-only">操作</span>
                   </TableHead>
                 </TableRow>
@@ -186,7 +184,7 @@ export default function WeightsPage() {
                   const used = bundle.experiments.length
                   return (
                     <TableRow key={bundle.id}>
-                      <TableCell className="max-w-[320px] px-4 py-3">
+                      <TableCell className="max-w-[320px]">
                         <span className="block truncate font-medium">{bundle.name}</span>
                         {bundle.description && (
                           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
@@ -194,8 +192,8 @@ export default function WeightsPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3">{modelName(bundle)}</TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>{modelName(bundle)}</TableCell>
+                      <TableCell>
                         {bundle.source_experiment_id ? (
                           <Link
                             to={`/experiments/${bundle.source_experiment_id}`}
@@ -207,12 +205,12 @@ export default function WeightsPage() {
                           <span className="text-muted-foreground">上传</span>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell numeric>
                         <span className="block tabular-nums">{bytes(bundle.size)}</span>
                         <span className="text-xs text-muted-foreground">{bundle.files.length} 个文件</span>
                       </TableCell>
-                      <TableCell className="px-4 py-3">{date(bundle.created_at)}</TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>{date(bundle.created_at)}</TableCell>
+                      <TableCell numeric>
                         <span
                           title={
                             used ? bundle.experiments.map((item) => item.name).join("、") : "没有实验引用"
@@ -221,7 +219,7 @@ export default function WeightsPage() {
                           {used ? `${used} 个实验` : "—"}
                         </span>
                       </TableCell>
-                      <TableCell className="px-2 py-3">
+                      <TableCell>
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="outline"

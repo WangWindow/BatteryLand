@@ -13,17 +13,10 @@ export function PreviewTable({ preview, footer = true }: { preview: PreviewStats
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">客户端</TableHead>
-              <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-                成员数
-              </TableHead>
-              <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-                有标签
-              </TableHead>
-              <TableHead
-                className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground"
-                title="寿命标签：最小 / 中位 / 最大"
-              >
+              <TableHead>客户端</TableHead>
+              <TableHead numeric>成员数</TableHead>
+              <TableHead numeric>有标签</TableHead>
+              <TableHead className="text-right" title="寿命标签：最小 / 中位 / 最大">
                 最小 / 中位 / 最大
               </TableHead>
             </TableRow>
@@ -31,14 +24,10 @@ export function PreviewTable({ preview, footer = true }: { preview: PreviewStats
           <TableBody>
             {preview.clients.map((client) => (
               <TableRow key={client.name}>
-                <TableCell className="px-3 py-2.5 font-medium">{client.name}</TableCell>
-                <TableCell className="px-3 py-2.5 text-right tabular-nums">
-                  {number(client.member_count)}
-                </TableCell>
-                <TableCell className="px-3 py-2.5 text-right tabular-nums">
-                  {number(client.labelled_count)}
-                </TableCell>
-                <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                <TableCell className="font-medium">{client.name}</TableCell>
+                <TableCell numeric>{number(client.member_count)}</TableCell>
+                <TableCell numeric>{number(client.labelled_count)}</TableCell>
+                <TableCell numeric className="font-mono text-xs">
                   {labelRangeText(client.labels)}
                 </TableCell>
               </TableRow>

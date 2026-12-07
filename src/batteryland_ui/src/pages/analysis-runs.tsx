@@ -152,14 +152,12 @@ export default function AnalysisRunsPage() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">名称</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">类型</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">状态</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">进度</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">时间</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-right text-xs text-muted-foreground">
-                    操作
-                  </TableHead>
+                  <TableHead>名称</TableHead>
+                  <TableHead>类型</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>进度</TableHead>
+                  <TableHead>时间</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -169,7 +167,7 @@ export default function AnalysisRunsPage() {
                   const summary = rowSummary(run)
                   return (
                     <TableRow key={run.id}>
-                      <TableCell className="max-w-[360px] px-4 py-3">
+                      <TableCell className="max-w-[360px]">
                         <Link
                           to={`/analysis/runs/${encodeURIComponent(run.id)}`}
                           className="font-medium hover:text-primary hover:underline"
@@ -182,15 +180,15 @@ export default function AnalysisRunsPage() {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <span className="text-xs text-muted-foreground">
                           {kindLabel(meta.data, run.kind)}
                         </span>
                       </TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <StateTag state={run.state} />
                       </TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         {progress ? (
                           <div className="flex flex-col gap-1.5">
                             <span className="text-sm tabular-nums">{progress}</span>
@@ -217,8 +215,8 @@ export default function AnalysisRunsPage() {
                           <span className="text-sm text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3 whitespace-nowrap">{date(run.created_at)}</TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell className="whitespace-nowrap">{date(run.created_at)}</TableCell>
+                      <TableCell>
                         <div className="flex items-center justify-end gap-1">
                           <Button asChild variant="ghost" size="sm">
                             <Link to={`/analysis/runs/${encodeURIComponent(run.id)}`}>查看结果</Link>

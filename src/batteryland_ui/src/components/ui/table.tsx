@@ -40,12 +40,28 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   )
 }
 
-function TableHead({ className, ...props }: React.ComponentProps<"th">) {
+/**
+ * The one table density: header `h-9 px-3 text-xs` on `bg-muted/40`.
+ * `scope="row"` renders a body row header: first-column text without the
+ * column-head fill.
+ */
+function TableHead({
+  className,
+  numeric = false,
+  scope,
+  ...props
+}: React.ComponentProps<"th"> & { numeric?: boolean }) {
+  const rowHeader = scope === "row"
   return (
     <th
       data-slot="table-head"
+      data-numeric={numeric || undefined}
+      scope={scope}
       className={cn(
-        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        rowHeader
+          ? "text-left align-middle text-sm font-normal whitespace-nowrap"
+          : "h-9 bg-muted/40 px-3 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        numeric && "text-right tabular-nums",
         className,
       )}
       {...props}
@@ -53,11 +69,21 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   )
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+/** Body cell of the shared density; `numeric` right-aligns with tabular figures. */
+function TableCell({
+  className,
+  numeric = false,
+  ...props
+}: React.ComponentProps<"td"> & { numeric?: boolean }) {
   return (
     <td
       data-slot="table-cell"
-      className={cn("p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      data-numeric={numeric || undefined}
+      className={cn(
+        "px-3 py-2.5 align-middle whitespace-nowrap text-sm [&:has([role=checkbox])]:pr-0",
+        numeric && "text-right tabular-nums",
+        className,
+      )}
       {...props}
     />
   )

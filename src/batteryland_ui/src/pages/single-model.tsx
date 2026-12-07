@@ -388,9 +388,7 @@ export default function SingleModelPage() {
                       "绝对误差（循环次数）",
                       "相对误差",
                     ].map((label) => (
-                      <TableHead key={label} className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        {label}
-                      </TableHead>
+                      <TableHead key={label}>{label}</TableHead>
                     ))}
                   </TableRow>
                 </TableHeader>
@@ -400,28 +398,17 @@ export default function SingleModelPage() {
                     const failed = relative !== null && relative > 0.15 + 1e-12
                     return (
                       <TableRow key={`${row.id}-${row.fileName}`}>
-                        <TableHead scope="row" className="px-4 py-3 font-normal">
-                          {row.id}
-                        </TableHead>
-                        <TableCell className="px-4 py-3 text-muted-foreground">{row.fileName}</TableCell>
-                        <TableCell className="px-4 py-3 text-muted-foreground">
+                        <TableHead scope="row">{row.id}</TableHead>
+                        <TableCell className="text-muted-foreground">{row.fileName}</TableCell>
+                        <TableCell className="text-muted-foreground">
                           {granularityName(row.granularity)}
                         </TableCell>
-                        <TableCell className="px-4 py-3 text-right tabular-nums">
-                          {row.target === null ? "暂无" : display(row.target)}
-                        </TableCell>
-                        <TableCell className="px-4 py-3 text-right tabular-nums">
+                        <TableCell numeric>{row.target === null ? "暂无" : display(row.target)}</TableCell>
+                        <TableCell numeric>
                           {row.prediction === null ? "暂无" : display(row.prediction)}
                         </TableCell>
-                        <TableCell className="px-4 py-3 text-right tabular-nums">
-                          {display(absoluteError(row))}
-                        </TableCell>
-                        <TableCell
-                          className={cn(
-                            "px-4 py-3 text-right tabular-nums",
-                            failed && "font-medium text-warning",
-                          )}
-                        >
+                        <TableCell numeric>{display(absoluteError(row))}</TableCell>
+                        <TableCell numeric className={cn(failed && "font-medium text-warning")}>
                           {display(relative, true)}
                           {failed && <span className="ml-1 text-[11px] font-normal">超过15%</span>}
                         </TableCell>

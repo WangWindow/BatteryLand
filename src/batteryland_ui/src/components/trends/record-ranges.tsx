@@ -25,10 +25,10 @@ export function RecordRanges({ selected }: { selected: Classification[] }) {
                 <TableHead>电池编号</TableHead>
                 <TableHead>正极体系</TableHead>
                 <TableHead>电池形态</TableHead>
-                <TableHead className="text-right">标称容量</TableHead>
-                <TableHead className="text-right">有效容量点</TableHead>
-                <TableHead className="text-right">首个有效容量 (Ah)</TableHead>
-                <TableHead className="text-right">最大 Cycle</TableHead>
+                <TableHead numeric>标称容量</TableHead>
+                <TableHead numeric>有效容量点</TableHead>
+                <TableHead numeric>首个有效容量 (Ah)</TableHead>
+                <TableHead numeric>最大 Cycle</TableHead>
                 <TableHead>原有寿命标签</TableHead>
                 <TableHead aria-label="操作" />
               </TableRow>
@@ -42,16 +42,12 @@ export function RecordRanges({ selected }: { selected: Classification[] }) {
                   </TableCell>
                   <TableCell>{row.categories.cathode}</TableCell>
                   <TableCell>{row.categories.form_factor}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {capacityText(row.nominal_capacity_ah)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCount(row.valid_discharge_points)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell numeric>{capacityText(row.nominal_capacity_ah)}</TableCell>
+                  <TableCell numeric>{formatCount(row.valid_discharge_points)}</TableCell>
+                  <TableCell numeric>
                     {row.first_discharge_ah == null ? "未提供" : formatValue(row.first_discharge_ah, 4)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatCount(row.cycle_max)}</TableCell>
+                  <TableCell numeric>{formatCount(row.cycle_max)}</TableCell>
                   <TableCell>
                     <span className="inline-flex items-center gap-1.5">
                       {row.label == null ? (

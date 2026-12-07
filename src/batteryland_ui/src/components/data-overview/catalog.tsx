@@ -180,11 +180,11 @@ export function BatteryCatalog({
                 <TableHead>数据来源</TableHead>
                 <TableHead>电池编号</TableHead>
                 <TableHead>正极体系</TableHead>
-                <TableHead className="text-right">标称容量 (Ah)</TableHead>
+                <TableHead numeric>标称容量 (Ah)</TableHead>
                 <TableHead>电池形态</TableHead>
-                <TableHead className="text-right">详细 cycle</TableHead>
+                <TableHead numeric>详细 cycle</TableHead>
                 <TableHead>寿命标签</TableHead>
-                <TableHead className="text-right">
+                <TableHead numeric>
                   <span className="sr-only">操作</span>
                 </TableHead>
               </TableRow>
@@ -205,11 +205,9 @@ export function BatteryCatalog({
                       </Link>
                     </TableCell>
                     <TableCell>{cell.categories.cathode}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCapacity(cell.nominal_capacity_ah)}
-                    </TableCell>
+                    <TableCell numeric>{formatCapacity(cell.nominal_capacity_ah)}</TableCell>
                     <TableCell>{cell.categories.form_factor}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatCount(cell.cycle_count)}</TableCell>
+                    <TableCell numeric>{formatCount(cell.cycle_count)}</TableCell>
                     <TableCell>
                       {cell.label == null ? (
                         <span className="text-muted-foreground">无标签</span>

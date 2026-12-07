@@ -259,27 +259,13 @@ export default function SchedulerPage() {
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        任务
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        类型
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        状态
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        设备
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        进度
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        创建 / 开始
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        操作
-                      </TableHead>
+                      <TableHead>任务</TableHead>
+                      <TableHead>类型</TableHead>
+                      <TableHead>状态</TableHead>
+                      <TableHead>设备</TableHead>
+                      <TableHead>进度</TableHead>
+                      <TableHead>创建 / 开始</TableHead>
+                      <TableHead>操作</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -475,7 +461,7 @@ function JobRow({
 
   return (
     <TableRow>
-      <TableCell className="max-w-[360px] min-w-[220px] px-4 py-3 align-top whitespace-normal">
+      <TableCell className="max-w-[360px] min-w-[220px] align-top whitespace-normal">
         <div className="flex min-w-0 flex-col gap-1">
           {job.kind === "train" ? (
             <Link
@@ -494,10 +480,10 @@ function JobRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="px-4 py-3 align-top">
+      <TableCell className="align-top">
         <span className="text-xs text-muted-foreground">{job.kind === "train" ? "训练" : "分析索引"}</span>
       </TableCell>
-      <TableCell className="px-4 py-3 align-top whitespace-normal">
+      <TableCell className="align-top whitespace-normal">
         <div className="flex flex-col gap-1">
           <StateTag state={job.state} />
           {job.state === "queued" ? (
@@ -508,7 +494,7 @@ function JobRow({
           ) : null}
         </div>
       </TableCell>
-      <TableCell className="px-4 py-3 align-top">
+      <TableCell className="align-top">
         <div className="flex items-center gap-1.5 text-[13px]">
           <span
             className={cn(job.requested_device && job.requested_device !== "auto" && "font-mono text-xs")}
@@ -527,10 +513,10 @@ function JobRow({
           </span>
         </div>
       </TableCell>
-      <TableCell className="px-4 py-3 align-top">
+      <TableCell className="align-top">
         <JobProgress job={job} />
       </TableCell>
-      <TableCell className="px-4 py-3 align-top">
+      <TableCell className="align-top">
         <div className="flex flex-col gap-0.5 text-xs">
           <span>{date(job.created_at)}</span>
           <span className="text-muted-foreground">
@@ -538,7 +524,7 @@ function JobRow({
           </span>
         </div>
       </TableCell>
-      <TableCell className="px-4 py-3 align-top whitespace-normal">
+      <TableCell className="align-top whitespace-normal">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {canStop && (

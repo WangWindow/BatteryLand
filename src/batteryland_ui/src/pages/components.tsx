@@ -587,35 +587,27 @@ function ComponentDetails({
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        参数
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        类型
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        默认值
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        配置方式
-                      </TableHead>
+                      <TableHead>参数</TableHead>
+                      <TableHead>类型</TableHead>
+                      <TableHead>默认值</TableHead>
+                      <TableHead>配置方式</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {params.map((param) => (
                       <TableRow key={param.name}>
-                        <TableCell className="px-3 py-2">
+                        <TableCell>
                           <code className="font-mono text-xs">{param.name}</code>
                         </TableCell>
-                        <TableCell className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                        <TableCell className="font-mono text-xs text-muted-foreground">
                           {param.annotation ?? "—"}
                         </TableCell>
-                        <TableCell className="px-3 py-2">
+                        <TableCell>
                           <code className="font-mono text-xs">
                             {param.has_default ? JSON.stringify(param.default) : "—"}
                           </code>
                         </TableCell>
-                        <TableCell className="px-3 py-2 text-muted-foreground">
+                        <TableCell className="text-muted-foreground">
                           {param.required ? "必填" : "可选"}
                         </TableCell>
                       </TableRow>

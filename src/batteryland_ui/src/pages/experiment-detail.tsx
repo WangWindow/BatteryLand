@@ -61,13 +61,7 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {["客户端", "样本", "训练损失", "MAPE", "Acc@15%", "RMSE"].map((head) => (
-                    <TableHead
-                      key={head}
-                      className={cn(
-                        "h-9 bg-muted/40 px-3 text-xs text-muted-foreground",
-                        numericHeads.has(head) && "text-right",
-                      )}
-                    >
+                    <TableHead key={head} numeric={numericHeads.has(head)}>
                       {head}
                     </TableHead>
                   ))}
@@ -76,20 +70,20 @@ function FederatedClientsTables({ data }: { data: FederatedClientsFile }) {
               <TableBody>
                 {round.clients.map((client) => (
                   <TableRow key={client.name}>
-                    <TableCell className="px-3 py-2">{client.name}</TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
+                    <TableCell>{client.name}</TableCell>
+                    <TableCell numeric>
                       {client.samples === null ? "—" : client.samples.toLocaleString()}
                     </TableCell>
-                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
+                    <TableCell numeric className="font-mono text-xs">
                       {metricText(client.loss)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
+                    <TableCell numeric className="font-mono text-xs">
                       {metricText(client.mape)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
+                    <TableCell numeric className="font-mono text-xs">
                       {metricText(client.acc15)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 text-right font-mono text-[12px] tabular-nums">
+                    <TableCell numeric className="font-mono text-xs">
                       {metricText(client.rmse)}
                     </TableCell>
                   </TableRow>
@@ -508,10 +502,7 @@ export default function ExperimentDetailPage() {
                             <TableHeader>
                               <TableRow className="hover:bg-transparent">
                                 {["阶段", "指标", "轮次", "值"].map((head) => (
-                                  <TableHead
-                                    key={head}
-                                    className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground"
-                                  >
+                                  <TableHead key={head} numeric={head === "值"}>
                                     {head}
                                   </TableHead>
                                 ))}
@@ -522,10 +513,10 @@ export default function ExperimentDetailPage() {
                                 <TableRow
                                   key={`${metric.stage}-${metric.name}-${metric.epoch}-${metric.granularity}-${metric.value}-${metric.unit}`}
                                 >
-                                  <TableCell className="px-3 py-2">{metric.stage}</TableCell>
-                                  <TableCell className="px-3 py-2">{metric.name}</TableCell>
-                                  <TableCell className="px-3 py-2">{metric.epoch ?? "最终"}</TableCell>
-                                  <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                  <TableCell>{metric.stage}</TableCell>
+                                  <TableCell>{metric.name}</TableCell>
+                                  <TableCell>{metric.epoch ?? "最终"}</TableCell>
+                                  <TableCell numeric className="font-mono text-xs">
                                     {metric.value ?? "—"}
                                   </TableCell>
                                 </TableRow>
@@ -554,12 +545,7 @@ export default function ExperimentDetailPage() {
                                 <TableHeader>
                                   <TableRow className="hover:bg-transparent">
                                     {["电池", "粒度", "预测值", "真实值"].map((head) => (
-                                      <TableHead
-                                        key={head}
-                                        className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground"
-                                      >
-                                        {head}
-                                      </TableHead>
+                                      <TableHead key={head}>{head}</TableHead>
                                     ))}
                                   </TableRow>
                                 </TableHeader>
@@ -568,12 +554,12 @@ export default function ExperimentDetailPage() {
                                     <TableRow
                                       key={`${prediction.battery_id}-${prediction.granularity}-${prediction.prediction}-${prediction.target}`}
                                     >
-                                      <TableCell className="px-3 py-2">{prediction.file_name}</TableCell>
-                                      <TableCell className="px-3 py-2">{prediction.granularity}</TableCell>
-                                      <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                      <TableCell>{prediction.file_name}</TableCell>
+                                      <TableCell>{prediction.granularity}</TableCell>
+                                      <TableCell numeric className="font-mono text-xs">
                                         {prediction.prediction ?? "—"}
                                       </TableCell>
-                                      <TableCell className="px-3 py-2 font-mono text-[12px]">
+                                      <TableCell numeric className="font-mono text-xs">
                                         {prediction.target ?? "—"}
                                       </TableCell>
                                     </TableRow>

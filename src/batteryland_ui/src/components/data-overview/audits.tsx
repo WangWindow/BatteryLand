@@ -174,28 +174,24 @@ export function DataAudits({
           {quality && (
             <div className="mt-3 overflow-hidden rounded-md border border-border">
               <Table>
-                <TableHeader className="bg-muted/40">
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-8 px-2 text-[11px]">来源</TableHead>
-                    <TableHead className="h-8 px-2 text-right text-[11px]">电池</TableHead>
-                    <TableHead className="h-8 px-2 text-right text-[11px]">有标记</TableHead>
+                    <TableHead>来源</TableHead>
+                    <TableHead numeric>电池</TableHead>
+                    <TableHead numeric>有标记</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {quality.per_source.map((row) => (
                     <TableRow key={row.source_id}>
-                      <TableCell className="px-2 py-1.5 text-xs">{row.source_name}</TableCell>
-                      <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                        {formatCount(row.cells)}
-                      </TableCell>
-                      <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                        {formatCount(row.flagged)}
-                      </TableCell>
+                      <TableCell className="text-xs">{row.source_name}</TableCell>
+                      <TableCell numeric>{formatCount(row.cells)}</TableCell>
+                      <TableCell numeric>{formatCount(row.flagged)}</TableCell>
                     </TableRow>
                   ))}
                   {!quality.per_source.length && (
                     <TableRow>
-                      <TableCell colSpan={3} className="px-2 py-2 text-xs text-muted-foreground">
+                      <TableCell colSpan={3} className="text-xs text-muted-foreground">
                         还没有可核验的电池。
                       </TableCell>
                     </TableRow>
@@ -246,44 +242,36 @@ export function DataAudits({
               </dl>
               <div className="mt-2 overflow-hidden rounded-md border border-border">
                 <Table>
-                  <TableHeader className="bg-muted/40">
+                  <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-8 px-2 text-[11px]">来源</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">电池</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">至少 {window} 条</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">编号 1–{window}</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">三信号有数值</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">三信号等长</TableHead>
-                      <TableHead className="h-8 px-2 text-right text-[11px]">有跳号</TableHead>
+                      <TableHead>来源</TableHead>
+                      <TableHead numeric>电池</TableHead>
+                      <TableHead numeric>至少 {window} 条</TableHead>
+                      <TableHead numeric>编号 1–{window}</TableHead>
+                      <TableHead numeric>三信号有数值</TableHead>
+                      <TableHead numeric>三信号等长</TableHead>
+                      <TableHead numeric>有跳号</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {integrityRows.map((row) => (
                       <TableRow key={String(row.source_id ?? sourceName(row))}>
-                        <TableCell className="px-2 py-1.5 text-xs">{sourceName(row)}</TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                          {formatCount(numberAt(row, "cells"))}
-                        </TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                          {formatCount(numberAt(row, "at_least_window"))}
-                        </TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                          {formatCount(numberAt(row, "window_from_cycle_one"))}
-                        </TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
-                          {formatCount(numberAt(row, "window_with_core_finite"))}
-                        </TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
+                        <TableCell className="text-xs">{sourceName(row)}</TableCell>
+                        <TableCell numeric>{formatCount(numberAt(row, "cells"))}</TableCell>
+                        <TableCell numeric>{formatCount(numberAt(row, "at_least_window"))}</TableCell>
+                        <TableCell numeric>{formatCount(numberAt(row, "window_from_cycle_one"))}</TableCell>
+                        <TableCell numeric>{formatCount(numberAt(row, "window_with_core_finite"))}</TableCell>
+                        <TableCell numeric>
                           {formatCount(numberAt(row, "window_with_core_equal_length"))}
                         </TableCell>
-                        <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
+                        <TableCell numeric>
                           {formatCount(numberAt(row, "cells_with_gap_in_window"))}
                         </TableCell>
                       </TableRow>
                     ))}
                     {!integrityRows.length && (
                       <TableRow>
-                        <TableCell colSpan={7} className="px-2 py-2 text-xs text-muted-foreground">
+                        <TableCell colSpan={7} className="text-xs text-muted-foreground">
                           还没有可核验的电池。
                         </TableCell>
                       </TableRow>

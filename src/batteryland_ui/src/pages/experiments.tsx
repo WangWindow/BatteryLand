@@ -133,18 +133,12 @@ export default function ExperimentsPage() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">实验</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">状态</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    请求设备
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    实际设备
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    创建时间
-                  </TableHead>
-                  <TableHead className="h-9 w-10 bg-muted/40 px-2">
+                  <TableHead>实验</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>请求设备</TableHead>
+                  <TableHead>实际设备</TableHead>
+                  <TableHead>创建时间</TableHead>
+                  <TableHead className="w-10">
                     <span className="sr-only">操作</span>
                   </TableHead>
                 </TableRow>
@@ -156,7 +150,7 @@ export default function ExperimentsPage() {
                   const stopping = stop.isPending && stop.variables === experiment.id
                   return (
                     <TableRow key={experiment.id}>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <Link
                           to={`/experiments/${experiment.id}`}
                           className="flex flex-col gap-0.5 text-foreground hover:text-primary"
@@ -167,15 +161,15 @@ export default function ExperimentsPage() {
                           </span>
                         </Link>
                       </TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <StateTag state={experiment.state} />
                       </TableCell>
-                      <TableCell className="px-4 py-3">{experiment.requested_device ?? "—"}</TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>{experiment.requested_device ?? "—"}</TableCell>
+                      <TableCell>
                         {experiment.actual_device ?? experiment.effective_device ?? "等待调度"}
                       </TableCell>
-                      <TableCell className="px-4 py-3">{date(experiment.created_at)}</TableCell>
-                      <TableCell className="px-2 py-3 text-right">
+                      <TableCell>{date(experiment.created_at)}</TableCell>
+                      <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button

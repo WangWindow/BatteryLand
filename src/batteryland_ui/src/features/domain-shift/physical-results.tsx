@@ -12,7 +12,6 @@ import { Field, FieldError, FieldLabel } from "../../components/ui/field"
 import { Input } from "../../components/ui/input"
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table"
-import { cn } from "../../lib/utils"
 
 /** Fixed-digits number cell; "—" for missing or non-finite values. */
 export const fixedNumber = (value: number | null | undefined, digits = 3) =>
@@ -184,24 +183,20 @@ export function PhysicalOverview({ result }: { result: DomainShiftAnalysis }) {
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {["数据集", "域", "电池数", "分析样本", "提取循环", "额定容量 Ah", "温度覆盖"].map((label) => (
-                <TableHead key={label} className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                  {label}
-                </TableHead>
+                <TableHead key={label}>{label}</TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
             {result.datasets.map((row) => (
               <TableRow key={row.source_id}>
-                <TableCell className="px-3 py-2">{row.name}</TableCell>
-                <TableCell className="px-3 py-2">{row.domain}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{row.cells}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{row.samples}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{row.extracted_cycles}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {row.nominal_capacity_range}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
+                <TableCell>{row.name}</TableCell>
+                <TableCell>{row.domain}</TableCell>
+                <TableCell numeric>{row.cells}</TableCell>
+                <TableCell numeric>{row.samples}</TableCell>
+                <TableCell numeric>{row.extracted_cycles}</TableCell>
+                <TableCell numeric>{row.nominal_capacity_range}</TableCell>
+                <TableCell numeric>
                   {row.temperature_coverage == null ? "—" : `${(row.temperature_coverage * 100).toFixed(1)}%`}
                 </TableCell>
               </TableRow>
@@ -225,15 +220,15 @@ export function PhysicalOverview({ result }: { result: DomainShiftAnalysis }) {
             <Table className="min-w-[520px]">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">特征</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">原因</TableHead>
+                  <TableHead>特征</TableHead>
+                  <TableHead>原因</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {result.dropped_features.map((row) => (
                   <TableRow key={row.feature}>
-                    <TableCell className="px-3 py-2 font-mono text-xs">{row.feature}</TableCell>
-                    <TableCell className="px-3 py-2 text-xs text-muted-foreground">{row.reason}</TableCell>
+                    <TableCell className="font-mono text-xs">{row.feature}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{row.reason}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -274,19 +269,15 @@ export function PhysicalSpace({ result }: { result: DomainShiftAnalysis }) {
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">特征</TableHead>
-                    <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-                      载荷
-                    </TableHead>
+                    <TableHead>特征</TableHead>
+                    <TableHead numeric>载荷</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((row) => (
                     <TableRow key={row.feature}>
-                      <TableCell className="px-3 py-2 font-mono text-xs">{row.feature}</TableCell>
-                      <TableCell className="px-3 py-2 text-right tabular-nums">
-                        {fixedNumber(row.loading, 4)}
-                      </TableCell>
+                      <TableCell className="font-mono text-xs">{row.feature}</TableCell>
+                      <TableCell numeric>{fixedNumber(row.loading, 4)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -327,13 +318,7 @@ export function PhysicalShift({ result }: { result: DomainShiftAnalysis }) {
                 "源域样本数",
                 "目标域样本数",
               ].map((label, index) => (
-                <TableHead
-                  key={label}
-                  className={cn(
-                    "h-9 bg-muted/40 px-3 text-xs text-muted-foreground",
-                    index >= 2 && "text-right",
-                  )}
-                >
+                <TableHead key={label} numeric={index >= 2}>
                   {label}
                 </TableHead>
               ))}
@@ -342,26 +327,16 @@ export function PhysicalShift({ result }: { result: DomainShiftAnalysis }) {
           <TableBody>
             {result.shift.map((row) => (
               <TableRow key={row.feature}>
-                <TableCell className="px-3 py-2 font-mono text-xs">{row.feature}</TableCell>
-                <TableCell className="px-3 py-2 text-xs text-muted-foreground">{row.group}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.source_mean, 4)}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.target_mean, 4)}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.source_std, 4)}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.target_std, 4)}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.wd_norm, 4)}
-                </TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{fixedNumber(row.smd, 4)}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{row.n_source}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{row.n_target}</TableCell>
+                <TableCell className="font-mono text-xs">{row.feature}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{row.group}</TableCell>
+                <TableCell numeric>{fixedNumber(row.source_mean, 4)}</TableCell>
+                <TableCell numeric>{fixedNumber(row.target_mean, 4)}</TableCell>
+                <TableCell numeric>{fixedNumber(row.source_std, 4)}</TableCell>
+                <TableCell numeric>{fixedNumber(row.target_std, 4)}</TableCell>
+                <TableCell numeric>{fixedNumber(row.wd_norm, 4)}</TableCell>
+                <TableCell numeric>{fixedNumber(row.smd, 4)}</TableCell>
+                <TableCell numeric>{row.n_source}</TableCell>
+                <TableCell numeric>{row.n_target}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -372,23 +347,17 @@ export function PhysicalShift({ result }: { result: DomainShiftAnalysis }) {
         <Table className="min-w-[520px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">源域数据集</TableHead>
-              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                目标域数据集
-              </TableHead>
-              <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-                平均距离
-              </TableHead>
+              <TableHead>源域数据集</TableHead>
+              <TableHead>目标域数据集</TableHead>
+              <TableHead numeric>平均距离</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {result.pairwise.map((row) => (
               <TableRow key={`${row.source_id}:${row.target_id}`}>
-                <TableCell className="px-3 py-2">{row.source_name}</TableCell>
-                <TableCell className="px-3 py-2">{row.target_name}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">
-                  {fixedNumber(row.mean_distance)}
-                </TableCell>
+                <TableCell>{row.source_name}</TableCell>
+                <TableCell>{row.target_name}</TableCell>
+                <TableCell numeric>{fixedNumber(row.mean_distance)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -521,13 +490,7 @@ export function PhysicalDistribution({
                 <TableRow className="hover:bg-transparent">
                   {["数据集", "样本数", "均值", "标准差", "最小值", "中位数", "最大值"].map(
                     (label, index) => (
-                      <TableHead
-                        key={label}
-                        className={cn(
-                          "h-9 bg-muted/40 px-3 text-xs text-muted-foreground",
-                          index > 0 && "text-right",
-                        )}
-                      >
+                      <TableHead key={label} numeric={index > 0}>
                         {label}
                       </TableHead>
                     ),
@@ -537,23 +500,13 @@ export function PhysicalDistribution({
               <TableBody>
                 {distribution.data.statistics.map((row) => (
                   <TableRow key={row.source_id}>
-                    <TableCell className="px-3 py-2">{row.name}</TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">{row.count}</TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {fixedNumber(row.mean)}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {fixedNumber(row.std)}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {fixedNumber(row.min)}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {fixedNumber(row.median)}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 text-right tabular-nums">
-                      {fixedNumber(row.max)}
-                    </TableCell>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell numeric>{row.count}</TableCell>
+                    <TableCell numeric>{fixedNumber(row.mean)}</TableCell>
+                    <TableCell numeric>{fixedNumber(row.std)}</TableCell>
+                    <TableCell numeric>{fixedNumber(row.min)}</TableCell>
+                    <TableCell numeric>{fixedNumber(row.median)}</TableCell>
+                    <TableCell numeric>{fixedNumber(row.max)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

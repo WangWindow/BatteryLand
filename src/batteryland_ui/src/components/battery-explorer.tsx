@@ -585,22 +585,14 @@ export function BatteryExplorer({
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="h-9 w-12 bg-muted/40 px-3 text-xs text-muted-foreground">
+                        <TableHead className="w-12">
                           <span className="sr-only">选择</span>
                         </TableHead>
-                        <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                          电池文件
-                        </TableHead>
-                        <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                          化学体系
-                        </TableHead>
-                        <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                          容量
-                        </TableHead>
-                        <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                          温度
-                        </TableHead>
-                        <TableHead className="h-9 w-24 bg-muted/40 px-3 text-xs text-muted-foreground">
+                        <TableHead>电池文件</TableHead>
+                        <TableHead>化学体系</TableHead>
+                        <TableHead numeric>容量</TableHead>
+                        <TableHead numeric>温度</TableHead>
+                        <TableHead className="w-24">
                           <span className="sr-only">信息</span>
                         </TableHead>
                       </TableRow>
@@ -608,22 +600,20 @@ export function BatteryExplorer({
                     <TableBody>
                       {batteries.map((battery) => (
                         <TableRow key={battery.id}>
-                          <TableCell className="px-3 py-2">
+                          <TableCell>
                             <Checkbox
                               aria-label={`选择 ${battery.file_name}`}
                               checked={includes(selection, battery)}
                               onChange={(event) => toggleBattery(battery, event.target.checked)}
                             />
                           </TableCell>
-                          <TableCell className="px-3 py-2 font-mono text-xs">{battery.file_name}</TableCell>
-                          <TableCell className="px-3 py-2">{display(battery.metadata.chemistry)}</TableCell>
-                          <TableCell className="px-3 py-2 tabular-nums">
+                          <TableCell className="font-mono text-xs">{battery.file_name}</TableCell>
+                          <TableCell>{display(battery.metadata.chemistry)}</TableCell>
+                          <TableCell numeric>
                             {metadataValue(battery.metadata.nominal_capacity_ah, "Ah")}
                           </TableCell>
-                          <TableCell className="px-3 py-2 tabular-nums">
-                            {metadataValue(battery.metadata.temperature_c, "°C")}
-                          </TableCell>
-                          <TableCell className="px-3 py-2 text-right">
+                          <TableCell numeric>{metadataValue(battery.metadata.temperature_c, "°C")}</TableCell>
+                          <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               <Button variant="ghost" size="sm" onClick={() => setDetail(battery.id)}>
                                 统计特征
@@ -850,13 +840,9 @@ export function BatteryExplorer({
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        电池文件
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        物理数据集
-                      </TableHead>
-                      <TableHead className="h-9 w-14 bg-muted/40 px-2">
+                      <TableHead>电池文件</TableHead>
+                      <TableHead>物理数据集</TableHead>
+                      <TableHead className="w-14">
                         <span className="sr-only">操作</span>
                       </TableHead>
                     </TableRow>
@@ -864,14 +850,14 @@ export function BatteryExplorer({
                   <TableBody>
                     {cartPreview.data?.items.map((battery) => (
                       <TableRow key={battery.id}>
-                        <TableCell className="px-3 py-2 font-mono text-xs" title={battery.file_name}>
+                        <TableCell className="font-mono text-xs" title={battery.file_name}>
                           {battery.file_name}
                         </TableCell>
-                        <TableCell className="px-3 py-2 text-xs text-muted-foreground">
+                        <TableCell className="text-xs text-muted-foreground">
                           {sources.find((item) => item.id === battery.source_id)?.name ??
                             battery.relative_key}
                         </TableCell>
-                        <TableCell className="px-2 py-2 text-right">
+                        <TableCell className="text-right">
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -1119,11 +1105,11 @@ function LogicalDatasetList({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">数据集</TableHead>
-                <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">成员</TableHead>
-                <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">来源</TableHead>
-                <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">状态</TableHead>
-                <TableHead className="h-9 w-10 bg-muted/40 px-2">
+                <TableHead>数据集</TableHead>
+                <TableHead numeric>成员</TableHead>
+                <TableHead>来源</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="w-10">
                   <span className="sr-only">操作</span>
                 </TableHead>
               </TableRow>
@@ -1131,7 +1117,7 @@ function LogicalDatasetList({
             <TableBody>
               {query.data.items.map((dataset) => (
                 <TableRow key={dataset.id}>
-                  <TableCell className="px-4 py-3">
+                  <TableCell>
                     <button
                       type="button"
                       className="flex flex-col items-start gap-0.5 text-left"
@@ -1147,13 +1133,11 @@ function LogicalDatasetList({
                       )}
                     </button>
                   </TableCell>
-                  <TableCell className="px-4 py-3 tabular-nums">
-                    {dataset.member_count.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="px-4 py-3 text-muted-foreground">
+                  <TableCell numeric>{dataset.member_count.toLocaleString()}</TableCell>
+                  <TableCell className="text-muted-foreground">
                     {dataset.source_snapshot.length} 个来源
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell>
                     <Badge
                       variant="outline"
                       className={cn(
@@ -1166,7 +1150,7 @@ function LogicalDatasetList({
                       {dataset.stale ? "来源已更新" : "当前"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="px-2 py-3 text-right">
+                  <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon-sm" aria-label={`数据集操作：${dataset.name}`}>
@@ -1259,31 +1243,21 @@ function LogicalDatasetDetails({
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                    电池文件
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                    化学体系
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">容量</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">温度</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                    文件状态
-                  </TableHead>
+                  <TableHead>电池文件</TableHead>
+                  <TableHead>化学体系</TableHead>
+                  <TableHead numeric>容量</TableHead>
+                  <TableHead numeric>温度</TableHead>
+                  <TableHead>文件状态</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {members.data?.items.map((battery) => (
                   <TableRow key={battery.id}>
-                    <TableCell className="px-3 py-2 font-mono text-xs">{battery.file_name}</TableCell>
-                    <TableCell className="px-3 py-2">{display(battery.metadata.chemistry)}</TableCell>
-                    <TableCell className="px-3 py-2 tabular-nums">
-                      {metadataValue(battery.metadata.nominal_capacity_ah, "Ah")}
-                    </TableCell>
-                    <TableCell className="px-3 py-2 tabular-nums">
-                      {metadataValue(battery.metadata.temperature_c, "°C")}
-                    </TableCell>
-                    <TableCell className="px-3 py-2">
+                    <TableCell className="font-mono text-xs">{battery.file_name}</TableCell>
+                    <TableCell>{display(battery.metadata.chemistry)}</TableCell>
+                    <TableCell numeric>{metadataValue(battery.metadata.nominal_capacity_ah, "Ah")}</TableCell>
+                    <TableCell numeric>{metadataValue(battery.metadata.temperature_c, "°C")}</TableCell>
+                    <TableCell>
                       <Badge
                         variant="outline"
                         className={cn(
@@ -1368,35 +1342,21 @@ function BatteryDetails({
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        统计序列
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        样本数
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        最小值
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        最大值
-                      </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        均值
-                      </TableHead>
+                      <TableHead>统计序列</TableHead>
+                      <TableHead>样本数</TableHead>
+                      <TableHead>最小值</TableHead>
+                      <TableHead>最大值</TableHead>
+                      <TableHead>均值</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {sequences.map(([key, values]) => (
                       <TableRow key={key}>
-                        <TableCell className="px-3 py-2">{metadataNames[key] ?? key}</TableCell>
-                        <TableCell className="px-3 py-2 tabular-nums">{values.length}</TableCell>
-                        <TableCell className="px-3 py-2 tabular-nums">
-                          {number(Math.min(...values))}
-                        </TableCell>
-                        <TableCell className="px-3 py-2 tabular-nums">
-                          {number(Math.max(...values))}
-                        </TableCell>
-                        <TableCell className="px-3 py-2 tabular-nums">
+                        <TableCell>{metadataNames[key] ?? key}</TableCell>
+                        <TableCell numeric>{values.length}</TableCell>
+                        <TableCell numeric>{number(Math.min(...values))}</TableCell>
+                        <TableCell numeric>{number(Math.max(...values))}</TableCell>
+                        <TableCell numeric>
                           {number(values.reduce((sum, value) => sum + value / values.length, 0))}
                         </TableCell>
                       </TableRow>

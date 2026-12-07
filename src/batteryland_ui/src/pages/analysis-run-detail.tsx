@@ -218,10 +218,7 @@ function IndexResult({ detail }: { detail: AnalysisRunDetail }) {
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {["数据源", "总数", "已分析", "失败", "待处理"].map((label, index) => (
-                <TableHead
-                  key={label}
-                  className={`h-9 bg-muted/40 px-3 text-xs text-muted-foreground ${index > 0 ? "text-right" : ""}`}
-                >
+                <TableHead key={label} numeric={index > 0}>
                   {label}
                 </TableHead>
               ))}
@@ -230,16 +227,16 @@ function IndexResult({ detail }: { detail: AnalysisRunDetail }) {
           <TableBody>
             {sources.map((source) => (
               <TableRow key={source.source_id}>
-                <TableCell className="px-3 py-2">{source.name}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{source.total}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{source.analyzed}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{source.failed}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums">{source.pending}</TableCell>
+                <TableCell>{source.name}</TableCell>
+                <TableCell numeric>{source.total}</TableCell>
+                <TableCell numeric>{source.analyzed}</TableCell>
+                <TableCell numeric>{source.failed}</TableCell>
+                <TableCell numeric>{source.pending}</TableCell>
               </TableRow>
             ))}
             {!sources.length && (
               <TableRow>
-                <TableCell className="px-3 py-3 text-sm text-muted-foreground" colSpan={5}>
+                <TableCell className="text-sm text-muted-foreground" colSpan={5}>
                   这次分析没有按数据源拆分统计。
                 </TableCell>
               </TableRow>

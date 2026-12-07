@@ -347,14 +347,9 @@ export default function MultiModelPage() {
                 <Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 w-36 bg-muted/40 px-4 text-xs text-muted-foreground">
-                        项目
-                      </TableHead>
+                      <TableHead className="w-36">项目</TableHead>
                       {selectedCandidates.map((item, index) => (
-                        <TableHead
-                          key={item.summary.id}
-                          className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground"
-                        >
+                        <TableHead key={item.summary.id}>
                           <span className="inline-flex items-center gap-2">
                             <span
                               className="inline-block size-2.5 rounded-full"
@@ -369,14 +364,9 @@ export default function MultiModelPage() {
                   </TableHeader>
                   <TableBody>
                     <TableRow>
-                      <TableHead
-                        scope="row"
-                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
-                      >
-                        实验
-                      </TableHead>
+                      <TableHead scope="row">实验</TableHead>
                       {selectedCandidates.map((item) => (
-                        <TableCell key={item.summary.id} className="px-4 py-2.5">
+                        <TableCell key={item.summary.id}>
                           <Link to={`/experiments/${item.summary.id}`} className="hover:text-primary">
                             {item.summary.name}
                           </Link>
@@ -384,54 +374,36 @@ export default function MultiModelPage() {
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead
-                        scope="row"
-                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
-                      >
-                        数据集
-                      </TableHead>
+                      <TableHead scope="row">数据集</TableHead>
                       {selectedCandidates.map((item) => (
-                        <TableCell key={item.summary.id} className="px-4 py-2.5">
-                          {item.dataset}
-                        </TableCell>
+                        <TableCell key={item.summary.id}>{item.dataset}</TableCell>
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead
-                        scope="row"
-                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
-                      >
+                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
                         训练 / 验证 / 测试
                       </TableHead>
                       {selectedCandidates.map((item) => (
-                        <TableCell key={item.summary.id} className="px-4 py-2.5 tabular-nums">
+                        <TableCell key={item.summary.id} className="tabular-nums">
                           {item.detail?.split_counts.train ?? 0} / {item.detail?.split_counts.val ?? 0} /{" "}
                           {item.detail?.split_counts.test ?? 0}
                         </TableCell>
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead
-                        scope="row"
-                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
-                      >
+                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
                         划分版本
                       </TableHead>
                       {selectedCandidates.map((item) => (
-                        <TableCell key={item.summary.id} className="px-4 py-2.5">
-                          v{item.detail?.split_version ?? "—"}
-                        </TableCell>
+                        <TableCell key={item.summary.id}>v{item.detail?.split_version ?? "—"}</TableCell>
                       ))}
                     </TableRow>
                     <TableRow>
-                      <TableHead
-                        scope="row"
-                        className="bg-muted/30 px-4 py-2.5 text-xs font-normal text-muted-foreground"
-                      >
+                      <TableHead scope="row" className="bg-muted/30 py-2.5 font-normal">
                         最佳轮次
                       </TableHead>
                       {resultQueries.map((query, index) => (
-                        <TableCell key={selectedIds[index]} className="px-4 py-2.5 tabular-nums">
+                        <TableCell key={selectedIds[index]} className="tabular-nums">
                           {query.data?.best_epoch ?? "—"}
                         </TableCell>
                       ))}
@@ -455,16 +427,14 @@ export default function MultiModelPage() {
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       {["模型与实验", "MAE ↓", "RMSE ↓", "MAPE ↓", "15%-ACC ↑", "单电池最优"].map((label) => (
-                        <TableHead key={label} className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                          {label}
-                        </TableHead>
+                        <TableHead key={label}>{label}</TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {compared.map((item) => (
                       <TableRow key={item.run.id}>
-                        <TableHead scope="row" className="px-4 py-2.5 font-normal">
+                        <TableHead scope="row">
                           <span className="inline-flex items-center gap-2">
                             <span
                               className="inline-block size-2.5 rounded-full"
@@ -482,9 +452,7 @@ export default function MultiModelPage() {
                         <BestCell best={bestMap.accuracy15 === item.run.id}>
                           {display(item.summary.accuracy15.value, true)}
                         </BestCell>
-                        <TableCell className="px-4 py-2.5 text-right tabular-nums">
-                          {wins[item.run.id]} 块
-                        </TableCell>
+                        <TableCell numeric>{wins[item.run.id]} 块</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -614,12 +582,7 @@ export default function MultiModelPage() {
 
 function BestCell({ best, children }: { best: boolean; children: ReactNode }) {
   return (
-    <TableCell
-      className={cn(
-        "px-4 py-2.5 text-right tabular-nums",
-        best && "bg-success/10 font-semibold text-success",
-      )}
-    >
+    <TableCell numeric className={cn(best && "bg-success/10 font-semibold text-success")}>
       {children}
       {best && <span className="sr-only">最优</span>}
     </TableCell>

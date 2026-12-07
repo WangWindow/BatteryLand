@@ -235,17 +235,10 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">数据集</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">版本</TableHead>
-                  <TableHead
-                    className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground"
-                    title="训练 / 验证 / 测试"
-                  >
-                    训练 / 验证 / 测试
-                  </TableHead>
-                  {hasCustomDatasets && (
-                    <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">类型</TableHead>
-                  )}
+                  <TableHead>数据集</TableHead>
+                  <TableHead>版本</TableHead>
+                  <TableHead title="训练 / 验证 / 测试">训练 / 验证 / 测试</TableHead>
+                  {hasCustomDatasets && <TableHead>类型</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -257,7 +250,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
                   )
                   return (
                     <TableRow key={split.id}>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <div className="flex flex-col gap-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <button
@@ -283,12 +276,12 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="px-4 py-3 font-mono text-xs">v{split.version}</TableCell>
-                      <TableCell className="px-4 py-3 tabular-nums">
+                      <TableCell className="font-mono text-xs">v{split.version}</TableCell>
+                      <TableCell className="tabular-nums">
                         {split.counts.train} / {split.counts.val} / {split.counts.test}
                       </TableCell>
                       {hasCustomDatasets && (
-                        <TableCell className="px-4 py-3 text-muted-foreground">
+                        <TableCell className="text-muted-foreground">
                           {split.origin === "builtin" ? "内置" : "自建"}
                         </TableCell>
                       )}
@@ -618,18 +611,12 @@ function SplitDetails({
                         <Table>
                           <TableHeader>
                             <TableRow className="hover:bg-transparent">
-                              <TableHead className="h-9 w-14 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
+                              <TableHead numeric className="w-14">
                                 #
                               </TableHead>
-                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                                电池文件
-                              </TableHead>
-                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                                数据来源
-                              </TableHead>
-                              <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                                状态
-                              </TableHead>
+                              <TableHead>电池文件</TableHead>
+                              <TableHead>数据来源</TableHead>
+                              <TableHead>状态</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -644,10 +631,10 @@ function SplitDetails({
                                 }
                                 key={item.id}
                               >
-                                <TableCell className="px-3 py-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                                <TableCell numeric className="font-mono text-xs text-muted-foreground">
                                   {((page - 1) * 100 + index + 1).toLocaleString()}
                                 </TableCell>
-                                <TableCell className="px-3 py-2 whitespace-normal">
+                                <TableCell className="whitespace-normal">
                                   <code className="font-mono text-xs break-all" title={item.file_name}>
                                     {item.file_name}
                                   </code>
@@ -658,11 +645,11 @@ function SplitDetails({
                                     {item.relative_key}
                                   </span>
                                 </TableCell>
-                                <TableCell className="px-3 py-2 text-muted-foreground">
+                                <TableCell className="text-muted-foreground">
                                   {sources.data?.items.find((source) => source.id === item.source_id)?.name ??
                                     "未知来源"}
                                 </TableCell>
-                                <TableCell className="px-3 py-2">
+                                <TableCell>
                                   <AvailabilityTag availability={item.availability} />
                                 </TableCell>
                               </TableRow>
@@ -938,28 +925,24 @@ function ScopeStatistics({ values }: { values: Schema["StatisticsScope"] }) {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">属性</TableHead>
-            <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">分布或范围</TableHead>
-            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-              有效
-            </TableHead>
-            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-              缺失
-            </TableHead>
+            <TableHead>属性</TableHead>
+            <TableHead>分布或范围</TableHead>
+            <TableHead numeric>有效</TableHead>
+            <TableHead numeric>缺失</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {Object.entries(values.attributes).map(([name, value]) => (
             <TableRow key={name}>
-              <TableCell className="px-3 py-2">{name}</TableCell>
-              <TableCell className="px-3 py-2 text-muted-foreground">
+              <TableCell>{name}</TableCell>
+              <TableCell className="text-muted-foreground">
                 {value.kind === "numeric"
                   ? `均值 ${value.mean ?? "—"} · ${value.min ?? "—"} – ${value.max ?? "—"}`
                   : (value.categories?.map((item) => `${String(item.value)} (${item.count})`).join(" · ") ??
                     "—")}
               </TableCell>
-              <TableCell className="px-3 py-2 text-right tabular-nums">{value.valid_count}</TableCell>
-              <TableCell className="px-3 py-2 text-right tabular-nums">{value.missing_count}</TableCell>
+              <TableCell numeric>{value.valid_count}</TableCell>
+              <TableCell numeric>{value.missing_count}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -1407,21 +1390,17 @@ function SplitWizard({
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 w-12 bg-muted/40 px-3">
+                      <TableHead className="w-12">
                         <span className="sr-only">选择</span>
                       </TableHead>
-                      <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        电池文件
-                      </TableHead>
-                      <TableHead className="h-9 w-40 bg-muted/40 px-3 text-xs text-muted-foreground">
-                        分组
-                      </TableHead>
+                      <TableHead>电池文件</TableHead>
+                      <TableHead className="w-40">分组</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {visible.map((item) => (
                       <TableRow key={item.id}>
-                        <TableCell className="px-3 py-2">
+                        <TableCell>
                           <Checkbox
                             aria-label={`选择 ${item.file_name}`}
                             checked={marked.includes(item.id)}
@@ -1432,8 +1411,8 @@ function SplitWizard({
                             }
                           />
                         </TableCell>
-                        <TableCell className="px-3 py-2 font-mono text-xs">{item.file_name}</TableCell>
-                        <TableCell className="px-3 py-2">
+                        <TableCell className="font-mono text-xs">{item.file_name}</TableCell>
+                        <TableCell>
                           <NativeSelect
                             aria-label={`分配 ${item.file_name}`}
                             size="sm"

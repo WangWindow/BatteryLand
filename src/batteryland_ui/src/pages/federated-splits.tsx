@@ -118,24 +118,14 @@ export default function FederatedSplitsPage() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">名称</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">数据集</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    基础划分
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    生成方式
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-right text-xs text-muted-foreground">
-                    客户端
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-right text-xs text-muted-foreground">
-                    成员
-                  </TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">
-                    创建时间
-                  </TableHead>
-                  <TableHead className="h-9 w-10 bg-muted/40 px-2" aria-label="操作" />
+                  <TableHead>名称</TableHead>
+                  <TableHead>数据集</TableHead>
+                  <TableHead>基础划分</TableHead>
+                  <TableHead>生成方式</TableHead>
+                  <TableHead numeric>客户端</TableHead>
+                  <TableHead numeric>成员</TableHead>
+                  <TableHead>创建时间</TableHead>
+                  <TableHead className="w-10" aria-label="操作" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -143,7 +133,7 @@ export default function FederatedSplitsPage() {
                   const baseSplit = split.base_split_id ? baseSplitNames.get(split.base_split_id) : undefined
                   return (
                     <TableRow key={split.id}>
-                      <TableCell className="px-4 py-3">
+                      <TableCell>
                         <button
                           type="button"
                           className="text-sm font-medium text-foreground hover:text-primary"
@@ -152,8 +142,8 @@ export default function FederatedSplitsPage() {
                           {split.name}
                         </button>
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">{split.dataset}</TableCell>
-                      <TableCell className="px-4 py-3">
+                      <TableCell className="text-muted-foreground">{split.dataset}</TableCell>
+                      <TableCell>
                         {!split.base_split_id ? (
                           "—"
                         ) : (
@@ -169,17 +159,11 @@ export default function FederatedSplitsPage() {
                           </Link>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3">{methodLabels[split.method]}</TableCell>
-                      <TableCell className="px-4 py-3 text-right tabular-nums">
-                        {number(split.counts.clients)}
-                      </TableCell>
-                      <TableCell className="px-4 py-3 text-right tabular-nums">
-                        {number(split.counts.members)}
-                      </TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">
-                        {date(split.created_at)}
-                      </TableCell>
-                      <TableCell className="px-2 py-3 text-right">
+                      <TableCell>{methodLabels[split.method]}</TableCell>
+                      <TableCell numeric>{number(split.counts.clients)}</TableCell>
+                      <TableCell numeric>{number(split.counts.members)}</TableCell>
+                      <TableCell className="text-muted-foreground">{date(split.created_at)}</TableCell>
+                      <TableCell className="text-right">
                         <Button
                           variant="ghost"
                           size="icon-sm"

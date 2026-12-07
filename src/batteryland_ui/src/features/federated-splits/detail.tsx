@@ -40,17 +40,10 @@ function ClientTable({
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">客户端</TableHead>
-            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-              成员数
-            </TableHead>
-            <TableHead className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground">
-              有标签
-            </TableHead>
-            <TableHead
-              className="h-9 bg-muted/40 px-3 text-right text-xs text-muted-foreground"
-              title="寿命标签：最小 / 中位 / 最大"
-            >
+            <TableHead>客户端</TableHead>
+            <TableHead numeric>成员数</TableHead>
+            <TableHead numeric>有标签</TableHead>
+            <TableHead className="text-right" title="寿命标签：最小 / 中位 / 最大">
               最小 / 中位 / 最大
             </TableHead>
           </TableRow>
@@ -65,7 +58,7 @@ function ClientTable({
                 className={cn("cursor-pointer", selected === client.name && "bg-muted/60")}
                 onClick={() => onSelect(client.name)}
               >
-                <TableCell className="px-3 py-2.5">
+                <TableCell>
                   <button
                     type="button"
                     className={cn(
@@ -76,13 +69,9 @@ function ClientTable({
                     {client.name}
                   </button>
                 </TableCell>
-                <TableCell className="px-3 py-2.5 text-right tabular-nums">
-                  {number(client.files.length)}
-                </TableCell>
-                <TableCell className="px-3 py-2.5 text-right tabular-nums">
-                  {stat ? number(stat.labelled_count) : "—"}
-                </TableCell>
-                <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                <TableCell numeric>{number(client.files.length)}</TableCell>
+                <TableCell numeric>{stat ? number(stat.labelled_count) : "—"}</TableCell>
+                <TableCell numeric className="font-mono text-xs">
                   {stat ? labelRangeText(stat.labels) : "—"}
                 </TableCell>
               </TableRow>
@@ -258,15 +247,13 @@ export function FederatedSplitDetail({ id, onClose }: { id: string; onClose: () 
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead className="h-9 bg-muted/40 px-3 text-xs text-muted-foreground">
-                            文件名
-                          </TableHead>
+                          <TableHead>文件名</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {membersQuery.data.items.map((battery) => (
                           <TableRow key={battery.id}>
-                            <TableCell className="px-3 py-2">
+                            <TableCell>
                               <div className="flex items-center gap-2">
                                 <span className="max-w-[480px] truncate font-mono text-xs">
                                   {battery.file_name}

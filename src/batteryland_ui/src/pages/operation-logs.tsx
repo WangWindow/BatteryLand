@@ -88,22 +88,22 @@ export default function OperationLogsPage() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">时间</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">类别</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">操作</TableHead>
-                  <TableHead className="h-9 bg-muted/40 px-4 text-xs text-muted-foreground">对象</TableHead>
+                  <TableHead>时间</TableHead>
+                  <TableHead>类别</TableHead>
+                  <TableHead>操作</TableHead>
+                  <TableHead>对象</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {entries.map((entry) => (
                   <TableRow key={entry.id}>
-                    <TableCell className="px-4 py-3 whitespace-nowrap">{date(entry.created_at)}</TableCell>
-                    <TableCell className="px-4 py-3">
+                    <TableCell className="whitespace-nowrap">{date(entry.created_at)}</TableCell>
+                    <TableCell>
                       <span className="text-xs text-muted-foreground">
                         {categoryLabel(meta.data, entry.category)}
                       </span>
                     </TableCell>
-                    <TableCell className="px-4 py-3">
+                    <TableCell>
                       <div className="font-medium">{entry.action}</div>
                       {entrySummary(entry) && (
                         <div className="mt-0.5 max-w-[360px] text-xs text-muted-foreground">
@@ -111,7 +111,7 @@ export default function OperationLogsPage() {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="max-w-[280px] px-4 py-3 whitespace-normal">
+                    <TableCell className="max-w-[280px] whitespace-normal">
                       <span className="break-all" title={entry.target_id ?? undefined}>
                         {targetDisplay(entry)}
                       </span>
