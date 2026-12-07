@@ -217,7 +217,72 @@ function DatafactoryEditorHarness() {
   )
 }
 
+function LinkedEditorHarness() {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const [text, setText] = useState(
+    "mate:\n  device: auto\nmodel:\n  type: CPMLP\n  name: model\n  params:\n    charge_discharge_length: 300\n    early_cycle_threshold: 100\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: CALCE\n    charge_discharge_len: 300\n    early_cycle_threshold: 100\n",
+  )
+  const model: Component = {
+    id: "model",
+    provider_commit: "pinned",
+    scope: "model",
+    type: "CPMLP",
+    source_hash: "m",
+    origin: "builtin",
+    state: "enabled",
+    referenced_by: 0,
+    resource_ref: null,
+    schema: {
+      params: [
+        { name: "charge_discharge_length", annotation: "int", required: true, configurable: true },
+        { name: "early_cycle_threshold", annotation: "int", required: true, configurable: true },
+      ],
+    },
+  }
+  const datafactory: Component = {
+    id: "datafactory",
+    provider_commit: "pinned",
+    scope: "datafactory",
+    type: "BatteryLifeDatasetFactory",
+    source_hash: "d",
+    origin: "builtin",
+    state: "enabled",
+    referenced_by: 0,
+    resource_ref: null,
+    schema: {
+      params: [
+        { name: "dataset", annotation: "str", required: true, configurable: true },
+        { name: "charge_discharge_len", annotation: "int", required: true, configurable: true },
+        { name: "early_cycle_threshold", annotation: "int", required: true, configurable: true },
+      ],
+    },
+  }
+  return (
+    <QueryClientProvider client={client}>
+      <ConfigEditor text={text} components={[model, datafactory]} devices={[]} onChange={setText} />
+      <output data-testid="serialized-config">{text}</output>
+    </QueryClientProvider>
+  )
+}
+
 describe("visual training config editor", () => {
+  it("keeps the bound dataset read-only and syncs shared model/factory parameters", () => {
+    render(<LinkedEditorHarness />)
+    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    expect(screen.getByLabelText(/^dataset/)).toBeDisabled()
+    expect(screen.getByText("由上方「数据集」选择决定；改数据集请在上方重新选择。")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/^charge_discharge_len/), { target: { value: "200" } })
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    expect(screen.getByLabelText(/^charge_discharge_length/)).toHaveValue(200)
+    fireEvent.change(screen.getByLabelText(/^early_cycle_threshold/), { target: { value: "80" } })
+    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    expect(screen.getByLabelText(/^early_cycle_threshold/)).toHaveValue(80)
+    const serialized = screen.getByTestId("serialized-config").textContent ?? ""
+    expect(serialized).toContain("charge_discharge_len: 200")
+    expect(serialized).toContain("charge_discharge_length: 200")
+  })
+
   it("adds a repeated metric entry with a concrete unique name", () => {
     render(<EditorHarness />)
     fireEvent.click(screen.getByRole("button", { name: /评估指标/ }))

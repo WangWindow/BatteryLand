@@ -297,7 +297,13 @@ export default function ExperimentDetailPage() {
     <div className="ui-root">
       <PageHeader
         title={row?.name ?? "实验详情"}
-        description={row ? `配置版本 v${row.version}` : "查看实验配置、运行日志和产物。"}
+        description={
+          row
+            ? row.state === "draft"
+              ? `配置版本 v${row.version}`
+              : `配置版本 v${row.version}；运行过的实验配置只读，如需调整请新建实验。`
+            : "查看实验配置、运行日志和产物。"
+        }
         actions={
           <>
             {row?.state === "draft" && (

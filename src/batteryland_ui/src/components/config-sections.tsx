@@ -4,7 +4,7 @@ import { configMateFields, configTitles } from "../lib/config-metadata"
 import { CodeEditor } from "./code-editor"
 import { Button } from "./ui/button"
 import { Checkbox } from "./ui/checkbox"
-import { Field, FieldLabel } from "./ui/field"
+import { Field, FieldDescription, FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
 import { NativeSelect, NativeSelectOption } from "./ui/native-select"
 
@@ -121,12 +121,17 @@ export function FieldEditor({
   value,
   annotation,
   placeholder,
+  hint,
+  readOnly = false,
   onChange,
 }: {
   label: string
   value: unknown
   annotation?: unknown
   placeholder?: string
+  /** One line under the field explaining where a read-only value comes from. */
+  hint?: string
+  readOnly?: boolean
   onChange: (value: unknown) => void
 }) {
   const id = useId()
@@ -139,6 +144,7 @@ export function FieldEditor({
           id={id}
           aria-label={label}
           checked={Boolean(value)}
+          disabled={readOnly}
           onChange={(event) => onChange(event.target.checked)}
         />
       ) : type === "number" ? (
@@ -147,6 +153,7 @@ export function FieldEditor({
           aria-label={label}
           type="number"
           placeholder={placeholder}
+          disabled={readOnly}
           value={value == null ? "" : String(value)}
           onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
         />
@@ -157,10 +164,12 @@ export function FieldEditor({
           id={id}
           aria-label={label}
           placeholder={placeholder}
+          disabled={readOnly}
           value={value == null ? "" : String(value)}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
+      {hint && <FieldDescription>{hint}</FieldDescription>}
     </Field>
   )
 }

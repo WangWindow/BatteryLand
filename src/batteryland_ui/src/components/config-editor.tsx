@@ -23,7 +23,7 @@ import {
   scopeShape,
   serializeYaml,
   setComponentField,
-  setComponentParam,
+  setLinkedComponentParam,
   uniqueComponentName,
   unresolvedReferences,
 } from "../lib/config-document"
@@ -36,6 +36,15 @@ import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import { Field, FieldLabel } from "./ui/field"
 import { NativeSelect, NativeSelectOption } from "./ui/native-select"
+
+/** Values owned by another control on the page, shown here only for context. */
+const readOnlyParams: Record<string, Set<string>> = {
+  datafactory: new Set(["dataset"]),
+}
+
+const readOnlyHints: Record<string, string> = {
+  "datafactory.dataset": "由上方「数据集」选择决定；改数据集请在上方重新选择。",
+}
 
 const scopeOrder = [
   "model",
@@ -392,7 +401,7 @@ export function ConfigEditor({
                     references={references}
                     onParam={(name, value) =>
                       apply((document) =>
-                        setComponentParam(document, focusScope, focusEntry.index, name, value),
+                        setLinkedComponentParam(document, focusScope, focusEntry.index, name, value),
                       )
                     }
                     onName={(next) => rename(focusScope, focusEntry.index, focusEntry.name, next)}
@@ -420,7 +429,7 @@ export function ConfigEditor({
                 duplicates={duplicateNames}
                 references={references}
                 onParam={(name, value) =>
-                  apply((document) => setComponentParam(document, focusScope, null, name, value))
+                  apply((document) => setLinkedComponentParam(document, focusScope, null, name, value))
                 }
                 onName={(next) => rename(focusScope, null, focusEntries[0].name, next)}
                 onType={(next) => changeType(focusScope, null, next, focusEntries[0].name)}
@@ -487,7 +496,7 @@ export function ConfigEditor({
                             references={references}
                             onParam={(name, value) =>
                               apply((document) =>
-                                setComponentParam(document, focusScope, entry.index, name, value),
+                                setLinkedComponentParam(document, focusScope, entry.index, name, value),
                               )
                             }
                             onName={(next) => rename(focusScope, entry.index, entry.name, next)}
@@ -690,6 +699,8 @@ function ComponentEditor({
                 annotation={parameter.annotation}
                 value={present ? params[name] : undefined}
                 placeholder={defaultHint(parameter)}
+                readOnly={readOnlyParams[scope]?.has(name)}
+                hint={readOnlyHints[`${scope}.${name}`]}
                 onChange={(value) => onParam(name, value)}
               />
             )
@@ -703,7 +714,14 @@ function ComponentEditor({
           <p className="mt-1 text-xs text-muted-foreground">这些字段不在组件定义中，会按当前值原样保留。</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {extras.map(([name, value]) => (
-              <FieldEditor key={name} label={name} value={value} onChange={(next) => onParam(name, next)} />
+              <FieldEditor
+                key={name}
+                label={name}
+                value={value}
+                readOnly={readOnlyParams[scope]?.has(name)}
+                hint={readOnlyHints[`${scope}.${name}`]}
+                onChange={(next) => onParam(name, next)}
+              />
             ))}
           </div>
         </div>

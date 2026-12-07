@@ -11,6 +11,7 @@ import {
   serializeYaml,
   setComponentParam,
   setDatasetInDocument,
+  setLinkedComponentParam,
   uniqueComponentName,
   unresolvedReferences,
 } from "../src/lib/config-document"
@@ -20,6 +21,59 @@ function parse(text: string) {
   expect(parsed.error).toBeNull()
   return parsed
 }
+
+describe("linked component parameters", () => {
+  const base = `model:
+  type: CPMLP
+  name: model
+  params:
+    charge_discharge_length: 300
+    early_cycle_threshold: 100
+datafactory:
+  type: BatteryLifeDatasetFactory
+  params:
+    dataset: CALCE
+    charge_discharge_len: 300
+    early_cycle_threshold: 100
+    batch_size: 16
+`
+
+  function edit(scope: string, name: string, value: unknown) {
+    const { document } = parse(base)
+    setLinkedComponentParam(document, scope, null, name, value)
+    return parseYamlDocument(serializeYaml(document)).value as Record<string, Record<string, unknown>>
+  }
+
+  it("keeps the data-factory length and the model length in step, both ways", () => {
+    const forward = edit("datafactory", "charge_discharge_len", 200)
+    expect((forward.model.params as Record<string, unknown>).charge_discharge_length).toBe(200)
+    expect((forward.datafactory.params as Record<string, unknown>).charge_discharge_len).toBe(200)
+
+    const backward = edit("model", "charge_discharge_length", 512)
+    expect((backward.datafactory.params as Record<string, unknown>).charge_discharge_len).toBe(512)
+  })
+
+  it("keeps the shared early-cycle threshold in step", () => {
+    const fromFactory = edit("datafactory", "early_cycle_threshold", 50)
+    expect((fromFactory.model.params as Record<string, unknown>).early_cycle_threshold).toBe(50)
+    const fromModel = edit("model", "early_cycle_threshold", 80)
+    expect((fromModel.datafactory.params as Record<string, unknown>).early_cycle_threshold).toBe(80)
+  })
+
+  it("does not invent a field on a target that does not use it", () => {
+    const text = base.replace("    charge_discharge_length: 300\n", "")
+    const { document } = parse(text)
+    setLinkedComponentParam(document, "datafactory", null, "charge_discharge_len", 200)
+    const value = parseYamlDocument(serializeYaml(document)).value as Record<string, Record<string, unknown>>
+    expect(Object.hasOwn(value.model.params as object, "charge_discharge_length")).toBe(false)
+  })
+
+  it("leaves unlinked parameters alone", () => {
+    const edited = edit("datafactory", "batch_size", 32)
+    expect((edited.model.params as Record<string, unknown>).charge_discharge_length).toBe(300)
+    expect((edited.datafactory.params as Record<string, unknown>).batch_size).toBe(32)
+  })
+})
 
 describe("YAML document editing", () => {
   it("preserves comments, unknown fields and the existing list shape when a param is edited", () => {

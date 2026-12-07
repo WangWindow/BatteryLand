@@ -188,6 +188,37 @@ export function setComponentParam(
   else document.setIn(paramPath, value)
 }
 
+/**
+ * Model and data-factory parameters that describe the same physical setting and
+ * must stay equal for the data tensors to fit the model.  Editing one updates
+ * the other only when the target already has that field, so importing a config
+ * for another model never grows new parameters.
+ */
+const linkedComponentParams: Record<string, Array<{ scope: string; name: string }>> = {
+  "datafactory.charge_discharge_len": [{ scope: "model", name: "charge_discharge_length" }],
+  "model.charge_discharge_length": [{ scope: "datafactory", name: "charge_discharge_len" }],
+  "datafactory.early_cycle_threshold": [{ scope: "model", name: "early_cycle_threshold" }],
+  "model.early_cycle_threshold": [{ scope: "datafactory", name: "early_cycle_threshold" }],
+}
+
+export function setLinkedComponentParam(
+  document: ConfigDocument,
+  scope: string,
+  index: number | null,
+  name: string,
+  value: unknown,
+): void {
+  setComponentParam(document, scope, index, name, value)
+  const links = linkedComponentParams[`${scope}.${name}`]
+  if (!links || value === undefined) return
+  for (const link of links) {
+    // Only mirror onto a target that already declares the field; YAML nodes are
+    // not plain records, so ask the document itself.
+    const path = [link.scope, "params", link.name]
+    if (document.hasIn(path)) document.setIn(path, value)
+  }
+}
+
 export function addComponent(document: ConfigDocument, scope: string, component: ConfigComponent): void {
   const node = document.getIn([scope], true)
   if (node && isMap(node)) {
