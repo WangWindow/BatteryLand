@@ -29,6 +29,15 @@ def install_federated_task() -> None:
     R.task._store[TASK_TYPE.casefold()] = FederatedTask
 
 
+def install_federated_client_task() -> None:
+    """Register :class:`FederatedClientTask` under the same task type."""
+    from core.register.registryhub import R
+
+    from batteryland.providers.deeplatform.federated.client import FederatedClientTask
+
+    R.task._store[TASK_TYPE.casefold()] = FederatedClientTask
+
+
 def install_federated_task_for(config: Any) -> bool:
     """Install the federated task only when ``config`` names it.
 

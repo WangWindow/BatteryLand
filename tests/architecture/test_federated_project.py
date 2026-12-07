@@ -14,12 +14,15 @@ ROOT = Path(__file__).resolve().parents[2]
 CLIENT = ROOT / "src" / "batteryland_federated"
 BACKEND = ROOT / "src" / "batteryland"
 
-# The legacy in-process runner composes the two strategy interfaces and the
-# provider capability builds its strategy list from the new registry.  These
-# entries disappear when the separate server project replaces the runner.
+# The legacy in-process runner composes the two strategy interfaces, the real
+# client task uses the client library over HTTP and the provider capability
+# builds its strategy list from the new registry.  The legacy entries disappear
+# when the separate server project replaces the in-process runner.
 ALLOWED_CLIENT_IMPORTERS = {
-    "providers/deeplatform/federated/task.py",
+    "providers/deeplatform/federated/base.py",
+    "providers/deeplatform/federated/client.py",
     "providers/deeplatform/federated/support.py",
+    "providers/deeplatform/federated/task.py",
 }
 
 

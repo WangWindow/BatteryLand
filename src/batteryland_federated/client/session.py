@@ -17,13 +17,17 @@ models and devices:
 * optional ``local_learning_rate`` for algorithms that need it (SCAFFOLD)
 
 The same :class:`~batteryland_federated.contract.ClientStrategy` code serves this
-remote loop and the platform's transitional in-process runner.
+remote loop and the platform's transitional in-process runner.  Every accepted
+round is kept in :attr:`FederatedSession.rounds` and returned in the outcome, so
+a caller can log progress or write a local summary without re-implementing the
+loop.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
@@ -120,13 +124,24 @@ class RoundWorker(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class RoundRecord:
+    """One accepted local round, recorded for logging and the local summary."""
+
+    round: int
+    samples: int
+    metrics: dict[str, float]
+    seconds: float
+
+
+@dataclass(frozen=True, slots=True)
 class SessionOutcome:
-    """How a session ended."""
+    """How a session ended, including every round this client trained."""
 
     status: Literal["completed", "failed"]
     best_round: int | None = None
     failure: str | None = None
     detail: str = ""
+    rounds: tuple[RoundRecord, ...] = ()
 
 
 class FederatedSession:
@@ -144,6 +159,7 @@ class FederatedSession:
         strategy_config: Mapping[str, Any] | None = None,
         poll_seconds: float | None = None,
         max_upload_retries: int = 2,
+        on_round: Callable[[RoundRecord], None] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.room_id = room_id
@@ -154,6 +170,8 @@ class FederatedSession:
         self.strategy_config = dict(strategy_config or {})
         self.poll_seconds = poll_seconds
         self.max_upload_retries = max(0, max_upload_retries)
+        self.on_round = on_round
+        self.rounds: list[RoundRecord] = []
 
     async def run(self) -> SessionOutcome:
         """Join the room and run until it completes or fails."""
@@ -177,12 +195,17 @@ class FederatedSession:
                     await asyncio.sleep(poll)
                     continue
                 if isinstance(task, TaskCompleted):
-                    return SessionOutcome("completed", best_round=task.best_round)
+                    return SessionOutcome(
+                        "completed",
+                        best_round=task.best_round,
+                        rounds=tuple(self.rounds),
+                    )
                 if isinstance(task, TaskFailed):
                     return SessionOutcome(
                         "failed",
                         failure=task.reason,
                         detail=task.detail,
+                        rounds=tuple(self.rounds),
                     )
                 assert isinstance(task, TaskTrain)
                 try:
@@ -253,11 +276,13 @@ class FederatedSession:
             global_parameters,
             config,
         )
+        started = time.monotonic()
         result = await asyncio.to_thread(
             self.worker.train,
             session.objective,
             task.local_epochs,
         )
+        seconds = time.monotonic() - started
         update = await asyncio.to_thread(
             client_strategy.finish,
             session,
@@ -290,6 +315,15 @@ class FederatedSession:
         )
         if not data.accepted:
             raise UpdateRejectedError("服务端没有接受本次更新", symbol="invalid_update")
+        record = RoundRecord(
+            round=task.round,
+            samples=update.samples,
+            metrics=metrics,
+            seconds=seconds,
+        )
+        self.rounds.append(record)
+        if self.on_round is not None:
+            self.on_round(record)
 
     def _config(self, task: TaskTrain) -> Record:
         config: Record = dict(self.strategy_config)

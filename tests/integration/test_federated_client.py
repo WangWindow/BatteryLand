@@ -388,7 +388,33 @@ def test_two_rounds_with_three_different_workers() -> None:
         return outcomes[0]
 
     outcome = asyncio.run(scenario())
-    assert outcome == SessionOutcome("completed", best_round=1)
+    assert outcome.status == "completed"
+    assert outcome.best_round == 1
+    assert [record.round for record in outcome.rounds] == [1, 2]
+    assert all(record.samples == 3 and "loss" in record.metrics for record in outcome.rounds)
+    assert all(record.seconds >= 0 for record in outcome.rounds)
+
+
+def test_round_callback_receives_each_accepted_upload() -> None:
+    async def scenario() -> tuple[SessionOutcome, list[int]]:
+        server = ScriptedServer(rounds=2, expected_clients=1)
+        seen: list[int] = []
+        session = FederatedSession(
+            base_url=BASE_URL,
+            room_id=ROOM_ID,
+            join_secret=SECRET,
+            worker=_workers()[0],
+            transport=httpx.MockTransport(server.handle),
+            poll_seconds=0.01,
+            on_round=lambda record: seen.append(record.round),
+        )
+        return await session.run(), seen
+
+    outcome, seen = asyncio.run(scenario())
+
+    assert outcome.status == "completed"
+    assert seen == [1, 2]
+    assert [record.round for record in outcome.rounds] == seen
 
 
 def test_two_rounds_with_scaffold_exchange_a_client_context() -> None:

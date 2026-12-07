@@ -11,39 +11,29 @@ from __future__ import annotations
 
 import json
 import math
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import joblib
 import torch  # ty: ignore[unresolved-import]
-import yaml
-from core.builder.builder import resolve_params
-from core.register.registryhub import R
 from safetensors.torch import save_file
-from task.batteryLife_run import BatteryLifeRun as _BatteryLifeRun
 
 from batteryland.provider.federated import Record
-from batteryland.providers.deeplatform.federated.config import (
-    TASK_TYPE,
-    ClientSpec,
+from batteryland.providers.deeplatform.federated.base import (
+    FederatedRun,
+    LocalTrainer,
+    build_factory,
 )
-from batteryland.providers.deeplatform.federated.config import (
-    load as load_federated_config,
-)
+from batteryland.providers.deeplatform.federated.config import ClientSpec
 from batteryland_federated.contract import (
     AggregateResult,
     ClientUpdate,
     FederatedClient,
-    LocalObjective,
-    LocalTrainingResult,
     Parameters,
     StrategyState,
 )
 from batteryland_federated.strategies.registry import create_strategy
-
-BatteryLifeRun = cast(Any, _BatteryLifeRun)
 
 _SPLIT_FIELDS = {"dataset", "train", "val", "test"}
 _ROUND_DIRECTORY = "rounds"
@@ -118,88 +108,7 @@ class _Evaluation:
         )
 
 
-class _ClientTrainer:
-    """Local training against the framework model, optimizer and scheduler."""
-
-    def __init__(
-        self,
-        task: FederatedTask,
-        client: FederatedClient,
-        loader: Any,
-        global_parameters: Parameters,
-    ) -> None:
-        self.task = task
-        self._client = client
-        self.loader = loader
-        self._global = global_parameters
-        self._global_device = {
-            name: value.to(task.context.accelerator.device)
-            for name, value in global_parameters.items()
-        }
-
-    @property
-    def client(self) -> FederatedClient:
-        return self._client
-
-    @property
-    def global_parameters(self) -> Parameters:
-        return self._global_device
-
-    def train(self, objective: LocalObjective | None = None) -> LocalTrainingResult:
-        if len(self.loader) == 0:
-            raise ValueError(
-                f"Client {self._client.name!r} has no full batch; lower batch_size "
-                "or add training members"
-            )
-        context = self.task.context
-        model = context.model
-        accelerator = context.accelerator
-        model.load_state_dict(self._global)
-        optimizer = context.optimizer.build()
-        scheduler = context.scheduler.build(optimizer, len(self.loader))
-        model.train()
-        total_loss = 0.0
-        batches = 0
-        for _epoch in range(self.task.federated.local_epochs):
-            for batch in self.loader:
-                (
-                    cycle_curve_data,
-                    curve_attn_mask,
-                    labels,
-                    _life_class,
-                    _scaled_life_class,
-                    weights,
-                    _seen_unseen_ids,
-                    _file_names,
-                ) = batch
-                with accelerator.accumulate(model):
-                    optimizer.zero_grad()
-                    cycle_curve_data = cycle_curve_data.float().to(accelerator.device)
-                    curve_attn_mask = curve_attn_mask.float().to(accelerator.device)
-                    labels = labels.float().to(accelerator.device)
-                    weights = weights.float().to(accelerator.device)
-                    outputs = model(cycle_curve_data, curve_attn_mask)
-                    loss = context.loss(outputs, labels)
-                    loss = torch.mean(loss * weights)
-                    if objective is not None:
-                        parameters = dict(model.named_parameters())
-                        loss = objective(parameters, self._global_device, loss)
-                    total_loss += float(loss.detach())
-                    batches += 1
-                    accelerator.backward(loss)
-                    optimizer.step()
-                    scheduler.step()
-        parameters = {
-            name: value.detach().cpu().clone() for name, value in model.state_dict().items()
-        }
-        return LocalTrainingResult(
-            parameters=parameters,
-            samples=len(self.loader.dataset),
-            metrics={"loss": total_loss / max(1, batches)},
-        )
-
-
-class FederatedTask(BatteryLifeRun):
+class FederatedTask(FederatedRun):
     """Run rounds of local training, aggregation and shared evaluation.
 
     ``strategy``, ``rounds`` and ``local_epochs`` are the framework's
@@ -208,48 +117,6 @@ class FederatedTask(BatteryLifeRun):
     directory.  The parameters stay optional so an engine-level runner test can
     prepare only ``federated.json``.
     """
-
-    def __init__(
-        self,
-        context: Any,
-        hook_manager: Any,
-        *,
-        strategy: Record | None = None,
-        rounds: int | None = None,
-        local_epochs: int | None = None,
-    ) -> None:
-        super().__init__(context, hook_manager)
-        config_path = Path(self.path) / "config.yaml"
-        self.config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-        if not isinstance(self.config, dict):
-            raise ValueError("Experiment config must be an object")
-        self.federated = load_federated_config(Path(self.path) / "federated.json")
-        if self.federated.version != 1:
-            raise ValueError("Federated configuration version is unsupported")
-        self._check_task_parameters(strategy, rounds, local_epochs)
-
-    def _check_task_parameters(
-        self,
-        strategy: Record | None,
-        rounds: int | None,
-        local_epochs: int | None,
-    ) -> None:
-        if strategy is not None:
-            if not isinstance(strategy, dict):
-                raise ValueError("task.params.strategy must be an object")
-            name = strategy.get("name")
-            parameters = strategy.get("parameters", {})
-            if not isinstance(name, str) or not isinstance(parameters, dict):
-                raise ValueError("task.params.strategy requires a name and parameter object")
-            if (
-                name.casefold() != self.federated.strategy.name
-                or parameters != self.federated.strategy.parameters
-            ):
-                raise ValueError("task.params.strategy differs from federated.json")
-        if rounds is not None and rounds != self.federated.rounds:
-            raise ValueError("task.params.rounds differs from federated.json")
-        if local_epochs is not None and local_epochs != self.federated.local_epochs:
-            raise ValueError("task.params.local_epochs differs from federated.json")
 
     def run(self) -> None:
         self._require_task_type()
@@ -288,9 +155,9 @@ class FederatedTask(BatteryLifeRun):
                         name=item.spec.name, split_file=str(item.spec.split_file)
                     )
                     client_config = {**run_config, "client_name": item.spec.name}
-                    trainer = _ClientTrainer(
-                        self,
-                        client,
+                    trainer = LocalTrainer(
+                        self.context,
+                        item.spec.name,
                         item.loader,
                         global_parameters,
                     )
@@ -298,7 +165,7 @@ class FederatedTask(BatteryLifeRun):
                     session = client_strategy.start(
                         context, trainer.global_parameters, client_config
                     )
-                    result = trainer.train(session.objective)
+                    result = trainer.train(session.objective, self.federated.local_epochs)
                     updates.append(
                         client_strategy.finish(
                             session,
@@ -375,37 +242,6 @@ class FederatedTask(BatteryLifeRun):
 
     # ---- setup ----
 
-    def _require_task_type(self) -> None:
-        task = self.config.get("task")
-        declared = task.get("type") if isinstance(task, dict) else None
-        if not isinstance(declared, str) or declared.casefold() != TASK_TYPE.casefold():
-            raise ValueError(f"Federated runs require task.type = {TASK_TYPE!r}; got {declared!r}")
-
-    def _factory_spec(self) -> Record:
-        raw = self.config.get("datafactory")
-        if isinstance(raw, list):
-            if len(raw) != 1:
-                raise ValueError("Federated runs require exactly one data factory")
-            raw = raw[0]
-        if not isinstance(raw, dict) or not isinstance(raw.get("type"), str):
-            raise ValueError("Federated runs require a datafactory component")
-        params = raw.get("params", {})
-        if not isinstance(params, dict):
-            raise ValueError("datafactory.params must be an object")
-        return raw
-
-    def _build_factory(self, split_file: Path) -> Any:
-        spec = self._factory_spec()
-        params = deepcopy(spec.get("params") or {})
-        params["split_file"] = str(split_file)
-        factory = R.datafactory.get(str(spec["type"]))
-        try:
-            return factory(**resolve_params(params, self.context))
-        except TypeError as exc:
-            raise ValueError(
-                f"Data factory {spec['type']!r} cannot read a managed split file: {exc}"
-            ) from exc
-
     def _prepare_data(
         self,
     ) -> tuple[list[_ClientData], dict[str, Any], dict[str, Any], Any, Any]:
@@ -458,7 +294,7 @@ class FederatedTask(BatteryLifeRun):
             json.dumps(union_split.document(), ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
-        union_factory = self._build_factory(union_path)
+        union_factory = build_factory(self.context, self.config, union_path)
         union_data, _union_loader = union_factory.get_dataset_loader("train")
         label_scaler = union_data.return_label_scaler()
         life_class_scaler = union_data.return_life_class_scaler()
@@ -467,7 +303,7 @@ class FederatedTask(BatteryLifeRun):
 
         clients: list[_ClientData] = []
         for client, _split in client_splits:
-            factory = self._build_factory(client.split_file)
+            factory = build_factory(self.context, self.config, client.split_file)
             _data, loader = factory.get_dataset_loader(
                 "train",
                 label_scaler=label_scaler,
@@ -475,11 +311,11 @@ class FederatedTask(BatteryLifeRun):
             )
             clients.append(_ClientData(spec=client, loader=loader, samples=len(loader.dataset)))
 
-        val_factory = self._build_factory(self.federated.val)
+        val_factory = build_factory(self.context, self.config, self.federated.val)
         val_data, val_loader = val_factory.get_dataset_loader(
             "val", label_scaler=label_scaler, life_class_scaler=life_class_scaler
         )
-        test_factory = self._build_factory(self.federated.test)
+        test_factory = build_factory(self.context, self.config, self.federated.test)
         test_data, test_loader = test_factory.get_dataset_loader(
             "test", label_scaler=label_scaler, life_class_scaler=life_class_scaler
         )
