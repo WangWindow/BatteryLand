@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 from uuid import uuid4
 
-from batteryland.audit.record import record_operation
+from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
 from batteryland.common.time import utc_now
@@ -137,18 +137,20 @@ class ValidatedExperimentService:
             )
             record_operation(
                 unit,
-                category="experiment",
-                action="创建实验",
-                target_kind="experiment",
-                target_id=identity,
-                target_name=name,
-                summary=f"创建实验「{name}」",
-                detail={
-                    "revision": 1,
-                    "device": config["mate"]["device"],
-                    "split_id": split_id,
-                    "federated_split_id": federated_split_id,
-                },
+                OperationLogEntry(
+                    category="experiment",
+                    action="创建实验",
+                    target_kind="experiment",
+                    target_id=identity,
+                    target_name=name,
+                    summary=f"创建实验「{name}」",
+                    detail={
+                        "revision": 1,
+                        "device": config["mate"]["device"],
+                        "split_id": split_id,
+                        "federated_split_id": federated_split_id,
+                    },
+                ),
             )
         return self.get(identity)
 
@@ -327,18 +329,20 @@ class ValidatedExperimentService:
             )
             record_operation(
                 unit,
-                category="experiment",
-                action="编辑实验",
-                target_kind="experiment",
-                target_id=identity,
-                target_name=name,
-                summary=f"编辑实验「{name}」",
-                detail={
-                    "revision": expected_revision + 1,
-                    "device": config["mate"]["device"],
-                    "split_id": split_id,
-                    "federated_split_id": federated_split_id,
-                },
+                OperationLogEntry(
+                    category="experiment",
+                    action="编辑实验",
+                    target_kind="experiment",
+                    target_id=identity,
+                    target_name=name,
+                    summary=f"编辑实验「{name}」",
+                    detail={
+                        "revision": expected_revision + 1,
+                        "device": config["mate"]["device"],
+                        "split_id": split_id,
+                        "federated_split_id": federated_split_id,
+                    },
+                ),
             )
         return self.get(identity)
 
@@ -364,13 +368,15 @@ class ValidatedExperimentService:
             unit.experiments.delete(identity)
             record_operation(
                 unit,
-                category="experiment",
-                action="删除实验",
-                target_kind="experiment",
-                target_id=identity,
-                target_name=header["name"],
-                summary=f"删除实验「{header['name']}」",
-                detail={"state": header["state"]},
+                OperationLogEntry(
+                    category="experiment",
+                    action="删除实验",
+                    target_kind="experiment",
+                    target_id=identity,
+                    target_name=header["name"],
+                    summary=f"删除实验「{header['name']}」",
+                    detail={"state": header["state"]},
+                ),
             )
         return {"deleted": True}
 
@@ -405,7 +411,7 @@ class ValidatedExperimentService:
             "reason": "Execution identity requires reconciliation" if paused else None,
         }
 
-    def executions(self, states: set[str]) -> Sequence[Record]:
+    def executions(self, states: Collection[str]) -> Sequence[Record]:
         with self.units() as unit:
             return unit.experiments.executions(states)
 
@@ -490,16 +496,18 @@ class ValidatedExperimentService:
                 )
                 record_operation(
                     unit,
-                    category="experiment",
-                    action="提交训练",
-                    target_kind="experiment",
-                    target_id=identity,
-                    target_name=header["name"],
-                    summary=f"提交训练「{header['name']}」",
-                    detail={
-                        "revision": header["revision"],
-                        "device": value["config"]["mate"]["device"],
-                    },
+                    OperationLogEntry(
+                        category="experiment",
+                        action="提交训练",
+                        target_kind="experiment",
+                        target_id=identity,
+                        target_name=header["name"],
+                        summary=f"提交训练「{header['name']}」",
+                        detail={
+                            "revision": header["revision"],
+                            "device": value["config"]["mate"]["device"],
+                        },
+                    ),
                 )
             elif header["state"] not in {
                 "queued",
@@ -540,12 +548,14 @@ class ValidatedExperimentService:
             if target is not None:
                 record_operation(
                     unit,
-                    category="experiment",
-                    action="停止训练",
-                    target_kind="experiment",
-                    target_id=identity,
-                    target_name=header["name"],
-                    summary=f"停止训练「{header['name']}」",
-                    detail={"from": state, "to": target},
+                    OperationLogEntry(
+                        category="experiment",
+                        action="停止训练",
+                        target_kind="experiment",
+                        target_id=identity,
+                        target_name=header["name"],
+                        summary=f"停止训练「{header['name']}」",
+                        detail={"from": state, "to": target},
+                    ),
                 )
         return self.get(identity)

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from batteryland.scheduler.contract import (
-    ACTIVE_JOB_STATES,
     FAILED_EVENT,
     FINISHED_EVENT,
     PAUSED_EVENT,
@@ -17,13 +16,14 @@ from batteryland.scheduler.contract import (
     Claim,
     JobEvent,
     JobObservation,
-    JobProgress,
+    JobProgressRecord,
     JobRecord,
     NodeRecord,
     NodeResources,
     ResourceRequest,
 )
 from batteryland.scheduler.core import SchedulerCore
+from batteryland.scheduler.states import ACTIVE_JOB_STATES
 
 NODE = "test-node"
 
@@ -115,7 +115,7 @@ class MemoryStore:
     def apply_event(self, job: JobRecord, event: JobEvent) -> JobRecord:
         row = self.rows[job.id]
         state = row.job.state
-        progress = JobProgress.from_record(event.data.get("progress"))
+        progress = JobProgressRecord.from_record(event.data.get("progress"))
         if event.kind == STARTED_EVENT:
             state = "running"
         elif event.kind == PROGRESS_EVENT:
@@ -169,7 +169,7 @@ class CoarseExecutor:
                 events=(
                     JobEvent(
                         PROGRESS_EVENT,
-                        {"progress": JobProgress(job_done=1, job_total=2).to_record()},
+                        {"progress": JobProgressRecord(job_done=1, job_total=2).to_record()},
                     ),
                 )
             )
@@ -179,7 +179,7 @@ class CoarseExecutor:
                     FINISHED_EVENT,
                     {
                         "result": "succeeded",
-                        "progress": JobProgress(job_done=2, job_total=2).to_record(),
+                        "progress": JobProgressRecord(job_done=2, job_total=2).to_record(),
                     },
                 ),
             )
@@ -191,8 +191,8 @@ class CoarseExecutor:
     def collect(self, job: JobRecord, *, terminal: bool) -> None:
         self.collected.append(terminal)
 
-    def progress(self, job: JobRecord) -> JobProgress | None:
-        return JobProgress(job_done=1, job_total=2)
+    def progress(self, job: JobRecord) -> JobProgressRecord | None:
+        return JobProgressRecord(job_done=1, job_total=2)
 
     def pause(self, job: JobRecord) -> list[JobEvent]:
         return [JobEvent(PAUSED_EVENT, {})]
@@ -232,11 +232,11 @@ def test_new_job_kind_runs_through_the_core_without_a_core_branch(tmp_path):
 
     scheduler.tick()
     assert store.job(job.id).state == "running"
-    assert store.job(job.id).progress == JobProgress(job_done=1, job_total=2)
+    assert store.job(job.id).progress == JobProgressRecord(job_done=1, job_total=2)
 
     scheduler.tick()
     assert store.job(job.id).state == "succeeded"
-    assert store.job(job.id).progress == JobProgress(job_done=2, job_total=2)
+    assert store.job(job.id).progress == JobProgressRecord(job_done=2, job_total=2)
     assert executor.observations == [job.id, job.id]
 
 

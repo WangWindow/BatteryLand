@@ -1,14 +1,14 @@
 """Public workflow for complete provider-validated experiment inputs."""
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
+from batteryland.api.deps import get_validated_experiments
 from batteryland.api.schemas import Envelope, Page, RequestModel
-from batteryland.container import Container
 from batteryland.experiments.schemas import ExperimentStatus, ExperimentSummary
 from batteryland.experiments.validated import ValidatedExperimentService
 
@@ -57,13 +57,9 @@ class ValidatedExperiment(RequestModel):
     created_at: str
 
 
-def service(request: Request) -> ValidatedExperimentService:
-    return cast(Container, request.app.state.container).validated_experiments
-
-
 @router.get("", response_model=Envelope[Page[ExperimentSummary]])
 def list_experiments(
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
     q: str | None = None,
     state: str | None = None,
     model_type: str | None = None,
@@ -89,7 +85,7 @@ def list_experiments(
 @router.post("", status_code=201, response_model=Envelope[ValidatedExperiment])
 def create(
     body: ValidatedExperimentWrite,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {
         "data": workflow.create(
@@ -108,7 +104,7 @@ def create(
 @router.get("/{experiment_id}", response_model=Envelope[ValidatedExperiment])
 def get(
     experiment_id: UUID,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
     version: int | None = Query(None, ge=1),
 ) -> dict[str, Any]:
     return {"data": workflow.get(str(experiment_id), version)}
@@ -116,7 +112,8 @@ def get(
 
 @router.get("/{experiment_id}/status", response_model=Envelope[ExperimentStatus])
 def status(
-    experiment_id: UUID, workflow: Annotated[ValidatedExperimentService, Depends(service)]
+    experiment_id: UUID,
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {"data": workflow.status(str(experiment_id))}
 
@@ -124,7 +121,7 @@ def status(
 @router.delete("/{experiment_id}", response_model=Envelope[dict[str, bool]])
 def delete(
     experiment_id: UUID,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {"data": workflow.delete(str(experiment_id))}
 
@@ -138,7 +135,7 @@ class SplitMember(RequestModel):
 @router.get("/{experiment_id}/members", response_model=Envelope[Page[SplitMember]])
 def members(
     experiment_id: UUID,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
     version: int | None = Query(None, ge=1),
     partition: Literal["train", "val", "test"] | None = None,
     page: int = Query(1, ge=1),
@@ -151,7 +148,7 @@ def members(
 def update(
     experiment_id: UUID,
     body: ValidatedExperimentUpdate,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {
         "data": workflow.update(
@@ -174,7 +171,7 @@ def update(
 )
 def submit(
     experiment_id: UUID,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {"data": workflow.submit(str(experiment_id))}
 
@@ -182,6 +179,6 @@ def submit(
 @router.post("/{experiment_id}/stop", status_code=202, response_model=Envelope[ValidatedExperiment])
 def stop(
     experiment_id: UUID,
-    workflow: Annotated[ValidatedExperimentService, Depends(service)],
+    workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {"data": workflow.stop(str(experiment_id))}

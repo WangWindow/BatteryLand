@@ -43,26 +43,6 @@ DEFAULT_MIN_FREE_BYTES = 2 * 1024**3
 DEFAULT_MAX_JOBS_PER_GPU = 1
 DEFAULT_MAX_JOBS_PER_CPU = 1
 
-LIVE_JOB_STATES = frozenset({"queued", "starting", "running", "pausing", "paused"})
-ACTIVE_JOB_STATES = frozenset({"starting", "running", "pausing"})
-TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
-JOB_STATES = LIVE_JOB_STATES | TERMINAL_JOB_STATES
-
-STOPPING_STATE = "stopping"
-STOPPED_STATE = "stopped"
-NEEDS_RECONCILIATION_STATE = "needs_reconciliation"
-
-# Clearing a queue row is only ever an allow-list of terminal states.  Anything
-# live (queued/starting/running/stopping/paused) is deliberately absent.
-CLEAR_FINISHED_STATES = frozenset({"succeeded"})
-CLEAR_ABNORMAL_STATES = frozenset(
-    {"failed", NEEDS_RECONCILIATION_STATE, STOPPED_STATE, "cancelled"}
-)
-CLEAR_CATEGORIES: dict[str, frozenset[str]] = {
-    "finished": CLEAR_FINISHED_STATES,
-    "abnormal": CLEAR_ABNORMAL_STATES,
-}
-
 DEVICE_PATTERN = re.compile(r"(?:auto|cpu|cuda:\d+)")
 
 STARTED_EVENT = "started"
@@ -278,7 +258,7 @@ class NodeRecord:
 
 
 @dataclass(frozen=True)
-class JobProgress:
+class JobProgressRecord:
     """Progress shared by job views; fields not used by a kind stay zero."""
 
     analyzed: int = 0
@@ -301,7 +281,7 @@ class JobProgress:
         }
 
     @classmethod
-    def from_record(cls, value: object) -> JobProgress | None:
+    def from_record(cls, value: object) -> JobProgressRecord | None:
         if value is None or not isinstance(value, dict):
             return None
         known = {"analyzed", "failed", "pending", "total", "job_total", "job_done"}
@@ -333,7 +313,7 @@ class JobRecord:
     assigned_device: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
-    progress: JobProgress | None = None
+    progress: JobProgressRecord | None = None
     error: str | None = None
     revision: int = 0
     claim_token: str | None = None
@@ -420,7 +400,7 @@ class JobExecutor(Protocol):
 
     def collect(self, job: JobRecord, *, terminal: bool) -> None: ...
 
-    def progress(self, job: JobRecord) -> JobProgress | None: ...
+    def progress(self, job: JobRecord) -> JobProgressRecord | None: ...
 
     def pause(self, job: JobRecord) -> list[JobEvent]: ...
 

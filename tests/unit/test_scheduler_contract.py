@@ -6,7 +6,7 @@ from batteryland.scheduler.contract import (
     DEFAULT_MIN_FREE_BYTES,
     Allocation,
     GpuResources,
-    JobProgress,
+    JobProgressRecord,
     NodeResources,
     ResourceRequest,
 )
@@ -124,9 +124,11 @@ def test_malformed_gpu_entries_are_ignored_instead_of_hiding_the_host() -> None:
 
 
 def test_job_progress_round_trips_unknown_counters() -> None:
-    progress = JobProgress(analyzed=1, failed=2, pending=3, total=6, job_done=4, extra={"x": 9})
+    progress = JobProgressRecord(
+        analyzed=1, failed=2, pending=3, total=6, job_done=4, extra={"x": 9}
+    )
 
-    restored = JobProgress.from_record(progress.to_record())
+    restored = JobProgressRecord.from_record(progress.to_record())
 
     assert restored is not None
     assert restored.analyzed == 1

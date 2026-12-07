@@ -1,7 +1,10 @@
-from batteryland.common.errors import DomainError
+"""Experiment lifecycle transitions on top of the shared job-state vocabulary."""
 
-ACTIVE_STATES = {"starting", "running", "stopping", "needs_reconciliation"}
-TERMINAL_STATES = {"succeeded", "failed", "cancelled", "stopped"}
+from batteryland.common.errors import DomainError
+from batteryland.scheduler.states import EXPERIMENT_ACTIVE_STATES, EXPERIMENT_TERMINAL_STATES
+
+ACTIVE_STATES = EXPERIMENT_ACTIVE_STATES
+TERMINAL_STATES = EXPERIMENT_TERMINAL_STATES
 TRANSITIONS = {
     "draft": {"queued"},
     "queued": {"starting", "cancelled"},

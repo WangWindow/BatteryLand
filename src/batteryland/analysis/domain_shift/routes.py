@@ -1,14 +1,14 @@
 """FastAPI routes for native BatteryLand domain shift analysis."""
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import Field, model_validator
 
 from batteryland.analysis.runs.service import AnalysisRunService
+from batteryland.api.deps import get_analysis_runs, get_domain_shift
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 
 from .service import DomainShiftService
 
@@ -89,14 +89,6 @@ class DistributionRequest(AnalysisRequest):
     clip: bool = True
 
 
-def service(request: Request) -> DomainShiftService:
-    return cast(Container, request.app.state.container).domain_shift
-
-
-def run_service(request: Request) -> AnalysisRunService:
-    return cast(Container, request.app.state.container).analysis_runs
-
-
 class ModelCheckpoint(RequestModel):
     id: str
     name: str
@@ -123,18 +115,22 @@ class ModelArchitecture(RequestModel):
 
 
 @router.get("/architectures", response_model=Envelope[list[ModelArchitecture]])
-def architectures(domain_shift: Annotated[DomainShiftService, Depends(service)]) -> dict[str, Any]:
+def architectures(
+    domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)],
+) -> dict[str, Any]:
     return {"data": domain_shift.model_features.architectures()}
 
 
 @router.get("/models", response_model=Envelope[list[ModelOption]])
-def models(domain_shift: Annotated[DomainShiftService, Depends(service)]) -> dict[str, Any]:
+def models(
+    domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)],
+) -> dict[str, Any]:
     return {"data": domain_shift.model_features.models()}
 
 
 @router.post("/cache/status", response_model=Envelope[dict[str, Any]])
 def cache_status(
-    body: CacheRequest, domain_shift: Annotated[DomainShiftService, Depends(service)]
+    body: CacheRequest, domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)]
 ) -> dict[str, Any]:
     return {
         "data": domain_shift.cache_status(
@@ -145,7 +141,7 @@ def cache_status(
 
 @router.post("/jobs", response_model=Envelope[dict[str, Any]])
 def build_features(
-    body: BuildRequest, domain_shift: Annotated[DomainShiftService, Depends(service)]
+    body: BuildRequest, domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)]
 ) -> dict[str, Any]:
     return {
         "data": domain_shift.start_build(
@@ -161,20 +157,21 @@ def build_features(
 
 @router.get("/jobs/{job_id}", response_model=Envelope[dict[str, Any]])
 def get_job(
-    job_id: UUID, domain_shift: Annotated[DomainShiftService, Depends(service)]
+    job_id: UUID, domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)]
 ) -> dict[str, Any]:
     return {"data": domain_shift.get_job(str(job_id))}
 
 
 @router.post("/analysis", response_model=Envelope[dict[str, Any]])
 def run_analysis(
-    body: AnalysisRequest, runs: Annotated[AnalysisRunService, Depends(run_service)]
+    body: AnalysisRequest, runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)]
 ) -> dict[str, Any]:
     return {"data": runs.run_domain_shift(body.values())}
 
 
 @router.post("/distribution", response_model=Envelope[dict[str, Any]])
 def distribution(
-    body: DistributionRequest, domain_shift: Annotated[DomainShiftService, Depends(service)]
+    body: DistributionRequest,
+    domain_shift: Annotated[DomainShiftService, Depends(get_domain_shift)],
 ) -> dict[str, Any]:
     return {"data": domain_shift.distribution(body.values())}

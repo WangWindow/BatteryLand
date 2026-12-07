@@ -1,15 +1,15 @@
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 
+from batteryland.api.deps import get_splits
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
-from batteryland.container import Container
-from batteryland.datasets.assets.routes import Battery
+from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.splits.service import SplitService
 
 router = APIRouter(prefix="/api/v1/splits", tags=["splits"])
@@ -158,13 +158,9 @@ class Split(RequestModel):
     created_at: str
 
 
-def service(request: Request) -> SplitService:
-    return cast(Container, request.app.state.container).splits
-
-
 @router.get("", response_model=Envelope[Page[Split]])
 def list_splits(
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     source_ids: Annotated[list[UUID] | None, Query()] = None,
     logical_dataset_id: Annotated[UUID | None, Query()] = None,
     q: str | None = None,
@@ -188,7 +184,7 @@ def list_splits(
     response_model=Envelope[Split],
 )
 def create_split(
-    body: SplitWrite, splits: Annotated[SplitService, Depends(service)]
+    body: SplitWrite, splits: Annotated[SplitService, Depends(get_splits)]
 ) -> dict[str, Any]:
     return {"data": splits.create(body.model_dump(mode="json", exclude_none=True))}
 
@@ -198,7 +194,7 @@ def create_split(
     response_model=Envelope[SplitPreviewResponse],
 )
 def preview_split(
-    body: SplitWrite, splits: Annotated[SplitService, Depends(service)]
+    body: SplitWrite, splits: Annotated[SplitService, Depends(get_splits)]
 ) -> dict[str, Any]:
     return {"data": splits.preview(body.model_dump(mode="json", exclude_none=True))}
 
@@ -226,7 +222,7 @@ def _member_bindings(value: str) -> dict[str, str]:
 )
 def preview_import_split(
     file: Annotated[UploadFile, File()],
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     member_bindings: Annotated[str, Form()] = "{}",
 ) -> dict[str, Any]:
     return {"data": splits.preview_import(_read_import(file), _member_bindings(member_bindings))}
@@ -239,7 +235,7 @@ def preview_import_split(
 )
 def import_split(
     file: Annotated[UploadFile, File()],
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     member_bindings: Annotated[str, Form()] = "{}",
 ) -> dict[str, Any]:
     return {"data": splits.import_document(_read_import(file), _member_bindings(member_bindings))}
@@ -248,7 +244,7 @@ def import_split(
 @router.get("/{split_id}", response_model=Envelope[Split])
 def get_split(
     split_id: UUID,
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     version: int | None = Query(None, ge=1),
 ) -> dict[str, Any]:
     return {"data": splits.get(str(split_id), version)}
@@ -259,7 +255,7 @@ def get_split(
     response_model=Envelope[Split],
 )
 def update_split(
-    split_id: UUID, body: SplitUpdate, splits: Annotated[SplitService, Depends(service)]
+    split_id: UUID, body: SplitUpdate, splits: Annotated[SplitService, Depends(get_splits)]
 ) -> dict[str, Any]:
     return {
         "data": splits.update(
@@ -275,7 +271,7 @@ def update_split(
     response_model=Envelope[dict[str, bool]],
 )
 def delete_split(
-    split_id: UUID, splits: Annotated[SplitService, Depends(service)]
+    split_id: UUID, splits: Annotated[SplitService, Depends(get_splits)]
 ) -> dict[str, Any]:
     return {"data": splits.delete(str(split_id))}
 
@@ -283,7 +279,7 @@ def delete_split(
 @router.get("/{split_id}/members", response_model=Envelope[Page[Battery]])
 def members(
     split_id: UUID,
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     version: int | None = Query(None, ge=1),
     partition: Literal["train", "val", "test"] | None = None,
     q: str | None = Query(None, max_length=200),
@@ -303,7 +299,7 @@ class ProviderSplit(RequestModel):
 @router.get("/{split_id}/export", response_model=ProviderSplit)
 def export(
     split_id: UUID,
-    splits: Annotated[SplitService, Depends(service)],
+    splits: Annotated[SplitService, Depends(get_splits)],
     version: int | None = Query(None, ge=1),
 ) -> JSONResponse:
     return JSONResponse(

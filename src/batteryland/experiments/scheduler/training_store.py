@@ -33,22 +33,13 @@ from batteryland.scheduler.contract import (
     Allocation,
     Claim,
     JobEvent,
-    JobProgress,
+    JobProgressRecord,
     JobRecord,
     ResourceRequest,
 )
+from batteryland.scheduler.states import EXPERIMENT_STATES
 
-TRAIN_JOB_STATES = {
-    "queued",
-    "starting",
-    "running",
-    "stopping",
-    "needs_reconciliation",
-    "succeeded",
-    "failed",
-    "stopped",
-    "cancelled",
-}
+TRAIN_JOB_STATES = EXPERIMENT_STATES
 
 
 def _error_message(value: object) -> str | None:
@@ -90,7 +81,7 @@ class TrainingJobStore:
             assigned_device=record.get("effective_device"),
             started_at=value.get("started_at") or detail.get("started_at"),
             finished_at=value.get("finished_at") or detail.get("finished_at"),
-            progress=JobProgress.from_record(record.get("progress")),
+            progress=JobProgressRecord.from_record(record.get("progress")),
             error=_error_message(value.get("error") or detail.get("error")),
             revision=int(record.get("revision") or 0),
             claim_token=(

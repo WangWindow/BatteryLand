@@ -1,15 +1,15 @@
 """Manage platform checkpoint bundles used by fine-tuning and evaluation."""
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import ConfigDict, Field
 
+from batteryland.api.deps import get_checkpoints
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.common.errors import DomainError
-from batteryland.container import Container
 from batteryland.experiments.checkpoints.service import CheckpointService
 
 router = APIRouter(prefix="/api/v1", tags=["checkpoints"])
@@ -64,13 +64,9 @@ class CheckpointUpdate(RequestModel):
     description: str | None = None
 
 
-def service(request: Request) -> CheckpointService:
-    return cast(Container, request.app.state.container).checkpoints
-
-
 @router.get("/checkpoints", response_model=Envelope[Page[CheckpointBundle]])
 def list_checkpoints(
-    checkpoints: Annotated[CheckpointService, Depends(service)],
+    checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)],
     component_id: UUID | None = None,
     source_experiment_id: UUID | None = None,
     q: str | None = None,
@@ -94,14 +90,14 @@ def list_checkpoints(
 
 @router.get("/checkpoints/{checkpoint_id}", response_model=Envelope[CheckpointBundle])
 def get_checkpoint(
-    checkpoint_id: UUID, checkpoints: Annotated[CheckpointService, Depends(service)]
+    checkpoint_id: UUID, checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)]
 ) -> dict[str, Any]:
     return {"data": checkpoints.get(str(checkpoint_id))}
 
 
 @router.post("/checkpoints", status_code=201, response_model=Envelope[CheckpointBundle])
 def upload_checkpoint(
-    checkpoints: Annotated[CheckpointService, Depends(service)],
+    checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)],
     component_id: Annotated[UUID, Form()],
     file: Annotated[UploadFile, File()],
     name: Annotated[str | None, Form()] = None,
@@ -135,7 +131,7 @@ def upload_checkpoint(
 def update_checkpoint(
     checkpoint_id: UUID,
     body: CheckpointUpdate,
-    checkpoints: Annotated[CheckpointService, Depends(service)],
+    checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)],
 ) -> dict[str, Any]:
     fields = {key: value for key, value in body.model_dump().items() if value is not None}
     if not fields:
@@ -145,7 +141,7 @@ def update_checkpoint(
 
 @router.delete("/checkpoints/{checkpoint_id}", response_model=Envelope[dict[str, bool]])
 def delete_checkpoint(
-    checkpoint_id: UUID, checkpoints: Annotated[CheckpointService, Depends(service)]
+    checkpoint_id: UUID, checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)]
 ) -> dict[str, Any]:
     return {"data": checkpoints.delete(str(checkpoint_id))}
 
@@ -164,7 +160,7 @@ def delete_checkpoint(
 def download_checkpoint_file(
     checkpoint_id: UUID,
     role: ROLES,
-    checkpoints: Annotated[CheckpointService, Depends(service)],
+    checkpoints: Annotated[CheckpointService, Depends(get_checkpoints)],
 ) -> FileResponse:
     path, name = checkpoints.download(str(checkpoint_id), role)
     return FileResponse(path, filename=name)

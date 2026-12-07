@@ -1,3 +1,5 @@
+from collections.abc import Collection
+
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -298,7 +300,7 @@ class SqlExperimentRepository:
             )
         }
 
-    def executions(self, states: set[str]) -> list[Record]:
+    def executions(self, states: Collection[str]) -> list[Record]:
         rows = self.session.execute(
             select(ExperimentRow, ExperimentQueryRow, ExecutionRow)
             .join(ExecutionRow)

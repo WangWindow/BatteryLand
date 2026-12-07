@@ -1,14 +1,14 @@
 """HTTP routes for federated client partitions."""
 
-from typing import Annotated, Any, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import Field, model_validator
 
+from batteryland.api.deps import get_federated_splits
 from batteryland.api.schemas import Envelope, Page, RequestModel
-from batteryland.container import Container
-from batteryland.datasets.assets.routes import Battery
+from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.federated.service import FederatedSplitService
 
 router = APIRouter(prefix="/api/v1/federated-splits", tags=["federated-splits"])
@@ -118,13 +118,9 @@ class FederatedSplitPreview(RequestModel):
     test_count: int
 
 
-def service(request: Request) -> FederatedSplitService:
-    return cast(Container, request.app.state.container).federated_splits
-
-
 @router.get("", response_model=Envelope[Page[FederatedSplit]])
 def list_federated_splits(
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
     q: str | None = Query(None, max_length=200),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
@@ -135,7 +131,7 @@ def list_federated_splits(
 @router.post("", status_code=201, response_model=Envelope[FederatedSplit])
 def create_federated_split(
     body: FederatedSplitWrite,
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
 ) -> dict[str, Any]:
     return {"data": federated.create(body.model_dump(mode="json", exclude_none=True))}
 
@@ -143,7 +139,7 @@ def create_federated_split(
 @router.post("/preview", response_model=Envelope[FederatedSplitPreview])
 def preview_federated_split(
     body: FederatedSplitGenerate,
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
 ) -> dict[str, Any]:
     return {"data": federated.preview(body.model_dump(mode="json", exclude_none=True))}
 
@@ -151,7 +147,7 @@ def preview_federated_split(
 @router.get("/{split_id}", response_model=Envelope[FederatedSplit])
 def get_federated_split(
     split_id: UUID,
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
 ) -> dict[str, Any]:
     return {"data": federated.get(str(split_id))}
 
@@ -159,7 +155,7 @@ def get_federated_split(
 @router.get("/{split_id}/members", response_model=Envelope[Page[Battery]])
 def federated_client_members(
     split_id: UUID,
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
     client: str = Query(min_length=1, max_length=200),
     q: str | None = Query(None, max_length=200),
     page: int = Query(1, ge=1),
@@ -171,6 +167,6 @@ def federated_client_members(
 @router.delete("/{split_id}", response_model=Envelope[dict[str, bool]])
 def delete_federated_split(
     split_id: UUID,
-    federated: Annotated[FederatedSplitService, Depends(service)],
+    federated: Annotated[FederatedSplitService, Depends(get_federated_splits)],
 ) -> dict[str, Any]:
     return {"data": federated.delete(str(split_id))}

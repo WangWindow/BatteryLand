@@ -11,10 +11,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from batteryland.audit.record import record_operation
+from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
+from batteryland.scheduler.states import (
+    ANALYSIS_INDEX_REBUILD_TITLE,
+    ANALYSIS_INDEX_TITLE,
+    ANALYSIS_INDEX_UNIT,
+    JOB_STATE_TO_RUN_STATE,
+    RUN_STATE_LABELS,
+    TERMINAL_JOB_STATES,
+)
 
 BATTERY_INDEX = "battery_index"
 DOMAIN_SHIFT = "domain_shift"
@@ -24,33 +32,9 @@ RUN_KINDS: dict[str, str] = {
     DOMAIN_SHIFT: "域差异分析",
 }
 
-RUN_STATES: dict[str, str] = {
-    "queued": "排队中",
-    "running": "运行中",
-    "paused": "已暂停",
-    "succeeded": "已完成",
-    "failed": "失败",
-    "cancelled": "已取消",
-}
-
-TERMINAL_STATES = frozenset({"succeeded", "failed", "cancelled"})
-JOB_STATE_MAP = {
-    "queued": "queued",
-    "starting": "running",
-    "running": "running",
-    "pausing": "paused",
-    "paused": "paused",
-    "succeeded": "succeeded",
-    "failed": "failed",
-    "cancelled": "cancelled",
-}
-INDEX_TITLE = "分析索引"
-REBUILD_TITLE = "重建分析索引"
-INDEX_UNIT = "块电池"
-
 
 def _index_title(force: bool) -> str:
-    return REBUILD_TITLE if force else INDEX_TITLE
+    return ANALYSIS_INDEX_REBUILD_TITLE if force else ANALYSIS_INDEX_TITLE
 
 
 def _domain_summary(result: Record) -> str | None:
@@ -89,7 +73,9 @@ class AnalysisRunService:
     def meta() -> Record:
         return {
             "kinds": [{"value": value, "label": label} for value, label in RUN_KINDS.items()],
-            "states": [{"value": value, "label": label} for value, label in RUN_STATES.items()],
+            "states": [
+                {"value": value, "label": label} for value, label in RUN_STATE_LABELS.items()
+            ],
         }
 
     def list_runs(
@@ -109,7 +95,7 @@ class AnalysisRunService:
                 item["scheduler_job_id"]
                 for item in result["items"]
                 if item["kind"] == BATTERY_INDEX
-                and item["state"] not in TERMINAL_STATES
+                and item["state"] not in TERMINAL_JOB_STATES
                 and item["scheduler_job_id"]
             ]
             jobs = unit.analysis_runs.jobs(job_ids)
@@ -163,7 +149,7 @@ class AnalysisRunService:
                 title=title,
                 state="queued",
                 params=params,
-                progress_unit=INDEX_UNIT,
+                progress_unit=ANALYSIS_INDEX_UNIT,
                 scheduler_job_id=job_id,
             )
             if rerun_of is not None:
@@ -180,7 +166,7 @@ class AnalysisRunService:
     ) -> Record:
         if (
             run["kind"] != BATTERY_INDEX
-            or run["state"] in TERMINAL_STATES
+            or run["state"] in TERMINAL_JOB_STATES
             or not run["scheduler_job_id"]
         ):
             return run
@@ -189,7 +175,7 @@ class AnalysisRunService:
         if job is None:
             return run
 
-        state = JOB_STATE_MAP.get(str(job["state"]), str(run["state"]))
+        state = JOB_STATE_TO_RUN_STATE.get(str(job["state"]), str(run["state"]))
         progress = job.get("progress") or {}
         done = int(progress.get("job_done") or 0)
         total = int(progress.get("job_total") or 0)
@@ -206,7 +192,7 @@ class AnalysisRunService:
         if job["started_at"] and not run["started_at"]:
             updates["started_at"] = job["started_at"]
 
-        if state in TERMINAL_STATES:
+        if state in TERMINAL_JOB_STATES:
             sources = unit.analysis.coverage_by_source((run["params"] or {}).get("source_ids"))
             coverage = _coverage(sources)
             error = job.get("error")
@@ -234,7 +220,7 @@ class AnalysisRunService:
 
         if updates:
             stored = unit.analysis_runs.save(run["id"], updates)
-            if state in TERMINAL_STATES:
+            if state in TERMINAL_JOB_STATES:
                 if "result" in run:
                     stored["result"] = updates.get("result", run.get("result"))
                 return stored
@@ -310,18 +296,20 @@ class AnalysisRunService:
                 counts = result.get("summary") if isinstance(result.get("summary"), dict) else {}
                 record_operation(
                     unit,
-                    category="analysis",
-                    action="运行域差异分析",
-                    target_kind="analysis_run",
-                    target_id=run["id"],
-                    target_name=title,
-                    summary=f"运行域差异分析：{title}",
-                    detail={
-                        "source_count": counts.get("source_count"),
-                        "target_count": counts.get("target_count"),
-                        "feature_count": counts.get("feature_count"),
-                        "sample_count": counts.get("sample_count"),
-                    },
+                    OperationLogEntry(
+                        category="analysis",
+                        action="运行域差异分析",
+                        target_kind="analysis_run",
+                        target_id=run["id"],
+                        target_name=title,
+                        summary=f"运行域差异分析：{title}",
+                        detail={
+                            "source_count": counts.get("source_count"),
+                            "target_count": counts.get("target_count"),
+                            "feature_count": counts.get("feature_count"),
+                            "sample_count": counts.get("sample_count"),
+                        },
+                    ),
                 )
         return run, result
 
@@ -349,13 +337,15 @@ class AnalysisRunService:
     def _log_rerun(self, unit: UnitOfWork, run: Record, source_run_id: str) -> None:
         record_operation(
             unit,
-            category="analysis",
-            action="重新运行分析",
-            target_kind="analysis_run",
-            target_id=run["id"],
-            target_name=run["title"],
-            summary=f"重新运行分析：{run['title']}",
-            detail={"source_run_id": source_run_id, "kind": run["kind"]},
+            OperationLogEntry(
+                category="analysis",
+                action="重新运行分析",
+                target_kind="analysis_run",
+                target_id=run["id"],
+                target_name=run["title"],
+                summary=f"重新运行分析：{run['title']}",
+                detail={"source_run_id": source_run_id, "kind": run["kind"]},
+            ),
         )
 
     # Rerun and archive -------------------------------------------------------
@@ -390,7 +380,7 @@ class AnalysisRunService:
                     title=_index_title(force),
                     state="failed",
                     params=params,
-                    progress_unit=INDEX_UNIT,
+                    progress_unit=ANALYSIS_INDEX_UNIT,
                     summary="分析索引启动失败",
                     error=error,
                     started_at=utc_now(),
@@ -412,12 +402,14 @@ class AnalysisRunService:
             assert archived is not None
             record_operation(
                 unit,
-                category="analysis",
-                action="删除分析记录",
-                target_kind="analysis_run",
-                target_id=archived["id"],
-                target_name=archived["title"],
-                summary=f"删除分析记录：{archived['title']}",
-                detail={"kind": archived["kind"], "state": archived["state"]},
+                OperationLogEntry(
+                    category="analysis",
+                    action="删除分析记录",
+                    target_kind="analysis_run",
+                    target_id=archived["id"],
+                    target_name=archived["title"],
+                    summary=f"删除分析记录：{archived['title']}",
+                    detail={"kind": archived["kind"], "state": archived["state"]},
+                ),
             )
             return {"id": archived["id"], "archived_at": archived["archived_at"]}

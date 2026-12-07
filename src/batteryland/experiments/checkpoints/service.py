@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
-from batteryland.audit.record import record_operation
+from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import contained_path
 from batteryland.db.contracts import Record, UnitOfWorkFactory
@@ -82,13 +82,15 @@ class CheckpointService:
             value = unit.checkpoints.update_metadata(identity, fields)
             record_operation(
                 unit,
-                category="checkpoint",
-                action="编辑权重",
-                target_kind="checkpoint",
-                target_id=identity,
-                target_name=value["name"],
-                summary=f"编辑权重「{value['name']}」",
-                detail={"fields": sorted(fields)},
+                OperationLogEntry(
+                    category="checkpoint",
+                    action="编辑权重",
+                    target_kind="checkpoint",
+                    target_id=identity,
+                    target_name=value["name"],
+                    summary=f"编辑权重「{value['name']}」",
+                    detail={"fields": sorted(fields)},
+                ),
             )
         return self.public(value)
 
@@ -106,13 +108,15 @@ class CheckpointService:
             unit.checkpoints.delete(identity)
             record_operation(
                 unit,
-                category="checkpoint",
-                action="删除权重",
-                target_kind="checkpoint",
-                target_id=identity,
-                target_name=value["name"],
-                summary=f"删除权重「{value['name']}」",
-                detail={"file_count": len(value["files"])},
+                OperationLogEntry(
+                    category="checkpoint",
+                    action="删除权重",
+                    target_kind="checkpoint",
+                    target_id=identity,
+                    target_name=value["name"],
+                    summary=f"删除权重「{value['name']}」",
+                    detail={"file_count": len(value["files"])},
+                ),
             )
         self.files.remove(identity)
         return {"deleted": True}
@@ -248,17 +252,19 @@ class CheckpointService:
                     )
                 record_operation(
                     unit,
-                    category="checkpoint",
-                    action="上传权重",
-                    target_kind="checkpoint",
-                    target_id=identity,
-                    target_name=resolved_name,
-                    summary=f"上传权重「{resolved_name}」",
-                    detail={
-                        "model_type": component["type"],
-                        "source_experiment_id": source_experiment_id,
-                        "roles": [item["role"] for item in files],
-                    },
+                    OperationLogEntry(
+                        category="checkpoint",
+                        action="上传权重",
+                        target_kind="checkpoint",
+                        target_id=identity,
+                        target_name=resolved_name,
+                        summary=f"上传权重「{resolved_name}」",
+                        detail={
+                            "model_type": component["type"],
+                            "source_experiment_id": source_experiment_id,
+                            "roles": [item["role"] for item in files],
+                        },
+                    ),
                 )
                 value = unit.checkpoints.get(identity)
         except BaseException:

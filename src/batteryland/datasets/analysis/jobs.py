@@ -18,11 +18,9 @@ from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.models import AnalysisRunRow, QueueSequenceRow, SchedulerJobRow
 from batteryland.scheduler.contract import (
-    ACTIVE_JOB_STATES,
     CANCELLED_EVENT,
     FAILED_EVENT,
     FINISHED_EVENT,
-    LIVE_JOB_STATES,
     PAUSED_EVENT,
     PROGRESS_EVENT,
     RESUMED_EVENT,
@@ -31,23 +29,27 @@ from batteryland.scheduler.contract import (
     Claim,
     JobEvent,
     JobObservation,
-    JobProgress,
+    JobProgressRecord,
     JobRecord,
     NodeResources,
     ResourceRequest,
+)
+from batteryland.scheduler.states import (
+    ACTIVE_JOB_STATES,
+    ANALYSIS_INDEX_JOB_NAME,
+    ANALYSIS_INDEX_REBUILD_JOB_NAME,
+    LIVE_JOB_STATES,
 )
 
 logger = logging.getLogger(__name__)
 
 ANALYSIS_KIND = "analysis_index"
 CPU_QUEUE_ORDER = 10**12
-ANALYSIS_NAME = "建立分析索引"
-REBUILD_ANALYSIS_NAME = "重建分析索引"
 
 
-def progress_from_status(status: Record) -> JobProgress:
+def progress_from_status(status: Record) -> JobProgressRecord:
     job = status.get("job") or {}
-    return JobProgress(
+    return JobProgressRecord(
         analyzed=int(status.get("analyzed") or 0),
         failed=int(status.get("failed") or 0),
         pending=int(status.get("pending") or 0),
@@ -74,12 +76,12 @@ def _job_value(row: SchedulerJobRow) -> JobRecord:
         created_at=row.created_at,
         started_at=row.started_at,
         finished_at=row.finished_at,
-        progress=JobProgress.from_record(row.progress),
+        progress=JobProgressRecord.from_record(row.progress),
         error=row.error,
         payload={
             "force": bool(row.force),
             "source_ids": row.requested_source_ids,
-            "name": REBUILD_ANALYSIS_NAME if row.force else ANALYSIS_NAME,
+            "name": (ANALYSIS_INDEX_REBUILD_JOB_NAME if row.force else ANALYSIS_INDEX_JOB_NAME),
         },
     )
 
@@ -212,7 +214,7 @@ class AnalysisIndexStore:
             row = unit.session.get(SchedulerJobRow, job.id)
             if row is None or row.kind != ANALYSIS_KIND:
                 raise DomainError("not_found", "Scheduler job not found")
-            progress = JobProgress.from_record(event.data.get("progress"))
+            progress = JobProgressRecord.from_record(event.data.get("progress"))
             if progress is not None:
                 row.progress = progress.to_record()
             if event.kind == STARTED_EVENT:
@@ -357,7 +359,7 @@ class AnalysisIndexExecutor:
     def collect(self, job: JobRecord, *, terminal: bool) -> None:
         return None
 
-    def progress(self, job: JobRecord) -> JobProgress | None:
+    def progress(self, job: JobRecord) -> JobProgressRecord | None:
         return progress_from_status(self.analysis.index_status())
 
     def pause(self, job: JobRecord) -> list[JobEvent]:

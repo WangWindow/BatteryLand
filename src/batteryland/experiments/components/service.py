@@ -3,7 +3,7 @@
 import hashlib
 from pathlib import Path
 
-from batteryland.audit.record import record_operation
+from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
@@ -91,13 +91,15 @@ class ComponentService:
             action = "禁用组件" if state == DISABLED else "启用组件"
             record_operation(
                 unit,
-                category="component",
-                action=action,
-                target_kind="component",
-                target_id=record["id"],
-                target_name=record["type"],
-                summary=f"{action}「{record['scope']}:{record['type']}」",
-                detail={"scope": record["scope"], "origin": record["origin"]},
+                OperationLogEntry(
+                    category="component",
+                    action=action,
+                    target_kind="component",
+                    target_id=record["id"],
+                    target_name=record["type"],
+                    summary=f"{action}「{record['scope']}:{record['type']}」",
+                    detail={"scope": record["scope"], "origin": record["origin"]},
+                ),
             )
         return self._require(record["scope"], record["type"])
 
@@ -123,13 +125,15 @@ class ComponentService:
                 )
             record_operation(
                 unit,
-                category="component",
-                action="删除组件",
-                target_kind="component",
-                target_id=record["id"],
-                target_name=record["type"],
-                summary=f"删除组件「{record['scope']}:{record['type']}」",
-                detail={"scope": record["scope"], "origin": record["origin"]},
+                OperationLogEntry(
+                    category="component",
+                    action="删除组件",
+                    target_kind="component",
+                    target_id=record["id"],
+                    target_name=record["type"],
+                    summary=f"删除组件「{record['scope']}:{record['type']}」",
+                    detail={"scope": record["scope"], "origin": record["origin"]},
+                ),
             )
         current = self._find(record["scope"], record["type"])
         if current is not None:
@@ -165,13 +169,15 @@ class ComponentService:
             )
             record_operation(
                 unit,
-                category="component",
-                action="恢复组件",
-                target_kind="component",
-                target_id=record["id"],
-                target_name=record["type"],
-                summary=f"恢复组件「{record['scope']}:{record['type']}」",
-                detail={"scope": record["scope"], "origin": record["origin"]},
+                OperationLogEntry(
+                    category="component",
+                    action="恢复组件",
+                    target_kind="component",
+                    target_id=record["id"],
+                    target_name=record["type"],
+                    summary=f"恢复组件「{record['scope']}:{record['type']}」",
+                    detail={"scope": record["scope"], "origin": record["origin"]},
+                ),
             )
         return self._require(record["scope"], record["type"])
 

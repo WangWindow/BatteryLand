@@ -14,11 +14,8 @@ from batteryland.db.models import (
     ResourceSnapshotRow,
     SchedulerJobRow,
 )
-from batteryland.scheduler.contract import (
-    CLEAR_ABNORMAL_STATES,
-    CLEAR_FINISHED_STATES,
-    NodeResources,
-)
+from batteryland.scheduler.contract import NodeResources
+from batteryland.scheduler.states import CLEAR_ABNORMAL_STATES, CLEAR_FINISHED_STATES
 from batteryland.scheduler.store import LocalJobStore
 
 ACTIVE_TRAIN_STATES = ("queued", "starting", "running", "stopping")

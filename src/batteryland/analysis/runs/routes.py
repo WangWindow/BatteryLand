@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 
+from batteryland.api.deps import get_analysis_runs
 from batteryland.api.schemas import Envelope, Page, RequestModel
-from batteryland.container import Container
 
 from .service import AnalysisRunService
 
@@ -51,13 +51,9 @@ class AnalysisRunArchive(RequestModel):
     archived_at: str
 
 
-def service(request: Request) -> AnalysisRunService:
-    return cast(Container, request.app.state.container).analysis_runs
-
-
 @router.get("", response_model=Envelope[Page[AnalysisRun]])
 def list_analysis_runs(
-    runs: Annotated[AnalysisRunService, Depends(service)],
+    runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)],
     q: str | None = Query(None, max_length=200),
     kind: Literal["battery_index", "domain_shift"] | None = None,
     state: Literal["queued", "running", "paused", "succeeded", "failed", "cancelled"] | None = None,
@@ -69,27 +65,27 @@ def list_analysis_runs(
 
 @router.get("/meta", response_model=Envelope[AnalysisRunMeta])
 def analysis_run_meta(
-    runs: Annotated[AnalysisRunService, Depends(service)],
+    runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)],
 ) -> dict[str, Any]:
     return {"data": runs.meta()}
 
 
 @router.get("/{run_id}", response_model=Envelope[AnalysisRunDetail])
 def analysis_run_detail(
-    run_id: str, runs: Annotated[AnalysisRunService, Depends(service)]
+    run_id: str, runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)]
 ) -> dict[str, Any]:
     return {"data": runs.detail(run_id)}
 
 
 @router.post("/{run_id}/rerun", response_model=Envelope[AnalysisRunDetail])
 def rerun_analysis(
-    run_id: str, runs: Annotated[AnalysisRunService, Depends(service)]
+    run_id: str, runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)]
 ) -> dict[str, Any]:
     return {"data": runs.rerun(run_id)}
 
 
 @router.delete("/{run_id}", response_model=Envelope[AnalysisRunArchive])
 def archive_analysis(
-    run_id: str, runs: Annotated[AnalysisRunService, Depends(service)]
+    run_id: str, runs: Annotated[AnalysisRunService, Depends(get_analysis_runs)]
 ) -> dict[str, Any]:
     return {"data": runs.archive(run_id)}

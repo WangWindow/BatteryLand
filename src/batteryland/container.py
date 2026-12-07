@@ -7,6 +7,7 @@ import threading
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
@@ -18,6 +19,7 @@ from batteryland.datasets.analysis.service import AnalysisService as BatteryAnal
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
+from batteryland.datasets.catalog.service import CatalogStatusService
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
@@ -106,6 +108,7 @@ class Container:
             self.database.unit_of_work, self.documents, self.resources.files, formats
         )
         self.logical_datasets = LogicalDatasetService(self.database.unit_of_work)
+        self.catalog_status = CatalogStatusService(self.database.unit_of_work)
         self.catalog_indexer = FixedCatalogIndexer(
             settings,
             self.resources,
@@ -228,6 +231,9 @@ class Container:
             # The forwarding service keeps listing runs (and API startup) from
             # importing the domain-shift stack just because this is constructed.
             _LazyDomainShift(self),
+        )
+        self.analysis_index = AnalysisIndexService(
+            self.scheduler, self.analysis_runs, self.operation_logs
         )
 
     @property

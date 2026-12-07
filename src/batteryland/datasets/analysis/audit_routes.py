@@ -1,13 +1,13 @@
 """Overview classifications, quality, integrity and delivery-manifest APIs."""
 
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
 
+from batteryland.api.deps import get_battery_audits
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
 
 router = APIRouter(prefix="/api/v1", tags=["battery-audits"])
@@ -100,13 +100,9 @@ class IntegrityReport(RequestModel):
     per_source: list[dict[str, Any]]
 
 
-def service(request: Request) -> AnalysisAuditService:
-    return cast(Container, request.app.state.container).battery_audits
-
-
 @router.get("/batteries/classifications", response_model=Envelope[ClassificationPage])
 def classifications(
-    audits: Annotated[AnalysisAuditService, Depends(service)],
+    audits: Annotated[AnalysisAuditService, Depends(get_battery_audits)],
     cursor: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=1000),
     source_ids: Annotated[list[UUID] | None, Query()] = None,
@@ -122,12 +118,14 @@ def classifications(
 
 
 @router.get("/batteries/quality", response_model=Envelope[QualityReport])
-def quality(audits: Annotated[AnalysisAuditService, Depends(service)]) -> dict[str, Any]:
+def quality(audits: Annotated[AnalysisAuditService, Depends(get_battery_audits)]) -> dict[str, Any]:
     return {"data": audits.quality()}
 
 
 @router.get("/batteries/integrity", response_model=Envelope[IntegrityReport])
-def integrity(audits: Annotated[AnalysisAuditService, Depends(service)]) -> dict[str, Any]:
+def integrity(
+    audits: Annotated[AnalysisAuditService, Depends(get_battery_audits)],
+) -> dict[str, Any]:
     return {"data": audits.integrity()}
 
 
@@ -142,7 +140,7 @@ def integrity(audits: Annotated[AnalysisAuditService, Depends(service)]) -> dict
     },
 )
 def delivery_manifest_json(
-    audits: Annotated[AnalysisAuditService, Depends(service)],
+    audits: Annotated[AnalysisAuditService, Depends(get_battery_audits)],
 ) -> JSONResponse:
     document, _ = audits.manifest()
     return JSONResponse(
@@ -162,7 +160,7 @@ def delivery_manifest_json(
     },
 )
 def delivery_manifest_csv(
-    audits: Annotated[AnalysisAuditService, Depends(service)],
+    audits: Annotated[AnalysisAuditService, Depends(get_battery_audits)],
 ) -> Response:
     _, csv_text = audits.manifest()
     return Response(

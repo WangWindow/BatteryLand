@@ -10,25 +10,25 @@ src/batteryland/
   providers/
     deeplatform/    DeepPlatform 插件：gateway、bridge、内容清单、任务表、provider/、seed、导出 worker
   datasets/
-    assets/         物理数据源和电池文件索引
-    catalog/        目录同步、文件选择和逻辑数据集
+    assets/         物理数据源和电池文件索引；HTTP 响应模型在 schemas.py
+    catalog/        目录同步、文件选择和逻辑数据集；状态查询服务在 service.py
     splits/         版本化划分、导入和统计
     federated/      联邦划分：纯生成函数、载荷校验、存储和 HTTP 接口
     analysis/       按需电池分析、核验、分类和交付清单
-  scheduler/        独立调度器包：契约、规划、资源探测、核心 tick 和节点/作业存储
+  scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
     training/       框架无关：执行服务、路由、物化、路径、资源、共享工作区指纹、训练解释器探测、联邦参数校验
-    results/        日志、指标和结果收集
+    results/        日志、指标和结果收集；HTTP 响应模型在 schemas.py
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
   analysis/
     domain_shift/   域差异及模型特征提取
-    runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档
+    runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档；分析索引任务门面在 index_jobs.py
     single_model/   单模型预测分析
-  api/              FastAPI 应用、公共响应、调度器 HTTP 适配和 OpenAPI 入口
+  api/              FastAPI 应用、依赖访问器、公共响应、调度器 HTTP 适配和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
   common/           跨功能的错误、序列化、受控文件操作和进程组
   container.py      依赖装配和唯一的 provider 选择点
@@ -53,7 +53,8 @@ DeepPlatform 变化时只改这个包；新增 provider 时实现同一 `Trainin
 `experiments`、`datasets`、`analysis` 或 `api` 的应用服务。测试里保留一份显式的 next-lane 清单，
 列出仍留在插件外的训练运行时/划分格式知识；失败时会打印剩余项，清单只能缩小。
 `tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`config`
-和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract` 或 `scheduler.core`。
+和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract`、`scheduler.core` 或纯常量的
+`scheduler.states`。任务、实验和分析记录的状态名、集合与标签都只在 `scheduler.states` 定义一次。
 
 ## 共享数据工作区
 

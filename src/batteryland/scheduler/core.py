@@ -20,21 +20,17 @@ from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
 from batteryland.scheduler.contract import (
     CANCELLED_EVENT,
-    CLEAR_CATEGORIES,
     FAILED_EVENT,
     FINISHED_EVENT,
-    JOB_STATES,
-    NEEDS_RECONCILIATION_STATE,
     PAUSED_EVENT,
     PROGRESS_EVENT,
     RESUMED_EVENT,
     STARTED_EVENT,
-    TERMINAL_JOB_STATES,
     UNCERTAIN_EVENT,
     Allocation,
     JobEvent,
     JobExecutor,
-    JobProgress,
+    JobProgressRecord,
     JobRecord,
     JobStore,
     NodeResources,
@@ -44,7 +40,16 @@ from batteryland.scheduler.contract import (
 from batteryland.scheduler.planning import PlanningConfig, plan
 from batteryland.scheduler.processes import RuntimeLease
 from batteryland.scheduler.resources import ResourceSampler
+from batteryland.scheduler.states import (
+    ACTIVE_QUEUE_STATES,
+    CLEAR_CATEGORIES,
+    JOB_STATES,
+    NEEDS_RECONCILIATION_STATE,
+    TERMINAL_JOB_STATES,
+)
 from batteryland.scheduler.store import LocalJobStore
+from batteryland.scheduler.view import job_view as build_job_view
+from batteryland.scheduler.view import uses_live_progress
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -266,9 +271,7 @@ class SchedulerCore:
             return self.queue_view()
         waiting = [self._queue_view(job) for job in self.store.queued()]
         active = [
-            self._queue_view(job)
-            for job in self.store.jobs()
-            if job.state in {"starting", "running", "stopping", "needs_reconciliation"}
+            self._queue_view(job) for job in self.store.jobs() if job.state in ACTIVE_QUEUE_STATES
         ]
         return {
             "waiting": waiting,
@@ -297,6 +300,15 @@ class SchedulerCore:
     def jobs(self) -> list[JobRecord]:
         return self.store.jobs()
 
+    def job_view(self, job: JobRecord) -> dict[str, Any]:
+        """Render one job; the executor may supply fresher progress than the row."""
+        progress = job.progress
+        if uses_live_progress(job):
+            live = self.progress(job)
+            if live is not None:
+                progress = live
+        return build_job_view(job, progress)
+
     def clear_jobs(self, category: str) -> dict[str, int]:
         """Archive terminal jobs for ``finished`` or ``abnormal`` categories."""
         states = CLEAR_CATEGORIES.get(category)
@@ -307,7 +319,7 @@ class SchedulerCore:
     def job(self, job_id: str) -> JobRecord:
         return self.store.job(job_id)
 
-    def progress(self, job: JobRecord) -> JobProgress | None:
+    def progress(self, job: JobRecord) -> JobProgressRecord | None:
         return self._executor(job).progress(job)
 
     def resources(self) -> list[dict[str, Any]]:

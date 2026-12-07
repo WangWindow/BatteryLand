@@ -1,14 +1,14 @@
 """Platform APIs for on-demand battery analyses, cycle series, and trajectories."""
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
+from batteryland.api.deps import get_battery_analysis
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 from batteryland.datasets.analysis.service import AnalysisService
 
 router = APIRouter(prefix="/api/v1", tags=["battery-analysis"])
@@ -118,20 +118,17 @@ class TrajectoryPage(RequestModel):
     max_points: int | None = None
 
 
-def service(request: Request) -> AnalysisService:
-    return cast(Container, request.app.state.container).battery_analysis
+PENDING_RESPONSES: dict[int | str, dict[str, Any]] = {202: {"model": Envelope[AnalysisPending]}}
 
 
-def _pending(status: str, battery_id: str) -> JSONResponse:
-    body = Envelope[AnalysisPending](
-        data=AnalysisPending(status=cast(Any, status), battery_id=battery_id)
-    )
+def _pending(status: Literal["queued", "running"], battery_id: str) -> JSONResponse:
+    body = Envelope[AnalysisPending](data=AnalysisPending(status=status, battery_id=battery_id))
     return JSONResponse(status_code=202, content=body.model_dump(mode="json"))
 
 
 @router.get("/batteries/analysis", response_model=Envelope[AnalysisIndexStatus])
 def analysis_index(
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
 ) -> dict[str, Any]:
     return {"data": analysis.index_status()}
 
@@ -139,11 +136,11 @@ def analysis_index(
 @router.get(
     "/batteries/{battery_id}/analysis",
     response_model=Envelope[BatteryAnalysisSummary],
-    responses={202: {"model": Envelope[AnalysisPending]}},
+    responses=PENDING_RESPONSES,
 )
 def battery_analysis(
     battery_id: UUID,
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
 ) -> Any:
     data = analysis.summary(str(battery_id))
     if data["status"] in {"queued", "running"}:
@@ -155,11 +152,11 @@ def battery_analysis(
     "/batteries/{battery_id}/cycles",
     response_model=Envelope[CyclePage],
     response_model_exclude_none=True,
-    responses={202: {"model": Envelope[AnalysisPending]}},
+    responses=PENDING_RESPONSES,
 )
 def battery_cycles(
     battery_id: UUID,
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
     start: int = Query(default=0, ge=0),
     end: int | None = Query(default=None, ge=0),
     max_points: int | None = Query(default=None, ge=2, le=100000),
@@ -173,12 +170,12 @@ def battery_cycles(
 @router.get(
     "/batteries/{battery_id}/cycles/{cycle}/samples",
     response_model=Envelope[dict[str, Any]],
-    responses={202: {"model": Envelope[AnalysisPending]}},
+    responses=PENDING_RESPONSES,
 )
 def battery_cycle_samples(
     battery_id: UUID,
     cycle: int,
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
 ) -> Any:
     state, payload = analysis.samples(str(battery_id), cycle)
     if state == "pending":
@@ -189,12 +186,12 @@ def battery_cycle_samples(
 @router.get(
     "/batteries/{battery_id}/cycles/{cycle}/incremental-capacity",
     response_model=Envelope[dict[str, Any]],
-    responses={202: {"model": Envelope[AnalysisPending]}},
+    responses=PENDING_RESPONSES,
 )
 def battery_incremental_capacity(
     battery_id: UUID,
     cycle: int,
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
     phase: Literal["charge", "discharge"] | None = None,
 ) -> Any:
     state, payload = analysis.incremental_capacity(str(battery_id), cycle, phase)
@@ -205,7 +202,7 @@ def battery_incremental_capacity(
 
 @router.post("/batteries/trajectories", response_model=Envelope[TrajectoryPage])
 def create_trajectories(
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
     body: TrajectoryWrite | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     max_points: int | None = Query(default=None, ge=2, le=100000),
@@ -220,7 +217,7 @@ def create_trajectories(
 
 @router.get("/batteries/trajectories", response_model=Envelope[TrajectoryPage])
 def trajectories(
-    analysis: Annotated[AnalysisService, Depends(service)],
+    analysis: Annotated[AnalysisService, Depends(get_battery_analysis)],
     cursor: str | None = Query(default=None, min_length=1),
     limit: int = Query(default=50, ge=1, le=200),
     max_points: int | None = Query(default=None, ge=2, le=100000),

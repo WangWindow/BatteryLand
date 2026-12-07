@@ -16,7 +16,13 @@ FORBIDDEN = (
     "batteryland.container",
 )
 ALLOWED_REVERSE_IMPORTS = frozenset(
-    {"batteryland.scheduler.contract", "batteryland.scheduler.core"}
+    {
+        "batteryland.scheduler.contract",
+        "batteryland.scheduler.core",
+        # Pure state names, sets and label texts; the one vocabulary shared
+        # by the scheduler, experiment and analysis-run edges.
+        "batteryland.scheduler.states",
+    }
 )
 
 

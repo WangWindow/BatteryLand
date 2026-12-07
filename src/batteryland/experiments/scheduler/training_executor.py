@@ -17,7 +17,7 @@ from batteryland.scheduler.contract import (
     Claim,
     JobEvent,
     JobObservation,
-    JobProgress,
+    JobProgressRecord,
     JobRecord,
     NodeResources,
 )
@@ -163,14 +163,14 @@ class TrainingJobExecutor:
                 if artifact.get("sha256"):
                     self.artifacts.register_execution_artifact(identity, artifact)
 
-    def progress(self, job: JobRecord) -> JobProgress | None:
+    def progress(self, job: JobRecord) -> JobProgressRecord | None:
         rounds = self.results.round_progress(job.id)
         if rounds is None:
             return None
         done, total = rounds
         # ``epoch`` in a federated metrics row is the round number; report rounds
         # against the configured round count, never local epochs.
-        return JobProgress(analyzed=done, total=total, extra={"unit": "round"})
+        return JobProgressRecord(analyzed=done, total=total, extra={"unit": "round"})
 
     def _unsupported(self) -> None:
         raise DomainError(

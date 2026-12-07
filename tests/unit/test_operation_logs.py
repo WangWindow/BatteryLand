@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from batteryland.audit.record import OperationLogEntry
 from batteryland.audit.service import OperationLogService
 from batteryland.db.database import Database
 from batteryland.db.models import OperationLogRow
@@ -93,12 +94,14 @@ def test_category_filter_and_meta_labels(database: Database) -> None:
 def test_record_writes_an_entry(database: Database) -> None:
     service = OperationLogService(database.unit_of_work)
     created = service.record(
-        category="scheduler",
-        action="清理任务队列",
-        target_kind="scheduler_jobs",
-        target_name="任务队列",
-        summary="清理已完成任务 2 个",
-        detail={"train": 1, "analysis_index": 1},
+        OperationLogEntry(
+            category="scheduler",
+            action="清理任务队列",
+            target_kind="scheduler_jobs",
+            target_name="任务队列",
+            summary="清理已完成任务 2 个",
+            detail={"train": 1, "analysis_index": 1},
+        )
     )
     assert created["actor"] is None
     assert created["detail"] == {"train": 1, "analysis_index": 1}

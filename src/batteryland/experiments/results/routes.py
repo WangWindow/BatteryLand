@@ -1,71 +1,25 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from batteryland.api.schemas import Envelope, Page, RequestModel
+from batteryland.api.deps import get_results
+from batteryland.api.schemas import Envelope, Page
 from batteryland.common.errors import DomainError
-from batteryland.container import Container
+from batteryland.experiments.results.schemas import LogChunk, Metric, Result
 from batteryland.experiments.results.service import ResultService
 
 router = APIRouter(prefix="/api/v1/experiments", tags=["results and logs"])
 
 
-class Metric(RequestModel):
-    epoch: int | None
-    stage: str
-    name: str
-    value: float | None
-    unit: str
-    granularity: str
-
-
-class Prediction(RequestModel):
-    battery_id: str
-    file_name: str
-    prediction: float | None
-    target: float | None
-    granularity: str
-
-
-class ResultSource(RequestModel):
-    experiment_id: str
-    result_version: int
-    source_artifact_id: str
-    source_hash: str
-
-
-class Result(RequestModel):
-    available: bool
-    version: int | None
-    best_epoch: int | None
-    reason: str | None
-    metrics: list[Metric]
-    predictions: list[Prediction]
-    sources: list[ResultSource]
-    warnings: list[str]
-
-
-class LogChunk(RequestModel):
-    stream: str
-    text: str
-    next_cursor: str
-    eof: bool
-    state: str
-
-
-def service(request: Request) -> ResultService:
-    return cast(Container, request.app.state.container).results
-
-
 @router.get("/{experiment_id}/results", response_model=Envelope[Result])
 def result(
-    experiment_id: UUID, results: Annotated[ResultService, Depends(service)]
+    experiment_id: UUID, results: Annotated[ResultService, Depends(get_results)]
 ) -> dict[str, Any]:
     return {"data": results.get(str(experiment_id))}
 
@@ -73,7 +27,7 @@ def result(
 @router.get("/{experiment_id}/metrics", response_model=Envelope[Page[Metric]])
 def metrics(
     experiment_id: UUID,
-    results: Annotated[ResultService, Depends(service)],
+    results: Annotated[ResultService, Depends(get_results)],
     stage: str | None = None,
     name: str | None = None,
     after_epoch: int | None = Query(None, ge=0),
@@ -93,7 +47,7 @@ def metrics(
 @router.get("/{experiment_id}/logs", response_model=Envelope[LogChunk])
 def logs(
     experiment_id: UUID,
-    results: Annotated[ResultService, Depends(service)],
+    results: Annotated[ResultService, Depends(get_results)],
     stream: Literal["train", "console"] = "train",
     cursor: str | None = None,
     limit_bytes: int = Query(65536, ge=1, le=65536),
@@ -109,7 +63,7 @@ def logs(
 async def log_stream(
     experiment_id: UUID,
     request: Request,
-    results: Annotated[ResultService, Depends(service)],
+    results: Annotated[ResultService, Depends(get_results)],
     stream: Literal["train", "console"] = "train",
     cursor: str | None = None,
     last_event_id: Annotated[str | None, Header()] = None,

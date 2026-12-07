@@ -1,11 +1,11 @@
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, PlainTextResponse
 
+from batteryland.api.deps import get_artifacts
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 from batteryland.experiments.artifacts.service import ArtifactService
 
 router = APIRouter(prefix="/api/v1", tags=["components and artifacts"])
@@ -27,13 +27,9 @@ class Artifact(RequestModel):
     path: str | None = None
 
 
-def service(request: Request) -> ArtifactService:
-    return cast(Container, request.app.state.container).artifacts
-
-
 @router.get("/experiments/{experiment_id}/artifacts", response_model=Envelope[list[Artifact]])
 def experiment_artifacts(
-    experiment_id: UUID, artifacts: Annotated[ArtifactService, Depends(service)]
+    experiment_id: UUID, artifacts: Annotated[ArtifactService, Depends(get_artifacts)]
 ) -> dict[str, Any]:
     return {"data": artifacts.for_experiment(str(experiment_id))}
 
@@ -50,7 +46,7 @@ def experiment_artifacts(
     },
 )
 def download(
-    artifact_id: UUID, artifacts: Annotated[ArtifactService, Depends(service)]
+    artifact_id: UUID, artifacts: Annotated[ArtifactService, Depends(get_artifacts)]
 ) -> FileResponse:
     path, name = artifacts.download(str(artifact_id))
     return FileResponse(path, filename=name)
@@ -58,7 +54,7 @@ def download(
 
 @router.get("/artifacts/{artifact_id}/preview/text", response_class=PlainTextResponse)
 def preview_text(
-    artifact_id: UUID, artifacts: Annotated[ArtifactService, Depends(service)]
+    artifact_id: UUID, artifacts: Annotated[ArtifactService, Depends(get_artifacts)]
 ) -> PlainTextResponse:
     _, text = artifacts.text_preview(str(artifact_id))
     return PlainTextResponse(

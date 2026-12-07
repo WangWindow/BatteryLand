@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from batteryland.db.contracts import Record
+from batteryland.db.contracts import OperationLogEntry, Record
 from batteryland.db.models import OperationLogRow
 
 
@@ -28,27 +28,16 @@ class SqlOperationLogRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def add(
-        self,
-        *,
-        category: str,
-        action: str,
-        target_kind: str,
-        target_id: str | None = None,
-        target_name: str | None = None,
-        summary: str,
-        detail: Record | None = None,
-        actor: str | None = None,
-    ) -> Record:
+    def add(self, entry: OperationLogEntry) -> Record:
         row = OperationLogRow(
-            category=category,
-            action=action,
-            target_kind=target_kind,
-            target_id=target_id,
-            target_name=target_name,
-            summary=summary,
-            detail=detail or {},
-            actor=actor,
+            category=entry.category,
+            action=entry.action,
+            target_kind=entry.target_kind,
+            target_id=entry.target_id,
+            target_name=entry.target_name,
+            summary=entry.summary,
+            detail=entry.detail or {},
+            actor=entry.actor,
         )
         self.session.add(row)
         self.session.flush()

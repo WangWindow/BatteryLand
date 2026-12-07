@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Protocol
 
 from sqlalchemy.orm import Session
@@ -134,19 +135,22 @@ class AnalysisRunRepository(Protocol):
     def jobs(self, job_ids: Sequence[str]) -> dict[str, Record]: ...
 
 
+@dataclass(frozen=True)
+class OperationLogEntry:
+    """One append-only operation-log row, shared by services and the repository."""
+
+    category: str
+    action: str
+    target_kind: str
+    summary: str
+    target_id: str | None = None
+    target_name: str | None = None
+    detail: Record | None = None
+    actor: str | None = None
+
+
 class OperationLogRepository(Protocol):
-    def add(
-        self,
-        *,
-        category: str,
-        action: str,
-        target_kind: str,
-        target_id: str | None = None,
-        target_name: str | None = None,
-        summary: str,
-        detail: Record | None = None,
-        actor: str | None = None,
-    ) -> Record: ...
+    def add(self, entry: OperationLogEntry) -> Record: ...
     def list(self, *, q: str | None, category: str | None, page: int, page_size: int) -> Record: ...
 
 
@@ -355,7 +359,7 @@ class ExperimentRepository(Protocol):
     def enqueue(
         self, identity: str, revision: int, snapshot_id: str, device: str, intent_id: str
     ) -> None: ...
-    def executions(self, states: set[str]) -> list[Record]: ...
+    def executions(self, states: Collection[str]) -> list[Record]: ...
     def execution(self, identity: str) -> Record: ...
     def transition(
         self, identity: str, expected: set[str], target: str, fields: Record

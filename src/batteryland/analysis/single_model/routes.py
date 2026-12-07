@@ -1,12 +1,12 @@
 """HTTP routes for single-model SOH curve visualization."""
 
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import Field
 
+from batteryland.api.deps import get_single_model
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 
 from .service import SingleModelService
 
@@ -19,12 +19,8 @@ class SohCurveRequest(RequestModel):
     max_points: int = Field(default=300, ge=50, le=1000)
 
 
-def service(request: Request) -> SingleModelService:
-    return cast(Container, request.app.state.container).single_model
-
-
 @router.post("/soh-curves", response_model=Envelope[dict[str, Any]])
 def soh_curves(
-    body: SohCurveRequest, single_model: Annotated[SingleModelService, Depends(service)]
+    body: SohCurveRequest, single_model: Annotated[SingleModelService, Depends(get_single_model)]
 ) -> dict[str, Any]:
     return {"data": single_model.soh_curves(body.dataset_name, body.file_names, body.max_points)}

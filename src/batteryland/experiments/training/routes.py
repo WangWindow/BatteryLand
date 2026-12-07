@@ -1,13 +1,13 @@
 """Validate native DeepPlatform experiment inputs."""
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import ConfigDict, Field
 
+from batteryland.api.deps import get_training_runs
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.container import Container
 from batteryland.experiments.training.runs import TrainingRunService
 
 router = APIRouter(prefix="/api/v1/training", tags=["training"])
@@ -64,27 +64,23 @@ class ValidationResult(RequestModel):
     checkpoint: dict[str, Any] | None = None
 
 
-def training_service(request: Request) -> TrainingRunService:
-    return cast(Container, request.app.state.container).training_runs
-
-
 @router.get("/tasks", response_model=Envelope[list[TaskDescriptor]])
 def tasks(
-    service: Annotated[TrainingRunService, Depends(training_service)],
+    service: Annotated[TrainingRunService, Depends(get_training_runs)],
 ) -> dict[str, Any]:
     return {"data": service.tasks()}
 
 
 @router.get("/config-schema", response_model=Envelope[dict[str, Any]])
 def config_schema(
-    service: Annotated[TrainingRunService, Depends(training_service)],
+    service: Annotated[TrainingRunService, Depends(get_training_runs)],
 ) -> dict[str, Any]:
     return {"data": service.config_schema()}
 
 
 @router.post("/validation", response_model=Envelope[ValidationResult])
 def validate(
-    body: ValidationRequest, service: Annotated[TrainingRunService, Depends(training_service)]
+    body: ValidationRequest, service: Annotated[TrainingRunService, Depends(get_training_runs)]
 ) -> dict[str, Any]:
     return {
         "data": service.validate(

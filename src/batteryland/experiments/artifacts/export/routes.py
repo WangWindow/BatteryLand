@@ -1,20 +1,16 @@
 """HTTP export of completed experiment models."""
 
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from batteryland.container import Container
+from batteryland.api.deps import get_model_exports
 from batteryland.experiments.artifacts.export.service import ModelExportService
 
 router = APIRouter(prefix="/api/v1", tags=["exports"])
-
-
-def service(request: Request) -> ModelExportService:
-    return cast(Container, request.app.state.container).model_exports
 
 
 @router.get(
@@ -26,7 +22,7 @@ def service(request: Request) -> ModelExportService:
 )
 def export_model(
     experiment_id: UUID,
-    exports: Annotated[ModelExportService, Depends(service)],
+    exports: Annotated[ModelExportService, Depends(get_model_exports)],
     precision: Annotated[Literal["fp32", "fp16", "int8"], Query()] = "fp32",
 ) -> FileResponse:
     path, name = exports.export(str(experiment_id), precision)
