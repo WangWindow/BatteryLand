@@ -12,9 +12,15 @@ src/batteryland/
   datasets/
     assets/         物理数据源和电池文件索引；HTTP 响应模型在 schemas.py
     catalog/        目录同步、文件选择和逻辑数据集；状态查询服务在 service.py
-    splits/         版本化划分、导入和统计
+    splits/         版本化划分：resolution.py 解析 manifest 成员，payload.py 构建版本载荷，service.py 用例
     federated/      联邦划分：纯生成函数、载荷校验、存储和 HTTP 接口
-    analysis/       按需电池分析、核验、分类和交付清单
+    analysis/       按需电池分析：service.py 编排，queue.py 队列，tasks.py 任务，
+                    preparation.py 准备，storage.py 落库，queries.py 读取；
+                    worker_runner.py 子进程 runner，worker.py 独立入口；
+                    rules.py 纯计算，cell_io.py 读取、normalize.py 归一化、
+                    incremental.py 增量容量、trajectory.py 轨迹；
+                    classification.py、quality.py、integrity.py、manifest.py 是审计族；
+                    repository.py 由 content.py、status.py、job_state.py、classification_rows.py 组成
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
   bundles/          捆绑包清单 v1、只读校验、登记表读取、HTTP 与 CLI（阶段 0）
@@ -134,7 +140,8 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 
 ## 从哪里读起
 
-- **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`。物理文件身份和查询在 `datasets/assets/`。
+- **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`（`resolution.py` 解析 manifest
+  成员，`payload.py` 构建版本载荷）。物理文件身份和查询在 `datasets/assets/`。
 - **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。`execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、数据源和联合 provider 划分。
 - **联邦实验**：`experiments/training/runs.py` 的校验和启动分支引用 `federated_split_id`；`experiments/training/federated.py` 是不加载训练框架的策略/轮数校验（against provider 声明的 JSON Schema）。`providers/deeplatform/federated/` 的 `support.py` 声明任务类型、任务参数 schema 和策略，`registry.py` 是 runner 与校验桥共用的进程内任务注册函数，`runner.py` 是独立入口，`task.py` 是轮循环和结果文件。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
@@ -143,7 +150,8 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **组件库**：`experiments/components/routes.py` → `service.py`。目录来自 provider 运行时扫描，
   生命周期状态（启用、禁用、删除）保存在 `component_states` 表，不重写 provider 运行时文件。
   禁用或删除的组件仍会出现在校验结果中并阻止提交；上传组件的删除会移除运行时源码。
-- **电池分析**：`datasets/analysis/routes.py` → `service.py`。只读 Worker 在独立子进程解包
+- **电池分析**：`datasets/analysis/routes.py` → `service.py`（编排）→ `preparation.py` / `storage.py` /
+  `queries.py`，队列和索引任务在 `queue.py` / `indexing.py`。只读 Worker 在独立子进程解包
   文件，结果按内容哈希存入 SQLite；概览、核验和清单由 `audit_routes.py` → `audit_service.py`
   从同一份结果生成。批量建立索引不再由分析服务直接启动，而是创建 `jobs` 中的
   `analysis_index` 任务，由 `scheduler/core.py` 作为独立 CPU 单槽任务调度；

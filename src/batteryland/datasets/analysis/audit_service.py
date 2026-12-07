@@ -11,7 +11,8 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
-from batteryland.datasets.analysis import audits
+from batteryland.datasets.analysis import classification, manifest, quality
+from batteryland.datasets.analysis import integrity as integrity_rules
 from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
@@ -179,14 +180,16 @@ class AnalysisAuditService:
             "label_beyond_detail": label is not None
             and cycle_max is not None
             and label > cycle_max,
-            "categories": audits.categories(metadata),
-            "charge_rate_in_c": _rounded(audits.single_stage_rate(metadata.get("charge_protocol"))),
+            "categories": classification.categories(metadata),
+            "charge_rate_in_c": _rounded(
+                classification.single_stage_rate(metadata.get("charge_protocol"))
+            ),
             "discharge_rate_in_c": _rounded(
-                audits.single_stage_rate(metadata.get("discharge_protocol"))
+                classification.single_stage_rate(metadata.get("discharge_protocol"))
             ),
             "protocol": _rounded_protocol(details.get("protocol") or {}),
             "flags": details.get("flags") or [],
-            "integrity_issues": audits.integrity_issue_count(integrity),
+            "integrity_issues": integrity_rules.integrity_issue_count(integrity),
             "valid_discharge_points": row["valid_discharge_points"],
         }
 
@@ -242,10 +245,10 @@ class AnalysisAuditService:
             "coverage": coverage,
             "unique_cells": len(rows),
             "protocol_review_cells": sum(
-                audits.protocol_review((row["details"] or {}).get("flags") or []) for row in rows
+                quality.protocol_review((row["details"] or {}).get("flags") or []) for row in rows
             ),
             "flag_counts": counts,
-            "flag_labels": audits.FLAG_LABELS,
+            "flag_labels": quality.FLAG_LABELS,
             "per_source": per_source,
         }
 
@@ -270,7 +273,7 @@ class AnalysisAuditService:
             if not integrity:
                 continue
             cells.append({"source": row["source_name"], **integrity})
-        summary = audits.summarize_integrity(cells)
+        summary = integrity_rules.summarize_integrity(cells)
         source_ids = {row["source_name"]: row["source_id"] for row in rows}
         per_source = [
             {
@@ -284,7 +287,7 @@ class AnalysisAuditService:
         return {
             "complete": coverage["analyzed"] == coverage["total"],
             "coverage": coverage,
-            "window_records": audits.WINDOW,
+            "window_records": integrity_rules.WINDOW,
             "summary": summary,
             "per_source": per_source,
         }
@@ -309,7 +312,7 @@ class AnalysisAuditService:
             latest_analysis = unit.analysis.latest_analysis_at()
         # Keep the snapshot marker stable across the JSON and CSV downloads.
         index_completed_at = catalog.get("completed_at") or latest_analysis or generated_at
-        fingerprint = audits.inventory_fingerprint(
+        fingerprint = manifest.inventory_fingerprint(
             [
                 {
                     "source": row["source_name"],
@@ -319,14 +322,14 @@ class AnalysisAuditService:
                 for row in rows
             ]
         )
-        document = audits.manifest_document(
+        document = manifest.manifest_document(
             cells,
             generated_at=generated_at,
             dataset_root=self._dataset_root(),
             inventory_fingerprint_value=fingerprint,
             index_completed_at=index_completed_at,
         )
-        csv_text = audits.render_manifest_csv(document)
+        csv_text = manifest.render_manifest_csv(document)
         document["csv_sha256"] = hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
         return document, csv_text
 

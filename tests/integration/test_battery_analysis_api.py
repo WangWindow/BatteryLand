@@ -17,7 +17,15 @@ from fastapi.testclient import TestClient
 from batteryland.api.app import create_app
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
-from batteryland.datasets.analysis import audits, rules
+from batteryland.datasets.analysis import (
+    cell_io,
+    contract,
+    incremental,
+    manifest,
+    rules,
+)
+from batteryland.datasets.analysis import integrity as integrity_rules
+from batteryland.datasets.analysis import quality as quality_rules
 from batteryland.datasets.analysis import service as analysis_service
 from batteryland.datasets.analysis.repository import SqlAnalysisRepository
 from tests.analysis_support import example_cycle, write_battery_cell
@@ -36,8 +44,8 @@ class FakeRunner:
         if self.gate is not None:
             assert self.gate.wait(30), "Test never released the fake worker"
         path = Path(request["path"])
-        data = rules.load_cell(path)
-        digest = rules.file_sha256(path)
+        data = cell_io.load_cell(path)
+        digest = cell_io.file_sha256(path)
         action = request["action"]
         if action == "analyze":
             with self.lock:
@@ -48,18 +56,20 @@ class FakeRunner:
                 path.name,
                 request.get("label"),
             )
-            payload.update(audits.cell_audit(data, request.get("label"), payload["metadata"]))
+            payload.update(
+                quality_rules.cell_audit(data, request.get("label"), payload["metadata"])
+            )
             payload["content_sha256"] = digest
-            payload["schema_version"] = rules.SCHEMA_VERSION
+            payload["schema_version"] = contract.SCHEMA_VERSION
             return payload
-        cycles = rules.require_cycle_data(data)
+        cycles = cell_io.require_cycle_data(data)
         index = request["index"]
         if action == "samples":
             payload = rules.cycle_sample(
-                cycles[index], index, request.get("max_points", rules.MAX_SAMPLE_POINTS)
+                cycles[index], index, request.get("max_points", contract.MAX_SAMPLE_POINTS)
             )
         else:
-            payload = rules.cycle_incremental(cycles[index], index)
+            payload = incremental.cycle_incremental(cycles[index], index)
         payload["content_sha256"] = digest
         return payload
 
@@ -520,7 +530,7 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
     assert quality["protocol_review_cells"] == 1
     assert quality["flag_counts"]["label_outside_detailed_cycles"] == 2
     assert quality["flag_counts"]["charge_protocol_stage_without_numeric_control"] == 1
-    assert quality["flag_labels"] == audits.FLAG_LABELS
+    assert quality["flag_labels"] == quality_rules.FLAG_LABELS
     assert [
         (row["source_name"], row["cells"], row["flagged"]) for row in quality["per_source"]
     ] == [("CALB", 1, 1), ("MICH", 1, 1)]
@@ -531,7 +541,7 @@ def test_classifications_quality_and_integrity_routes(analysis_client, settings)
     assert integrity["summary"]["unique_cells"] == 2
     assert integrity["summary"]["at_least_window"] == 0
     assert integrity["summary"]["inspected_records"] == 3
-    assert set(integrity["summary"]["fields"]) == set(audits.FIELDS)
+    assert set(integrity["summary"]["fields"]) == set(integrity_rules.FIELDS)
     assert [
         (row["source_id"], row["source_name"], row["cells"]) for row in integrity["per_source"]
     ] == [
@@ -613,7 +623,7 @@ def test_manifest_requires_complete_coverage_and_counts_files_once(
     assert csv_response.content.startswith(b"\xef\xbb\xbf")
     assert hashlib.sha256(csv_response.content).hexdigest() == document["csv_sha256"]
     rows = list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig"))))
-    assert rows[0] == list(audits.CSV_COLUMNS)
+    assert rows[0] == list(manifest.CSV_COLUMNS)
     assert len(rows) == 3
     assert [f"{row[0]}/{row[1]}" for row in rows[1:]] == [
         "CALB/c.pkl",

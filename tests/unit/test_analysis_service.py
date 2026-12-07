@@ -9,14 +9,10 @@ from typing import Any, cast
 import pytest
 
 from batteryland.config import Settings, clamp_analysis_workers
-from batteryland.datasets.analysis import service as service_module
-from batteryland.datasets.analysis.service import (
-    BULK,
-    ON_DEMAND,
-    AnalysisService,
-    WorkerFailure,
-    WorkerRunner,
-)
+from batteryland.datasets.analysis import worker_runner as worker_runner_module
+from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.datasets.analysis.tasks import BULK, ON_DEMAND
+from batteryland.datasets.analysis.worker_runner import WorkerFailure, WorkerRunner
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.analysis_support import example_cycle, write_battery_cell
 from tests.waits import LIVENESS_TIMEOUT
@@ -212,9 +208,9 @@ def test_runner_stop_kills_every_running_process(tmp_path: Path, monkeypatch) ->
             if process.pid == pgid:
                 process.release.set()
 
-    monkeypatch.setattr(service_module.subprocess, "Popen", FakeProcess)
-    monkeypatch.setattr(service_module.os, "getpgid", lambda pid: pid)
-    monkeypatch.setattr(service_module.os, "killpg", killpg)
+    monkeypatch.setattr(worker_runner_module.subprocess, "Popen", FakeProcess)
+    monkeypatch.setattr(worker_runner_module.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(worker_runner_module.os, "killpg", killpg)
 
     failures: list[BaseException] = []
 

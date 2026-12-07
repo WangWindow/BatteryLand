@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis import rules
+from batteryland.datasets.analysis import contract
 from batteryland.db.models import SchedulerJobRow
 from tests.analysis_support import example_cycle, write_battery_cell
 
@@ -32,7 +32,7 @@ class GateRunner:
         path = Path(request["path"])
         return {
             "content_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "schema_version": rules.SCHEMA_VERSION,
+            "schema_version": contract.SCHEMA_VERSION,
             "cycles": {"number": []},
             "metadata": {},
             "trajectory": {},

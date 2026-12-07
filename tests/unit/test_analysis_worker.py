@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.datasets.analysis import rules
+from batteryland.datasets.analysis import cell_io, incremental, rules
 from tests.analysis_support import (
     example_cycle,
     write_battery_cell,
@@ -74,7 +74,7 @@ def test_worker_analyze_returns_content_addressed_summary(tmp_path: Path) -> Non
 
 def test_worker_samples_match_the_shared_cycle_layout(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
-    cycles = rules.require_cycle_data(pickle.loads(path.read_bytes()))
+    cycles = cell_io.require_cycle_data(pickle.loads(path.read_bytes()))
 
     code, result = run_worker(
         tmp_path,
@@ -98,7 +98,7 @@ def test_worker_samples_match_the_shared_cycle_layout(tmp_path: Path) -> None:
 
 def test_worker_incremental_capacity_matches_the_shared_rules(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
-    cycles = rules.require_cycle_data(pickle.loads(path.read_bytes()))
+    cycles = cell_io.require_cycle_data(pickle.loads(path.read_bytes()))
 
     code, result = run_worker(
         tmp_path,
@@ -106,7 +106,7 @@ def test_worker_incremental_capacity_matches_the_shared_rules(tmp_path: Path) ->
     )
 
     assert code == 0, result
-    expected = rules.cycle_incremental(cycles[1], 1)
+    expected = incremental.cycle_incremental(cycles[1], 1)
     assert {key: value for key, value in result.items() if key != "content_sha256"} == expected
     assert result["charge"]["status"] == "unavailable"
     assert result["discharge"]["status"] == "ready"
@@ -160,14 +160,14 @@ def test_worker_reports_unreadable_files_as_json_errors(tmp_path: Path) -> None:
 
 def test_load_cell_with_digest_hashes_the_same_bytes(tmp_path: Path) -> None:
     root, path = make_root(tmp_path)
-    data, digest = rules.load_cell_with_digest(path)
-    assert digest == rules.file_sha256(path)
+    data, digest = cell_io.load_cell_with_digest(path)
+    assert digest == cell_io.file_sha256(path)
     assert len(data["cycle_data"]) == 3
 
     compressed = path.with_name("cell.pkl.xz")
     write_compressed_cell(pickle.loads(path.read_bytes()), compressed)
-    compressed_data, compressed_digest = rules.load_cell_with_digest(compressed)
-    assert compressed_digest == rules.file_sha256(compressed)
+    compressed_data, compressed_digest = cell_io.load_cell_with_digest(compressed)
+    assert compressed_digest == cell_io.file_sha256(compressed)
     assert len(compressed_data["cycle_data"]) == 3
 
 

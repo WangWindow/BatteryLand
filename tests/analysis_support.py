@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from batteryland.datasets.analysis import rules
+from batteryland.datasets.analysis import cell_io
 
 
 def write_battery_cell(
@@ -80,7 +80,7 @@ def write_compressed_cell(data: dict[str, Any], destination: Path, preset: int =
     for cycle in data["cycle_data"]:
         if not isinstance(cycle, dict):
             continue
-        for field, step in rules.STEPS.items():
+        for field, step in cell_io.STEPS.items():
             if field not in cycle:
                 continue
             value, changed = _encode_series(cycle[field], step)
@@ -91,7 +91,7 @@ def write_compressed_cell(data: dict[str, Any], destination: Path, preset: int =
     temporary = destination.with_name(destination.name + ".tmp")
     try:
         with lzma.open(temporary, "wb", preset=preset) as stream:
-            pickle.dump((rules.MAGIC, data), stream, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump((cell_io.MAGIC, data), stream, protocol=pickle.HIGHEST_PROTOCOL)
         os.replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)

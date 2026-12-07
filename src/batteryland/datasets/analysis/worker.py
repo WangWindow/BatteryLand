@@ -20,7 +20,7 @@ except ImportError:  # pragma: no cover - non-POSIX hosts
 
 from batteryland.common.atomic import replace_json
 from batteryland.common.storage import require_within
-from batteryland.datasets.analysis import audits, rules
+from batteryland.datasets.analysis import cell_io, contract, incremental, quality, rules
 
 DEFAULT_MEMORY_LIMIT = 8 * 1024**3
 NICE_INCREMENT = 10
@@ -78,7 +78,7 @@ def _cell_path(request: dict[str, Any]) -> Path:
 
 
 def _cycle(data: dict[str, Any], request: dict[str, Any]) -> tuple[list, int]:
-    cycles = rules.require_cycle_data(data)
+    cycles = cell_io.require_cycle_data(data)
     index = request.get("index")
     if not isinstance(index, int) or isinstance(index, bool):
         raise WorkerError("Request needs an integer cycle index")
@@ -90,18 +90,18 @@ def _cycle(data: dict[str, Any], request: dict[str, Any]) -> tuple[list, int]:
 def _run(request: dict[str, Any]) -> dict[str, Any]:
     action = request.get("action")
     path = _cell_path(request)
-    data, digest = rules.load_cell_with_digest(path)
+    data, digest = cell_io.load_cell_with_digest(path)
     if action == "analyze":
         payload = rules.analysis_payload(
             data, str(request.get("source", "")), path.name, request.get("label")
         )
-        payload.update(audits.cell_audit(data, request.get("label"), payload["metadata"]))
+        payload.update(quality.cell_audit(data, request.get("label"), payload["metadata"]))
         payload["content_sha256"] = digest
-        payload["schema_version"] = rules.SCHEMA_VERSION
+        payload["schema_version"] = contract.SCHEMA_VERSION
         return payload
     if action == "samples":
         cycles, index = _cycle(data, request)
-        max_points = request.get("max_points", rules.MAX_SAMPLE_POINTS)
+        max_points = request.get("max_points", contract.MAX_SAMPLE_POINTS)
         if not isinstance(max_points, int) or isinstance(max_points, bool) or max_points < 2:
             raise WorkerError("max_points must be an integer of at least 2")
         payload = rules.cycle_sample(cycles[index], index, max_points)
@@ -109,7 +109,7 @@ def _run(request: dict[str, Any]) -> dict[str, Any]:
         return payload
     if action == "incremental":
         cycles, index = _cycle(data, request)
-        payload = rules.cycle_incremental(cycles[index], index)
+        payload = incremental.cycle_incremental(cycles[index], index)
         payload["content_sha256"] = digest
         return payload
     raise WorkerError(f"Unsupported action: {action!r}")

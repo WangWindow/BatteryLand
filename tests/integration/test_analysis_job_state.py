@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from batteryland.datasets.analysis import rules
+from batteryland.datasets.analysis import contract
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.db.database import Database
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
@@ -20,7 +20,7 @@ def _result(request: dict[str, Any]) -> dict[str, Any]:
     path = Path(request["path"])
     return {
         "content_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        "schema_version": rules.SCHEMA_VERSION,
+        "schema_version": contract.SCHEMA_VERSION,
         "cycles": {"number": []},
         "metadata": {},
         "trajectory": {},
