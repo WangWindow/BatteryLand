@@ -4,7 +4,7 @@ import { useState } from "react"
 import { api } from "../../api/client"
 import type { DomainShiftAnalysis, DomainShiftConfig, DomainShiftDistribution } from "../../api/types"
 import { ChartView, type ViewChart } from "../../components/chart-view"
-import { Empty, ErrorNotice, Loading } from "../../components/common"
+import { Empty, ErrorNotice, Loading, StatCard } from "../../components/common"
 import { Button } from "../../components/ui/button"
 import { Checkbox } from "../../components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible"
@@ -160,12 +160,7 @@ export function ChartBox({ chart }: { chart: ViewChart }) {
 }
 
 export function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-3">
-      <span className="block text-xs text-muted-foreground">{label}</span>
-      <strong className="mt-1 block text-lg font-semibold tabular-nums">{value.toLocaleString()}</strong>
-    </div>
-  )
+  return <StatCard label={label} value={value.toLocaleString()} />
 }
 
 /** 数据概览 tab: summary metrics, per-dataset table and dropped features. */

@@ -11,7 +11,8 @@ vi.mock("echarts/core", () => ({
   init: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
 }))
 
-vi.mock("../src/components/common", () => ({
+vi.mock("../src/components/common", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/components/common")>()),
   PageHeader: ({ title, actions }: { title: string; actions?: ReactNode }) => (
     <header>
       <h1>{title}</h1>

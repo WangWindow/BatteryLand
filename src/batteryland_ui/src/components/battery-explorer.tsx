@@ -50,7 +50,7 @@ import type { Battery, DataSource, Schema } from "../api/types"
 import { type DatasetDescriptionIndex, findDatasetDescription } from "../lib/dataset-roots"
 import { date, display, metadataNames, number } from "../lib/format"
 import { batterySelection, countSelection, includes, type Selection, sourceSelection } from "../lib/selection"
-import { Details, Empty, ErrorNotice, Loading, Modal, Pager } from "./common"
+import { Details, Empty, ErrorNotice, Loading, Modal, Pager, StatCard } from "./common"
 
 type ViewMode = "physical" | "logical"
 
@@ -1326,14 +1326,11 @@ function BatteryDetails({
             />
             <h3 className="text-sm font-semibold">统计特征</h3>
             {numbers.length ? (
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {numbers.map(([key, value]) => (
-                  <div key={key} className="rounded-lg border border-border px-3 py-2.5">
-                    <dt className="text-xs text-muted-foreground">{metadataNames[key] ?? key}</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{number(value)}</dd>
-                  </div>
+                  <StatCard key={key} label={metadataNames[key] ?? key} value={number(value)} />
                 ))}
-              </dl>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">此文件尚无登记的数值统计特征。</p>
             )}

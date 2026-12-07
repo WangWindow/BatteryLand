@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "../api/client"
 import type { AnalysisRunDetail } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, StatCard, StateTag } from "../components/common"
 import { ModelEmbeddingResults } from "../features/domain-shift/model-embedding"
 import { PhysicalOverview, PhysicalShift, PhysicalSpace } from "../features/domain-shift/physical-results"
 import {
@@ -205,12 +205,7 @@ function IndexResult({ detail }: { detail: AnalysisRunDetail }) {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {failedCounts.map((item) => (
-          <div key={item.label} className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-3">
-            <span className="block text-xs text-muted-foreground">{item.label}</span>
-            <strong className="mt-1 block text-lg font-semibold tabular-nums">
-              {item.value.toLocaleString()}
-            </strong>
-          </div>
+          <StatCard key={item.label} label={item.label} value={item.value.toLocaleString()} />
         ))}
       </div>
       <div className="overflow-hidden rounded-lg border border-border">

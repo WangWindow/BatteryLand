@@ -11,7 +11,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Result } from "../api/types"
-import { Empty, ErrorNotice, Loading, PageHeader, Pager, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, PageHeader, Pager, StatCard, StateTag } from "../components/common"
 import {
   absoluteError,
   type Prediction,
@@ -274,13 +274,13 @@ export default function SingleModelPage() {
           </section>
 
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7" aria-label="预测指标">
-            <Stat label="预测记录" value={summary.predicted.toLocaleString()} />
-            <Stat label="有效标签" value={summary.labelled.toLocaleString()} />
-            <Stat label="MAE" value={display(summary.mae)} />
-            <Stat label="RMSE" value={display(summary.rmse)} />
-            <Stat label="MAPE" value={display(summary.mape, true)} />
-            <Stat label="15%-ACC" value={display(summary.accuracy15.value, true)} />
-            <Stat label="MSE" value={display(summary.mse)} />
+            <StatCard label="预测记录" value={summary.predicted.toLocaleString()} />
+            <StatCard label="有效标签" value={summary.labelled.toLocaleString()} />
+            <StatCard label="MAE" value={display(summary.mae)} />
+            <StatCard label="RMSE" value={display(summary.rmse)} />
+            <StatCard label="MAPE" value={display(summary.mape, true)} />
+            <StatCard label="15%-ACC" value={display(summary.accuracy15.value, true)} />
+            <StatCard label="MSE" value={display(summary.mse)} />
           </section>
 
           <section aria-labelledby="sp-scatter-title" className="flex flex-col gap-3">
@@ -448,15 +448,6 @@ function Meta({ label, value }: { label: string; value: string }) {
     <div className="min-w-0 bg-card px-4 py-3">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-[13px] font-medium break-words">{value}</dd>
-    </div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-border bg-card px-4 py-3">
-      <span className="block text-xs text-muted-foreground">{label}</span>
-      <strong className="mt-1 block text-xl font-semibold tabular-nums">{value}</strong>
     </div>
   )
 }

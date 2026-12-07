@@ -35,6 +35,19 @@ export function PageHeader({
   )
 }
 
+/** Shared statistic block: a 12px label above a 24px semibold tabular value. */
+export function StatCard({ label, value, unit }: { label: ReactNode; value: ReactNode; unit?: string }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-border bg-card px-3 py-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <div className="mt-1 flex items-baseline gap-1.5">
+        <span className="text-2xl leading-tight font-semibold tabular-nums">{value}</span>
+        {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
+      </div>
+    </div>
+  )
+}
+
 /** Inline error surface. Renders nothing when there is no error. */
 export function ErrorNotice({ error }: { error: unknown }) {
   if (!error) return null

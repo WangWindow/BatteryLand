@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "../api/client"
 import type { Job, NodeResources } from "../api/types"
-import { Empty, ErrorNotice, Loading, Modal, PageHeader, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, PageHeader, StatCard, StateTag } from "../components/common"
 import { bytes, date } from "../lib/format"
 import { queueCounts } from "../lib/queue"
 import { cn } from "../lib/utils"
@@ -197,11 +197,14 @@ export default function SchedulerPage() {
         <Loading />
       ) : (
         <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
-            <Summary label="调度器" value={status.data ? (status.data.enabled ? "运行中" : "未启动") : "—"} />
-            <Summary label="计算节点" value={resources.data ? `${nodes.length} 个` : "—"} />
-            <Summary label="等待任务" value={jobRows.length ? waitingCount : "—"} />
-            <Summary label="进行中" value={jobRows.length ? activeCount : "—"} />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatCard
+              label="调度器"
+              value={status.data ? (status.data.enabled ? "运行中" : "未启动") : "—"}
+            />
+            <StatCard label="计算节点" value={resources.data ? `${nodes.length} 个` : "—"} />
+            <StatCard label="等待任务" value={jobRows.length ? waitingCount : "—"} />
+            <StatCard label="进行中" value={jobRows.length ? activeCount : "—"} />
           </div>
           {schedulerNote && (
             <Alert className="bg-card">
@@ -422,15 +425,6 @@ export default function SchedulerPage() {
           <ErrorNotice error={clear.error} />
         </Modal>
       )}
-    </div>
-  )
-}
-
-function Summary({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="min-w-0 bg-card px-4 py-3.5">
-      <span className="block text-xs text-muted-foreground">{label}</span>
-      <strong className="mt-1 block text-lg font-semibold tabular-nums">{value}</strong>
     </div>
   )
 }
