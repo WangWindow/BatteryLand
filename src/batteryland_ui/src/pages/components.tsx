@@ -106,7 +106,7 @@ export default function ComponentsPage() {
     <div className="ui-root">
       <PageHeader
         title="组件库"
-        description="按用途浏览和管理组件；点击查看参数和源码。"
+        description="按用途浏览训练组件；可禁用、恢复或上传自定义组件。"
         actions={
           <Button
             onClick={() => {

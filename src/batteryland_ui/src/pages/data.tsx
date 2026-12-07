@@ -95,10 +95,7 @@ export default function DataPage() {
 
   return (
     <div className="ui-root">
-      <PageHeader
-        title="电池与数据集"
-        description="浏览电池文件，创建带训练、验证、测试分组的版本化数据集。"
-      />
+      <PageHeader title="电池与数据集" description="浏览电池文件，管理带训练/验证/测试分组的版本化数据集。" />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <ViewSwitch
           value={datasetView ? "datasets" : "batteries"}

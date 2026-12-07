@@ -104,10 +104,12 @@ describe("task capability copy", () => {
   })
 
   it("keeps the standard training copy and marks other registered tasks", () => {
+    // The success summary is null on purpose: the page description already says
+    // the draft is saved here and the run is submitted on the detail page.
     expect(taskCapability("batteryliferun", { registered: true })).toMatchObject({
       label: "训练",
       badge: "可运行",
-      summary: "校验通过后可保存；运行在实验详情页提交。",
+      summary: null,
     })
     expect(taskCapability("mytask", { registered: true })).toMatchObject({
       label: "mytask",

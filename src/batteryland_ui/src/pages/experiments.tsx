@@ -73,7 +73,6 @@ export default function ExperimentsPage() {
     <div className="ui-root">
       <PageHeader
         title="实验"
-        description="管理配置、训练任务和运行状态。"
         actions={
           <Button asChild>
             <Link to="/experiments/new">
@@ -124,7 +123,6 @@ export default function ExperimentsPage() {
         <Loading />
       ) : !query.data?.items.length ? (
         <Empty title="没有匹配的实验">
-          <p className="text-sm text-muted-foreground">选择数据集，编辑配置并提交训练。</p>
           <Button asChild>
             <Link to="/experiments/new">新建实验</Link>
           </Button>

@@ -96,7 +96,7 @@ export default function WeightsPage() {
     <div className="ui-root">
       <PageHeader
         title="模型权重"
-        description="跨模型组件管理微调与评估使用的权重包。"
+        description="微调、评估和联邦实验使用的权重文件。"
         actions={
           <Button onClick={() => setUploadOpen(true)}>
             <Plus aria-hidden="true" />

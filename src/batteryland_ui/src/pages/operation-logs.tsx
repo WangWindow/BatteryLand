@@ -36,10 +36,7 @@ export default function OperationLogsPage() {
 
   return (
     <div className="ui-root">
-      <PageHeader
-        title="操作日志"
-        description="记录会改动系统状态的操作。当前还没有登录功能，操作不会关联到具体执行人。"
-      />
+      <PageHeader title="操作日志" description="尚未接入登录，操作不关联执行人。" />
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:max-w-xs">
           <Search

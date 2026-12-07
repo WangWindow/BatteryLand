@@ -36,11 +36,7 @@ export default function ExperimentEditorPage() {
     <div className="ui-root">
       <PageHeader
         title={editor.editId ? "编辑实验配置" : "新建实验"}
-        description={
-          editor.editId
-            ? "修改后重新校验，再保存或提交。"
-            : "名称、任务、数据与全部参数在同一张配置卡里完成；保存后在实验详情页提交训练。"
-        }
+        description={editor.editId ? "修改后需重新校验才能保存。" : "保存为草稿后，到实验详情页提交训练。"}
         actions={
           <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft aria-hidden="true" />

@@ -180,7 +180,7 @@ export default function SchedulerPage() {
     <div className="ui-root">
       <PageHeader
         title="任务与资源"
-        description="查看训练和分析索引任务、GPU 槽位与节点资源。"
+        description="训练与分析索引共用一个队列。"
         actions={
           <Button variant="outline" disabled={refreshing} onClick={() => void refresh()}>
             {refreshing ? (

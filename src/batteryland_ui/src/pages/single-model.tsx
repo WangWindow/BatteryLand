@@ -170,7 +170,7 @@ export default function SingleModelPage() {
 
   return (
     <div className="ui-root">
-      <PageHeader title="单模型预测" description="查看测试集预测、误差指标和 SOH 曲线。" />
+      <PageHeader title="单模型预测" />
       <ErrorNotice error={requestError} />
 
       {!noExperiments && (
@@ -185,7 +185,7 @@ export default function SingleModelPage() {
             <Button variant="outline" asChild>
               <Link to="/experiments">
                 <ExternalLink aria-hidden="true" />
-                前往实验模块
+                前往实验页面
               </Link>
             </Button>
           </div>
@@ -230,9 +230,7 @@ export default function SingleModelPage() {
         <Loading label="正在加载实验预测结果" />
       ) : noExperiments ? (
         <Empty title="暂无已完成实验">
-          <p className="text-sm text-muted-foreground">
-            请先到“实验”模块新建实验、校验并提交训练；训练完成后会自动出现在这里。
-          </p>
+          <p className="text-sm text-muted-foreground">先完成一次训练实验，结果会出现在这里。</p>
           <Button asChild>
             <Link to="/experiments/new">新建实验</Link>
           </Button>

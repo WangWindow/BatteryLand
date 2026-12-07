@@ -33,10 +33,13 @@ function SectionHeading({
           <Badge variant="outline" className={capabilityClass(capability.tone)}>
             {capability.badge}
           </Badge>
-          <p className="min-w-0 text-xs text-muted-foreground">
-            {capability.summary}
-            {capability.note && ` · ${capability.note}`}
-          </p>
+          {(capability.summary || capability.note) && (
+            <p className="min-w-0 text-xs text-muted-foreground">
+              {capability.summary}
+              {capability.summary && capability.note && " · "}
+              {capability.note}
+            </p>
+          )}
         </>
       )}
     </div>

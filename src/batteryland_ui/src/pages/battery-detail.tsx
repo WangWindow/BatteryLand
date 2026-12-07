@@ -79,7 +79,7 @@ function useSample(id: string, index: number | null, enabled: boolean) {
   })
 }
 
-const EMPTY_PICKER_DESCRIPTION = "从数据来源中选择一块电池，查看容量轨迹、循环采样、增量容量和测试条件。"
+const EMPTY_PICKER_DESCRIPTION = "选择数据来源和一块电池。"
 
 export default function BatteryDetailPage() {
   const [params, setParams] = useSearchParams()
@@ -330,7 +330,7 @@ function BatteryDetailView({
               role="status"
             >
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              正在读取电池文件；较小的文件通常不到 1 秒，较大的文件可能需要约 12 秒。
+              正在读取电池文件；较大的文件可能需要约 10 秒。
             </div>
           )}
           <BatterySummary summary={summary} pending={analysisPending} />

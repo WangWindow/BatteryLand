@@ -161,17 +161,14 @@ export default function DataOverviewPage() {
   if (classifications.isPending) summaryNote = "正在读取电池目录…"
   else if (classifications.isFetchingNextPage) {
     summaryNote = `正在读取电池目录（已读取 ${formatCount(allRows.length)} 块）…`
-  } else if (partial) {
-    summaryNote = `统计基于已分析的 ${formatCount(allRows.length)} 块电池${
-      index.data?.state === "running" ? "；分析索引运行中，暂停或完成后自动更新。" : "。"
-    }`
+  } else if (partial && index.data?.state === "running") {
+    summaryNote = "分析索引运行中，完成后自动更新。"
   }
 
   return (
     <div className="ui-root">
       <PageHeader
         title="数据概览"
-        description="查看电池构成、容量退化轨迹、目录与数据核验结果。"
         actions={
           <Button variant="outline" size="sm" onClick={() => void refreshAll()} disabled={refreshing}>
             {refreshing ? (

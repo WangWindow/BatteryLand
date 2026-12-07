@@ -77,7 +77,7 @@ export default function DomainShiftPage() {
 function FeatureChoice({ onSelect }: { onSelect: (space: FeatureSpace) => void }) {
   return (
     <>
-      <PageHeader title="电池域差异分析" description="选择要比较的特征类型，分析完成后可返回这里继续选择。" />
+      <PageHeader title="电池域差异分析" description="选择物理特征或模型特征开始分析。" />
       <section className="grid max-w-4xl gap-4 md:grid-cols-2" aria-label="选择特征类型">
         <article className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
           <div className="flex items-center gap-2.5">
@@ -264,11 +264,7 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
     <>
       <PageHeader
         title={featureSpace === "model" ? "模型特征对比与可视化" : "物理特征对比"}
-        description={
-          featureSpace === "model"
-            ? "加载已完成实验的模型权重，对比源域和目标域的模型特征。"
-            : "比较源域和目标域的统计与物理机理特征，查看特征差异和分布。"
-        }
+        description="选择源域和目标域后开始分析。"
         actions={
           <Button variant="outline" onClick={onBack}>
             <ArrowLeft aria-hidden="true" />

@@ -237,7 +237,7 @@ export default function TrendsPage() {
     <div className="ui-root">
       <PageHeader
         title="多曲线对比"
-        description="跨来源选择电池，对比放电容量随实际 cycle 的变化。"
+        description="跨来源选择电池，对比放电容量随实际 Cycle 的变化。"
         actions={<AnalysisIndexControl compact />}
       />
 

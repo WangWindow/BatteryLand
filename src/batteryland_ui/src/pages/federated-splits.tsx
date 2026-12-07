@@ -61,6 +61,7 @@ export default function FederatedSplitsPage() {
     <>
       <PageHeader
         title="联邦划分"
+        description="把数据集的训练成员分给多个客户端，验证与测试共用。"
         actions={
           <Button onClick={() => setParams({ create: "1" })}>
             <Plus aria-hidden="true" />
@@ -105,7 +106,7 @@ export default function FederatedSplitsPage() {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                联邦划分把一个数据集的训练成员分给多个客户端，验证和测试数据共用，是联邦实验的数据输入。
+                先在「电池与数据集」创建数据集，再把它的训练成员分给多个客户端。
               </p>
               <Button onClick={() => setParams({ create: "1" })}>新建联邦划分</Button>
             </>

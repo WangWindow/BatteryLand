@@ -73,10 +73,7 @@ export default function AnalysisRunsPage() {
 
   return (
     <div className="ui-root">
-      <PageHeader
-        title="分析记录"
-        description="已保存的分析任务与结果：分析索引进度、电池域差异分析的完整结果都在这里，可查看、重新运行或删除。"
-      />
+      <PageHeader title="分析记录" description="分析索引与域差异分析的运行记录。" />
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:max-w-xs">
           <Search
@@ -137,9 +134,7 @@ export default function AnalysisRunsPage() {
             <p className="text-sm text-muted-foreground">换个关键词、类型或状态再试。</p>
           ) : (
             <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-              <p>
-                分析记录来自两个地方：在「数据概览」建立分析索引会记录逐块电池的分析进度；在「电池域差异分析」开始分析会保存完整结果。
-              </p>
+              <p>分析记录来自「数据概览」的分析索引和「域差异分析」的完整结果。</p>
               <p className="flex flex-wrap gap-3">
                 <Link className="text-primary hover:underline" to="/data/overview">
                   前往数据概览

@@ -44,13 +44,13 @@ export function BatterySummary({
       <Metric
         label="数据集 EOL 标签"
         value={label == null ? "无标签" : formatCount(label)}
-        unit={label == null ? undefined : "cycle"}
+        unit={label == null ? undefined : "Cycle"}
         pending={pending}
       />
       <Metric
         label="详细曲线记录"
         value={formatCount(summary?.cycle_count)}
-        unit="个 cycle"
+        unit="个 Cycle"
         pending={pending}
       />
       <Metric

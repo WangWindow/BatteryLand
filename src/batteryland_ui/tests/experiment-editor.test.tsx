@@ -149,10 +149,10 @@ describe("experiment editor", () => {
     for (const section of ["基本信息", "任务", "数据", "模型", "运行设置"]) {
       expect(screen.getByRole("button", { name: section })).toBeInTheDocument()
     }
-    expect(screen.queryByText("校验通过后可保存；运行在实验详情页提交。")).not.toBeInTheDocument()
+    expect(screen.queryByText("可运行")).not.toBeInTheDocument()
     openSection("任务")
     expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-    expect(screen.getByText("校验通过后可保存；运行在实验详情页提交。")).toBeInTheDocument()
+    expect(screen.getByText("可运行")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
     openSection("数据")
     expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")

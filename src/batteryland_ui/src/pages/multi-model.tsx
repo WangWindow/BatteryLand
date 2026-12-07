@@ -210,7 +210,7 @@ export default function MultiModelPage() {
     <div className="ui-root">
       <PageHeader
         title="多模型结果对比"
-        description="选择2～4个使用相同数据集的已完成实验，比较共同测试电池上的预测结果。"
+        description="选择 2–4 个数据集、任务和划分相同的已完成实验，在共同测试电池上比较。"
       />
       <ErrorNotice error={requestError} />
 
@@ -228,7 +228,7 @@ export default function MultiModelPage() {
             <Button variant="outline" asChild>
               <Link to="/experiments">
                 <ExternalLink aria-hidden="true" />
-                前往实验模块
+                前往实验页面
               </Link>
             </Button>
           </div>
@@ -236,7 +236,7 @@ export default function MultiModelPage() {
             <Loading label="正在读取已完成实验配置" />
           ) : !candidates.length ? (
             <Empty title="暂无已完成实验">
-              <p className="text-sm text-muted-foreground">请先在“实验”模块完成至少两个可比实验。</p>
+              <p className="text-sm text-muted-foreground">请先在“实验”页面完成至少两个可比实验。</p>
             </Empty>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -299,11 +299,11 @@ export default function MultiModelPage() {
         {selectedIds.length < 2 ? (
           candidates.length === 0 ? null : (
             <Empty title={candidates.length < 2 ? "暂无可比实验" : "请选择至少两个可比实验"}>
-              <p className="text-sm text-muted-foreground">
-                {candidates.length < 2
-                  ? `比较需要两个可比实验；当前只有 ${candidates.length} 个。`
-                  : "系统默认尝试选择最近的一组可比实验，也可以手动调整。"}
-              </p>
+              {candidates.length < 2 && (
+                <p className="text-sm text-muted-foreground">
+                  比较需要两个可比实验；当前只有 {candidates.length} 个。
+                </p>
+              )}
             </Empty>
           )
         ) : resultsPending ? (
