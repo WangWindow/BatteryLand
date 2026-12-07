@@ -66,6 +66,31 @@ def _source_file(name: str) -> Path:
     return matches[0]
 
 
+def _stage_workspace(workspace: Path, selected: list[str]) -> None:
+    """Stage the same read-only layout the platform's shared workspace provides.
+
+    Production never runs the federated runner against an unprepared workspace:
+    ``ensure_workspace`` writes the label folders, the merged seen/unseen file and
+    the ``data/`` member links once.  This direct-runner acceptance test plays
+    that staging role itself instead of relying on the old factory initializer.
+    """
+    for folder in ("Life labels", "seen_unseen_labels"):
+        shutil.copytree(PROVIDER / "datasets/batteryLife" / folder, workspace / folder)
+    seen = workspace / "seen_unseen_labels"
+    merged: dict[str, object] = {}
+    for path in sorted(seen.glob("*.json")):
+        if path.name == "all_seen_unseen_labels.json":
+            continue
+        merged.update(json.loads(path.read_text(encoding="utf-8")))
+    (seen / "all_seen_unseen_labels.json").write_text(
+        json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    data = workspace / "data"
+    data.mkdir()
+    for name in selected:
+        (data / name).symlink_to(_source_file(name))
+
+
 def _shape_report(training_python: Path, run_directory: Path) -> dict[str, object]:
     script = """
 import json
@@ -138,12 +163,7 @@ def _run_tiny_federated(
         split_paths[name] = path
 
     workspace = tmp_path / "workspace"
-    for folder in ("Life labels", "seen_unseen_labels"):
-        shutil.copytree(PROVIDER / "datasets/batteryLife" / folder, workspace / folder)
-    pool = tmp_path / "pool"
-    pool.mkdir()
-    for name in selected:
-        (pool / name).symlink_to(_source_file(name))
+    _stage_workspace(workspace, selected)
 
     config = {
         "mate": {"seed": 7, "device": "cuda:0", "experiment": "federated-tiny", "epochs": 1},
@@ -233,7 +253,9 @@ def _run_tiny_federated(
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "OMP_NUM_THREADS": "1",
         "CUDA_VISIBLE_DEVICES": gpu,
-        "BATTERYLAND_DATA_ROOT": str(pool),
+        # Production points this at the prepared workspace (shared or legacy),
+        # which is also where the factory now reads its data/ links from.
+        "BATTERYLAND_DATA_ROOT": str(workspace),
         "BATTERYLAND_ALLOWED_SOURCE_ROOTS": json.dumps([str(SOURCE.resolve())]),
     }
     console_path = run_directory / "console.log"

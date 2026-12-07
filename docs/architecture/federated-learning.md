@@ -349,8 +349,9 @@ tests/architecture/test_federated_project.py
   worker 轮流跑两轮；还覆盖完成/失败结束、上传被拒后重试、认证错误和加入时的模型不一致。
   它不启动真实服务端，也不依赖房间实现。
 - 过渡期 legacy 验收（`tests/training/test_federated_real_run.py` 等）仍在真实数据和 GPU 上
-  验证进程内 runner；算法数学的 torch 版本在 `tests/training/test_federated_strategies.py` 中
-  由训练解释器执行。
+  验证进程内 runner；直接启动 runner 的测试按生产契约自行准备 workspace：`data/` 成员链接、
+  标签目录与合并的 seen/unseen 文件一次就位，`BATTERYLAND_DATA_ROOT` 指向该 workspace。
+  算法数学的 torch 版本在 `tests/training/test_federated_strategies.py` 中由训练解释器执行。
 
 ## 阶段
 

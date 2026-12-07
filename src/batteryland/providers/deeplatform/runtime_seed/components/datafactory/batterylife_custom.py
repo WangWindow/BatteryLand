@@ -69,10 +69,11 @@ class _BatteryLifeDatasetFactory(BatteryLifeDatasetFactory):
                 num_workers,
             )
             return
-        # A managed split points at a shared, read-only workspace.  The upstream
-        # initializer writes a merged seen/unseen file and rebuilds the flat data
-        # links on every construction; the platform already staged both once, so
-        # repeat only the read-only setup here.
+        # A managed split points at a shared, read-only workspace.  The platform
+        # (workspace.ensure_workspace) stages its ``data/<battery>.pkl`` member
+        # links, the label folders and the merged seen/unseen file once; a runner
+        # launched directly must stage the same layout before construction.  Never
+        # write into that tree here because experiments reuse the same workspace.
         self.label_scaler = None
         self.raw_labels = None
         self.weights = None
