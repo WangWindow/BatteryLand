@@ -1,15 +1,17 @@
-"""Federated strategies the DeepPlatform plugin can run.
+"""Federated capability the DeepPlatform plugin can run.
 
 This module is imported by the backend's provider capability call, so it must
-stay free of torch and of the training framework.  Strategy implementations are
-loaded lazily by :func:`create_strategy` when the training interpreter starts a
-federated run.
+stay free of torch and of the training framework.  The strategy definitions
+come from the standalone ``batteryland_federated`` client project; the legacy
+in-process runner still composes both strategy halves until the separate
+federated server project replaces it.
 """
 
 from __future__ import annotations
 
+from batteryland_federated.strategies.registry import STRATEGIES
+
 from batteryland.provider.federated import (
-    FederatedStrategy,
     FederatedStrategySupport,
     FederatedSupport,
     Record,
@@ -18,109 +20,13 @@ from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 
 RUNNER_IDENTITY = "deeplatform/federated-runner/v1"
 
-FEDAVG_PARAMETERS: Record = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "title": "FedAvg parameters",
-    "type": "object",
-    "properties": {},
-    "additionalProperties": False,
-}
-
-FEDPROX_PARAMETERS: Record = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "title": "FedProx parameters",
-    "type": "object",
-    "properties": {
-        "mu": {
-            "type": "number",
-            "minimum": 0,
-            "description": "Strength of the proximal term toward the round-start global model.",
-        }
-    },
-    "required": ["mu"],
-    "additionalProperties": False,
-}
-
-FEDOPT_PARAMETERS: Record = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "title": "FedOpt parameters",
-    "type": "object",
-    "properties": {
-        "server_optimizer": {
-            "type": "string",
-            "enum": ["adam", "sgd", "yogi", "adagrad"],
-            "description": (
-                "Server optimizer over client pseudo-gradients; sgd uses "
-                "server_beta1 as its momentum coefficient. Default: yogi."
-            ),
-        },
-        "server_lr": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "description": "Server optimizer learning rate. Default: 0.01.",
-        },
-        "server_beta1": {
-            "type": "number",
-            "minimum": 0,
-            "exclusiveMaximum": 1,
-            "description": "First-moment decay (SGD momentum for sgd). Default: 0.9.",
-        },
-        "server_beta2": {
-            "type": "number",
-            "minimum": 0,
-            "exclusiveMaximum": 1,
-            "description": "Second-moment decay for adam and yogi. Default: 0.99.",
-        },
-        "server_tau": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "description": "Adam/Yogi/Adagrad denominator floor. Default: 0.01.",
-        },
-    },
-    "additionalProperties": False,
-}
-
-SCAFFOLD_PARAMETERS: Record = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "title": "SCAFFOLD parameters",
-    "type": "object",
-    "properties": {
-        "scaffold_server_lr": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "description": (
-                "Server step size applied toward the client mean; 1 is plain "
-                "sample-weighted averaging. Default: 1.0."
-            ),
-        }
-    },
-    "additionalProperties": False,
-}
-
-_STRATEGIES: tuple[FederatedStrategySupport, ...] = (
+_STRATEGIES: tuple[FederatedStrategySupport, ...] = tuple(
     FederatedStrategySupport(
-        name="fedavg",
-        parameters=FEDAVG_PARAMETERS,
-        description="Sample-weighted Federated Averaging.",
-    ),
-    FederatedStrategySupport(
-        name="fedprox",
-        parameters=FEDPROX_PARAMETERS,
-        description="FedAvg with a per-step proximal term controlled by mu.",
-    ),
-    FederatedStrategySupport(
-        name="fedopt",
-        parameters=FEDOPT_PARAMETERS,
-        description=(
-            "FedAvg local steps plus an Adam, SGD-with-momentum, Yogi or Adagrad "
-            "server optimizer over client pseudo-gradients."
-        ),
-    ),
-    FederatedStrategySupport(
-        name="scaffold",
-        parameters=SCAFFOLD_PARAMETERS,
-        description=("SCAFFOLD with per-client control variates and a server control variate."),
-    ),
+        name=strategy.name,
+        parameters=strategy.parameters,
+        description=strategy.description,
+    )
+    for strategy in STRATEGIES
 )
 
 
@@ -177,34 +83,3 @@ def federated_support() -> FederatedSupport:
         task_type=TASK_TYPE,
         parameters=task_parameters(),
     )
-
-
-def create_strategy(name: str, parameters: Record) -> FederatedStrategy:
-    """Build one strategy in the training interpreter.
-
-    The plugin owns this lazy import so the backend can inspect support without
-    a training environment.
-    """
-    if not isinstance(parameters, dict):
-        raise ValueError("Federated strategy parameters must be an object")
-    normalized = name.casefold()
-    try:
-        if normalized == "fedavg":
-            from batteryland.providers.deeplatform.federated.fedavg import FedAvg
-
-            return FedAvg(**parameters)
-        if normalized == "fedprox":
-            from batteryland.providers.deeplatform.federated.fedprox import FedProx
-
-            return FedProx(**parameters)
-        if normalized == "fedopt":
-            from batteryland.providers.deeplatform.federated.fedopt import FedOpt
-
-            return FedOpt(**parameters)
-        if normalized == "scaffold":
-            from batteryland.providers.deeplatform.federated.scaffold import Scaffold
-
-            return Scaffold(**parameters)
-    except TypeError as exc:
-        raise ValueError(f"Invalid parameters for federated strategy {name!r}: {exc}") from exc
-    raise ValueError(f"Unsupported federated strategy: {name!r}")

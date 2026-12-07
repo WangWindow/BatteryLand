@@ -196,7 +196,7 @@ def run(request: dict, emit) -> None:
         checkpoint = Path(request["checkpoint_path"])
         if checkpoint.suffix.casefold() == ".safetensors":
             # Accelerate.save_model, used by completed experiments, defaults to this format.
-            from safetensors.torch import load_file  # ty: ignore[unresolved-import]
+            from safetensors.torch import load_file
 
             state = load_file(str(checkpoint), device="cpu")
         else:

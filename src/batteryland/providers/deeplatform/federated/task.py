@@ -20,21 +20,22 @@ from typing import Any, cast
 import joblib
 import torch  # ty: ignore[unresolved-import]
 import yaml
-from core.builder.builder import resolve_params
-from core.register.registryhub import R
-from safetensors.torch import save_file  # ty: ignore[unresolved-import]
-from task.batteryLife_run import BatteryLifeRun as _BatteryLifeRun
-
-from batteryland.provider.federated import (
+from batteryland_federated.contract import (
     AggregateResult,
     ClientUpdate,
     FederatedClient,
     LocalObjective,
     LocalTrainingResult,
     Parameters,
-    Record,
     StrategyState,
 )
+from batteryland_federated.strategies.registry import create_strategy
+from core.builder.builder import resolve_params
+from core.register.registryhub import R
+from safetensors.torch import save_file
+from task.batteryLife_run import BatteryLifeRun as _BatteryLifeRun
+
+from batteryland.provider.federated import Record
 from batteryland.providers.deeplatform.federated.config import (
     TASK_TYPE,
     ClientSpec,
@@ -42,7 +43,6 @@ from batteryland.providers.deeplatform.federated.config import (
 from batteryland.providers.deeplatform.federated.config import (
     load as load_federated_config,
 )
-from batteryland.providers.deeplatform.federated.support import create_strategy
 
 BatteryLifeRun = cast(Any, _BatteryLifeRun)
 
@@ -261,7 +261,9 @@ class FederatedTask(BatteryLifeRun):
         self._load_initial_weights(model)
 
         clients, val, test, label_scaler, life_class_scaler = self._prepare_data()
-        strategy = create_strategy(self.federated.strategy.name, self.federated.strategy.parameters)
+        server_strategy, client_strategy = create_strategy(
+            self.federated.strategy.name, self.federated.strategy.parameters
+        )
         run_config = self._strategy_config(clients)
         client_specs = tuple(
             FederatedClient(name=item.spec.name, split_file=str(item.spec.split_file))
@@ -270,7 +272,9 @@ class FederatedTask(BatteryLifeRun):
         global_parameters: Parameters = {
             name: value.detach().cpu().clone() for name, value in model.state_dict().items()
         }
-        state: StrategyState = strategy.initialize(global_parameters, client_specs, run_config)
+        state: StrategyState = server_strategy.initialize(
+            global_parameters, client_specs, run_config
+        )
 
         best_mape: float | None = None
         best_round: int | None = None
@@ -281,24 +285,38 @@ class FederatedTask(BatteryLifeRun):
             for round_number in range(1, self.federated.rounds + 1):
                 updates: list[ClientUpdate] = []
                 for item in clients:
+                    client = FederatedClient(
+                        name=item.spec.name, split_file=str(item.spec.split_file)
+                    )
+                    client_config = {**run_config, "client_name": item.spec.name}
                     trainer = _ClientTrainer(
                         self,
-                        FederatedClient(name=item.spec.name, split_file=str(item.spec.split_file)),
+                        client,
                         item.loader,
                         global_parameters,
                     )
-                    updates.append(strategy.client_update(trainer, state, run_config))
-                aggregated: AggregateResult = strategy.aggregate(updates, state, run_config)
+                    context = server_strategy.client_context(state, client)
+                    session = client_strategy.start(
+                        context, trainer.global_parameters, client_config
+                    )
+                    result = trainer.train(session.objective)
+                    updates.append(
+                        client_strategy.finish(
+                            session,
+                            result,
+                            context,
+                            trainer.global_parameters,
+                            client_config,
+                        )
+                    )
+                aggregated: AggregateResult = server_strategy.aggregate(updates, state, run_config)
                 global_parameters = aggregated.parameters
                 state = aggregated.state
                 self._load_parameters(model, global_parameters)
 
-                validation = strategy.evaluate(
-                    global_parameters,
-                    "validation",
-                    self._evaluation(model, val["data"], val["loader"], stage="validation"),
-                    run_config,
-                )
+                validation = self._evaluation(
+                    model, val["data"], val["loader"], stage="validation"
+                )(global_parameters)
                 test_evaluation = self._evaluation(
                     model,
                     test["data"],
@@ -306,9 +324,7 @@ class FederatedTask(BatteryLifeRun):
                     stage="test",
                     return_predictions=True,
                 )
-                test_result = strategy.evaluate(
-                    global_parameters, "test", test_evaluation, run_config
-                )
+                test_result = test_evaluation(global_parameters)
                 train_result = {"loss": self._round_loss(updates)}
                 self.log_epoch_result(
                     accelerator, round_number, train_result, validation, test_result
@@ -562,7 +578,7 @@ class FederatedTask(BatteryLifeRun):
             return
         suffix = path.suffix.casefold()
         if suffix == ".safetensors":
-            from safetensors.torch import load_file  # ty: ignore[unresolved-import]
+            from safetensors.torch import load_file
 
             state = load_file(str(path), device="cpu")
         else:

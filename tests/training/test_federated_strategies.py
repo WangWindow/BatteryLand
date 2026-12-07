@@ -22,16 +22,12 @@ pytestmark = pytest.mark.training
 COMMON = '''
 import torch
 
-from batteryland.provider.federated import (
+from batteryland_federated.contract import (
     ClientUpdate,
     FederatedClient,
-    LocalObjective,
     LocalTrainingResult,
 )
-from batteryland.providers.deeplatform.federated.fedavg import FedAvg
-from batteryland.providers.deeplatform.federated.fedopt import FedOpt
-from batteryland.providers.deeplatform.federated.fedprox import FedProx
-from batteryland.providers.deeplatform.federated.scaffold import Scaffold
+from batteryland_federated.strategies.registry import create_strategy
 
 
 class Trainer:
@@ -67,10 +63,23 @@ class Trainer:
             samples=self.samples,
             metrics={"loss": loss_value},
         )
+
+
+def run_client(pair, trainer, state, config=None):
+    """Compose the two strategy halves exactly as the runner and server do."""
+    server, client = pair
+    per_client = dict(config or {})
+    per_client.setdefault("client_name", trainer.client.name)
+    per_client.setdefault("local_learning_rate", trainer.learning_rate)
+    context = server.client_context(state, trainer.client)
+    session = client.start(context, trainer.global_parameters, per_client)
+    result = trainer.train(session.objective)
+    return client.finish(session, result, context, trainer.global_parameters, per_client)
 '''
 
 CHECKS = {
     "fedavg_is_the_sample_weighted_mean": """
+server, _client = create_strategy("fedavg", {})
 updates = [
     ClientUpdate(
         client="client-1",
@@ -84,16 +93,20 @@ updates = [
     ),
 ]
 
-result = FedAvg().aggregate(updates, {}, {})
+result = server.aggregate(updates, {}, {})
 
 torch.testing.assert_close(result.parameters["weight"], torch.tensor([3.0]))
 torch.testing.assert_close(result.parameters["bias"], torch.tensor([5.0]))
 assert result.state == {}
 """,
     "fedprox_pulls_toward_the_global_model_and_mu_zero_is_fedavg": """
-fedavg = FedAvg().client_update(Trainer("client", target=1.0), {}, {})
-fedprox = FedProx(mu=1.0).client_update(Trainer("client", target=1.0), {}, {})
-neutral = FedProx(mu=0.0).client_update(Trainer("client", target=1.0), {}, {})
+fedavg = run_client(create_strategy("fedavg", {}), Trainer("client", target=1.0), {})
+fedprox = run_client(
+    create_strategy("fedprox", {"mu": 1.0}), Trainer("client", target=1.0), {}
+)
+neutral = run_client(
+    create_strategy("fedprox", {"mu": 0.0}), Trainer("client", target=1.0), {}
+)
 
 assert abs(float(fedprox.parameters["w"])) < abs(float(fedavg.parameters["w"]))
 torch.testing.assert_close(neutral.parameters["w"], fedavg.parameters["w"])
@@ -148,16 +161,19 @@ def reference(optimizer):
 
 
 for optimizer in ("adam", "sgd", "yogi", "adagrad"):
-    strategy = FedOpt(
-        server_optimizer=optimizer,
-        server_lr=0.1,
-        server_beta1=0.9,
-        server_beta2=0.99,
-        server_tau=0.01,
+    server, _client = create_strategy(
+        "fedopt",
+        {
+            "server_optimizer": optimizer,
+            "server_lr": 0.1,
+            "server_beta1": 0.9,
+            "server_beta2": 0.99,
+            "server_tau": 0.01,
+        },
     )
-    state = strategy.initialize({"w": torch.tensor([0.0])}, clients, {})
+    state = server.initialize({"w": torch.tensor([0.0])}, clients, {})
     for target in (2.0, 0.2):
-        result = strategy.aggregate([update(target)], state, {})
+        result = server.aggregate([update(target)], state, {})
         state = result.state
     torch.testing.assert_close(
         result.parameters["w"],
@@ -167,15 +183,16 @@ for optimizer in ("adam", "sgd", "yogi", "adagrad"):
     )
 """,
     "fedopt_state_round_trips": """
-strategy = FedOpt(
-    server_optimizer="adam", server_lr=0.1, server_beta2=0.99, server_tau=0.01
+server, _client = create_strategy(
+    "fedopt",
+    {"server_optimizer": "adam", "server_lr": 0.1, "server_beta2": 0.99, "server_tau": 0.01},
 )
-state = strategy.initialize({"w": torch.tensor([0.0])}, [], {})
-result = strategy.aggregate(
+state = server.initialize({"w": torch.tensor([0.0])}, [], {})
+result = server.aggregate(
     [ClientUpdate("client-1", {"w": torch.tensor([2.0])}, 1)], state, {}
 )
-payload = strategy.save_state(result.state)
-restored = strategy.load_state(payload)
+payload = server.save_state(result.state)
+restored = server.load_state(payload)
 
 assert payload is not result.state
 assert payload["t"] == 1
@@ -184,7 +201,7 @@ torch.testing.assert_close(restored["m"]["w"], torch.tensor([-0.2]))
 torch.testing.assert_close(restored["v"]["w"], torch.tensor([0.04]))
 torch.testing.assert_close(restored["parameters"]["w"], result.parameters["w"])
 
-next_result = strategy.aggregate(
+next_result = server.aggregate(
     [ClientUpdate("client-1", {"w": torch.tensor([0.2])}, 1)], restored, {}
 )
 assert restored["t"] == 1
@@ -192,22 +209,22 @@ assert payload["t"] == 1
 assert next_result.state["t"] == 2
 """,
     "scaffold_correction_and_aggregation_follow_the_hand_computation": """
-config = {"framework": {"optimizers": {"type": "adamBuilder", "params": {"lr": 0.1}}}}
 clients = [
     FederatedClient("client-a", "/tmp/a.json"),
     FederatedClient("client-b", "/tmp/b.json"),
 ]
-strategy = Scaffold(scaffold_server_lr=0.5)
-state = strategy.initialize({"w": torch.tensor([0.0])}, clients, {})
+pair = create_strategy("scaffold", {"scaffold_server_lr": 0.5})
+server, _client = pair
+state = server.initialize({"w": torch.tensor([0.0])}, clients, {})
 
-uncorrected = strategy.client_update(Trainer("client-a", target=1.0), state, config)
+uncorrected = run_client(pair, Trainer("client-a", target=1.0), state)
 torch.testing.assert_close(
     uncorrected.parameters["w"], torch.tensor([0.488]), rtol=1e-5, atol=1e-6
 )
 
 state_with_control = dict(state)
 state_with_control["server_control"] = {"w": torch.tensor([0.2])}
-corrected = strategy.client_update(Trainer("client-a", target=1.0), state_with_control, config)
+corrected = run_client(pair, Trainer("client-a", target=1.0), state_with_control)
 torch.testing.assert_close(
     corrected.parameters["w"], torch.tensor([0.4392]), rtol=1e-5, atol=1e-6
 )
@@ -215,9 +232,9 @@ torch.testing.assert_close(
     corrected.state["client_control"]["w"], torch.tensor([-1.664]), rtol=1e-5, atol=1e-6
 )
 
-first = strategy.client_update(Trainer("client-a", target=1.0), state, config)
-second = strategy.client_update(Trainer("client-b", target=3.0), state, config)
-aggregated = strategy.aggregate([first, second], state, {})
+first = run_client(pair, Trainer("client-a", target=1.0), state)
+second = run_client(pair, Trainer("client-b", target=3.0), state)
+aggregated = server.aggregate([first, second], state, {})
 torch.testing.assert_close(
     aggregated.parameters["w"], torch.tensor([0.488]), rtol=1e-5, atol=1e-6
 )
@@ -235,8 +252,8 @@ torch.testing.assert_close(
     atol=1e-6,
 )
 
-payload = strategy.save_state(aggregated.state)
-restored = strategy.load_state(payload)
+payload = server.save_state(aggregated.state)
+restored = server.load_state(payload)
 assert payload is not aggregated.state
 torch.testing.assert_close(
     restored["server_control"]["w"], torch.tensor([-3.2533333]), rtol=1e-5, atol=1e-6
@@ -248,10 +265,10 @@ torch.testing.assert_close(
     atol=1e-6,
 )
 
-second_round = strategy.aggregate(
+second_round = server.aggregate(
     [
-        strategy.client_update(Trainer("client-a", target=1.0), restored, config),
-        strategy.client_update(Trainer("client-b", target=3.0), restored, config),
+        run_client(pair, Trainer("client-a", target=1.0), restored),
+        run_client(pair, Trainer("client-b", target=3.0), restored),
     ],
     restored,
     {},
@@ -276,9 +293,9 @@ for parameters in (
     {"server_beta2": -0.1},
     {"server_tau": 0},
 ):
-    rejected(lambda parameters=parameters: FedOpt(**parameters))
+    rejected(lambda parameters=parameters: create_strategy("fedopt", parameters))
 for value in (0, -0.5, float("nan"), float("inf")):
-    rejected(lambda value=value: Scaffold(scaffold_server_lr=value))
+    rejected(lambda value=value: create_strategy("scaffold", {"scaffold_server_lr": value}))
 """,
 }
 

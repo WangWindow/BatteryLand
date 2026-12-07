@@ -68,8 +68,9 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
   GPU 槽位。微调、评估、LPFT、知识蒸馏和 L2SP 通过权重包运行；完成的实验可以导出自包含的
   ONNX 部署包。见[任务调度器](docs/architecture/scheduler.md)与
   [模型导出](docs/architecture/model-export.md)。
-- **联邦学习**：把训练成员划分给多个客户端（版本化的「联邦划分」），以 FedAvg、FedProx、FedOpt
-  或 SCAFFOLD 训练；每轮一条记录，最佳与最后一轮各登记一个权重包。见
+- **联邦学习**：本仓库作为联邦学习的客户端，把训练成员划分给多个客户端（版本化的「联邦划分」），
+  以 FedAvg、FedProx、FedOpt 或 SCAFFOLD 本地训练并上传；房间、调度和聚合由独立服务端项目
+  `BatteryLand-server` 负责。服务端项目可用前，进程内 runner 继续跑通现有联邦实验。见
   [联邦学习设计](docs/architecture/federated-learning.md)。
 - **组件与权重**：组件库支持禁用、启用、删除、恢复与更新；权重包统一上传、编辑、下载和被实验
   引用。与 DeepPlatform 的适配在一个插件包里，换 provider 只改 `BATTERYLAND_PROVIDER`；契约与
@@ -85,7 +86,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 **训练与集成**：[自定义划分训练接入](docs/integrations/deeplatform-custom-split.md) ·
 [编写训练 provider](docs/integrations/writing-a-provider.md) ·
-[联邦学习设计](docs/architecture/federated-learning.md) ·
+[联邦学习设计](docs/architecture/federated-learning.md)（客户端库与服务端分离） ·
 [与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
 [原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
@@ -102,6 +103,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 | --- | --- |
 | `src/batteryland` | 后端，命名空间包，按业务分目录；入口与组装见 `container.py`、`api/app.py` |
 | `src/batteryland/providers/deeplatform` | DeepPlatform 插件，唯一了解训练框架的代码 |
+| `src/batteryland_federated` | 联邦学习客户端库（uv 工作区成员，发行版 `batteryland-federated`） |
 | `src/batteryland_ui` | React 前端（Tailwind CSS + shadcn/ui + lucide） |
 | `src/deeplatform` | DeepPlatform 子模块检出；只读，身份由内容清单决定 |
 | `scripts` | 启动与维护脚本（`run.sh`、API 类型生成、provider 清单） |

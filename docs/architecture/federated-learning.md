@@ -1,13 +1,25 @@
 # 联邦学习设计
 
-状态：方案已确认；第 1 步（联邦划分的存储、生成、校验和接口）、第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）、第 3 步（结果界面）和第 4 步中的 FedOpt、SCAFFOLD 已实现。原实现顺序中的断点续跑未实现，原因见文末。本文记录要做什么、为什么这样做，以及明确不做的部分。给 DeepPlatform 作者的协作规范见[协作规范](../integrations/deeplatform-conventions.md)第二部分。
+状态：本仓库现在是联邦学习的**客户端**；服务端放在独立项目 `~/code/BatteryLand-server`（待创建），
+负责房间、客户端加入、调度、超时、聚合和结果。第 1 步（联邦划分的存储、生成、校验和接口）、
+第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）、第 3 步（结果界面）
+以及 FedOpt、SCAFFOLD 已实现。原实现顺序中的断点续跑未实现，原因见文末。
+
+当前处于过渡期：服务端项目尚未创建，平台仍通过插件里的**进程内 runner** 跑联邦实验。runner
+已经改成按“服务端 + 客户端”两个插件接口组合，和新客户端走同一条代码路径；等服务端项目可用后，
+平台的联邦实验改为“本机客户端加入服务端房间”，再退役进程内 runner。
 
 ## 结论
 
-- **范围**：单机模拟。一台机器上，把数据按客户端划分，客户端依次在本地训练，服务器聚合出全局模型。不做加密聚合和差分隐私，不做多机通信。
-- **定位**：联邦实验是一种任务类型，算法是它的一个参数。不新设实验大类，校验、调度、权重管理和导出都沿用普通训练的做法。
-- **算法**：FedAvg、FedProx、FedOpt 和 SCAFFOLD，另提供集中式训练基线（即普通训练）。四种联邦算法均已实现。
-- **参考**：`Federal-Plugin-for-SoH-Model`（FedAvg、FedProx、FedOpt、SCAFFOLD）。它的训练流程为每种算法复制了一份，本地训练写死为 Adam 和加权均方误差，并且依赖另一个训练仓库的接口，所以只移植算法逻辑，不直接复用代码。
+- **拓扑**：平台调度器拥有实验任务；本仓库是客户端，负责本地数据、模型、训练和上传；独立服务端
+  项目拥有房间、客户端名单、加入凭证、轮次调度、聚合、评估和结果文件。
+- **算法**：FedAvg、FedProx、FedOpt 和 SCAFFOLD，另提供集中式训练基线（即普通训练）。四种联邦
+  算法均已实现。服务端和客户端插件分开开发：客户端插件只负责本地目标函数和上传内容，服务端插件
+  只负责初始化、下发上下文和聚合。
+- **通信**：HTTP + Pydantic/OpenAPI 模型。当前先由本仓库的 `protocol.py` 镜像客户端侧的线协议；
+  服务端项目发布自己的协议包后，以它为准。以后可以替换传输层（例如多机消息队列），不改变算法接口。
+- **兼容**：在服务端项目替换进程内 runner 之前，本仓库暂时保留四种算法的服务端半边，供过渡期
+  runner 使用；它们按算法分文件，之后可以原样搬到服务端项目。
 
 ## 概念
 
@@ -15,8 +27,12 @@
 |---|---|
 | 联邦划分 | 一种数据集产物：若干客户端各自的训练成员（按文件名），加一份所有客户端共用的验证集和测试集。 |
 | 联邦实验 | 任务类型为联邦训练的实验。配置包括联邦划分、算法、轮数、本地训练轮数，可选的初始模型。 |
-| 轮 | 所有客户端各做一次本地训练，服务器聚合一次，评估一次全局模型，记为一轮。 |
-| 策略 | 算法实现的五个操作：初始化、客户端本地更新、服务器聚合、评估、保存和恢复状态。 |
+| 服务端项目 | `BatteryLand-server`，独立部署。管理房间、加入凭证、训练许可、轮次超时、聚合、评估和结果。 |
+| 客户端 | 本仓库运行的一端：一个本地训练实现 + 一个 `ClientStrategy`，通过 HTTP 加入服务端房间。 |
+| 房间 | 服务端上的运行实例。等待目标客户端加入，然后按轮下发任务，直到完成、失败或中止。 |
+| 轮 | 客户端各做一次本地训练并上传，服务端聚合一次，评估一次全局模型，记为一轮。 |
+| 客户端插件 | 算法在客户端的一半：`start` 生成 `LocalObjective`，`finish` 把本地结果变成 `ClientUpdate`。 |
+| 服务端插件 | 算法在服务端的一半：`initialize`、`client_context`、`aggregate`、`save_state` / `load_state`。 |
 | 全局模型 | 每一轮聚合后的模型。最佳轮次和最后一轮的模型登记为权重包。 |
 
 ## 数据：联邦划分
@@ -70,37 +86,54 @@
 
 `client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览统计使用现有标签解析器（`datasets/analysis/labels.py`），同时读取数据源描述符和 provider 自带的标签。
 
-## 运行
+## 两个插件接口
 
-- **一个实验是一个任务**，占一个 GPU 槽位，客户端在任务内依次训练。不拆成多个子任务。
-- **进度**：每轮写一条指标记录，字段 `epoch` 等于轮次。界面按轮次显示曲线，调度器按轮次看到进度。
-- **断点续跑**：第一阶段不做。轮数由用户在配置里控制。
+两个接口都定义在 `src/batteryland_federated/contract.py`。它们共享记录
+类型，但职责分开：客户端插件不碰聚合，服务端插件不碰数据、模型和设备。服务端项目将来只依赖
+服务端接口；本仓库只依赖客户端接口。过渡期两边都留在这里，是为了让进程内 runner 能组合它们。
 
-## 结果
+### 客户端插件 `ClientStrategy`
 
-- **每轮记录**：训练损失，全局模型在验证集和测试集上的 RMSE、MAPE、Acc@15%。
-- **最佳轮次**：验证集 MAPE 最小的那一轮，与参考实现一致。选取规则写进 `best_result.json`。
-- **各客户端的指标**：只在最佳轮次和最后一轮记录，保存在单独的文件里，避免结果过大。
-- **权重**：最佳轮次和最后一轮的全局模型各登记为一个权重包，包含模型权重、`label_scaler`、`life_class_scaler`，可以用于评估、微调和导出。中间轮次的模型留在实验目录里，不登记。
+| 操作 | 输入 | 输出 |
+|---|---|---|
+| `start` | 服务端下发的上下文、本轮全局参数、客户端配置 | `LocalSession`（可选 `LocalObjective` 和本客户端本轮记账） |
+| `finish` | 同一个 `LocalSession`、本地训练结果、上下文、全局参数、配置 | `ClientUpdate`（参数、样本数、指标、本客户端上报的状态） |
 
-## 策略接口
+`LocalTrainer` 仍由运行器提供：它重置到全局参数、跑 `local_epochs` 并返回
+`LocalTrainingResult`。FedAvg 返回空 session，FedProx 返回近端目标函数，SCAFFOLD 返回控制变量
+修正目标函数。`config` 至少含 `client_name`；SCAFFOLD 还从中读取本地学习率。
 
-策略只负责计算，数据、模型、设备、日志和检查点由平台和插件统一负责。
+### 服务端插件 `ServerStrategy`
 
 | 操作 | 输入 | 输出 |
 |---|---|---|
 | `initialize` | 全局模型参数、客户端列表、配置 | 算法状态 |
-| `client_update` | 客户端数据、全局模型参数、算法状态、配置 | 更新量、样本数、本地指标、状态增量 |
-| `aggregate` | 各客户端的更新、算法状态、配置 | 新的全局模型参数、新状态 |
-| `evaluate` | 全局模型参数、数据集、配置 | 指标 |
+| `client_context` | 算法状态、单个客户端 | 该客户端本轮可见的状态切片 |
+| `aggregate` | 各客户端更新、算法状态、配置 | 新的全局模型参数、新状态 |
 | `save_state` / `load_state` | — | 可续跑的状态 |
 
-- 接口定义在适配层（`batteryland/provider/`），和框架无关。
-- 算法实现在 DeepPlatform 插件里。以后 DeepPlatform 作者按同样的接口提供算法时，可以直接替换，核心代码和界面不用改。
+`client_context` 是模型校验和状态隔离的关键：SCAFFOLD 只返回服务器控制变量和**该客户端自己的**
+控制变量，绝不携带其他客户端的控制变量。
 
-## FedOpt 与 SCAFFOLD
+### 策略参数
 
-### FedOpt
+界面根据 provider 声明的 JSON Schema 渲染这些字段；所有字段都有默认值，可以省略。
+
+| 策略 | 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|---|
+| fedopt | `server_optimizer` | `adam` / `sgd` / `yogi` / `adagrad` | `yogi` | 服务器优化器；`sgd` 用 `server_beta1` 作动量系数 |
+| fedopt | `server_lr` | number > 0 | `0.01` | 服务器学习率 |
+| fedopt | `server_beta1` | number，[0, 1) | `0.9` | 一阶矩衰减；`sgd` 时为动量 |
+| fedopt | `server_beta2` | number，[0, 1) | `0.99` | 二阶矩衰减（`adam`、`yogi`） |
+| fedopt | `server_tau` | number > 0 | `0.01` | `adam` / `yogi` / `adagrad` 分母下限 |
+| scaffold | `scaffold_server_lr` | number > 0 | `1.0` | 服务器向客户端均值移动的步长；`1` 即普通加权平均 |
+
+SCAFFOLD 的本地学习率不是策略参数，来自实验配置的优化器；本地步数由运行器实际执行时
+计数，用户不需要填写。
+
+### FedOpt 与 SCAFFOLD
+
+#### FedOpt
 
 本地训练与 FedAvg 相同；算法全部在服务器。每轮服务器保留轮次开始时的全局参数
 `w_start`，用样本数加权平均得到客户端目标 `w_avg`，把二者的差当作伪梯度
@@ -116,7 +149,7 @@
 开始的 `w_start`）全部保存在策略状态里，`save_state` / `load_state` 深拷贝往返，因此可以从
 恢复的状态继续聚合。
 
-### SCAFFOLD
+#### SCAFFOLD
 
 每个客户端维护控制变量 `c_i`，服务器维护 `c`。客户端每一步在梯度上加入 `c - c_i`；
 实现上用线性损失项 `Σ (c - c_i) · w` 表达，它对参数的梯度恰好就是 `c - c_i`，和参考实现
@@ -138,21 +171,88 @@ w⁺   = w_start + scaffold_server_lr · (w_avg - w_start)
 分母仍使用名义学习率，和参考实现的前提一致。每个客户端的控制变量按客户端名称保存在
 策略状态中，`save_state` / `load_state` 往返保留服务器和全部客户端的控制变量。
 
-### 策略参数
+## 通信接口
 
-界面根据 provider 声明的 JSON Schema 渲染这些字段；所有字段都有默认值，可以省略。
+服务端项目拥有协议。本仓库的 `protocol.py` 先镜像客户端需要的部分；服务端发布协议包后以它为准。
+路径前缀 `/api/v1`，成功和错误都沿用平台形状：
 
-| 策略 | 参数 | 类型 | 默认值 | 说明 |
-|---|---|---|---|---|
-| fedopt | `server_optimizer` | `adam` / `sgd` / `yogi` / `adagrad` | `yogi` | 服务器优化器；`sgd` 用 `server_beta1` 作动量系数 |
-| fedopt | `server_lr` | number > 0 | `0.01` | 服务器学习率 |
-| fedopt | `server_beta1` | number，[0, 1) | `0.9` | 一阶矩衰减；`sgd` 时为动量 |
-| fedopt | `server_beta2` | number，[0, 1) | `0.99` | 二阶矩衰减（`adam`、`yogi`） |
-| fedopt | `server_tau` | number > 0 | `0.01` | `adam` / `yogi` / `adagrad` 分母下限 |
-| scaffold | `scaffold_server_lr` | number > 0 | `1.0` | 服务器向客户端均值移动的步长；`1` 即普通加权平均 |
+```json
+{"code": 0, "message": "ok", "data": {}}
+{"code": 2005, "message": "客户端模型与服务端参考模型不一致",
+ "data": {"error": "model_mismatch", "details": {}}}
+```
 
-SCAFFOLD 的本地学习率不是策略参数，来自实验配置的优化器；本地步数由运行器实际执行时
-计数，用户不需要填写。
+错误符号：`invalid_input` 422、`not_found` 404、`unauthorized` 401（加入密钥、客户端令牌或
+操作员令牌错误）、`conflict` 409（房间状态不允许、名称被占用、轮次已关闭、没有训练许可）、
+`model_mismatch` 409（模型签名不一致，`details` 列出差异）、`invalid_update` 422（非有限值、
+样本数非正）、`internal` 500。
+
+### 客户端端点
+
+| 方法 | 路径 | 请求 | 响应 |
+|---|---|---|---|
+| POST | `/rooms/{room_id}/join` | `join_secret`、`client_name`、`signature` | `client_id`、`client_token`、轮数、本地轮数、策略名和参数、`poll_seconds` |
+| GET | `/rooms/{room_id}/task?wait_seconds=` | 长轮询 | `waiting` / `train`（轮次、模型版本、本地轮数、剩余时间、客户端上下文）/ `completed` / `failed`（原因） |
+| GET | `/rooms/{room_id}/model?version=` | 模型版本 | safetensors 字节 |
+| PUT | `/rooms/{room_id}/rounds/{round}/update` | multipart：`weights` + `meta` JSON（样本数、指标、客户端状态） | 接受结果 |
+
+客户端令牌用 `Authorization: Bearer <client_token>`；房间 id 在路径里。加入密钥只在创建房间时
+由服务端返回一次。
+
+服务端还提供操作员端点（创建/查看/中止房间、读取进度、结果、最佳/最后权重），由服务端项目实现；
+它们不属于本仓库客户端库的职责。
+
+### 服务端房间流程（服务端项目的约定）
+
+- 创建房间时校验初始模型，生成参考签名；等待客户端加入，超过 `join_timeout_seconds` 就失败。
+- 加入时必须通过加入密钥、名称可用、签名等于参考签名；满了以后进入训练。
+- 每轮最多同时发出 `max_concurrent` 个训练许可；没有许可的客户端长轮询等待。轮次在收到
+  `min_updates` 个上传（默认全部客户端）或 `round_timeout_seconds` 到期时关闭；低于
+  `min_updates` 记为 `too_few_updates`。
+- 上传先校验签名、有限值和样本数；校验失败释放许可并记录一次拒绝，客户端可以重新申请许可
+  再试。轮次关闭后聚合、评估验证集和测试集、记录本轮指标、选择最佳轮次，再开始下一轮。
+- 失败原因：`join_timeout`、`too_few_updates`、`aborted`、`error`。中止只能由操作员发起。
+
+## 客户端循环
+
+`src/batteryland_federated/client/session.py` 的 `FederatedSession` 按以下
+顺序运行，直到服务端返回 `completed` 或 `failed`：
+
+1. 用加入密钥、客户端名称和 `worker.signature()` 加入房间，拿到令牌、轮数和策略参数；
+2. 长轮询 `task`；
+3. 收到 `train` 后下载对应版本的全局模型并解码；
+4. `worker.start_round(global_parameters)` 把模型装进本地训练实现；
+5. 用同一对策略创建客户端半边，调用 `start` 得到 `LocalSession`；
+6. 在**线程**里执行 `worker.train(session.objective, local_epochs)`，避免阻塞事件循环；
+7. 调用 `finish` 生成 `ClientUpdate`，把参数编码成 safetensors，把客户端状态编码成“二进制张量
+   + JSON 树”，连同样本数和指标上传；
+8. 若服务端拒绝（`invalid_update` / `conflict`），重新申请许可并重试，次数有上限；认证失败和
+   模型不一致直接抛出带类型的错误。
+
+`worker` 只需要实现：
+
+- `name`
+- `signature()` → `{参数名: {"shape": [...], "dtype": "..."}}`
+- `start_round(global_parameters)`
+- `train(objective, local_epochs) -> LocalTrainingResult`
+- 可选 `local_learning_rate`（SCAFFOLD 需要）
+
+传输层可注入，测试用 `httpx.MockTransport` 脚本化的假服务端跑完整循环，不需要真实房间实现。
+
+## 模型校验
+
+服务端在创建房间时从初始模型导出参考签名；客户端在加入时上报自己的签名。签名是
+`{参数名: {"shape": [...], "dtype": "float32"}}`，通过鸭子类型读取，不要求客户端安装 torch。
+比较会列出缺少、多出、形状和数据类型差异（中文）。上传时服务端还会：
+
+- 重新比较签名，结构不一致返回 `model_mismatch`；
+- 检查所有值为有限数，非有限值返回 `invalid_update`；
+- 要求样本数为正。
+
+客户端库在加入前就发送签名，因此模型不对的客户端不会进入训练；上传阶段的检查防止客户端
+在本地改动结构或写坏数值。编码使用 safetensors：训练环境里有 torch 时用 torch，否则用 NumPy；
+零维缓冲区（例如 BatchNorm 的 `num_batches_tracked`）会在编码时记录并在解码时恢复形状。
+bfloat16 只在 torch 路径可用。
 
 ## 本地训练
 
@@ -160,7 +260,7 @@ SCAFFOLD 的本地学习率不是策略参数，来自实验配置的优化器�
 - 数据工厂使用 DeepPlatform 自己的 `BatteryLifeDatasetFactory`。平台为每个客户端准备一份划分文件，验证集和测试集共用。
 - 标签的标准化参数在训练开始时确定，各客户端和各轮共用。
 
-## 实验：校验与提交
+## 实验：校验与提交（过渡期）
 
 - **配置里的任务类型**是联邦训练，参数包括 `strategy`、`rounds`、`local_epochs`，都写在
   `task.params` 里，和普通任务共享同一套回执绑定和结构校验。
@@ -198,8 +298,12 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 `federated_split_id`，与 `split_id` + `split_version` 互斥；校验结果的 `split` / `split_text`
 是联邦划分载荷，回执以 `{"federated_id": ...}` 绑定它。列表和详情都暴露该引用。
 
-## 执行与结果收集
+## 执行与结果收集（过渡期）
 
+- **进程内 runner** 仍然存在，作为服务端项目可用之前的过渡实现。它按两个插件接口组合：
+  `context = server.client_context(state, name)` → `client.start(...)` →
+  `trainer.train(session.objective)` → `client.finish(...)`，评估直接调用运行器自己的评估器。
+  它和远程客户端走同一套策略代码，只是本地训练不经过 HTTP。
 - `prepare` 把联邦划分写成每个客户端一份 provider 划分文档（共享 val/test 也附在客户端文档里），
   另写共享的 `val.json`、`test.json` 和 `federated.json` v1；绑定权重写入 `initial_weights`，
   并保持其文件身份。`spawn` 对这个任务启动 `providers/deeplatform/federated/runner.py`，
@@ -209,6 +313,8 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 - 每轮一条 `metrics.jsonl`（`epoch` = 轮次）。结果收集把 `checkpoint/best` 和
   `checkpoint/last` 分别登记为权重包（中文名区分“最佳轮次”和“最后一轮”），
   `federated_clients.json` 作为普通产物登记；调度器的训练进度按已完成轮数 / 总轮数报告。
+- 服务端项目可用后，平台的联邦实验改为：调度器启动服务端房间和本机客户端，客户端加入房间、
+  按轮训练并上传；服务端负责聚合和结果。进程内 runner 和它的进程内任务注册届时退役。
 
 ## 界面
 
@@ -219,14 +325,52 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 - **实验详情**：按轮次的指标曲线；最佳轮次和最后一轮的各客户端指标。
 - **权重页**：联邦实验产出的权重包和其他权重一样列出。
 
+## 项目布局与测试
+
+```
+src/batteryland_federated/                 # uv 工作区成员，同时是包目录（命名空间包）
+  pyproject.toml
+  contract.py                              # 两个插件接口和共享记录
+  signature.py                             # 模型签名、比较、指纹
+  parameters.py                            # safetensors 编解码、有限值、上下文编码
+  protocol.py                              # 客户端侧的线协议模型
+  strategies/                              # 四种算法，服务端/客户端半边分文件
+  client/session.py                        # httpx 客户端库和运行循环
+tests/unit/test_federated_{signature,parameters,strategies}.py
+tests/integration/test_federated_client.py # MockTransport 脚本化假服务端
+tests/architecture/test_federated_project.py
+```
+
+- `batteryland_federated` 不导入 `batteryland`；只有过渡期的
+  `providers/deeplatform/federated/{task,support}.py` 导入它，架构测试会阻止新增依赖。
+- 单元测试覆盖签名比较、编解码（NumPy，装 torch 时也测 torch 和 bfloat16）、策略数学、
+  SCAFFOLD 上下文隔离和 `start`/`finish` 与旧 `client_update` 结果一致。
+- 客户端集成测试用 `httpx.MockTransport` 模拟加入、任务、模型和上传，让三个不同数据集的
+  worker 轮流跑两轮；还覆盖完成/失败结束、上传被拒后重试、认证错误和加入时的模型不一致。
+  它不启动真实服务端，也不依赖房间实现。
+- 过渡期 legacy 验收（`tests/training/test_federated_real_run.py` 等）仍在真实数据和 GPU 上
+  验证进程内 runner；算法数学的 torch 版本在 `tests/training/test_federated_strategies.py` 中
+  由训练解释器执行。
+
+## 阶段
+
+1. **当前（已完成）**：独立客户端包；两个插件接口；四种算法的服务端/客户端半边；签名与编解码；
+   客户端库；用脚本化假服务端做的集成测试；进程内 runner 改为组合两个接口。
+2. **下一步**：创建 `~/code/BatteryLand-server`，实现房间、加入凭证、训练许可、超时、聚合、
+   评估、操作员端点和结果文件；发布线协议包，本仓库的 `protocol.py` 改为依赖它。
+3. **收尾**：平台的联邦实验启动服务端和本机客户端；进程内 runner 与进程内任务注册退役；
+   服务端项目拥有算法半边，本仓库只保留客户端半边。
+
 ## 明确不做
 
 - 加密聚合、差分隐私、安全多方计算。
-- 多机通信、真实的分布式客户端、客户端抽样和掉线处理。
+- 在客户端库内实现房间、调度或聚合：这些属于独立服务端项目。
 - 按客户端拆分子任务并行训练（多块 GPU 的并行留待以后）。
 - 断点续跑：不在本阶段实现。策略接口已经提供 `save_state` / `load_state`，FedOpt 和 SCAFFOLD
   的状态也能完整往返；但续跑还需要平台决定是否允许一次提交复用上一次的执行目录，
   这是执行层和存储层的决定，不是算法层能单方面完成的。
+- 多机部署不再是排除项：传输层可替换；服务端项目先做本机/局域网 HTTP，真实分布式客户端
+  可以在此之上演进。
 
 ## 实现顺序
 
@@ -234,3 +378,4 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 2. 策略接口，FedAvg 和 FedProx，联邦训练任务，以及校验和提交。
 3. 结果收集和界面。
 4. FedOpt、SCAFFOLD（已实现），以及续跑（未实现，原因见上一节）。
+5. 独立服务端项目，客户端/服务端插件分离，退役进程内 runner。

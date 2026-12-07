@@ -25,7 +25,7 @@ import numpy as np
 import onnx  # ty: ignore[unresolved-import]
 import onnxruntime as ort  # ty: ignore[unresolved-import]
 import torch  # ty: ignore[unresolved-import]
-from safetensors.torch import load_file  # ty: ignore[unresolved-import]
+from safetensors.torch import load_file
 
 OUTPUT_NAME = "prediction"
 MINIMUM_OPSET = 18

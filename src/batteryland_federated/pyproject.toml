@@ -1,0 +1,30 @@
+[project]
+name = "batteryland-federated"
+version = "0.1.0"
+description = "Federated learning client library for BatteryLand"
+requires-python = ">=3.14"
+dependencies = [
+    "httpx>=0.28,<1",
+    "numpy>=2.3.3,<3",
+    "pydantic>=2.10,<3",
+    "safetensors>=0.8,<1",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.10,<3"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# The package lives directly at the workspace member root, so ``src`` can hold
+# ``batteryland_federated`` as a namespace package next to ``batteryland``.
+# uv_build requires the package below the project root, which would hide it from
+# the training interpreter and the platform's validation bridge.
+[tool.setuptools]
+packages = [
+    "batteryland_federated",
+    "batteryland_federated.client",
+    "batteryland_federated.strategies",
+]
+package-dir = {batteryland_federated = "."}

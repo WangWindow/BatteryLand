@@ -22,6 +22,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "batteryland-federated",
     "httpx>=0.28,<1",
     "pytest>=8,<10",
     "ruff>=0.11,<1",
@@ -30,6 +31,7 @@ dev = [
 ]
 training = [
     "accelerate>=1.10,<2",
+    "batteryland-federated",
     "denseweight>=0.1.2,<0.2",
     "evaluate>=0.4.6,<0.5",
     "joblib>=1.5,<2",
@@ -57,8 +59,12 @@ deploy = [
 default-groups = ["dev"]
 constraint-dependencies = ["kdepy>=1.1.12", "transformers>=5.18,<5.19"]
 
+[tool.uv.workspace]
+members = ["src/batteryland_federated"]
+
 [tool.uv.sources]
 torch = { index = "pytorch-cu130" }
+batteryland-federated = { workspace = true }
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
@@ -95,7 +101,7 @@ python-version = "3.14"
 extra-paths = ["./src/deeplatform"]
 
 [tool.ty.src]
-include = ["src/batteryland"]
+include = ["src/batteryland", "src/batteryland_federated"]
 
 [tool.ty.terminal]
 error-on-warning = true
