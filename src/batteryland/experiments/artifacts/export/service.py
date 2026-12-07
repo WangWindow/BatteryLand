@@ -14,12 +14,13 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from batteryland.common.atomic import atomic_replace
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import experiment_directory
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.experiments.training.paths import experiment_directory
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.interface import TrainingProvider
 from batteryland.provider.records import is_process_origin
@@ -483,20 +484,18 @@ class ModelExportService:
         scaler_path: Path,
         life_scaler_path: Path | None,
     ) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
         safe = _safe_name(str(experiment.get("name") or experiment["id"]))
         root = f"batteryland-export-{safe}"
-        temporary = target.with_suffix(".zip.tmp")
-        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(work.iterdir()):
-                if path.is_file() and path.name not in {"request.json", "worker-result.json"}:
-                    archive.write(path, f"{root}/{path.name}")
-            archive.writestr(f"{root}/source/config.yaml", config_text)
-            archive.write(weights_path, f"{root}/source/{weights_path.name}")
-            archive.write(scaler_path, f"{root}/source/{scaler_path.name}")
-            if life_scaler_path is not None:
-                archive.write(life_scaler_path, f"{root}/source/{life_scaler_path.name}")
-        temporary.replace(target)
+        with atomic_replace(target) as output:
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(work.iterdir()):
+                    if path.is_file() and path.name not in {"request.json", "worker-result.json"}:
+                        archive.write(path, f"{root}/{path.name}")
+                archive.writestr(f"{root}/source/config.yaml", config_text)
+                archive.write(weights_path, f"{root}/source/{weights_path.name}")
+                archive.write(scaler_path, f"{root}/source/{scaler_path.name}")
+                if life_scaler_path is not None:
+                    archive.write(life_scaler_path, f"{root}/source/{life_scaler_path.name}")
 
     def close(self) -> None:
         shutil.rmtree(self.root / ".work", ignore_errors=True)

@@ -13,8 +13,8 @@ from typing import Any
 
 from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
-from batteryland.db.models import utc_now
 
 BATTERY_INDEX = "battery_index"
 DOMAIN_SHIFT = "domain_shift"

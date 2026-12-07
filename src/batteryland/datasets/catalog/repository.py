@@ -1,12 +1,12 @@
 """Indexed provider manifests, with honest resolution against the fixed battery pool."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.datasets.assets.repository import battery_value
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
@@ -16,10 +16,6 @@ from batteryland.db.models import (
     LogicalDatasetMemberRow,
     LogicalDatasetRow,
 )
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 class SqlCatalogRepository:
@@ -51,12 +47,12 @@ class SqlCatalogRepository:
     def start_scan(self) -> Record:
         row = self.session.get(CatalogScanRow, "assets")
         if row is None:
-            row = CatalogScanRow(id="assets", state="running", generation=1, started_at=_now())
+            row = CatalogScanRow(id="assets", state="running", generation=1, started_at=utc_now())
             self.session.add(row)
         else:
             row.state = "running"
             row.generation += 1
-            row.started_at = _now()
+            row.started_at = utc_now()
             row.error = None
         self.session.flush()
         return self.status()
@@ -68,7 +64,7 @@ class SqlCatalogRepository:
         row.state = "ready"
         row.file_count = file_count
         row.source_count = source_count
-        row.completed_at = _now()
+        row.completed_at = utc_now()
         row.error = None
         self.session.flush()
         return self.status()
@@ -79,7 +75,7 @@ class SqlCatalogRepository:
             row = CatalogScanRow(id="assets", state="failed", generation=1)
             self.session.add(row)
         row.state = "failed"
-        row.completed_at = _now()
+        row.completed_at = utc_now()
         row.error = error[:1000]
         self.session.flush()
         return self.status()

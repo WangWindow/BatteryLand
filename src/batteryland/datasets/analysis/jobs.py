@@ -14,8 +14,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.db.models import AnalysisRunRow, QueueSequenceRow, SchedulerJobRow, utc_now
+from batteryland.db.models import AnalysisRunRow, QueueSequenceRow, SchedulerJobRow
 from batteryland.scheduler.contract import (
     ACTIVE_JOB_STATES,
     CANCELLED_EVENT,

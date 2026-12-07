@@ -5,13 +5,9 @@ from collections.abc import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record
-from batteryland.db.models import (
-    ComponentStateRow,
-    ExperimentRow,
-    ValidatedInputRow,
-    utc_now,
-)
+from batteryland.db.models import ComponentStateRow, ExperimentRow, ValidatedInputRow
 from batteryland.experiments.components.references import component_references
 
 

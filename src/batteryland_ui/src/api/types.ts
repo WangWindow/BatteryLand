@@ -19,7 +19,20 @@ export type Artifact = Schema["Artifact"]
 export type CheckpointBundle = Schema["CheckpointBundle"]
 export type Result = Schema["Result"]
 export type Metric = Schema["Metric"]
-export type Chart = Schema["ChartSpec"]
+/** Chart view data assembled by the frontend; no backend route returns this shape. */
+export type Chart = {
+  id: string
+  kind: "bar" | "line" | "scatter"
+  title: string
+  x_axis: { label: string; unit: string | null; value_type: "category" | "number" }
+  y_axis: { label: string; unit: string | null; value_type: "category" | "number" }
+  series: {
+    id: string
+    label: string
+    points: { x: number | string; y: number | null; experiment_id?: string | null; battery_id?: string | null }[]
+  }[]
+  warnings: string[]
+}
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number }
 export type Validation = Schema["ValidationResult"]
 export type NodeResources = {

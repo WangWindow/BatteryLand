@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -601,17 +600,20 @@ class FederatedTask(BatteryLifeRun):
 
     @staticmethod
     def _save_weights(parameters: Parameters, directory: Path) -> None:
+        # The training interpreter runs with the source tree on sys.path but
+        # without the backend installed, so import the shared helper here for a
+        # clear failure when batteryland.common is unavailable.
+        from batteryland.common.atomic import atomic_replace_path
+
         directory.mkdir(parents=True, exist_ok=True)
         if directory.is_symlink():
             raise ValueError(f"Checkpoint directory is unsafe: {directory}")
         target = directory / "model.safetensors"
-        temporary = directory / ".model.safetensors.tmp"
-        temporary.unlink(missing_ok=True)
-        save_file(
-            {name: value.detach().cpu().contiguous() for name, value in parameters.items()},
-            str(temporary),
-        )
-        os.replace(temporary, target)
+        with atomic_replace_path(target) as temporary:
+            save_file(
+                {name: value.detach().cpu().contiguous() for name, value in parameters.items()},
+                str(temporary),
+            )
 
     def _save_bundle(
         self,
@@ -673,15 +675,13 @@ class FederatedTask(BatteryLifeRun):
         return {"round": round_number, "clients": records}
 
     def _stamp_selection(self, path: Path) -> None:
+        from batteryland.common.atomic import replace_json
+
         record = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(record, dict):
             raise ValueError("best_result.json must be an object")
         record["selection_rule"] = _SELECTION_RULE
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8"
-        )
-        temporary.replace(path)
+        replace_json(path, record, indent=2)
 
     def _write_clients(
         self,
@@ -690,6 +690,8 @@ class FederatedTask(BatteryLifeRun):
         last_round: int,
         last_clients: Record | None,
     ) -> None:
+        from batteryland.common.atomic import replace_json
+
         record = {
             "selection_rule": _SELECTION_RULE,
             "best_round": best_round,
@@ -700,8 +702,4 @@ class FederatedTask(BatteryLifeRun):
             },
         }
         target = Path(self.path) / _CLIENTS_FILE
-        temporary = target.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8"
-        )
-        temporary.replace(target)
+        replace_json(target, record, indent=2)

@@ -14,6 +14,8 @@ import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+from batteryland.common.atomic import replace_text
+
 DEFAULT_ENV_FILENAME = ".env"
 DEFAULT_EXAMPLE_FILENAME = ".env.example"
 ENV_FILE_VARIABLE = "BATTERYLAND_ENV_FILE"
@@ -101,13 +103,7 @@ def rewrite_env_file(destination: Path, values: Mapping[str, str]) -> bool:
         updated += "\n"
     if updated == original:
         return False
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(destination.name + ".tmp")
-    try:
-        temporary.write_text(updated, "utf-8")
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    replace_text(destination, updated)
     return True
 
 
@@ -130,13 +126,7 @@ def ensure_env_file(
         raise EnvFileError(f"Cannot read {example}: {exc}") from exc
     # Validate before writing so a broken example never becomes a broken .env.
     parse_env_text(text, source=example)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(destination.name + ".tmp")
-    try:
-        temporary.write_text(text, "utf-8")
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    replace_text(destination, text)
     return True
 
 

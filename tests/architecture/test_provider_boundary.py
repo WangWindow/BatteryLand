@@ -37,8 +37,6 @@ FORBIDDEN_PLUGIN_ROOTS = (
 # They contain no application state and no use-case logic.
 PLUGIN_SHARED_MODULES = {
     "batteryland.experiments.training.runtime": "training interpreter probe",
-    "batteryland.experiments.training.paths": "managed experiment path helpers",
-    "batteryland.experiments.training.materializer": "atomic execution-file publisher",
 }
 
 # DeepPlatform coupling that deliberately remains outside the plugin.  Resolved
@@ -76,7 +74,6 @@ PROCESS_ORIGIN_USERS: dict[str, frozenset[str]] = {
 COUPLED_TRAINING_MODULES = frozenset(
     {
         "batteryland.experiments.training.materializer",
-        "batteryland.experiments.training.paths",
         "batteryland.experiments.training.resources",
         "batteryland.experiments.training.runtime",
     }

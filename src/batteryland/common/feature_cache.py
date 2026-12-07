@@ -6,12 +6,12 @@ services.  Domain-shift modules re-export these helpers from
 :mod:`batteryland.analysis.domain_shift.cache`.
 """
 
-import os
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from batteryland.common.atomic import atomic_replace
 
 CACHE_FORMAT_VERSION = 1
 
@@ -46,18 +46,8 @@ def save_frame(path: Path, frame: pd.DataFrame) -> None:
             )
             arrays[f"missing_{index}"] = missing
         arrays[f"column_{index}"] = values
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            np.savez_compressed(stream, allow_pickle=False, **arrays)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with atomic_replace(path, mode=0o600) as stream:
+        np.savez_compressed(stream, allow_pickle=False, **arrays)
 
 
 def load_frame(path: Path) -> pd.DataFrame:

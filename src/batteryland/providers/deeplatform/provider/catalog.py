@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
 from batteryland.db.contracts import Record
 from batteryland.providers.deeplatform.provider import operations
 from batteryland.providers.deeplatform.provider.spec import (
@@ -187,7 +188,7 @@ class ComponentCatalog:
         if target.is_symlink():
             raise DomainError("conflict", "Uploaded component source is a symbolic link")
         root = (self.runtime / UPLOADED_SOURCE_ROOT).resolve()
-        if not target.resolve().is_relative_to(root):
+        if not require_within(target, root):
             raise DomainError("invalid_input", "Uploaded component source is not managed")
         return target
 

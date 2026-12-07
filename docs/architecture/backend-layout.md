@@ -25,7 +25,6 @@ src/batteryland/
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
   analysis/
-    comparisons/    数据集与实验比较、图表数据
     domain_shift/   域差异及模型特征提取
     runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档
     single_model/   单模型预测分析

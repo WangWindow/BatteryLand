@@ -1,36 +1,15 @@
 import hashlib
 import json
-import os
-import tempfile
 from copy import deepcopy
 from pathlib import Path
 
 import yaml
 
+from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
+from batteryland.common.storage import experiment_directory, storage_key
 from batteryland.db.contracts import Record
-from batteryland.experiments.training.paths import experiment_directory, storage_key
-
-
-def publish_file(path: Path, content: bytes) -> str:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        if path.is_symlink() or path.read_bytes() != content:
-            raise DomainError("conflict", "Execution input already exists with different content")
-        return hashlib.sha256(content).hexdigest()
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.link(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    return hashlib.sha256(content).hexdigest()
 
 
 class ExecutionMaterializer:

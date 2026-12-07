@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
-from batteryland.db.models import utc_now
+from batteryland.common.time import utc_now
 from batteryland.scheduler.contract import (
     CANCELLED_EVENT,
     CLEAR_CATEGORIES,

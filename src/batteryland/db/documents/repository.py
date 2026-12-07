@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -10,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.documents.types import DocumentRef
 from batteryland.db.models import DocumentRow
 
@@ -93,7 +93,7 @@ class SqlDocumentRepository:
         if version_row is not None:
             raise DomainError("conflict", "Document version already exists with another identity")
 
-        created_at = datetime.now(UTC).isoformat()
+        created_at = utc_now()
         envelope = {
             "schema_version": 1,
             "kind": kind,

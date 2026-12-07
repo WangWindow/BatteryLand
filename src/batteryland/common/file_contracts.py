@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 
 
 class SourceFiles(Protocol):

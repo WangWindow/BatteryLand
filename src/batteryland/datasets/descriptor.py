@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
 from batteryland.provider.data_formats import ProviderDataFormats
 
 DESCRIPTOR_FILENAME = "batteryland.datasets.json"
@@ -189,7 +190,7 @@ def _resolve_directory(
     except OSError:
         _issue(issues, "missing_directory", f"{key} cannot be resolved", relative)
         return None
-    if target == resolved_root or not target.is_relative_to(resolved_root):
+    if target == resolved_root or not require_within(target, resolved_root):
         _issue(issues, "path_escape", f"{key} escapes the dataset root", key)
         return None
     if not target.is_dir():

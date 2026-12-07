@@ -11,6 +11,7 @@ from sqlalchemy import event
 
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.datasets.analysis import rules
 from batteryland.db.database import Database
 from batteryland.db.models import (
@@ -18,7 +19,6 @@ from batteryland.db.models import (
     BatteryAnalysisRow,
     BatteryAnalysisStatusRow,
     SchedulerJobRow,
-    utc_now,
 )
 
 

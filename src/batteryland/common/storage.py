@@ -1,15 +1,15 @@
 import hashlib
 import json
 import os
-import tempfile
 import threading
 from collections import Counter, OrderedDict
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, cast
 from uuid import uuid4
 
+from batteryland.common.atomic import copy_hashed, replace_json
 from batteryland.common.errors import DomainError
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 
 type FingerprintKey = tuple[str, int, int, int, int, int]
 
@@ -23,6 +23,19 @@ def contained_path(root: Path, key: str) -> Path:
     if not target.is_relative_to(resolved_root) or target == resolved_root:
         raise DomainError("invalid_input", "Resource reference escapes its allowed root")
     return target
+
+
+def require_within(path: Path, root: Path) -> bool:
+    """Whether ``path`` resolves to ``root`` itself or a path below it.
+
+    The caller decides which domain error an escape deserves; this predicate
+    only answers the filesystem question.  Both sides are resolved first, so a
+    symbolic link that leaves the root does not pass.
+    """
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except OSError, RuntimeError:
+        return False
 
 
 def managed_directory_statistics(root: Path) -> tuple[int, int]:
@@ -62,6 +75,14 @@ def experiment_directory(experiments_root: Path, identity: str) -> Path:
     if directory.is_symlink() or not directory.resolve().is_relative_to(root):
         raise DomainError("invalid_input", "Experiment directory is unsafe")
     return directory
+
+
+def storage_key(storage_root: Path, path: Path) -> str:
+    """Return a managed storage-relative POSIX key for ``path``."""
+    try:
+        return path.resolve().relative_to(storage_root.resolve()).as_posix()
+    except ValueError as exc:
+        raise DomainError("invalid_input", "Experiment file is outside managed storage") from exc
 
 
 class LocalSourceFiles:
@@ -176,33 +197,17 @@ class LocalSourceFiles:
             entries = [[list(key), digest] for key, digest in self._fingerprints.items()]
         if not entries:
             return
-        temporary: Path | None = None
         try:
-            self.fingerprint_cache_path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                dir=self.fingerprint_cache_path.parent,
-                prefix=f".{self.fingerprint_cache_path.name}.",
-                delete=False,
-                encoding="utf-8",
-            ) as output:
-                temporary = Path(output.name)
-                json.dump(
-                    {"version": 1, "fingerprints": entries},
-                    output,
-                    separators=(",", ":"),
-                )
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary, self.fingerprint_cache_path)
+            replace_json(
+                self.fingerprint_cache_path,
+                {"version": 1, "fingerprints": entries},
+                ensure_ascii=True,
+                separators=(",", ":"),
+                mode=0o600,
+                fsync=True,
+            )
         except OSError, TypeError, ValueError:
             pass
-        finally:
-            if temporary is not None:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     @staticmethod
     def _decode_fingerprint_key(value: object) -> FingerprintKey | None:
@@ -349,34 +354,18 @@ class ManagedArtifacts:
         identity = str(uuid4())
         key = f"uploads/{identity}/{filename}"
         target = contained_path(self.root, key)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary: Path | None = None
-        digest = hashlib.sha256()
-        size = 0
-        try:
-            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
-                temporary = Path(output.name)
-                while chunk := stream.read(65536):
-                    size += len(chunk)
-                    if size > limit:
-                        raise DomainError(
-                            "invalid_input", "Upload exceeds the configured size limit"
-                        )
-                    digest.update(chunk)
-                    output.write(chunk)
-                if not size:
-                    raise DomainError("invalid_input", "Upload must not be empty")
-                output.flush()
-                os.fsync(output.fileno())
-            os.link(temporary, target)
-        finally:
-            if temporary:
-                temporary.unlink(missing_ok=True)
+        digest, size = copy_hashed(
+            stream,
+            target,
+            limit=limit,
+            limit_message="Upload exceeds the configured size limit",
+            empty_message="Upload must not be empty",
+        )
         return {
             "id": identity,
             "name": filename,
             "relative_key": key,
-            "sha256": digest.hexdigest(),
+            "sha256": digest,
             "size": size,
             "is_directory": False,
             "availability": "available",

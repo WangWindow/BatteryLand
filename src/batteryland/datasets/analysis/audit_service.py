@@ -6,18 +6,14 @@ import hashlib
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.datasets.analysis import audits
 from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-
-
-def _generated_at() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 def _rounded(value: Any) -> Any:
@@ -213,7 +209,7 @@ class AnalysisAuditService:
         return {
             "complete": value["complete"],
             "coverage": value["coverage"],
-            "generated_at": _generated_at(),
+            "generated_at": utc_now(),
             "unique_cells": value["unique_cells"],
             "protocol_review_cells": value["protocol_review_cells"],
             "flag_counts": value["flag_counts"],
@@ -261,7 +257,7 @@ class AnalysisAuditService:
             "complete": value["complete"],
             "coverage": value["coverage"],
             "window_records": value["window_records"],
-            "generated_at": _generated_at(),
+            "generated_at": utc_now(),
             "summary": value["summary"],
             "per_source": value["per_source"],
         }
@@ -307,7 +303,7 @@ class AnalysisAuditService:
         rows = self._unique(self._rows())
         cells = [self._manifest_cell(row) for row in rows]
         cells.sort(key=lambda cell: (cell["source"], cell["name"]))
-        generated_at = _generated_at()
+        generated_at = utc_now()
         with self.units() as unit:
             catalog = unit.catalog.status()
             latest_analysis = unit.analysis.latest_analysis_at()

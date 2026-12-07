@@ -37,13 +37,11 @@ class ArtifactService:
         units: UnitOfWorkFactory,
         provider: TrainingProvider,
         files: ArtifactFiles,
-        checkpoint_limit: int,
         checkpoints: CheckpointService | None = None,
     ) -> None:
         self.units = units
         self.provider = provider
         self.files = files
-        self.checkpoint_limit = checkpoint_limit
         self.checkpoint_service = checkpoints
         self._registry_lock = threading.RLock()
         self._component_cache: tuple[tuple[tuple[object, ...], ...], list[Record]] | None = None

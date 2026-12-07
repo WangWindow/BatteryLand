@@ -7,8 +7,6 @@ import threading
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from batteryland.analysis.comparisons.basic import BasicChartBuilder, BasicDifferenceAnalyzer
-from batteryland.analysis.comparisons.service import AnalysisService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
@@ -135,7 +133,6 @@ class Container:
             self.database.unit_of_work,
             self.provider,
             ManagedArtifacts(settings.data_dir),
-            settings.checkpoint_limit,
             self.checkpoints,
         )
         self.components = ComponentService(
@@ -164,13 +161,6 @@ class Container:
         )
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
-        )
-        self.analysis = AnalysisService(
-            self.database.unit_of_work,
-            self.results,
-            self.splits,
-            BasicDifferenceAnalyzer(),
-            BasicChartBuilder(),
         )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
         self.model_exports = ModelExportService(

@@ -268,18 +268,6 @@ def test_real_calce_single_epoch_results_and_artifacts(training_settings):
             )
             metrics = client.get(f"/api/v1/experiments/{identity}/metrics").json()["data"]
             assert metrics["total"] > 0
-
-            for kind in ("metric_bar", "epoch_line", "prediction_scatter"):
-                chart = client.post(
-                    "/api/v1/charts",
-                    json={
-                        "chart_type": kind,
-                        "experiment_ids": [identity],
-                        "stage": "test",
-                        "metric": "mape",
-                    },
-                )
-                assert chart.status_code == 200 and chart.json()["data"]["charts"]
         finally:
             current = client.get(f"/api/v1/validated-experiments/{identity}").json()["data"]
             if current["state"] in {"running", "starting", "stopping"}:

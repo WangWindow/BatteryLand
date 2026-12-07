@@ -35,9 +35,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Protocol
 
-type Record = dict[str, Any]
+from batteryland.common.types import Record
 
 DEFAULT_MIN_FREE_BYTES = 2 * 1024**3
 DEFAULT_MAX_JOBS_PER_GPU = 1

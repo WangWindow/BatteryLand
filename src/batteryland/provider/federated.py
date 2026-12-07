@@ -5,16 +5,18 @@ The federated algorithms and their runtime contract now live in the standalone
 provider's declared capability: which strategies exist, their JSON parameter
 schemas and the runner identity.  This module therefore imports no training
 framework and no strategy implementation.
+
+``Record`` comes from :mod:`batteryland.common.types`, which imports nothing
+outside the standard library.  That keeps this contract importable in the
+training interpreter, which does not install the backend's SQLAlchemy
+dependency.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
-# A plain provider record.  The contract must stay importable in the training
-# interpreter, which does not install the backend's SQLAlchemy dependency.
-type Record = dict[str, Any]
+from batteryland.common.types import Record
 
 
 @dataclass(frozen=True, slots=True)

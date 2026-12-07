@@ -16,6 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.models import (
     ExecutionEventRow,
@@ -24,7 +25,6 @@ from batteryland.db.models import (
     ExperimentRow,
     QueueSequenceRow,
     WorkerNodeRow,
-    utc_now,
 )
 from batteryland.experiments.input_repository import SqlValidatedInputRepository
 from batteryland.experiments.repository import SqlExperimentRepository, experiment_header

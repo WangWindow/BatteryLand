@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import experiment_directory, storage_key
 from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.federated.service import FederatedSplitService
@@ -18,8 +20,7 @@ from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.training import federated as federated_rules
-from batteryland.experiments.training.materializer import ExecutionMaterializer, publish_file
-from batteryland.experiments.training.paths import experiment_directory, storage_key
+from batteryland.experiments.training.materializer import ExecutionMaterializer
 from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.experiments.training.workspaces import (
     workspace_fingerprint,

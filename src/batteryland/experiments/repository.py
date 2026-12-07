@@ -2,6 +2,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
     ArtifactRow,
@@ -12,7 +13,6 @@ from batteryland.db.models import (
     QueueSequenceRow,
     ResultRow,
     ValidatedInputRow,
-    utc_now,
 )
 from batteryland.experiments.states import ensure_transition
 

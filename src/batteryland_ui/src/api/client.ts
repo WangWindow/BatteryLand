@@ -372,9 +372,6 @@ export const api = {
   operationLogMeta: (signal?: AbortSignal) => get<OperationLogMeta>("/operation-logs/meta", signal),
   resources: (signal?: AbortSignal) => get<NodeResources[]>("/scheduler/resources", signal),
   scheduler: (signal?: AbortSignal) => get<Schema["SchedulerStatus"]>("/scheduler/status", signal),
-  compare: (body: Schema["ComparisonRequest"]) => send<Schema["ComparisonData"]>("/comparisons", body),
-  differences: (body: Schema["DifferenceRequest"]) => send<Schema["DifferenceResult"]>("/differences", body),
-  charts: (body: Schema["ChartRequest"]) => send<Schema["ChartBundle"]>("/charts", body),
   catalogStatus: (signal?: AbortSignal) => get<Schema["CatalogStatus"]>("/catalog/status", signal),
   selectionPreview: (body: Schema["PreviewWrite"], page = 1, signal?: AbortSignal) =>
     request<Page<Battery>>(`/selections/preview${qs({ page, page_size: 40 })}`, {

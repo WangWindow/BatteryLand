@@ -1,12 +1,11 @@
 """Filesystem ownership for checkpoint bundle directories."""
 
 import hashlib
-import os
 import shutil
-import tempfile
 from pathlib import Path
 from typing import BinaryIO
 
+from batteryland.common.atomic import copy_hashed, publish_once
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import contained_path
 from batteryland.db.contracts import Record
@@ -49,32 +48,17 @@ class CheckpointFiles:
         if directory.is_symlink():
             raise DomainError("invalid_input", "Checkpoint directory is unsafe")
         target = directory / name
-        temporary: Path | None = None
-        digest = hashlib.sha256()
-        size = 0
-        try:
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
-                temporary = Path(output.name)
-                while chunk := stream.read(65536):
-                    size += len(chunk)
-                    if size > limit:
-                        raise DomainError(
-                            "invalid_input", "Checkpoint upload exceeds the configured size limit"
-                        )
-                    digest.update(chunk)
-                    output.write(chunk)
-                if not size:
-                    raise DomainError("invalid_input", "Checkpoint files must not be empty")
-                output.flush()
-                os.fsync(output.fileno())
-            os.link(temporary, target)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        digest, size = copy_hashed(
+            stream,
+            target,
+            limit=limit,
+            limit_message="Checkpoint upload exceeds the configured size limit",
+            empty_message="Checkpoint files must not be empty",
+        )
         return {
             "name": name,
             "relative_key": target.relative_to(self.root).as_posix(),
-            "sha256": digest.hexdigest(),
+            "sha256": digest,
             "size": size,
         }
 
@@ -84,21 +68,8 @@ class CheckpointFiles:
         name = self._safe_name(filename)
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / name
-        temporary: Path | None = None
-        digest = hashlib.sha256()
-        try:
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
-                temporary = Path(output.name)
-                with source.open("rb") as content:
-                    while chunk := content.read(1024 * 1024):
-                        digest.update(chunk)
-                        output.write(chunk)
-                output.flush()
-                os.fsync(output.fileno())
-            os.link(temporary, target)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        with source.open("rb") as content:
+            digest, size = copy_hashed(content, target, chunk_size=1024 * 1024)
         try:
             relative_key = target.relative_to(self.root).as_posix()
         except ValueError:
@@ -106,29 +77,20 @@ class CheckpointFiles:
         return {
             "name": name,
             "relative_key": relative_key,
-            "sha256": digest.hexdigest(),
-            "size": target.stat().st_size,
+            "sha256": digest,
+            "size": size,
         }
 
     def write_bytes(self, directory: Path, filename: str, content: bytes) -> Record:
         name = self._safe_name(filename)
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / name
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
-                temporary = Path(output.name)
-                output.write(content)
-                output.flush()
-                os.fsync(output.fileno())
-            os.link(temporary, target)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        digest = hashlib.sha256(content).hexdigest()
+        publish_once(target, content, mode=0o600, fsync=True)
         return {
             "name": name,
             "relative_key": target.relative_to(self.root).as_posix(),
-            "sha256": hashlib.sha256(content).hexdigest(),
+            "sha256": digest,
             "size": len(content),
         }
 

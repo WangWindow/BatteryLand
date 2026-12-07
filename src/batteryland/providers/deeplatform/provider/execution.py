@@ -11,12 +11,12 @@ from typing import cast
 
 import yaml
 
+from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
+from batteryland.common.storage import experiment_directory, storage_key
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
-from batteryland.experiments.training.materializer import publish_file
-from batteryland.experiments.training.paths import experiment_directory, storage_key
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.data_formats import ProviderDataFormats
 from batteryland.providers.deeplatform.constants import requires_checkpoint

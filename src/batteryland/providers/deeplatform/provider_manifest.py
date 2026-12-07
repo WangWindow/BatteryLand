@@ -37,7 +37,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -347,29 +346,24 @@ def _git_revision(provider_root: Path) -> str | None:
 
 
 def _write_manifest(path: Path, revision: str, files: Sequence[ManifestFile]) -> None:
-    payload = json.dumps(
+    # Imported lazily: the bridge also loads this module by file path from the
+    # training interpreter, where the backend package is not on sys.path.
+    from batteryland.common.atomic import replace_json
+
+    replace_json(
+        path,
         {
             "schema_version": SCHEMA_VERSION,
             "revision": revision,
             "files": [{"path": item.path, "sha256": item.sha256} for item in files],
         },
+        ensure_ascii=True,
         indent=2,
         sort_keys=True,
+        trailing_newline=True,
+        mode=0o644,
+        fsync=True,
     )
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o644)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -12,7 +12,6 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from batteryland.analysis.comparisons.routes import router as analysis_router
 from batteryland.analysis.domain_shift.routes import router as domain_shift_router
 from batteryland.analysis.runs.routes import router as analysis_runs_router
 from batteryland.analysis.single_model.routes import router as single_model_router
@@ -27,6 +26,7 @@ from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
 from batteryland.audit.routes import router as operation_logs_router
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
 from batteryland.config import Settings
 from batteryland.container import Container
 from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
@@ -75,15 +75,6 @@ UI_HINT = (
 )
 
 
-def _inside(root: Path, candidate: Path) -> bool:
-    """Whether ``candidate`` resolves to a path below ``root``."""
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
-
-
 def _file_response(
     path: Path,
     *,
@@ -123,7 +114,7 @@ def _ui_response(ui_dist: Path, request: Request, path: str) -> Response:
         # Vite copies public/ files (for example the guide screenshots) to the
         # build root next to the hashed assets. Serve real files; client routes
         # do not exist on disk and get the entry page below.
-        if _inside(ui_dist, candidate) and candidate.is_file():
+        if require_within(candidate, ui_dist) and candidate.is_file():
             cache = IMMUTABLE_CACHE if normalized.startswith("assets/") else NO_CACHE
             return _file_response(candidate, request=request, cache_control=cache)
     return _file_response(entry, request=request, cache_control=NO_CACHE)
@@ -220,7 +211,6 @@ def create_app(
     app.include_router(artifacts_router)
     app.include_router(checkpoints_router)
     app.include_router(results_router)
-    app.include_router(analysis_router)
     app.include_router(domain_shift_router)
     app.include_router(single_model_router)
     app.include_router(validated_experiments_router)

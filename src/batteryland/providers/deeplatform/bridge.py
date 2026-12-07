@@ -12,7 +12,6 @@ import keyword
 import os
 import secrets
 import sys
-import tempfile
 import traceback
 from contextlib import redirect_stdout
 from dataclasses import asdict
@@ -143,23 +142,14 @@ def _update_component(provider: Path, runtime: Path, request: dict[str, Any]) ->
     with os.fdopen(lock_fd, "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                prefix="_update_", suffix=".tmp", dir=parent, delete=False
-            ) as stream:
-                temporary = Path(stream.name)
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temporary.chmod(0o644)
-            os.replace(temporary, destination)
-            temporary = None
-            if old_path != relative:
-                old_destination.unlink(missing_ok=True)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        # ``_prepare_environment`` puts the BatteryLand source root on sys.path,
+        # so the shared helper is importable even though this script runs outside
+        # the backend package.
+        from batteryland.common.atomic import replace_bytes
+
+        replace_bytes(destination, content, mode=0o644, fsync=True)
+        if old_path != relative:
+            old_destination.unlink(missing_ok=True)
     return {
         "path": relative,
         "sha256": hashlib.sha256(content).hexdigest(),

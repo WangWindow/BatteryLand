@@ -1146,74 +1146,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/comparisons": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Compare */
-        post: operations["compare_api_v1_comparisons_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/comparisons/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Export */
-        post: operations["export_api_v1_comparisons_export_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/differences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Differences */
-        post: operations["differences_api_v1_differences_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/charts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Charts */
-        post: operations["charts_api_v1_charts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/domain-shift/architectures": {
         parameters: {
             query?: never;
@@ -1833,18 +1765,6 @@ export interface components {
             /** Categories */
             categories?: components["schemas"]["StatisticCategory"][] | null;
         };
-        /** Axis */
-        Axis: {
-            /** Label */
-            label: string;
-            /** Unit */
-            unit: string | null;
-            /**
-             * Value Type
-             * @enum {string}
-             */
-            value_type: "category" | "number";
-        };
         /** Battery */
         Battery: {
             /** Id */
@@ -2030,54 +1950,6 @@ export interface components {
             /** Error */
             error: string | null;
         };
-        /** @enum {string} */
-        Category: "source" | "chemistry" | "material" | "temperature_c";
-        /** ChartBundle */
-        ChartBundle: {
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: 1;
-            /** Provider Id */
-            provider_id: string;
-            /** Charts */
-            charts: components["schemas"]["ChartSpec"][];
-            /** Warnings */
-            warnings: string[];
-        };
-        /** ChartRequest */
-        ChartRequest: {
-            /** Chart Type */
-            chart_type: string;
-            /** Experiment Ids */
-            experiment_ids?: string[] | null;
-            /** Sets */
-            sets?: components["schemas"]["SetRef"][] | null;
-            /** Metric */
-            metric?: string | null;
-            /** Stage */
-            stage?: ("train" | "validation" | "test") | null;
-            category?: components["schemas"]["Category"] | null;
-        };
-        /** ChartSpec */
-        ChartSpec: {
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "bar" | "line" | "scatter";
-            /** Title */
-            title: string;
-            x_axis: components["schemas"]["Axis"];
-            y_axis: components["schemas"]["Axis"];
-            /** Series */
-            series: components["schemas"]["Series"][];
-            /** Warnings */
-            warnings: string[];
-        };
         /** CheckpointBundle */
         CheckpointBundle: {
             /** Id */
@@ -2246,46 +2118,6 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** ComparisonData */
-        ComparisonData: {
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: 1;
-            /** Metric Rows */
-            metric_rows: components["schemas"]["MetricRow"][];
-            /** Prediction Rows */
-            prediction_rows: components["schemas"]["PredictionRow"][];
-            /** Warnings */
-            warnings: string[];
-            /** Sources */
-            sources: components["schemas"]["ResultSource"][];
-        };
-        /** ComparisonExport */
-        ComparisonExport: {
-            /** Experiment Ids */
-            experiment_ids: string[];
-            /** Metrics */
-            metrics?: string[] | null;
-            /** Battery Ids */
-            battery_ids?: string[] | null;
-            /**
-             * Format
-             * @default json
-             * @enum {string}
-             */
-            format: "json" | "csv";
-        };
-        /** ComparisonRequest */
-        ComparisonRequest: {
-            /** Experiment Ids */
-            experiment_ids: string[];
-            /** Metrics */
-            metrics?: string[] | null;
-            /** Battery Ids */
-            battery_ids?: string[] | null;
-        };
         /** Component */
         Component: {
             /** Id */
@@ -2443,36 +2275,6 @@ export interface components {
             message: string;
             /** Path */
             path: string;
-        };
-        /** DifferenceRequest */
-        DifferenceRequest: {
-            /** Sets */
-            sets: components["schemas"]["SetRef"][];
-            /** Analysis Kind */
-            analysis_kind: string;
-            category?: components["schemas"]["Category"] | null;
-        };
-        /** DifferenceResult */
-        DifferenceResult: {
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: 1;
-            /** Provider Id */
-            provider_id: string;
-            /** Analysis Kind */
-            analysis_kind: string;
-            /** Sets */
-            sets: {
-                [key: string]: unknown;
-            }[];
-            /** Statistics */
-            statistics: {
-                [key: string]: unknown;
-            };
-            /** Warnings */
-            warnings: string[];
         };
         /** DirectModelSelection */
         DirectModelSelection: {
@@ -2727,21 +2529,6 @@ export interface components {
             message: string;
             data: components["schemas"]["CatalogStatus"];
         };
-        /** Envelope[ChartBundle] */
-        Envelope_ChartBundle_: {
-            /**
-             * Code
-             * @default 0
-             * @constant
-             */
-            code: 0;
-            /**
-             * Message
-             * @default ok
-             */
-            message: string;
-            data: components["schemas"]["ChartBundle"];
-        };
         /** Envelope[CheckpointBundle] */
         Envelope_CheckpointBundle_: {
             /**
@@ -2786,21 +2573,6 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["ClearJobsResult"];
-        };
-        /** Envelope[ComparisonData] */
-        Envelope_ComparisonData_: {
-            /**
-             * Code
-             * @default 0
-             * @constant
-             */
-            code: 0;
-            /**
-             * Message
-             * @default ok
-             */
-            message: string;
-            data: components["schemas"]["ComparisonData"];
         };
         /** Envelope[ComponentSource] */
         Envelope_ComponentSource_: {
@@ -2861,21 +2633,6 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["CyclePage"];
-        };
-        /** Envelope[DifferenceResult] */
-        Envelope_DifferenceResult_: {
-            /**
-             * Code
-             * @default 0
-             * @constant
-             */
-            code: 0;
-            /**
-             * Message
-             * @default ok
-             */
-            message: string;
-            data: components["schemas"]["DifferenceResult"];
         };
         /** Envelope[ExperimentStatus] */
         Envelope_ExperimentStatus_: {
@@ -3998,23 +3755,6 @@ export interface components {
             /** Granularity */
             granularity: string;
         };
-        /** MetricRow */
-        MetricRow: {
-            /** Epoch */
-            epoch: number | null;
-            /** Stage */
-            stage: string;
-            /** Name */
-            name: string;
-            /** Value */
-            value: number | null;
-            /** Unit */
-            unit: string;
-            /** Granularity */
-            granularity: string;
-            /** Experiment Id */
-            experiment_id: string;
-        };
         /** ModelArchitecture */
         ModelArchitecture: {
             /** Model Type */
@@ -4266,17 +4006,6 @@ export interface components {
             /** Test */
             test?: string[];
         };
-        /** Point */
-        Point: {
-            /** X */
-            x: number | string;
-            /** Y */
-            y: number | null;
-            /** Experiment Id */
-            experiment_id?: string | null;
-            /** Battery Id */
-            battery_id?: string | null;
-        };
         /** PointCounts */
         PointCounts: {
             /** Max Points */
@@ -4294,19 +4023,6 @@ export interface components {
             battery_id: string;
             /** File Name */
             file_name: string;
-            /** Prediction */
-            prediction: number | null;
-            /** Target */
-            target: number | null;
-            /** Granularity */
-            granularity: string;
-        };
-        /** PredictionRow */
-        PredictionRow: {
-            /** Experiment Id */
-            experiment_id: string;
-            /** Battery Id */
-            battery_id: string;
             /** Prediction */
             prediction: number | null;
             /** Target */
@@ -4507,34 +4223,6 @@ export interface components {
             last_action: string | null;
             /** Reason */
             reason: string | null;
-        };
-        /** Series */
-        Series: {
-            /** Id */
-            id: string;
-            /** Label */
-            label: string;
-            /** Points */
-            points: components["schemas"]["Point"][];
-        };
-        /** SetRef */
-        SetRef: {
-            /** Label */
-            label: string;
-            split?: components["schemas"]["VersionRef"] | null;
-            /** Source Id */
-            source_id?: string | null;
-            /** Logical Dataset Id */
-            logical_dataset_id?: string | null;
-            /**
-             * Partitions
-             * @default [
-             *       "train",
-             *       "val",
-             *       "test"
-             *     ]
-             */
-            partitions: ("train" | "val" | "test")[];
         };
         /** SohCurveRequest */
         SohCurveRequest: {
@@ -4970,16 +4658,6 @@ export interface components {
             checkpoint?: {
                 [key: string]: unknown;
             } | null;
-        };
-        /** VersionRef */
-        VersionRef: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Version */
-            version: number;
         };
     };
     responses: never;
@@ -11872,355 +11550,6 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    compare_api_v1_comparisons_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ComparisonRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_ComparisonData_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    export_api_v1_comparisons_export_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ComparisonExport"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                    "text/csv": unknown;
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    differences_api_v1_differences_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DifferenceRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_DifferenceResult_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    charts_api_v1_charts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChartRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_ChartBundle_"];
                 };
             };
             /** @description Unauthorized */

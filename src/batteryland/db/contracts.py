@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from batteryland.common.types import Record
 from batteryland.db.documents.types import DocumentRef
-
-type Record = dict[str, Any]
 
 
 class ResourceRepository(Protocol):

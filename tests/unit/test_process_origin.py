@@ -187,7 +187,6 @@ def test_execution_artifact_is_written_with_the_neutral_origin(tmp_path: Path) -
         units=units,  # type: ignore[arg-type]
         provider=object(),  # type: ignore[arg-type]
         files=_Files(tmp_path),  # type: ignore[arg-type]
-        checkpoint_limit=1024,
     )
 
     stored = service.register_execution_artifact(

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import Connection
+
+from batteryland.common.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def verify_migrations(config: Config, connection: Connection) -> dict[str, Any]:
     connection.exec_driver_sql(_CREATE_TABLE)
     applied = applied_migrations(config, connection)
     recorded = _recorded(connection)
-    now = datetime.now(UTC).isoformat()
+    now = utc_now()
     if not recorded:
         if applied:
             connection.exec_driver_sql(

@@ -14,7 +14,6 @@ def editor() -> ArtifactService:
         units=object(),  # type: ignore[arg-type]
         provider=ProviderStub(),  # type: ignore[arg-type]
         files=object(),  # type: ignore[arg-type]
-        checkpoint_limit=1,
     )
 
 

@@ -4,12 +4,12 @@ import json
 import os
 import signal
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 
 from batteryland.common.capabilities import require_process_groups
 from batteryland.common.errors import DomainError
-from batteryland.db.contracts import Record
+from batteryland.common.time import utc_now
+from batteryland.common.types import Record
 
 
 def process_identity(pid: int) -> Record | None:
@@ -79,7 +79,7 @@ class ProcessSupervisor:
             "boot_id": boot_id,
             "experiment_id": experiment_id,
             "directory": str(directory),
-            "started_at": datetime.now(UTC).isoformat(),
+            "started_at": utc_now(),
         }
         self.receipts[experiment_id] = receipt
         return receipt
@@ -103,7 +103,7 @@ class ProcessSupervisor:
                 "identity_matches": False,
                 "exit_code": None,
                 "provider_status": None,
-                "observed_at": datetime.now(UTC).isoformat(),
+                "observed_at": utc_now(),
             }
         pid = receipt["pid"]
         process = self.processes.get(pid)
@@ -148,7 +148,7 @@ class ProcessSupervisor:
             "exit_code": exit_code,
             "provider_status": status,
             "effective_device": receipt.get("effective_device"),
-            "observed_at": datetime.now(UTC).isoformat(),
+            "observed_at": utc_now(),
         }
 
     def signal(self, receipt: Record, stage: str) -> Record:

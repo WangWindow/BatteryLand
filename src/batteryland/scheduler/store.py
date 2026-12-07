@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select, update
 
 from batteryland.common.errors import DomainError
+from batteryland.common.time import utc_now
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.models import (
     ExecutionRow,
@@ -15,7 +16,6 @@ from batteryland.db.models import (
     ResourceSnapshotRow,
     SchedulerJobRow,
     WorkerNodeRow,
-    utc_now,
 )
 from batteryland.scheduler.contract import (
     Allocation,

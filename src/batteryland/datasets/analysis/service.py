@@ -27,6 +27,7 @@ from uuid import uuid4
 from batteryland.common.capabilities import require_process_groups, require_resource_limits
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
+from batteryland.common.storage import require_within
 from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.datasets.analysis.audits import valid_discharge_points
 from batteryland.datasets.analysis.downsample import downsample_series
@@ -743,7 +744,7 @@ class AnalysisService:
             raise DomainError("provider_unavailable", "Battery source root is not configured")
         resolved_root = root.resolve()
         path = (resolved_root / battery["relative_key"]).resolve()
-        if not path.is_relative_to(resolved_root):
+        if not require_within(path, resolved_root):
             raise DomainError("invalid_input", "Battery path escapes its source root")
         return battery, source, path
 

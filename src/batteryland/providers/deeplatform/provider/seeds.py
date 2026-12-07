@@ -5,13 +5,14 @@ import hashlib
 import json
 import os
 import shutil
-import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
+from batteryland.common.atomic import publish_once, replace_bytes, replace_json
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
 from batteryland.providers.deeplatform.provider.spec import (
     DATA_FOLDERS,
     LOCAL_SEEDS,
@@ -39,50 +40,25 @@ def runtime_directory(root: Path, provider_commit: str) -> Path:
 
 
 def _publish(source: Path, destination: Path) -> dict[str, str]:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    content = source.read_bytes()
+    source_hash = hashlib.sha256(content).hexdigest()
     if destination.exists() or destination.is_symlink():
         return {"path": str(destination), "sha256": source_hash, "status": "preserved"}
-
-    temporary: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            with source.open("rb") as content:
-                shutil.copyfileobj(content, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o644)
-        try:
-            os.link(temporary, destination)
-            status = "copied"
-        except FileExistsError:
-            status = "preserved"
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        publish_once(destination, content, mode=0o644, fsync=True)
+        status = "copied"
+    except FileExistsError:
+        status = "preserved"
     return {"path": str(destination), "sha256": source_hash, "status": status}
 
 
 def _publish_bytes(destination: Path, content: bytes) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.is_symlink():
         return
-    temporary: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o644)
-        try:
-            os.link(temporary, destination)
-        except FileExistsError:
-            pass
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        publish_once(destination, content, mode=0o644, fsync=True)
+    except FileExistsError:
+        pass
 
 
 def _require_directory(path: Path, label: str) -> Path:
@@ -111,7 +87,13 @@ def _safe_destination(runtime: Path, relative: Path) -> Path:
                 "needs_reconciliation",
                 f"Runtime upload directory is a symbolic link: {relative.parent.as_posix()}",
             )
-    return runtime / relative
+    destination = runtime / relative
+    if not require_within(destination.parent, runtime):
+        raise DomainError(
+            "needs_reconciliation",
+            f"Runtime upload destination escapes the runtime: {relative.as_posix()}",
+        )
+    return destination
 
 
 def active_revision(root: Path) -> str | None:
@@ -208,19 +190,7 @@ def _write_active_revision(root: Path, runtime: Path) -> None:
         raise DomainError("needs_reconciliation", "Active runtime marker cannot be read") from exc
     if current == runtime.name:
         return
-    payload = runtime.name.encode("utf-8")
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o600)
-        os.replace(temporary, marker)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    replace_bytes(marker, runtime.name.encode("utf-8"), mode=0o600, fsync=True)
 
 
 def _carry_uploaded_sources(source_runtime: Path, runtime: Path) -> list[dict[str, str]]:
@@ -337,18 +307,7 @@ def _refresh_local_seeds(runtime: Path, recorded: dict[str, object]) -> bool:
         if destination_hash is not None and destination_hash != previous_hash:
             continue
 
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temporary.chmod(0o644)
-            os.replace(temporary, destination)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        replace_bytes(destination, content, mode=0o644, fsync=True)
         entry["sha256"] = source_hash
         entry["status"] = "updated"
         changed = True
@@ -357,19 +316,7 @@ def _refresh_local_seeds(runtime: Path, recorded: dict[str, object]) -> bool:
 
 
 def _write_manifest(path: Path, recorded: dict[str, object]) -> None:
-    payload = json.dumps(recorded, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o600)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    replace_json(path, recorded, sort_keys=True, mode=0o600, fsync=True)
 
 
 def _seed_files(provider: Path, runtime: Path) -> list[dict[str, str]]:
@@ -476,20 +423,10 @@ def initialize_runtime(
             ensure_ascii=False,
             sort_keys=True,
         ).encode("utf-8")
-        temporary: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(dir=runtime, delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(payload)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temporary.chmod(0o600)
-            os.link(temporary, marker)
+            publish_once(marker, payload, mode=0o600, fsync=True)
         except FileExistsError:
             pass
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
         if root is not None:
             _write_active_revision(root, runtime)
 

@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from uuid import uuid4
 
 from batteryland.audit.record import record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config, load_json
+from batteryland.common.time import utc_now
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
@@ -515,7 +515,7 @@ class ValidatedExperimentService:
         with self.units() as unit:
             header = unit.experiments.get(identity)
             state = header["state"]
-            requested_at = datetime.now(UTC).isoformat()
+            requested_at = utc_now()
             target: str | None = None
             if state == "queued":
                 target = "cancelled"

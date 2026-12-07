@@ -7,6 +7,7 @@ from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from batteryland.common.time import utc_now
 from batteryland.datasets.analysis.rules import SCHEMA_VERSION
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
@@ -16,7 +17,6 @@ from batteryland.db.models import (
     BatteryCycleCacheRow,
     BatteryRow,
     DataSourceRow,
-    utc_now,
 )
 
 

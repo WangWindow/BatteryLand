@@ -176,7 +176,7 @@ class MemoryUnits:
 def test_warm_component_listing_avoids_database_and_worker_work(catalog_gateway):
     gateway, calls = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None, 1024)
+    service = ArtifactService(units, gateway, None)
 
     first = service.components()
     assert units.opened == 1 and units.sync_calls == 1
@@ -189,7 +189,7 @@ def test_warm_component_listing_avoids_database_and_worker_work(catalog_gateway)
 def test_warm_schema_avoids_database_and_worker_work(catalog_gateway):
     gateway, calls = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None, 1024)
+    service = ArtifactService(units, gateway, None)
 
     first = service.schema("model", "cpmlp")
     assert units.opened == 1 and units.sync_calls == 1
@@ -202,7 +202,7 @@ def test_warm_schema_avoids_database_and_worker_work(catalog_gateway):
 def test_arbitrary_scope_filters_do_not_add_cache_entries(catalog_gateway):
     gateway, _ = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None, 1024)
+    service = ArtifactService(units, gateway, None)
 
     assert service.components("model")[0]["type"] == "cpmlp"
     opened = units.opened

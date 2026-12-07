@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -13,6 +12,8 @@ from uuid import uuid4
 import numpy as np
 
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
+from batteryland.common.time import utc_now
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
@@ -65,7 +66,7 @@ class DomainShiftService:
         root = root.resolve()
         prefix = source.get("group_prefix", "")
         folder = (root / prefix).resolve() if prefix else root
-        if not folder.is_relative_to(root) or not folder.is_dir():
+        if not require_within(folder, root) or not folder.is_dir():
             raise DomainError("integration_precondition_failed", "数据集目录不存在或越界")
         files = []
         for path in sorted(folder.rglob("*.pkl")):
@@ -73,7 +74,7 @@ class DomainShiftService:
                 resolved = path.resolve(strict=True)
             except OSError:
                 continue
-            if resolved.is_relative_to(folder) and resolved.is_file():
+            if require_within(resolved, folder) and resolved.is_file():
                 files.append(resolved)
         return source | {"path": folder, "files": files}
 
@@ -134,7 +135,7 @@ class DomainShiftService:
             if existing_id and self._jobs[existing_id]["state"] in {"queued", "running"}:
                 return dict(self._jobs[existing_id])
             identity = str(uuid4())
-            now = datetime.now(UTC).isoformat()
+            now = utc_now()
             job: Record = {
                 "id": identity,
                 "state": "queued",
@@ -185,11 +186,11 @@ class DomainShiftService:
                     done=done,
                     total=total,
                     current_file=current,
-                    updated_at=datetime.now(UTC).isoformat(),
+                    updated_at=utc_now(),
                 )
 
         with self._lock:
-            self._jobs[identity].update(state="running", updated_at=datetime.now(UTC).isoformat())
+            self._jobs[identity].update(state="running", updated_at=utc_now())
         try:
             if specification:
                 result = self.model_features.build(
@@ -214,7 +215,7 @@ class DomainShiftService:
                     done=result["total"],
                     failed=result["failed"],
                     current_file=None,
-                    updated_at=datetime.now(UTC).isoformat(),
+                    updated_at=utc_now(),
                 )
         except Exception as exc:  # noqa: BLE001 -- report background failures through the job
             with self._lock:
@@ -222,7 +223,7 @@ class DomainShiftService:
                     state="failed",
                     error=f"{type(exc).__name__}: {exc}",
                     current_file=None,
-                    updated_at=datetime.now(UTC).isoformat(),
+                    updated_at=utc_now(),
                 )
 
     def get_job(self, identity: str) -> Record:

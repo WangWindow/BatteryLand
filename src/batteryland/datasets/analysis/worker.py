@@ -18,6 +18,8 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX hosts
     resource = None
 
+from batteryland.common.atomic import replace_json
+from batteryland.common.storage import require_within
 from batteryland.datasets.analysis import audits, rules
 
 DEFAULT_MEMORY_LIMIT = 8 * 1024**3
@@ -29,12 +31,7 @@ class WorkerError(Exception):
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), "utf-8")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    replace_json(path, value)
 
 
 def _result_path(request_path: Path, request: dict[str, Any]) -> Path:
@@ -73,7 +70,7 @@ def _cell_path(request: dict[str, Any]) -> Path:
         raise WorkerError("Request needs an allowed root and a file path")
     root = Path(root_value).resolve()
     path = Path(path_value).resolve()
-    if not path.is_relative_to(root):
+    if not require_within(path, root):
         raise WorkerError("Requested file is outside the allowed root")
     if not path.is_file():
         raise WorkerError("Requested file does not exist")

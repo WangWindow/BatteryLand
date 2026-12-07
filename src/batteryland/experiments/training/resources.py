@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from batteryland.common.errors import DomainError
+from batteryland.common.storage import require_within
 
 
 class BatteryFileResolver:
@@ -25,7 +26,7 @@ class BatteryFileResolver:
                 if path.name not in wanted or not path.is_file() or not os.access(path, os.R_OK):
                     continue
                 resolved = path.resolve()
-                if resolved.is_relative_to(root):
+                if require_within(resolved, root):
                     candidates[path.name].append(resolved)
             if any(not candidates[name] for name in wanted):
                 continue
@@ -80,7 +81,7 @@ class BatteryFileResolver:
             names.add(name)
             root = root.resolve()
             path = (root / relative_key).resolve(strict=False)
-            if not path.is_relative_to(root) or not path.is_file() or not os.access(path, os.R_OK):
+            if not require_within(path, root) or not path.is_file() or not os.access(path, os.R_OK):
                 raise DomainError(
                     "integration_precondition_failed",
                     "A selected battery file is missing or unreadable",
