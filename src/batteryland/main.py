@@ -16,6 +16,13 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
+storage_app = typer.Typer(
+    name="storage",
+    help="Inspect the backend data directory without changing it.",
+    no_args_is_help=True,
+)
+app.add_typer(storage_app, name="storage")
+
 
 def _execute(
     command: Literal["init", "serve"],
@@ -102,6 +109,29 @@ def doctor(
         raise typer.Exit(code=1) from exc
     configure_logging(settings)
     raise typer.Exit(code=run_doctor(settings))
+
+
+@storage_app.command("report")
+def storage_report(
+    data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print typed records as JSON.")
+    ] = False,
+) -> None:
+    """Print a read-only inventory and drift report for the data directory."""
+    from batteryland.storage.cli import render_text
+    from batteryland.storage.report import build_report
+
+    try:
+        settings = Settings.from_env(data_dir)
+        report = build_report(settings.data_dir)
+    except (DomainError, ValueError, OSError) as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    if json_output:
+        typer.echo(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        return
+    typer.echo(render_text(report))
 
 
 @app.command(hidden=True)

@@ -280,6 +280,25 @@ def _log_directory_check(settings: Settings) -> Check:
     )
 
 
+def _storage_check(settings: Settings) -> Check:
+    """Summarise the read-only storage report as one doctor line."""
+    from batteryland.storage.report import build_report
+
+    try:
+        report = build_report(settings.data_dir)
+    except (OSError, ValueError) as exc:
+        return Check(WARNING, "storage", f"{settings.data_dir}: report failed ({exc})")
+    counts = report.warning_counts()
+    if not counts:
+        return Check(
+            OK,
+            "storage",
+            f"{len(report.roots)} registered root(s); no drift warnings",
+        )
+    listed = ", ".join(f"{kind} {count}" for kind, count in counts.items())
+    return Check(WARNING, "storage", f"{sum(counts.values())} warning(s): {listed}")
+
+
 def _ui_build_check(settings: Settings) -> Check:
     entry = settings.ui_dist / "index.html"
     address = f"http://{settings.backend_host}:{settings.backend_port}/"
@@ -313,6 +332,7 @@ def collect_checks(settings: Settings) -> list[Check]:
         *([check] if (check := _catalogue_root_check(settings)) is not None else []),
         _workspace_check(settings),
         _log_directory_check(settings),
+        _storage_check(settings),
         _ui_build_check(settings),
         _port_check("API port", settings.backend_host, settings.backend_port),
         _port_check("UI port", settings.ui_host, settings.ui_port),

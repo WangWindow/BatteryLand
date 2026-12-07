@@ -210,6 +210,26 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 因此停止服务；`doctor` 会显示实际日志目录以及是否可写。调度器和目录扫描遇到相同故障时不会每轮
 打印完整堆栈：首次记录一次，之后最多每十分钟汇总一次持续时间，恢复时再记录一次。
 
+## 存储报告
+
+`batteryland storage report` 以只读方式列出数据目录中每个已登记位置的文件数、大小和用途，然后按
+类别列出发现：未登记的目录或文件、产物与权重文件缺失、没有对应行的实验/权重目录及其反向、
+文档存储文件缺失、空目录、目标不存在的符号链接、共享工作区的引用情况、缓存年龄、运行时修订和
+数据库备份。数据库通过 SQLite 的只读 URI 打开（WAL 为空时使用 `immutable=1`，不创建侧文件），
+报告本身不会创建、修改或删除任何文件。
+
+```bash
+.venv/bin/python -m batteryland.main storage report
+.venv/bin/python -m batteryland.main storage report --data-dir /path/to/var --json
+```
+
+`--json` 输出同一组带 `kind`、`severity`（`ok`、`info`、`warning`）的记录，供脚本消费。普通输出
+先按根目录给出大小表，再按类别列出警告和提示，最后一行是汇总。阅读漂移项时：`artifact_missing`
+和 `checkpoint_file_missing` 表示行引用的文件已经不在磁盘上；`*_orphan` 表示目录和数据库行只剩
+一边；`empty_directory`、`dangling_symlink` 是清理候选；`workspace_unreferenced` 需要先确认没有
+旧回执引用才能手工删除；`runtime_revision` 标出活动修订和仍被校验输入引用的修订。`doctor` 的
+`storage` 行只汇总警告数量和类别，详细内容以报告为准。
+
 ## 资源限制
 
 调度器按队列顺序为实验分配 GPU 槽位，默认每块 GPU 同时运行 1 个训练任务，并要求至少 2 GiB 空闲
