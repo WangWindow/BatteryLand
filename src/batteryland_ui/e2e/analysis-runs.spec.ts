@@ -324,7 +324,7 @@ test("index detail shows coverage, per-source table and a link to the overview",
     ["待处理", "2"],
     ["电池总数", "33"],
   ] as const) {
-    const metrics = page.locator("section[aria-label='分析结果'] .grid > div")
+    const metrics = page.locator("section[aria-labelledby='run-result-title'] .grid > div")
     await expect(metrics.filter({ hasText: label })).toContainText(value)
   }
 

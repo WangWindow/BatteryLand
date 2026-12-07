@@ -159,7 +159,7 @@ function RunBody({ detail }: { detail: AnalysisRunDetail }) {
   const rows = parameterRows(detail)
   return (
     <>
-      <Section title="分析参数">
+      <Section id="run-params-title" title="分析参数">
         <Panel className="bg-card">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((row) => (
@@ -172,7 +172,7 @@ function RunBody({ detail }: { detail: AnalysisRunDetail }) {
           </dl>
         </Panel>
       </Section>
-      <Section title="分析结果">
+      <Section id="run-result-title" title="分析结果">
         {detail.kind === "battery_index" ? (
           <IndexResult detail={detail} />
         ) : (

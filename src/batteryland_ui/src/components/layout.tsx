@@ -73,7 +73,7 @@ export function PageHeader({
 /**
  * A page section: 16/600 heading row, then content 12px below. Without a
  * title it is a plain 12px cluster (toolbar, table, pager on list pages).
- * `id` lands on the heading so `aria-labelledby` keeps pointing at it.
+ * `id` lands on the heading and names the region via `aria-labelledby`.
  */
 export function Section({
   id,
@@ -92,7 +92,7 @@ export function Section({
 }) {
   const heading = Boolean(title || description || actions)
   return (
-    <section className={cn("flex min-w-0 flex-col gap-3", className)}>
+    <section aria-labelledby={id} className={cn("flex min-w-0 flex-col gap-3", className)}>
       {heading && (
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
