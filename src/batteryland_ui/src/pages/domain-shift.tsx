@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, ArrowRight, BrainCircuit, ChevronDown, Loader2, Waves } from "lucide-react"
+import { ArrowRight, BrainCircuit, ChevronDown, Loader2, Waves } from "lucide-react"
 import { useEffect, useId, useMemo, useState } from "react"
 import { PageHeader, PageShell } from "@/components/layout"
 import { Button } from "@/components/ui/button"
@@ -264,14 +264,9 @@ function FeatureAnalysis({ featureSpace, onBack }: { featureSpace: FeatureSpace;
   return (
     <>
       <PageHeader
+        back={{ label: "返回特征选择", onClick: onBack }}
         title={featureSpace === "model" ? "模型特征对比与可视化" : "物理特征对比"}
         description="选择源域和目标域后开始分析。"
-        actions={
-          <Button variant="outline" onClick={onBack}>
-            <ArrowLeft aria-hidden="true" />
-            返回特征选择
-          </Button>
-        }
       />
       <ErrorNotice error={error} />
       {sources.isPending ? (

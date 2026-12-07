@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ChevronDown, Download, Loader2, Square } from "lucide-react"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useNavigate, useParams } from "react-router-dom"
+import { Link, useParams } from "react-router-dom"
 import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment } from "../api/types"
@@ -109,7 +109,6 @@ function displayLogText(text: string): string {
 export default function ExperimentDetailPage() {
   const { id = "" } = useParams()
   const client = useQueryClient()
-  const navigate = useNavigate()
   const [stream, setStream] = useState<"train" | "console">("console")
   const [cursor, setCursor] = useState<string | undefined>()
   const [logText, setLogText] = useState("")
@@ -298,6 +297,7 @@ export default function ExperimentDetailPage() {
   return (
     <PageShell>
       <PageHeader
+        back={{ to: "/experiments", label: "返回实验列表" }}
         title={row?.name ?? "实验详情"}
         description={
           row
@@ -359,9 +359,6 @@ export default function ExperimentDetailPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            <Button variant="outline" onClick={() => navigate("/experiments")}>
-              返回列表
-            </Button>
           </>
         }
       />

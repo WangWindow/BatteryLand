@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Loader2, RotateCw, Trash2 } from "lucide-react"
+import { Loader2, RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { PageShell, Panel, Section } from "@/components/layout"
+import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -53,7 +53,7 @@ export default function AnalysisRunDetailPage() {
       navigate("/analysis/runs")
     },
   })
-  // This page keeps its own header, so the tab title is wired here directly.
+  // Early exits render no PageHeader, so the tab title is wired here as well.
   usePageTitle(run.data?.title)
 
   if (!id) {
@@ -76,38 +76,32 @@ export default function AnalysisRunDetailPage() {
 
   return (
     <PageShell>
-      <Link
-        to="/analysis/runs"
-        className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-        返回分析记录
-      </Link>
-      <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl leading-tight font-semibold tracking-tight text-foreground">
-            {detail.title}
-          </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <PageHeader
+        back={{ to: "/analysis/runs", label: "返回分析记录" }}
+        title={detail.title}
+        meta={
+          <>
             <span>{kindLabel(meta.data, detail.kind)}</span>
             <StateTag state={detail.state} />
             <span>创建 {date(detail.created_at)}</span>
             {detail.started_at && <span>开始 {date(detail.started_at)}</span>}
             {detail.finished_at && <span>结束 {date(detail.finished_at)}</span>}
-          </div>
-          {detail.summary && <p className="mt-2 text-sm text-muted-foreground">{detail.summary}</p>}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button onClick={() => rerun.mutate()} disabled={rerun.isPending}>
-            <RotateCw aria-hidden="true" />
-            重新运行
-          </Button>
-          <Button variant="outline" onClick={() => setConfirmDelete(true)}>
-            <Trash2 aria-hidden="true" />
-            删除
-          </Button>
-        </div>
-      </header>
+          </>
+        }
+        description={detail.summary ?? undefined}
+        actions={
+          <>
+            <Button onClick={() => rerun.mutate()} disabled={rerun.isPending}>
+              <RotateCw aria-hidden="true" />
+              重新运行
+            </Button>
+            <Button variant="outline" onClick={() => setConfirmDelete(true)}>
+              <Trash2 aria-hidden="true" />
+              删除
+            </Button>
+          </>
+        }
+      />
       <ErrorNotice error={rerun.error ?? archive.error} />
       {failedLike && detail.error && (
         <Alert variant="destructive" className="my-3">

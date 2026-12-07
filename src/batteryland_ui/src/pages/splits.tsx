@@ -162,7 +162,6 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
   if (params.has("create"))
     return (
       <SplitWizard
-        close={() => setParams({ view: "datasets" })}
         logicalDatasetId={params.get("logical_dataset_id") ?? undefined}
         fromSelection={params.get("from_selection") === "1"}
         datasetDescriptions={datasetDescriptions}
@@ -170,11 +169,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
     )
   if (params.get("edit"))
     return (
-      <SplitWizard
-        close={() => setParams({ view: "datasets" })}
-        editSplitId={params.get("edit") ?? undefined}
-        datasetDescriptions={datasetDescriptions}
-      />
+      <SplitWizard editSplitId={params.get("edit") ?? undefined} datasetDescriptions={datasetDescriptions} />
     )
   return (
     <>
@@ -949,13 +944,11 @@ function ScopeStatistics({ values }: { values: Schema["StatisticsScope"] }) {
 }
 
 function SplitWizard({
-  close,
   logicalDatasetId,
   editSplitId,
   fromSelection = false,
   datasetDescriptions,
 }: {
-  close: () => void
   logicalDatasetId?: string
   editSplitId?: string
   fromSelection?: boolean
@@ -1121,16 +1114,12 @@ function SplitWizard({
   return (
     <>
       <PageHeader
+        back={{ to: "/data?view=datasets", label: "返回数据集" }}
         title={editSplitId ? "编辑数据集" : "新建数据集"}
         description={
           editSplitId
             ? "调整已有数据集的分组并保存为新版本。"
             : "选择电池、设定分组并查看后端计算的实际数量。"
-        }
-        actions={
-          <Button variant="outline" onClick={close}>
-            返回
-          </Button>
         }
       />
       <nav aria-label="创建划分步骤" className="flex flex-wrap items-center gap-1">

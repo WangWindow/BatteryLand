@@ -1,6 +1,5 @@
-import { ArrowLeft, FileCode2, LayoutList, TriangleAlert, Upload } from "lucide-react"
+import { FileCode2, LayoutList, TriangleAlert, Upload } from "lucide-react"
 import { useRef } from "react"
-import { useNavigate } from "react-router-dom"
 import { PageHeader, PageShell, Panel } from "@/components/layout"
 import type { TrainingTask } from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
@@ -27,7 +26,6 @@ function switchDescription(type: string, tasks?: TrainingTask[]): string {
  */
 export default function ExperimentEditorPage() {
   const editor = useExperimentEditor()
-  const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
   const { blocker } = editor
   const yamlView = editor.showYaml || Boolean(editor.yamlError)
@@ -36,14 +34,9 @@ export default function ExperimentEditorPage() {
   return (
     <PageShell>
       <PageHeader
+        back={{ to: "/experiments", label: "返回实验列表" }}
         title={editor.editId ? "编辑实验配置" : "新建实验"}
         description={editor.editId ? "修改后需重新校验才能保存。" : "保存为草稿后，到实验详情页提交训练。"}
-        actions={
-          <Button variant="outline" onClick={() => navigate(-1)}>
-            <ArrowLeft aria-hidden="true" />
-            返回
-          </Button>
-        }
       />
       <ErrorNotice error={editor.queries.existingQuery.error} />
       {editor.editId && editor.queries.existingQuery.isPending ? (

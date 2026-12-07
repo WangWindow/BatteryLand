@@ -130,14 +130,7 @@ export function FederatedSplitCreate({
 
   return (
     <>
-      <PageHeader
-        title="新建联邦划分"
-        actions={
-          <Button variant="outline" onClick={close}>
-            返回列表
-          </Button>
-        }
-      />
+      <PageHeader back={{ to: "/data/federated", label: "返回联邦划分" }} title="新建联邦划分" />
       <div className="grid items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
           <Field data-invalid={errors.name ? true : undefined}>
