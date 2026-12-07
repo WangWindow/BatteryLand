@@ -1,9 +1,9 @@
 import { ArrowRight } from "lucide-react"
 import { Link } from "react-router-dom"
-import { formatValue } from "@/components/battery-detail/model"
 import { Panel } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { formatValue } from "@/features/battery-detail/model"
 import { formatCount } from "@/lib/format"
 import { type Classification, capacityText, displayName } from "./model"
 

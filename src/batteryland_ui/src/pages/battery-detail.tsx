@@ -4,22 +4,22 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { api, CYCLE_CHART_MAX_POINTS } from "@/api/client"
 import type { Battery, Schema } from "@/api/types"
-import { BatteryPicker } from "@/components/battery-detail/battery-picker"
-import { CapacityTrajectory } from "@/components/battery-detail/capacity-trajectory"
-import { BatteryConditions } from "@/components/battery-detail/conditions"
-import { CycleSampling } from "@/components/battery-detail/cycle-sampling"
-import { IncrementalCapacityPanel } from "@/components/battery-detail/incremental-capacity"
-import { cycleRows, exactRecorded, stripPkl } from "@/components/battery-detail/model"
-import { BatterySummary } from "@/components/battery-detail/summary"
-import {
-  type CycleWindow,
-  isDecimatedCycles,
-  useCycleZoomWindow,
-} from "@/components/battery-detail/use-cycle-window"
 import { Empty, ErrorNotice, Loading, Modal } from "@/components/common"
 import { PageHeader, PageShell } from "@/components/layout"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { BatteryPicker } from "@/features/battery-detail/battery-picker"
+import { CapacityTrajectory } from "@/features/battery-detail/capacity-trajectory"
+import { BatteryConditions } from "@/features/battery-detail/conditions"
+import { CycleSampling } from "@/features/battery-detail/cycle-sampling"
+import { IncrementalCapacityPanel } from "@/features/battery-detail/incremental-capacity"
+import { cycleRows, exactRecorded, stripPkl } from "@/features/battery-detail/model"
+import { BatterySummary } from "@/features/battery-detail/summary"
+import {
+  type CycleWindow,
+  isDecimatedCycles,
+  useCycleZoomWindow,
+} from "@/features/battery-detail/use-cycle-window"
 import { qk } from "@/lib/query-keys"
 
 type Summary = Schema["BatteryAnalysisSummary"]

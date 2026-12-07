@@ -1,5 +1,5 @@
-import { metadataText, protocolStages, protocolStageText } from "@/components/battery-detail/model"
 import { Panel } from "@/components/layout"
+import { metadataText, protocolStages, protocolStageText } from "@/features/battery-detail/model"
 import type { Classification, TrajectoryItem } from "./model"
 import { displayName } from "./model"
 

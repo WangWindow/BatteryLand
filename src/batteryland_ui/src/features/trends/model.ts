@@ -1,6 +1,6 @@
 import type { CyclePage } from "@/api/client"
 import type { Schema } from "@/api/types"
-import { finiteNumber, stripPkl } from "@/components/battery-detail/model"
+import { finiteNumber, stripPkl } from "@/features/battery-detail/model"
 
 export type Classification = Schema["ClassificationItem"]
 export type TrajectoryItem = Schema["TrajectoryItem"]

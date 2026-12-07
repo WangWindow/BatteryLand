@@ -7,7 +7,7 @@ import {
   panZoom,
   resetZoom,
   zoomRange,
-} from "../src/components/battery-detail/zoom"
+} from "../src/features/battery-detail/zoom"
 
 describe("chart zoom window", () => {
   it("starts at the full range and detects zoom", () => {

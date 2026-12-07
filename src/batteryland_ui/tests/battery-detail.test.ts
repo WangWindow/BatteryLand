@@ -14,7 +14,7 @@ import {
   samplePoints,
   selectEvenly,
   trajectoryDomain,
-} from "../src/components/battery-detail/model"
+} from "../src/features/battery-detail/model"
 
 function row(number: number, discharge: number | null = number): CycleRow {
   return { number, discharge, charge: null }

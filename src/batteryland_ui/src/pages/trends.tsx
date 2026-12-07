@@ -3,11 +3,11 @@ import { useCallback, useMemo, useState } from "react"
 import { api } from "@/api/client"
 import { useTheme } from "@/app/theme"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
-import { useChartPalette } from "@/components/battery-detail/echarts"
-import { isDecimatedCycles } from "@/components/battery-detail/use-cycle-window"
 import { PageHeader, PageShell } from "@/components/layout"
-import { CandidatePanel } from "@/components/trends/candidate-panel"
-import { ConditionsPanel } from "@/components/trends/conditions-panel"
+import { useChartPalette } from "@/features/battery-detail/echarts"
+import { isDecimatedCycles } from "@/features/battery-detail/use-cycle-window"
+import { CandidatePanel } from "@/features/trends/candidate-panel"
+import { ConditionsPanel } from "@/features/trends/conditions-panel"
 import {
   absolutePoints,
   type CapacityUnit,
@@ -21,12 +21,12 @@ import {
   type TrajectoryItem,
   thinSeries,
   uniqueClassifications,
-} from "@/components/trends/model"
-import { RecordRanges } from "@/components/trends/record-ranges"
-import { SelectedPanel } from "@/components/trends/selected-panel"
-import { TrajectoryChart } from "@/components/trends/trajectory-chart"
-import { useAbsoluteCycles, useAbsoluteCycleWindows } from "@/components/trends/use-absolute-cycles"
-import { useTrajectoryDraw } from "@/components/trends/use-trajectory-draw"
+} from "@/features/trends/model"
+import { RecordRanges } from "@/features/trends/record-ranges"
+import { SelectedPanel } from "@/features/trends/selected-panel"
+import { TrajectoryChart } from "@/features/trends/trajectory-chart"
+import { useAbsoluteCycles, useAbsoluteCycleWindows } from "@/features/trends/use-absolute-cycles"
+import { useTrajectoryDraw } from "@/features/trends/use-trajectory-draw"
 import { qk } from "@/lib/query-keys"
 
 async function fetchClassifications(signal: AbortSignal): Promise<Classification[]> {

@@ -19,8 +19,8 @@ import {
   shouldPollTrajectories,
   thinSeries,
   uniqueClassifications,
-} from "../src/components/trends/model"
-import { RecordRanges } from "../src/components/trends/record-ranges"
+} from "../src/features/trends/model"
+import { RecordRanges } from "../src/features/trends/record-ranges"
 
 type Classification = Schema["ClassificationItem"]
 

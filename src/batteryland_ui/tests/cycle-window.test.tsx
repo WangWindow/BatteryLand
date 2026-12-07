@@ -69,14 +69,14 @@ vi.mock("../src/api/client", async (importOriginal) => {
 })
 
 import { CYCLE_CHART_MAX_POINTS, type CyclePage } from "../src/api/client"
-import { CapacityTrajectory } from "../src/components/battery-detail/capacity-trajectory"
-import type { CycleRow } from "../src/components/battery-detail/model"
+import { CapacityTrajectory } from "../src/features/battery-detail/capacity-trajectory"
+import type { CycleRow } from "../src/features/battery-detail/model"
 import {
   type CycleWindow,
   isDecimatedCycles,
   useCycleZoomWindow,
-} from "../src/components/battery-detail/use-cycle-window"
-import { useAbsoluteCycleWindows } from "../src/components/trends/use-absolute-cycles"
+} from "../src/features/battery-detail/use-cycle-window"
+import { useAbsoluteCycleWindows } from "../src/features/trends/use-absolute-cycles"
 
 function readyPage(number: number[], overrides: Partial<CyclePage> = {}): CyclePage {
   const last = number.at(-1) ?? 0

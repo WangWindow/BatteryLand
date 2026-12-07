@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { api, CYCLE_CHART_MAX_POINTS, type CyclePage } from "@/api/client"
-import { ZOOM_SETTLE_MS } from "@/components/battery-detail/use-cycle-window"
+import { ZOOM_SETTLE_MS } from "@/features/battery-detail/use-cycle-window"
 import { mapLimit, wait } from "./async"
 import { TRAJECTORY_POLL_MS } from "./model"
 

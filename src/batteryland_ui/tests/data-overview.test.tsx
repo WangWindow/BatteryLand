@@ -15,7 +15,7 @@ import {
   sortCells,
   summarizeCells,
   uniqueCells,
-} from "../src/components/data-overview/model"
+} from "../src/features/data-overview/model"
 import {
   labelRanks,
   TRAJECTORY_SAMPLE_LIMIT,
@@ -24,7 +24,7 @@ import {
   trajectoryIssueReason,
   trajectorySampleCells,
   trajectorySeriesData,
-} from "../src/components/data-overview/trajectory"
+} from "../src/features/data-overview/trajectory"
 
 const categories: ClassificationRow["categories"] = {
   form_factor: "圆柱 18650",

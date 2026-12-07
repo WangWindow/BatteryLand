@@ -58,7 +58,7 @@ vi.mock("echarts/core", async (importOriginal) => {
   return { ...actual, init: echarts.init }
 })
 
-import { useZoomableEChart } from "../src/components/battery-detail/echarts"
+import { useZoomableEChart } from "../src/features/battery-detail/echarts"
 
 function Harness({ resetKey = "first" }: { resetKey?: string }) {
   const option = useMemo(() => ({ series: [{ type: "line", data: [[0, 1]] }] }), [])

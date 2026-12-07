@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Schema } from "@/api/types"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
 import { ErrorNotice } from "@/components/common"
-import { DataAudits } from "@/components/data-overview/audits"
-import { BatteryCatalog } from "@/components/data-overview/catalog"
-import { DataComposition } from "@/components/data-overview/composition"
-import { BatteryFilterDialog } from "@/components/data-overview/filter-dialog"
+import { PageHeader, PageShell, Section } from "@/components/layout"
+import { Button } from "@/components/ui/button"
+import { DataAudits } from "@/features/data-overview/audits"
+import { BatteryCatalog } from "@/features/data-overview/catalog"
+import { DataComposition } from "@/features/data-overview/composition"
+import { BatteryFilterDialog } from "@/features/data-overview/filter-dialog"
 import {
   applyFieldFilters,
   type CartItem,
@@ -22,9 +24,9 @@ import {
   sameFilters,
   summarizeCells,
   uniqueCells,
-} from "@/components/data-overview/model"
-import { OverviewSummary } from "@/components/data-overview/summary"
-import { RelativeTrajectory } from "@/components/data-overview/trajectory-chart"
+} from "@/features/data-overview/model"
+import { OverviewSummary } from "@/features/data-overview/summary"
+import { RelativeTrajectory } from "@/features/data-overview/trajectory-chart"
 import {
   useAnalysisIndex,
   useClassifications,
@@ -32,9 +34,7 @@ import {
   useQuality,
   useSampledTrajectories,
   useTrajectoryMap,
-} from "@/components/data-overview/use-overview-data"
-import { PageHeader, PageShell, Section } from "@/components/layout"
-import { Button } from "@/components/ui/button"
+} from "@/features/data-overview/use-overview-data"
 import { formatCount } from "@/lib/format"
 import { invalidateQueries, qk } from "@/lib/query-keys"
 import { useInView } from "@/lib/use-in-view"
