@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 
 from batteryland.analysis.comparisons.routes import router as analysis_router
 from batteryland.analysis.domain_shift.routes import router as domain_shift_router
+from batteryland.analysis.runs.routes import router as analysis_runs_router
 from batteryland.analysis.single_model.routes import router as single_model_router
 from batteryland.api.compression import (
     STATIC_GZIP,
@@ -205,6 +206,7 @@ def create_app(
     # Static battery analysis paths must match before /batteries/{battery_id}.
     app.include_router(battery_analysis_router)
     app.include_router(battery_audit_router)
+    app.include_router(analysis_runs_router)
     app.include_router(operation_logs_router)
     app.include_router(resources_router)
     app.include_router(catalog_status_router)

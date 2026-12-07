@@ -525,6 +525,45 @@ class QueueSequenceRow(Base):
     value: Mapped[int] = mapped_column(default=0)
 
 
+class AnalysisRunRow(Identity, Base):
+    """User-visible history of one analysis execution.
+
+    Index runs point at the scheduler job that executes them and finalize their
+    state/result when that job becomes terminal. Domain-shift analyses are
+    synchronous and store their complete result here. Archiving only stamps
+    ``archived_at``; the row, its result and the underlying data stay.
+    """
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('battery_index','domain_shift')",
+            name="ck_analysis_run_kind",
+        ),
+        CheckConstraint(
+            "state IN ('queued','running','paused','succeeded','failed','cancelled')",
+            name="ck_analysis_run_state",
+        ),
+        Index("ix_analysis_run_created_at", "created_at"),
+        Index("ix_analysis_run_kind_created_at", "kind", "created_at"),
+        Index("ix_analysis_run_archived_at", "archived_at"),
+    )
+    kind: Mapped[str]
+    title: Mapped[str]
+    state: Mapped[str] = mapped_column(default="queued", server_default="queued")
+    progress_done: Mapped[int] = mapped_column(default=0, server_default="0")
+    progress_total: Mapped[int] = mapped_column(default=0, server_default="0")
+    progress_unit: Mapped[str | None]
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    summary: Mapped[str | None]
+    error: Mapped[str | None]
+    scheduler_job_id: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[str | None]
+    finished_at: Mapped[str | None]
+    archived_at: Mapped[str | None]
+
+
 class BatteryAnalysisRow(Base):
     """Content-addressed summary of one battery file, written only by the worker."""
 

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
+from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.audit.service import OperationLogService
 from batteryland.common.errors import DomainError
@@ -107,6 +108,10 @@ def _operations(request: Request) -> OperationLogService:
 
 def _core(request: Request) -> SchedulerCore:
     return cast(SchedulerCore, request.app.state.scheduler_core)
+
+
+def _runs(request: Request) -> AnalysisRunService:
+    return cast(Container, request.app.state.container).analysis_runs
 
 
 def _progress(record: ProgressRecord | None) -> dict[str, int] | None:
@@ -231,6 +236,7 @@ def start_analysis_index_job(
         requested_device="cpu",
         min_free_bytes=0,
     )
+    _runs(request).record_battery_index(row.id, force=force, source_ids=source_ids)
     name = REBUILD_ANALYSIS_NAME if force else ANALYSIS_NAME
     _operations(request).record(
         category="scheduler",

@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from pydantic import Field, model_validator
 
+from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.container import Container
 
@@ -92,6 +93,10 @@ def service(request: Request) -> DomainShiftService:
     return cast(Container, request.app.state.container).domain_shift
 
 
+def run_service(request: Request) -> AnalysisRunService:
+    return cast(Container, request.app.state.container).analysis_runs
+
+
 class ModelCheckpoint(RequestModel):
     id: str
     name: str
@@ -163,9 +168,9 @@ def get_job(
 
 @router.post("/analysis", response_model=Envelope[dict[str, Any]])
 def run_analysis(
-    body: AnalysisRequest, domain_shift: Annotated[DomainShiftService, Depends(service)]
+    body: AnalysisRequest, runs: Annotated[AnalysisRunService, Depends(run_service)]
 ) -> dict[str, Any]:
-    return {"data": domain_shift.analyze(body.values())}
+    return {"data": runs.run_domain_shift(body.values())}
 
 
 @router.post("/distribution", response_model=Envelope[dict[str, Any]])

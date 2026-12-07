@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -285,6 +285,57 @@ class SqlAnalysisRepository:
             or 0
         )
         return {"total": total, "analyzed": analyzed, "failed": failed, "queued": queued}
+
+    def coverage_by_source(self, source_ids: Sequence[str] | None = None) -> list[Record]:
+        """Per-source totals and ready/failed counts for analysis history summaries."""
+        analyzed = case(
+            (
+                and_(
+                    BatteryAnalysisStatusRow.state == "ready",
+                    BatteryAnalysisRow.status == "ready",
+                    BatteryAnalysisRow.schema_version == SCHEMA_VERSION,
+                ),
+                1,
+            ),
+            else_=0,
+        )
+        failed = case((BatteryAnalysisStatusRow.state == "failed", 1), else_=0)
+        statement = (
+            select(
+                DataSourceRow.id,
+                DataSourceRow.name,
+                func.count(BatteryRow.id),
+                func.sum(analyzed),
+                func.sum(failed),
+            )
+            .select_from(DataSourceRow)
+            .join(BatteryRow, BatteryRow.source_id == DataSourceRow.id)
+            .outerjoin(
+                BatteryAnalysisStatusRow,
+                BatteryAnalysisStatusRow.battery_id == BatteryRow.id,
+            )
+            .outerjoin(
+                BatteryAnalysisRow,
+                BatteryAnalysisRow.content_sha256 == BatteryAnalysisStatusRow.content_sha256,
+            )
+            .group_by(DataSourceRow.id, DataSourceRow.name)
+            .order_by(DataSourceRow.name, DataSourceRow.id)
+        )
+        if source_ids is not None:
+            if not source_ids:
+                return []
+            statement = statement.where(DataSourceRow.id.in_(list(source_ids)))
+        return [
+            {
+                "source_id": identity,
+                "name": name,
+                "total": int(total or 0),
+                "analyzed": int(done or 0),
+                "failed": int(broken or 0),
+                "pending": max(0, int(total or 0) - int(done or 0) - int(broken or 0)),
+            }
+            for identity, name, total, done, broken in self.session.execute(statement)
+        ]
 
     def audit_fingerprint(self) -> Record:
         """Cheap identity of the analysis state behind quality and integrity.

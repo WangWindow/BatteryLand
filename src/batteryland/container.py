@@ -6,6 +6,7 @@ from batteryland.analysis.comparisons.basic import BasicChartBuilder, BasicDiffe
 from batteryland.analysis.comparisons.service import AnalysisService
 from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.analysis.domain_shift.service import DomainShiftService
+from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
@@ -207,6 +208,11 @@ class Container:
                 min_free_bytes=settings.min_free_gpu_bytes,
             ),
             queue_view=self.validated_experiments.queue,
+        )
+        self.analysis_runs = AnalysisRunService(
+            self.database.unit_of_work,
+            self.scheduler,
+            self.domain_shift,
         )
 
     def close(self) -> None:

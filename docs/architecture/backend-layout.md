@@ -27,6 +27,7 @@ src/batteryland/
   analysis/
     comparisons/    数据集与实验比较、图表数据
     domain_shift/   域差异及模型特征提取
+    runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档
     single_model/   单模型预测分析
   api/              FastAPI 应用、公共响应、调度器 HTTP 适配和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
@@ -68,8 +69,8 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 
 ## 操作日志
 
-`audit/` 是面向页面的操作审计，不是运行日志。每次成功改变实验、数据集、联邦划分、权重、组件或
-调度队列的操作，都在同一个工作单元里写一条 `operation_logs` 行；带计数的队列清理等没有现成事务的
+`audit/` 是面向页面的操作审计，不是运行日志。每次成功改变实验、数据集、联邦划分、权重、组件、
+调度队列或分析历史的操作，都在同一个工作单元里写一条 `operation_logs` 行；带计数的队列清理等没有现成事务的
 HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类、中文动作与摘要、目标类型/ID/名称、
 小型 `detail`（修订号、计数、设备、模型类型、文件角色等），不记录配置正文、划分正文或文件内容。
 `actor` 目前恒为空，等登录功能出现后再填；日志只追加，可独立清理，不引用或级联任何业务表。
@@ -121,9 +122,13 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   从同一份结果生成。批量建立索引不再由分析服务直接启动，而是创建 `jobs` 中的
   `analysis_index` 任务，由 `scheduler/core.py` 作为独立 CPU 单槽任务调度；
   `datasets/analysis/jobs.py` 是它的存储适配器和执行器，因此重启后仍可恢复。
+- **分析记录**：`analysis/runs/routes.py` → `service.py` → `repository.py`。索引记录关联
+  `jobs` 并在读取时映射状态/进度、终态时写回结果摘要；域差异记录在
+  `domain_shift/routes.py` 的 `POST /analysis` 经由同一服务保存完整结果。列表/详情/重跑/归档都
+  在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
-  其 worker 仍与调用方放在一起（next-lane 清单）。
+  其 worker 仍与调用方放在一起（next-lane 清单）。特征缓存构建不写入分析历史。
 - **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过
   `audit/record.py` 的 `record_operation(unit, ...)` 在既有事务内写日志；页面读取
   `GET /api/v1/operation-logs` 和 `/meta`。

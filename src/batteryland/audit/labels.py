@@ -11,6 +11,7 @@ CATEGORY_LABELS: dict[str, str] = {
     "checkpoint": "权重",
     "component": "组件",
     "scheduler": "调度任务",
+    "analysis": "分析",
 }
 
 __all__ = ["CATEGORY_LABELS"]

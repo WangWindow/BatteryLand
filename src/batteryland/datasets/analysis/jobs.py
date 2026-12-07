@@ -15,7 +15,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.db.models import QueueSequenceRow, SchedulerJobRow, utc_now
+from batteryland.db.models import AnalysisRunRow, QueueSequenceRow, SchedulerJobRow, utc_now
 from batteryland.scheduler.contract import (
     ACTIVE_JOB_STATES,
     CANCELLED_EVENT,
@@ -279,9 +279,20 @@ class AnalysisIndexStore:
                     )
                 )
             )
+            message = "The analysis service restarted; resume the job to continue"
             for row in rows:
                 row.state = "paused"
-                row.error = "The analysis service restarted; resume the job to continue"
+                row.error = message
+            if rows:
+                unit.session.execute(
+                    update(AnalysisRunRow)
+                    .where(
+                        AnalysisRunRow.kind == "battery_index",
+                        AnalysisRunRow.scheduler_job_id.in_([row.id for row in rows]),
+                        AnalysisRunRow.state.in_(("queued", "running", "paused")),
+                    )
+                    .values(state="paused", error=message)
+                )
             unit.session.flush()
             return [_job_value(row) for row in rows]
 
