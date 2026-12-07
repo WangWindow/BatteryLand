@@ -3,7 +3,12 @@ import type { Component, TrainingTask } from "../../api/types"
 import { type Data, isRecord, listComponentEntries, scopeNames } from "../../lib/config-document"
 import { configTitles } from "../../lib/config-metadata"
 import { componentState, taskLabel } from "../../lib/task-support"
-import { annotationInfo, type ParameterSchema, parameterDetail } from "./annotations"
+import {
+  annotationInfo,
+  type ParameterSchema,
+  parameterCompletionDetail,
+  parameterDetail,
+} from "./annotations"
 
 /**
  * The completion engine behind the YAML input hints.  Everything here is a
@@ -185,16 +190,14 @@ function schemaParams(components: Component[], scope: string, type: string | nul
 function parameterOptions(rows: ParameterSchema[]): CompletionOption[] {
   return rows
     .filter((row) => row.configurable !== false)
-    .map((row) => {
-      const info = annotationInfo(row.annotation)
-      return {
-        label: String(row.name),
-        detail: parameterDetail(row),
-        info: info.description || undefined,
-        kind: "param" as const,
-        boost: row.required === true ? 1 : 0,
-      }
-    })
+    .map((row) => ({
+      label: String(row.name),
+      // The pop-up line itself carries choices/default; a separate info pane
+      // would repeat the same sentence.
+      detail: parameterCompletionDetail(row),
+      kind: "param" as const,
+      boost: row.required === true ? 1 : 0,
+    }))
 }
 
 function componentTypeOptions(components: Component[], scope: string): CompletionOption[] {

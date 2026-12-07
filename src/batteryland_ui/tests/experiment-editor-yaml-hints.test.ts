@@ -169,8 +169,13 @@ describe("matchCompletion", () => {
   it("offers parameter names inside a component's params", () => {
     const match = complete(`${configText}\nmodel:\n  type: CPMLP\n  params:\n    d_`)
     expect(match?.options.map((option) => option.label)).toEqual(["d_model", "dropout"])
-    expect(match?.options[0]?.detail).toBe("必填 · int")
-    expect(match?.options[1]?.detail).toBe("float · 默认 0")
+    // Details read like the structured view: choices and defaults in Chinese,
+    // not the raw annotation.
+    expect(match?.options[0]?.detail).toBe("必填 · 填写数字")
+    expect(match?.options[1]?.detail).toBe("填写数字 · 默认 0")
+    const lossMatch = complete(`${configText}\nloss:\n  type: mse\n  params:\n    re`)
+    expect(lossMatch?.options.map((option) => option.label)).toEqual(["reduction"])
+    expect(lossMatch?.options[0]?.detail).toBe("可选值：mean、sum、none · 默认 mean")
   })
 
   it("offers Literal values for a parameter value", () => {

@@ -78,6 +78,22 @@ export function parameterDetail(parameter: ParameterSchema): string {
   return parts.join(" · ")
 }
 
+/**
+ * Completion pop-up detail in the wording of the structured view: choices and
+ * defaults in Chinese instead of the raw annotation (`Literal["mean", "sum"]`).
+ */
+export function parameterCompletionDetail(parameter: ParameterSchema): string {
+  const info = annotationInfo(parameter.annotation)
+  const parts: string[] = []
+  if (parameter.required === true) parts.push("必填")
+  if (info.description) parts.push(info.description.replace(/。$/, ""))
+  if (parameter.has_default !== false && Object.hasOwn(parameter, "default")) {
+    const value = parameter.default
+    if (value !== null && typeof value !== "object") parts.push(`默认 ${String(value)}`)
+  }
+  return parts.join(" · ")
+}
+
 /** Placeholder for an unset field: the catalog default when it is scalar. */
 export function defaultHint(parameter: ParameterSchema): string | undefined {
   if (parameter.has_default === false || !Object.hasOwn(parameter, "default")) return undefined
