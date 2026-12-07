@@ -1,6 +1,7 @@
 import { json } from "@codemirror/lang-json"
 import { yaml } from "@codemirror/lang-yaml"
 import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
+import type { Extension } from "@uiw/react-codemirror"
 import CodeMirror from "@uiw/react-codemirror"
 import { useMemo } from "react"
 import { useTheme } from "../app/theme"
@@ -15,6 +16,7 @@ export function CodeEditor({
   minHeight,
   height,
   ariaLabel,
+  extensions = [],
 }: {
   value: string
   language?: CodeLanguage
@@ -23,13 +25,18 @@ export function CodeEditor({
   minHeight?: string
   height?: string
   ariaLabel: string
+  /** Extra CodeMirror extensions, e.g. completion and lint for YAML configs. */
+  extensions?: Extension[]
 }) {
   const { colorMode } = useTheme()
-  const extensions = useMemo(() => {
-    if (language === "yaml") return [yaml()]
+  // Inline object identities would reconfigure CodeMirror on every parent
+  // re-render and dismiss popups/tooltips, so keep them referentially stable.
+  const basicSetup = useMemo(() => ({ lineNumbers: true, highlightActiveLine: !readOnly }), [readOnly])
+  const baseExtensions = useMemo(() => {
+    if (language === "yaml") return [yaml(), ...extensions]
     if (language === "json") return [json()]
     return []
-  }, [language])
+  }, [language, extensions])
   const displayValue = useMemo(() => {
     if (language !== "json") return value
     try {
@@ -43,9 +50,9 @@ export function CodeEditor({
     <div className={`code-editor ${readOnly ? "is-readonly" : ""}`}>
       <CodeMirror
         aria-label={ariaLabel}
-        basicSetup={{ lineNumbers: true, highlightActiveLine: !readOnly }}
+        basicSetup={basicSetup}
         editable={!readOnly}
-        extensions={extensions}
+        extensions={baseExtensions}
         height={height}
         maxHeight={height}
         minHeight={minHeight}

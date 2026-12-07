@@ -99,6 +99,7 @@ test("drives task types, the LPFT draft and fine-tune presets from the training 
   const validation = await mockEditor(page, tasks)
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
+  await page.getByRole("button", { name: "任务", exact: true }).click()
 
   const taskType = page.getByRole("combobox", { name: "任务类型" })
   await expect(taskType).toHaveValue("run")
@@ -126,10 +127,10 @@ test("drives task types, the LPFT draft and fine-tune presets from the training 
   await expect(taskType).toHaveValue("finetune")
   const mode = page.getByRole("combobox", { name: "微调方式" })
   await expect(mode).toHaveValue("standard")
-  await expect(page.getByText("教师为上方所选源模型。")).toHaveCount(0)
+  await expect(page.getByText("教师为「源模型」所选权重。")).toHaveCount(0)
 
   await mode.selectOption({ value: "knowledge" })
-  await expect(page.getByText("教师为上方所选源模型。")).toBeVisible()
+  await expect(page.getByText("教师为「源模型」所选权重。")).toBeVisible()
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect.poll(() => String(validation().config_text ?? "")).toContain("type: KDRegularization")
   expect(String(validation().config_text)).toContain("teacher_capture")
@@ -169,8 +170,8 @@ test("keeps the standard tasks usable when the training endpoint fails", async (
 
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await expect(page.getByText("任务类型列表加载失败，已使用标准任务。")).toHaveCount(1)
-
   const taskType = page.getByRole("combobox", { name: "任务类型" })
   await expect(taskType.locator("option")).toHaveText(["训练", "微调", "评估"])
   await taskType.selectOption({ value: "finetune" })

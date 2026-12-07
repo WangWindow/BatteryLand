@@ -296,6 +296,7 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByLabel("实验名称")).toHaveValue("Three batteries 实验")
 
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   const taskType = page.getByRole("combobox", { name: "任务类型" })
   await expect(taskType.locator("option", { hasText: "微调" })).toHaveCount(1)
 

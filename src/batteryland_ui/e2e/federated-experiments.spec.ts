@@ -237,9 +237,11 @@ test("a federated experiment is created from the task the provider declares", as
   const state = await mockApi(page, "success")
 
   await page.goto("/experiments/new")
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await page.getByLabel("任务类型").selectOption("federated")
-  await expect(page.getByLabel("联邦划分")).toBeVisible()
+  await page.getByRole("button", { name: "数据", exact: true }).click()
   await page.getByLabel("联邦划分").selectOption(federatedSplitId)
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await page.getByLabel("算法", { exact: true }).selectOption("fedprox")
   await page.getByLabel("参数 mu", { exact: true }).fill("0.1")
   await page.getByLabel("轮数", { exact: true }).fill("2")
@@ -278,7 +280,9 @@ test("a missing federated split is explained in Chinese", async ({ page }) => {
   await mockApi(page, "limitation")
 
   await page.goto("/experiments/new")
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await page.getByLabel("任务类型").selectOption("federated")
+  await page.getByRole("button", { name: "数据", exact: true }).click()
   await page.getByLabel("联邦划分").selectOption(federatedSplitId)
   await page.getByRole("button", { name: "校验配置" }).click()
 

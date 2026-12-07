@@ -1,5 +1,5 @@
 import type { TrainingTask } from "../api/types"
-import { isRecord, parseYamlDocument, serializeYaml } from "./config-document"
+import { isRecord, nodeify, parseYamlDocument, serializeYaml } from "./config-document"
 
 /**
  * The federated side of the experiment editor.  The strategy list, each
@@ -200,7 +200,7 @@ export function applyFederatedTask(
   if (parsed.error || !isRecord(parsed.value)) return text
   const params = federatedTaskParams(form, task)
   const document = parsed.document.clone()
-  document.set("task", { type: taskType, params })
+  document.set("task", nodeify(document, { type: taskType, params }))
   // The run forces the framework's epoch count to the local one; keep the
   // visible config truthful instead of showing two unrelated numbers.
   if (isRecord(parsed.value.mate) && typeof params.local_epochs === "number") {

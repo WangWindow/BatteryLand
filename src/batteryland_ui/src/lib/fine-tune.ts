@@ -1,5 +1,5 @@
 import type { Component } from "../api/types"
-import { isRecord, parseYamlDocument, serializeYaml } from "./config-document"
+import { isRecord, nodeify, parseYamlDocument, serializeYaml } from "./config-document"
 import { enabledComponents } from "./task-support"
 
 export type FineTuneVariant = "standard" | "knowledge" | "l2sp"
@@ -76,14 +76,14 @@ export function applyFineTuneVariant(
         feature_layers: ["inter_MLP"],
       },
     })
-    document.set("hook", hook)
+    document.set("hook", nodeify(document, hook))
     document.set("loss", {
       type: componentType(components, "loss", "KDRegularization"),
       params: { teacher_capture: `@${teacherHookName}`, model: "@model", lambda_kd: 0.1 },
     })
   } else {
     const hook = hooksWithoutTeacher(parsed.value.hook)
-    if (hook.length > 0) document.set("hook", hook)
+    if (hook.length > 0) document.set("hook", nodeify(document, hook))
     else document.delete("hook")
     if (variant === "l2sp") {
       document.set("loss", {

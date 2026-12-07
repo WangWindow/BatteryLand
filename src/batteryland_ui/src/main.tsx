@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { retryQuery } from "./api/client"
 import { SelectionProvider } from "./app/context"
+import { RouteError } from "./app/route-error"
 import { Shell } from "./app/shell"
 import { AppThemeProvider, initializeTheme } from "./app/theme"
 import "./index.css"
@@ -15,6 +16,7 @@ const queryClient = new QueryClient({
 const router = createBrowserRouter([
   {
     Component: Shell,
+    errorElement: <RouteError />,
     HydrateFallback: () => (
       <div className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground" role="status">
         正在加载工作台

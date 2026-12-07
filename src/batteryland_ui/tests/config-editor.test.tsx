@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { parse } from "yaml"
 import { api } from "../src/api/client"
 import type { Component } from "../src/api/types"
-import { ConfigEditor } from "../src/components/config-editor"
+import { ConfigOutline } from "../src/features/experiment-editor/config-outline"
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -119,12 +119,23 @@ const components: Component[] = [
   },
 ]
 
-function EditorHarness({ initialText = "mate:\n  device: auto\nmetric:\n  - type: mape\n" }) {
+function OutlineHarness({ initialText = "mate:\n  device: auto\nmetric:\n  - type: mape\n" }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   const [text, setText] = useState(initialText)
   return (
     <QueryClientProvider client={client}>
-      <ConfigEditor text={text} components={components} devices={["cuda:0"]} onChange={setText} />
+      <ConfigOutline
+        text={text}
+        components={components}
+        devices={["cuda:0"]}
+        datasetNames={["Three batteries"]}
+        sections={{
+          meta: <p>基本信息绑定区</p>,
+          task: <p>任务绑定区</p>,
+          data: <p>数据绑定区</p>,
+        }}
+        onChange={setText}
+      />
       <output data-testid="serialized-config">{text}</output>
     </QueryClientProvider>
   )
@@ -188,13 +199,23 @@ function OptimizerHarness({ initialType }: { initialType: string }) {
   )
   return (
     <QueryClientProvider client={client}>
-      <ConfigEditor text={text} components={optimizerChoices} devices={[]} onChange={setText} />
+      <ConfigOutline
+        text={text}
+        components={optimizerChoices}
+        devices={[]}
+        sections={{
+          meta: <p>基本信息绑定区</p>,
+          task: <p>任务绑定区</p>,
+          data: <p>数据绑定区</p>,
+        }}
+        onChange={setText}
+      />
       <output data-testid="serialized-config">{text}</output>
     </QueryClientProvider>
   )
 }
 
-function DatafactoryEditorHarness() {
+function DatafactoryOutlineHarness() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   const [text, setText] = useState("datafactory:\n  type: batterylifedatasetfactory\n  params: {}\n")
   const datafactory: Component = {
@@ -211,13 +232,24 @@ function DatafactoryEditorHarness() {
   }
   return (
     <QueryClientProvider client={client}>
-      <ConfigEditor text={text} components={[datafactory]} devices={[]} onChange={setText} />
+      <ConfigOutline
+        text={text}
+        components={[datafactory]}
+        devices={[]}
+        datasetNames={["Three batteries"]}
+        sections={{
+          meta: <p>基本信息绑定区</p>,
+          task: <p>任务绑定区</p>,
+          data: <p>数据绑定区</p>,
+        }}
+        onChange={setText}
+      />
       <output data-testid="serialized-config">{text}</output>
     </QueryClientProvider>
   )
 }
 
-function LinkedEditorHarness() {
+function LinkedOutlineHarness() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   const [text, setText] = useState(
     "mate:\n  device: auto\nmodel:\n  type: CPMLP\n  name: model\n  params:\n    charge_discharge_length: 300\n    early_cycle_threshold: 100\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: CALCE\n    charge_discharge_len: 300\n    early_cycle_threshold: 100\n",
@@ -259,32 +291,55 @@ function LinkedEditorHarness() {
   }
   return (
     <QueryClientProvider client={client}>
-      <ConfigEditor text={text} components={[model, datafactory]} devices={[]} onChange={setText} />
+      <ConfigOutline
+        text={text}
+        components={[model, datafactory]}
+        devices={[]}
+        sections={{
+          meta: <p>基本信息绑定区</p>,
+          task: <p>任务绑定区</p>,
+          data: <p>数据绑定区</p>,
+        }}
+        onChange={setText}
+      />
       <output data-testid="serialized-config">{text}</output>
     </QueryClientProvider>
   )
 }
 
-describe("visual training config editor", () => {
+describe("unified configuration outline", () => {
   it("keeps the bound dataset read-only and syncs shared model/factory parameters", () => {
-    render(<LinkedEditorHarness />)
-    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    render(<LinkedOutlineHarness />)
+    fireEvent.click(screen.getByRole("button", { name: "数据" }))
     expect(screen.getByLabelText(/^dataset/)).toBeDisabled()
-    expect(screen.getByText("由上方「数据集」选择决定；改数据集请在上方重新选择。")).toBeInTheDocument()
+    expect(screen.getByText("由「数据」里的数据集选择决定；改数据集请回到「数据」分类。")).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText(/^charge_discharge_len/), { target: { value: "200" } })
     fireEvent.click(screen.getByRole("button", { name: "模型" }))
     expect(screen.getByLabelText(/^charge_discharge_length/)).toHaveValue(200)
     fireEvent.change(screen.getByLabelText(/^early_cycle_threshold/), { target: { value: "80" } })
-    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    fireEvent.click(screen.getByRole("button", { name: "数据" }))
     expect(screen.getByLabelText(/^early_cycle_threshold/)).toHaveValue(80)
     const serialized = screen.getByTestId("serialized-config").textContent ?? ""
     expect(serialized).toContain("charge_discharge_len: 200")
     expect(serialized).toContain("charge_discharge_length: 200")
   })
 
-  it("adds a repeated metric entry with a concrete unique name", () => {
-    render(<EditorHarness />)
+  it("shows the binding sections inside the same outline", () => {
+    render(<OutlineHarness />)
+    expect(screen.getByRole("button", { name: "基本信息" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "任务" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "数据" })).toBeInTheDocument()
+    expect(screen.getByText("基本信息绑定区")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "任务" }))
+    expect(screen.getByText("任务绑定区")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "数据" }))
+    expect(screen.getByText("数据绑定区")).toBeInTheDocument()
+  })
+
+  it("adds a repeated metric entry with a concrete unique name and expands it inline", () => {
+    render(<OutlineHarness />)
     fireEvent.click(screen.getByRole("button", { name: /评估指标/ }))
     fireEvent.click(screen.getByRole("button", { name: "添加条目" }))
 
@@ -297,8 +352,8 @@ describe("visual training config editor", () => {
   })
 
   it("shows backend defaults without writing them while browsing", async () => {
-    render(<DatafactoryEditorHarness />)
-    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    render(<DatafactoryOutlineHarness />)
+    fireEvent.click(screen.getByRole("button", { name: "数据" }))
 
     expect(await screen.findByRole("spinbutton", { name: "eval_cycle_max · 必填" })).toBeInTheDocument()
     const batchSize = screen.getByRole("spinbutton", { name: "batch_size" }) as HTMLInputElement
@@ -312,47 +367,27 @@ describe("visual training config editor", () => {
     expect(screen.queryByRole("textbox", { name: "split_file" })).not.toBeInTheDocument()
   })
 
-  it("returns from a child entry to its parent section", async () => {
-    render(<EditorHarness />)
+  it("collapses and re-expands an inline entry editor", async () => {
+    render(<OutlineHarness />)
     fireEvent.click(screen.getByRole("button", { name: /评估指标/ }))
     fireEvent.click(screen.getByRole("button", { name: "添加条目" }))
-
-    const location = screen.getByRole("navigation", { name: "配置位置" })
-    expect(within(location).getByRole("button", { name: "任务配置" })).toBeInTheDocument()
-    expect(within(location).getByRole("button", { name: "评估指标" })).toBeInTheDocument()
-    expect(within(location).getByText("第 2 项")).toHaveAttribute("aria-current", "page")
     expect(screen.getByRole("heading", { name: "评估指标 2" })).toBeInTheDocument()
 
-    fireEvent.click(within(location).getByRole("button", { name: "返回评估指标" }))
+    // Entry rows are the only buttons with aria-expanded on this pane.
+    const rows = screen.getAllByRole("button", { expanded: false })
+    fireEvent.click(rows[rows.length - 1])
     await waitFor(() => {
-      expect(screen.queryByRole("navigation", { name: "配置位置" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("heading", { name: "评估指标 2" })).not.toBeInTheDocument()
     })
-    expect(screen.getByRole("button", { name: /评估指标/ })).toHaveFocus()
-  })
-
-  it("returns from a promoted second item in any repeated scope", async () => {
-    render(
-      <EditorHarness
-        initialText={"mate:\n  device: auto\nothers:\n  type: earlystop\n  name: early_stop\n  params: {}\n"}
-      />,
-    )
-    fireEvent.click(screen.getByRole("button", { name: "扩展组件" }))
-    fireEvent.click(screen.getByRole("button", { name: "添加另一项" }))
-
-    const location = screen.getByRole("navigation", { name: "配置位置" })
-    expect(within(location).getByRole("button", { name: "扩展组件" })).toBeInTheDocument()
-    expect(within(location).getByText("第 2 项")).toHaveAttribute("aria-current", "page")
-    fireEvent.click(within(location).getByRole("button", { name: "返回扩展组件" }))
-    await waitFor(() => {
-      expect(screen.queryByRole("navigation", { name: "配置位置" })).not.toBeInTheDocument()
-    })
-    expect(screen.getByRole("button", { name: /扩展组件/ })).toHaveFocus()
+    const reopened = screen.getAllByRole("button", { expanded: false })
+    fireEvent.click(reopened[reopened.length - 1])
+    expect(screen.getByRole("heading", { name: "评估指标 2" })).toBeInTheDocument()
   })
 
   it("keeps unknown components visible when the catalog and schema are offline", async () => {
     vi.mocked(api.componentSchema).mockRejectedValueOnce(new Error("offline"))
     render(
-      <EditorHarness
+      <OutlineHarness
         initialText={
           "mate:\n  device: auto\ncustom:\n  type: ghost\n  params:\n    x: 1\n    ref: '@model'\n"
         }
@@ -367,8 +402,8 @@ describe("visual training config editor", () => {
   })
 
   it("does not inject defaults when switching sections", async () => {
-    render(<DatafactoryEditorHarness />)
-    fireEvent.click(screen.getByRole("button", { name: "数据处理" }))
+    render(<DatafactoryOutlineHarness />)
+    fireEvent.click(screen.getByRole("button", { name: "数据" }))
     await screen.findByRole("spinbutton", { name: "eval_cycle_max · 必填" })
     fireEvent.click(screen.getByRole("button", { name: "运行设置" }))
 

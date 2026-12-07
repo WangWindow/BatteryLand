@@ -58,6 +58,15 @@ export function serializeYaml(document: ConfigDocument): string {
   return document.toString({ lineWidth: 100 })
 }
 
+/**
+ * The yaml lib stores plain objects verbatim when written with setIn/set —
+ * and an empty `{}` value then rejects every later nested write ("Expected
+ * YAML collection").  Nodeify object values before writing them.
+ */
+export function nodeify(document: ConfigDocument, value: unknown): unknown {
+  return document.createNode(value)
+}
+
 export function scopeNames(value: Data): string[] {
   return Object.keys(value).filter((scope) => scope !== "mate" && scope !== "task")
 }
@@ -182,10 +191,13 @@ export function setComponentParam(
   value: unknown,
 ): void {
   const path = componentPath(scope, index)
-  if (!document.hasIn([...path, "params"])) document.setIn([...path, "params"], {})
+  if (!document.hasIn([...path, "params"])) {
+    document.setIn([...path, "params"], nodeify(document, {}))
+  }
   const paramPath = [...path, "params", name]
   if (value === undefined) document.deleteIn(paramPath)
-  else document.setIn(paramPath, value)
+  else
+    document.setIn(paramPath, value === null || typeof value !== "object" ? value : nodeify(document, value))
 }
 
 /**
@@ -229,15 +241,15 @@ export function addComponent(document: ConfigDocument, scope: string, component:
     if (typeof existingName !== "string" || !existingName.trim()) node.set("name", scope)
     const sequence = new YAMLSeq()
     sequence.add(node)
-    sequence.add(document.createNode(component))
+    sequence.add(nodeify(document, component))
     document.setIn([scope], sequence)
     return
   }
   if (node && isSeq(node)) {
-    document.addIn([scope], component)
+    document.addIn([scope], nodeify(document, component))
     return
   }
-  document.setIn([scope], component)
+  document.setIn([scope], nodeify(document, component))
 }
 
 export function removeComponent(document: ConfigDocument, scope: string, index: number | null): void {
@@ -301,7 +313,7 @@ export function setDatasetInDocument(document: ConfigDocument, dataset: string):
     if (factory.type.toLowerCase() === retiredBatteryFactoryType) {
       document.setIn([...path, "type"], batteryFactoryType)
     }
-    if (!isRecord(factory.params)) document.setIn([...path, "params"], {})
+    if (!isRecord(factory.params)) document.setIn([...path, "params"], nodeify(document, {}))
     document.setIn([...path, "params", "dataset"], dataset)
   }
   if (Array.isArray(factories)) {

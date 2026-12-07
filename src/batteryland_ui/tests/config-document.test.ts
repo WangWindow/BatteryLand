@@ -76,6 +76,18 @@ datafactory:
 })
 
 describe("YAML document editing", () => {
+  it("creates a params map from scratch that accepts further nested writes", () => {
+    const { document } = parse("loss:\n  type: mse\n")
+    setComponentParam(document, "loss", null, "reduction", "sum")
+    expect(serializeYaml(document)).toContain("reduction: sum")
+
+    // A second write into the freshly created map must not throw.
+    setComponentParam(document, "loss", null, "weight", 2)
+    const output = serializeYaml(document)
+    expect(output).toContain("reduction: sum")
+    expect(output).toContain("weight: 2")
+  })
+
   it("preserves comments, unknown fields and the existing list shape when a param is edited", () => {
     const { document } = parse(`# experiment header
 mate:

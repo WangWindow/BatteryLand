@@ -1,6 +1,6 @@
 import { isMap } from "yaml"
 import type { CheckpointBundle, Validation } from "../api/types"
-import { parseYamlDocument, serializeYaml } from "./config-document"
+import { nodeify, parseYamlDocument, serializeYaml } from "./config-document"
 
 export const scalerRoles = ["label_scaler", "life_class_scaler"] as const
 export type ScalerRole = (typeof scalerRoles)[number]
@@ -21,14 +21,17 @@ export function setModelFromCheckpoint(text: string, model: CheckpointBundle["mo
   const document = parsed.document
   const current = document.get("model")
   if (!isMap(current)) {
-    document.setIn(["model"], {
-      type: model.type,
-      name: "model",
-      ...(model.params ? { params: model.params } : {}),
-    })
+    document.setIn(
+      ["model"],
+      nodeify(document, {
+        type: model.type,
+        name: "model",
+        ...(model.params ? { params: model.params } : {}),
+      }),
+    )
   } else {
     document.setIn(["model", "type"], model.type)
-    if (model.params) document.setIn(["model", "params"], model.params)
+    if (model.params) document.setIn(["model", "params"], nodeify(document, model.params))
   }
   return serializeYaml(document)
 }

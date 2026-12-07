@@ -219,12 +219,11 @@ test("guards unsaved edits before leaving the page", async ({ page }) => {
   await mockEditor(page)
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  // Make the draft dirty by editing a config value.
+  // Make the draft dirty by editing a config value in 运行设置.
+  await page.getByRole("button", { name: "运行设置", exact: true }).click()
   const seed = page.getByLabel("随机种子")
   await seed.fill("7")
-  await expect
-    .poll(() => page.evaluate(() => document.querySelector("[data-editor-target]") !== null))
-    .toBe(true)
+  await expect(seed).toHaveValue("7")
 
   // In-app navigation asks first; staying keeps the draft.
   await page.getByRole("link", { name: "实验", exact: true }).first().click()
@@ -245,7 +244,9 @@ test("asks before switching task type with edits and converts the draft", async 
   await mockEditor(page)
   await page.goto(`/experiments/new?split=${splitId}`)
 
+  await page.getByRole("button", { name: "运行设置", exact: true }).click()
   await page.getByLabel("随机种子").fill("7")
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await page.getByRole("combobox", { name: "任务类型" }).selectOption({ value: "finetune" })
 
   const dialog = page.getByRole("dialog")
@@ -261,7 +262,7 @@ test("surfaces YAML errors next to the editor and reports import errors", async 
   await mockEditor(page)
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "查看 YAML" }).click()
+  await page.getByRole("button", { name: "YAML", exact: true }).click()
   const content = page.locator(".cm-content").first()
   await content.click()
   await content.fill("model: [")
@@ -290,6 +291,7 @@ test("surfaces YAML errors next to the editor and reports import errors", async 
   })
   await expect(page.getByText("导入 ok.yaml？")).toBeVisible()
   await page.getByRole("button", { name: "应用", exact: true }).click()
+  await page.getByRole("button", { name: "运行设置", exact: true }).click()
   await expect(page.getByLabel("随机种子")).toHaveValue("9")
 })
 
@@ -308,8 +310,12 @@ test("runs validation by itself and points federated limits at their fields", as
   const line = page.getByRole("button", { name: "轮数必须是正整数。" })
   await expect(line).toBeVisible()
 
-  // The field is marked, and the limitation line jumps to it.
+  // The 任务 section owns the federated fields; open it to see the marked field.
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await expect(page.locator('[data-editor-target="rounds"]')).toHaveClass(/ring-destructive\/30/)
+
+  // The limitation line jumps to the field, even from another section.
+  await page.getByRole("button", { name: "数据", exact: true }).click()
   await line.click()
   const rounds = page.getByRole("textbox", { name: "轮数", exact: true })
   await expect(rounds).toBeFocused()
@@ -333,6 +339,7 @@ test("points a checkpoint mismatch at the checkpoint binding", async ({ page }) 
   })
   await page.goto(`/experiments/new?task=finetune&split=${splitId}&checkpoint=${checkpointId}`)
 
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await expect(page.getByText("配置未通过校验")).toBeVisible()
   const line = page.getByRole("button", { name: "权重与配置中的模型不匹配。" })
   await expect(line).toBeVisible()
@@ -345,6 +352,7 @@ test("keeps the device selector usable when the resource list fails", async ({ p
   await mockEditor(page, { resourcesFail: true })
   await page.goto(`/experiments/new?split=${splitId}`)
 
+  await page.getByRole("button", { name: "运行设置", exact: true }).click()
   const device = page.getByRole("combobox", { name: "计算设备" })
   await expect(device).toBeVisible()
   await expect(device.locator("option")).toHaveText(["自动选择"])
@@ -372,9 +380,11 @@ test("opens the editor from a federated split via 用于新建实验", async ({ 
   await expect(page.getByRole("dialog")).toBeVisible()
   await page.getByRole("dialog").getByRole("link", { name: "用于新建实验" }).click()
 
+  await page.getByRole("button", { name: "任务", exact: true }).click()
   await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("federated")
-  await expect(page.getByRole("combobox", { name: "联邦划分" })).toHaveValue(fedSplitId)
   await expect(page.getByRole("combobox", { name: "算法" })).toHaveValue("fedavg")
+  await page.getByRole("button", { name: "数据", exact: true }).click()
+  await expect(page.getByRole("combobox", { name: "联邦划分" })).toHaveValue(fedSplitId)
   await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
   await expect(page.getByText("配置已通过校验")).toBeVisible()
 })
