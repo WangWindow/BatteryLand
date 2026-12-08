@@ -52,7 +52,8 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 **成功的标志**：终端打印实际使用的位置和界面地址；浏览器打开 <http://localhost:8000/>（从其他
 电脑访问时换成服务器地址）能看到侧栏的「数据」「实验」「分析」，API 文档在同一地址的 `/docs`。
-`Ctrl+C` 停止服务。机器或配置有问题时先运行 `./scripts/run.sh --doctor`，它只检查、不启动。
+侧栏的「使用指南」位于 `/guide`，分为 11 页。`Ctrl+C` 停止服务。机器或配置有问题时先运行
+`./scripts/run.sh --doctor`，它只检查、不启动。
 
 只允许本机访问时，在 `.env` 里设 `BATTERYLAND_BACKEND_HOST=127.0.0.1`，再用 SSH 隧道转发
 `8000` 端口。端口被占用时脚本会指出占用进程，`--auto-port` 会自动换用空闲端口；同时运行第二个
