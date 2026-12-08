@@ -11,6 +11,7 @@ import builtins
 from dataclasses import dataclass
 from functools import cmp_to_key
 from pathlib import Path
+from urllib.parse import quote
 
 from batteryland.bundles.api_version import compare, parse_version
 from batteryland.bundles.manifest import (
@@ -18,6 +19,7 @@ from batteryland.bundles.manifest import (
     BundleManifest,
     ManifestError,
     load_manifest,
+    manifest_sha256,
 )
 from batteryland.bundles.verify import (
     BundleFinding,
@@ -29,6 +31,29 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 ORIGIN_REGISTERED = "registered"
 ORIGIN_ON_DISK = "on_disk"
+
+# Only a packaged first-party root is trusted to provide runtime interface
+# modules.  Installed bundles under ``var/bundles`` stay untrusted no matter
+# what their manifest says; stage 1 deliberately has no general script loader.
+PACKAGED_TRUSTED_UI_ROOT = Path(__file__).resolve().parent / "first_party"
+BUNDLE_ASSET_PREFIX = "/api/v1/bundles"
+_UI_MODULE_MEDIA_TYPES = {".js": "text/javascript", ".mjs": "text/javascript"}
+_UI_STYLE_MEDIA_TYPES = {".css": "text/css"}
+
+
+@dataclass(frozen=True)
+class BundleAsset:
+    """One declared interface file served by the bundle asset route."""
+
+    content: bytes
+    media_type: str
+
+
+@dataclass
+class _TrustedUi:
+    manifest: BundleManifest
+    files: dict[str, tuple[Path, str]]
+    styles: list[str]
 
 
 @dataclass
@@ -77,9 +102,184 @@ def _missing_directory(identity: str, version: str) -> BundleVerification:
 
 
 class BundleService:
-    def __init__(self, units: UnitOfWorkFactory | None, root: Path) -> None:
+    def __init__(
+        self,
+        units: UnitOfWorkFactory | None,
+        root: Path,
+        *,
+        trusted_ui_root: Path | None = None,
+    ) -> None:
         self.units = units
         self.root = Path(root)
+        self.trusted_ui_root = (
+            Path(trusted_ui_root) if trusted_ui_root is not None else PACKAGED_TRUSTED_UI_ROOT
+        )
+
+    def ui_contributions(self) -> Record:
+        """Return interface contributions of active, trusted module bundles.
+
+        Only registered rows that are both active and enabled can contribute,
+        and only when their verified directory lives under the packaged
+        first-party root (or the test-injected root), carries a matching
+        manifest digest and a declared checksum list.  Declarative pages and
+        bundles with backend code are not part of this stage.
+        """
+        bundles: builtins.list[Record] = []
+        for row in self._registered_rows():
+            if not row.get("active") or not row.get("enabled"):
+                continue
+            trusted = self._trusted_ui(row)
+            if trusted is None:
+                continue
+            identity = str(row["id"])
+            version = str(row["version"])
+            base = f"{BUNDLE_ASSET_PREFIX}/{quote(identity, safe='')}/assets/"
+            suffix = f"?version={quote(version, safe='')}"
+            styles = [f"{base}{quote(asset, safe='/')}{suffix}" for asset in trusted.styles]
+            pages: builtins.list[Record] = []
+            for page in trusted.manifest.ui.pages:
+                assert page.file is not None
+                pages.append(
+                    {
+                        "path": page.path,
+                        "title": page.title,
+                        "icon": page.icon,
+                        "url": f"{base}{quote(page.file, safe='/')}{suffix}",
+                        "styles": list(styles),
+                    }
+                )
+            bundles.append(
+                {
+                    "id": identity,
+                    "version": version,
+                    "mode": "module",
+                    "activation": "hot",
+                    "pages": pages,
+                    "nav": [
+                        {"group": item.group, "path": item.path} for item in trusted.manifest.ui.nav
+                    ],
+                    # Slot actions are not advertised until the host can invoke
+                    # them; the response keeps the field for the UI lane.
+                    "slots": [],
+                }
+            )
+        bundles.sort(key=lambda item: str(item["id"]))
+        return {"bundles": bundles}
+
+    def ui_asset(
+        self, identity: str, asset_path: str, version: str | None = None
+    ) -> BundleAsset | None:
+        """Read one declared JS module or CSS style of a trusted active row."""
+        for row in self._registered_rows():
+            if row.get("id") != identity or not row.get("active") or not row.get("enabled"):
+                continue
+            if version is not None and row.get("version") != version:
+                continue
+            trusted = self._trusted_ui(row)
+            if trusted is None:
+                continue
+            entry = trusted.files.get(asset_path)
+            if entry is None:
+                return None
+            path, media_type = entry
+            try:
+                content = path.read_bytes()
+            except OSError:
+                return None
+            return BundleAsset(content=content, media_type=media_type)
+        return None
+
+    def _trusted_ui(self, row: Record) -> _TrustedUi | None:
+        identity = str(row.get("id") or "")
+        version = str(row.get("version") or "")
+        directory = self._registered_directory(row)
+        if directory is None:
+            return None
+        try:
+            trusted_root = self.trusted_ui_root.resolve(strict=False)
+            bundle_root = directory.resolve(strict=True)
+        except OSError:
+            return None
+        if not bundle_root.is_dir() or not bundle_root.is_relative_to(trusted_root):
+            return None
+        try:
+            manifest = load_manifest(bundle_root)
+        except ManifestError:
+            return None
+        if manifest.id != identity or manifest.version != version:
+            return None
+        recorded_digest = str(row.get("manifest_sha256") or "")
+        if len(recorded_digest) != 64 or any(
+            character not in "0123456789abcdef" for character in recorded_digest
+        ):
+            return None
+        try:
+            actual_digest = manifest_sha256(bundle_root)
+        except OSError:
+            return None
+        if actual_digest != recorded_digest:
+            return None
+        # A module is executable same-origin code.  A warning-only verification
+        # (no checksum list) is not enough: require a declared, fully checked
+        # checksum manifest before advertising or serving any interface file.
+        if manifest.checksums is None:
+            return None
+        # Stage 1 is the backend-less, hot, module-mode sample only.  A bundle
+        # with backend code must never become a runtime script loader here.
+        if manifest.backend is not None:
+            return None
+        if manifest.ui.mode != "module" or manifest.activation != "hot":
+            return None
+        try:
+            verification = verify_bundle(bundle_root)
+        except OSError:
+            return None
+        if not verification.ok:
+            return None
+
+        files: dict[str, tuple[Path, str]] = {}
+        styles: builtins.list[str] = []
+        for page in manifest.ui.pages:
+            if page.file is None:
+                return None
+            entry = self._trusted_ui_file(
+                bundle_root, trusted_root, page.file, _UI_MODULE_MEDIA_TYPES
+            )
+            if entry is None:
+                return None
+            files[page.file] = entry
+        for asset in manifest.ui.assets:
+            entry = self._trusted_ui_file(bundle_root, trusted_root, asset, _UI_STYLE_MEDIA_TYPES)
+            if entry is None:
+                return None
+            files[asset] = entry
+            styles.append(asset)
+        return _TrustedUi(manifest=manifest, files=files, styles=styles)
+
+    @staticmethod
+    def _trusted_ui_file(
+        bundle_root: Path,
+        trusted_root: Path,
+        relative: str,
+        media_types: dict[str, str],
+    ) -> tuple[Path, str] | None:
+        if not relative or relative.startswith("/") or "\\" in relative or "\x00" in relative:
+            return None
+        path = Path(relative)
+        if ".." in path.parts:
+            return None
+        media_type = media_types.get(path.suffix.lower())
+        if media_type is None:
+            return None
+        try:
+            resolved = (bundle_root / path).resolve(strict=True)
+        except OSError:
+            return None
+        if not resolved.is_file():
+            return None
+        if not resolved.is_relative_to(bundle_root) or not resolved.is_relative_to(trusted_root):
+            return None
+        return resolved, media_type
 
     def list(self, *, q: str | None, page: int, page_size: int) -> Record:
         candidates = self._candidates()
