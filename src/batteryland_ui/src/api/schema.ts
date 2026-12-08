@@ -318,6 +318,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bundles/ui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bundle Ui */
+        get: operations["bundle_ui_api_v1_bundles_ui_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{bundle_id}/assets/{asset_path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bundle Asset */
+        get: operations["bundle_asset_api_v1_bundles__bundle_id__assets__asset_path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bundles/{bundle_id}": {
         parameters: {
             query?: never;
@@ -2186,6 +2220,61 @@ export interface components {
             /** Assets */
             assets?: string[];
         };
+        /** BundleUiBundle */
+        BundleUiBundle: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /**
+             * Mode
+             * @constant
+             */
+            mode: "module";
+            /**
+             * Activation
+             * @constant
+             */
+            activation: "hot";
+            /** Pages */
+            pages: components["schemas"]["BundleUiPage"][];
+            /** Nav */
+            nav: components["schemas"]["BundleUiNav"][];
+            /** Slots */
+            slots: components["schemas"]["BundleUiSlot"][];
+        };
+        /** BundleUiCatalog */
+        BundleUiCatalog: {
+            /** Bundles */
+            bundles: components["schemas"]["BundleUiBundle"][];
+        };
+        /** BundleUiNav */
+        BundleUiNav: {
+            /** Group */
+            group: string;
+            /** Path */
+            path: string;
+        };
+        /** BundleUiPage */
+        BundleUiPage: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Icon */
+            icon: string | null;
+            /** Url */
+            url: string;
+            /** Styles */
+            styles: string[];
+        };
+        /** BundleUiSlot */
+        BundleUiSlot: {
+            /** Slot */
+            slot: string;
+            /** Action */
+            action: string;
+        };
         /** BundleVerification */
         BundleVerification: {
             /** Ok */
@@ -3284,6 +3373,21 @@ export interface components {
              */
             message: string;
             data: components["schemas"]["BundleDetail"];
+        };
+        /** Envelope[BundleUiCatalog] */
+        Envelope_BundleUiCatalog_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["BundleUiCatalog"];
         };
         /** Envelope[CatalogStatus] */
         Envelope_CatalogStatus_: {
@@ -7375,6 +7479,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_BundleSummary__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bundle_ui_api_v1_bundles_ui_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BundleUiCatalog_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bundle_asset_api_v1_bundles__bundle_id__assets__asset_path__get: {
+        parameters: {
+            query?: {
+                version?: string | null;
+            };
+            header?: never;
+            path: {
+                bundle_id: string;
+                asset_path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": string;
+                    "text/css": string;
                 };
             };
             /** @description Unauthorized */
