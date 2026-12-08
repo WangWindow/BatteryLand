@@ -7,6 +7,8 @@ const origin = `http://127.0.0.1:${port}`
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  // A busy shared machine can starve browser and dev-server processes at the default worker count.
+  workers: 4,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
