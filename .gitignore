@@ -3,6 +3,7 @@
 .codex/
 .gemini/
 .omo/
+.slim/deepwork/
 
 # MacOS
 .DS_Store
