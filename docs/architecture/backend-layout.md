@@ -28,7 +28,8 @@ src/batteryland/
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
-    training/       框架无关：执行服务、路由、物化、路径、资源、共享工作区指纹、训练解释器探测、联邦参数校验
+    training/       框架无关：runs.py 服务门面，validation.py 校验和资源绑定，execution.py 一次性启动；
+                    路由、物化、路径、资源、共享工作区指纹、训练解释器探测、联邦参数校验
     results/        日志、指标和结果收集；HTTP 响应模型在 schemas.py
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
@@ -36,10 +37,11 @@ src/batteryland/
     domain_shift/   域差异及模型特征提取
     runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档；分析索引任务门面在 index_jobs.py
     single_model/   单模型预测分析
-  api/              FastAPI 应用、依赖访问器、公共响应、调度器 HTTP 适配和 OpenAPI 入口
+  api/              FastAPI 应用：app.py 装配，routers.py 路由注册顺序，service_routes.py 健康检查和
+                    UI 静态文件；依赖访问器、公共响应、调度器 HTTP 适配和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
   common/           跨功能的错误、序列化、受控文件操作和进程组
-  container.py      依赖装配和唯一的 provider 选择点
+  container.py      按领域分段的依赖装配和唯一的 provider 选择点
   config.py         部署设置
   env_file.py       .env 解析、优先级和首次创建
   doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、日志目录、端口）
@@ -79,8 +81,9 @@ id、版本和内容哈希；没有描述文件而回退到 provider 自带标�
 provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平台复制整个目录一次，而不是只挑
 当前切分数据集相关的文件。
 每次使用前都核对清单、链接目标和标签内容与源文件；不一致时拒绝执行并提示删除该目录后重建。
-`TrainingRunService._resources` 把指纹和路径写进物化记录，`ExecutionCoordinator.prepare` 在
-preflight 前创建/核验它，导出 worker 从进程回执的 `workspace`/`data_source_root` 读取路径。
+`validation.resolve_resources`（由 `TrainingRunService._resources` 委托）把指纹和路径写进物化记录；
+`ExecutionCoordinator.prepare` 在 preflight 前创建/核验它，导出 worker 从进程回执的
+`workspace`/`data_source_root` 读取路径。
 旧实验没有这些字段时继续使用实验自有的 `workspace/` 和 `data-pool/`。没有被引用的旧工作区
 暂不自动清理：历史回执没有记录指纹，无法证明删除安全，见[部署](../deployment.md)的后续说明。
 
@@ -144,7 +147,8 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`（`resolution.py` 解析 manifest
   成员，`payload.py` 构建版本载荷）。物理文件身份和查询在 `datasets/assets/`。
 - **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。`execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、数据源和联合 provider 划分。
-- **联邦实验**：`experiments/training/runs.py` 的校验和启动分支引用 `federated_split_id`；`experiments/training/federated.py` 是不加载训练框架的策略/轮数校验（against provider 声明的 JSON Schema）。`providers/deeplatform/federated/` 的 `support.py` 声明任务类型、任务参数 schema 和策略，`registry.py` 是 runner 与校验桥共用的进程内任务注册函数，`runner.py` 是独立入口，`task.py` 是轮循环和结果文件。
+- **联邦实验**：`experiments/training/validation.py` 和 `execution.py` 的校验/启动分支引用
+  `federated_split_id`；`experiments/training/federated.py` 是不加载训练框架的策略/轮数校验（against provider 声明的 JSON Schema）。`providers/deeplatform/federated/` 的 `support.py` 声明任务类型、任务参数 schema 和策略，`registry.py` 是 runner 与校验桥共用的进程内任务注册函数，`runner.py` 是独立入口，`task.py` 是轮循环和结果文件。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
   `scheduler/core.py` 调度，`experiments/scheduler/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/scheduler/training_store.py` 管理。
@@ -189,7 +193,7 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 
 ### 执行回执与框架状态
 
-执行回执以 `executions` 行为事实来源。`TrainingRunService.start` 仍先把
+执行回执以 `executions` 行为事实来源。`TrainingRunService.start`（委托 `execution.start`）仍先把
 `experiments/<id>/inputs/prepare-receipt.json` 和 `process-receipt.json` 写成写前日志；
 `started` 事件应用时，`receipt` 与 `prepare_receipt` 和 `prepared` 在同一事务写入执行行。
 读取时 `TrainingRunService` 先看行，只有行里还没有回执时才回退到文件，覆盖 spawn 与事件之间的

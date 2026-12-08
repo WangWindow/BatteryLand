@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from batteryland.analysis.runs.index_jobs import AnalysisIndexService
@@ -36,6 +37,7 @@ from batteryland.experiments.scheduler.training_executor import TrainingJobExecu
 from batteryland.experiments.scheduler.training_store import TrainingJobStore
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
+from batteryland.provider.data_formats import ProviderDataFormats
 from batteryland.provider.registry import load_provider
 from batteryland.scheduler.core import (
     LocalJobStore,
@@ -94,9 +96,18 @@ class Container:
             raise
 
     def _compose(self, settings: Settings) -> None:
+        self._compose_core()
+        training_settings, experiment_root, formats = self._compose_data(settings)
+        self._compose_experiments(settings, training_settings, experiment_root)
+        self._compose_analysis(settings, formats)
+        self._compose_scheduler(settings)
+
+    def _compose_core(self) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
         self.bundles = BundleService(self.database.unit_of_work, self.roots.bundles)
+
+    def _compose_data(self, settings: Settings) -> tuple[Settings, Path, ProviderDataFormats]:
         training_settings = replace(settings, data_dir=self.roots.training)
         experiment_root = self.roots.experiments
         self.provider = load_provider(
@@ -136,6 +147,14 @@ class Container:
         except Exception:
             # Runtime retention is maintenance: a failure must not stop startup.
             logging.getLogger(__name__).exception("Training runtime pruning failed")
+        return training_settings, experiment_root, formats
+
+    def _compose_experiments(
+        self,
+        settings: Settings,
+        training_settings: Settings,
+        experiment_root: Path,
+    ) -> None:
         self.checkpoints = CheckpointService(
             self.database.unit_of_work,
             self.roots.checkpoints,
@@ -185,6 +204,8 @@ class Container:
             self.checkpoints,
             provider=self.provider,
         )
+
+    def _compose_analysis(self, settings: Settings, formats: ProviderDataFormats) -> None:
         self.battery_analysis = BatteryAnalysisService(
             self.database.unit_of_work,
             self.resources.files,
@@ -213,6 +234,7 @@ class Container:
             dataset_roots=sorted({path.resolve() for path in settings.source_roots.values()}),
         )
 
+    def _compose_scheduler(self, settings: Settings) -> None:
         training_store = TrainingJobStore(self.database.unit_of_work)
         analysis_store = AnalysisIndexStore(self.database.unit_of_work)
         self.scheduler = SchedulerCore(

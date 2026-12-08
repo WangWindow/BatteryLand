@@ -97,3 +97,38 @@ def test_container_prunes_runtime_after_start_with_referenced_commits(
         assert events == ["start", ("prune", {"rev-a", "rev-b"})]
     finally:
         container.close()
+
+
+def test_container_composes_domains_in_dependency_order(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    settings = Settings(
+        data_dir=tmp_path / "var",
+        source_roots={"demo": source},
+        provider="tests.providers.fake_provider:create_provider",
+        validation_secret="container-compose-secret",
+        training_python=tmp_path / "missing-training-python",
+        auto_index_catalog=False,
+    )
+    order = [
+        "_compose_core",
+        "_compose_data",
+        "_compose_experiments",
+        "_compose_analysis",
+        "_compose_scheduler",
+    ]
+    calls: list[str] = []
+    for name in order:
+        original = getattr(Container, name)
+
+        def recorded(self, *args, _original=original, _name=name, **kwargs):
+            calls.append(_name)
+            return _original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Container, name, recorded)
+
+    container = Container(settings)
+    try:
+        assert calls == order
+    finally:
+        container.close()

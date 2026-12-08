@@ -1,50 +1,22 @@
 import asyncio
 import logging
-import mimetypes
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from pathlib import Path
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from batteryland.analysis.domain_shift.routes import router as domain_shift_router
-from batteryland.analysis.runs.routes import router as analysis_runs_router
-from batteryland.analysis.single_model.routes import router as single_model_router
-from batteryland.api.compression import (
-    STATIC_GZIP,
-    NegotiatedGZipMiddleware,
-    accepts_gzip,
-    is_compressible_path,
-)
-from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
-from batteryland.api.scheduler_routes import router as scheduler_router
-from batteryland.api.schemas import Envelope, ErrorData, ErrorEnvelope, ErrorField
-from batteryland.audit.routes import router as operation_logs_router
-from batteryland.bundles.routes import router as bundles_router
+from batteryland.api.compression import NegotiatedGZipMiddleware
+from batteryland.api.routers import register_routers
+from batteryland.api.schemas import ErrorData, ErrorEnvelope, ErrorField
+from batteryland.api.service_routes import register_service_routes, ui_fallback
 from batteryland.common.errors import DomainError
-from batteryland.common.storage import require_within
 from batteryland.config import Settings
 from batteryland.container import Container
-from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
-from batteryland.datasets.analysis.routes import router as battery_analysis_router
-from batteryland.datasets.assets.routes import router as resources_router
-from batteryland.datasets.catalog.logical_routes import router as logical_datasets_router
-from batteryland.datasets.catalog.selection_routes import router as selections_router
-from batteryland.datasets.catalog.status_routes import router as catalog_status_router
-from batteryland.datasets.federated.routes import router as federated_splits_router
-from batteryland.datasets.splits.routes import router as splits_router
-from batteryland.experiments.artifacts.export.routes import router as exports_router
-from batteryland.experiments.artifacts.routes import router as artifacts_router
-from batteryland.experiments.checkpoints.routes import router as checkpoints_router
-from batteryland.experiments.components.routes import router as components_router
-from batteryland.experiments.results.routes import router as results_router
-from batteryland.experiments.training.routes import router as training_router
-from batteryland.experiments.validated_routes import router as validated_experiments_router
 from batteryland.logging_setup import FailureReporter, log_startup_facts
 
 ERRORS = {
@@ -64,73 +36,14 @@ ERRORS = {
     "unauthorized": (1014, 401),
 }
 
-# Prefixes owned by the API. A request below one of these must never fall back to
-# the single-page application, so an unknown route still answers the JSON error.
-RESERVED_PREFIXES = frozenset({"api", "health", "docs", "openapi.json", "redoc"})
-IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
-NO_CACHE = "no-cache"
-UI_HINT = (
-    "The BatteryLand UI has not been built. Run ./scripts/run.sh (it builds the UI "
-    "when needed) or `bun run build` in src/batteryland_ui. Use "
-    "./scripts/run.sh --dev for the Vite development server.\n"
-)
 
-
-def _file_response(
-    path: Path,
-    *,
-    request: Request,
-    cache_control: str,
-) -> Response:
-    """Serve a UI file, compressing compressible content once and reusing it."""
-    if accepts_gzip(request.headers.get("accept-encoding")) and is_compressible_path(path):
-        body = STATIC_GZIP.compressed(path)
-        if body is not None:
-            media_type, _ = mimetypes.guess_type(path.name)
-            return Response(
-                content=body,
-                media_type=media_type,
-                headers={
-                    "Cache-Control": cache_control,
-                    "Content-Encoding": "gzip",
-                    "Vary": "Accept-Encoding",
-                },
-            )
-    headers = {"Cache-Control": cache_control}
-    if is_compressible_path(path):
-        headers["Vary"] = "Accept-Encoding"
-    return FileResponse(path, headers=headers)
-
-
-def _ui_response(ui_dist: Path, request: Request, path: str) -> Response:
-    """Serve the built UI, falling back to its entry page for client routes."""
-    entry = ui_dist / "index.html"
-    normalized = path.strip("/")
-    if not entry.is_file():
-        if not normalized:
-            return PlainTextResponse(UI_HINT)
-        return PlainTextResponse("Not Found", status_code=404)
-    if normalized:
-        candidate = ui_dist / normalized
-        # Vite copies public/ files (for example the guide screenshots) to the
-        # build root next to the hashed assets. Serve real files; client routes
-        # do not exist on disk and get the entry page below.
-        if require_within(candidate, ui_dist) and candidate.is_file():
-            cache = IMMUTABLE_CACHE if normalized.startswith("assets/") else NO_CACHE
-            return _file_response(candidate, request=request, cache_control=cache)
-    return _file_response(entry, request=request, cache_control=NO_CACHE)
-
-
-def create_app(
-    settings: Settings | None = None,
-    *,
-    start_monitor: bool = False,
-) -> FastAPI:
-    """Build the API without importing or launching the training framework."""
-    configuration = settings or Settings.from_env()
+def lifespan(
+    configuration: Settings, *, start_monitor: bool
+) -> Callable[[FastAPI], AbstractAsyncContextManager[None, bool | None]]:
+    """Build the startup and shutdown context manager for one configuration."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    async def run(app: FastAPI) -> AsyncGenerator[None]:
         logger = logging.getLogger(__name__)
         for problem in configuration.problems():
             logger.warning("Configuration problem: %s", problem)
@@ -187,52 +100,26 @@ def create_app(
                 await asyncio.gather(*tasks, return_exceptions=True)
             container.close()
 
+    return run
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    start_monitor: bool = False,
+) -> FastAPI:
+    """Build the API without importing or launching the training framework."""
+    configuration = settings or Settings.from_env()
     app = FastAPI(
         title="BatteryLand Backend",
         version="1.0.0",
-        lifespan=lifespan,
+        lifespan=lifespan(configuration, start_monitor=start_monitor),
         responses={status: {"model": ErrorEnvelope} for _, status in ERRORS.values()},
     )
     app.add_middleware(NegotiatedGZipMiddleware, minimum_size=500, compresslevel=4)
     app.state.settings = configuration
-    # Static battery analysis paths must match before /batteries/{battery_id}.
-    app.include_router(battery_analysis_router)
-    app.include_router(battery_audit_router)
-    app.include_router(analysis_runs_router)
-    app.include_router(operation_logs_router)
-    app.include_router(bundles_router)
-    app.include_router(resources_router)
-    app.include_router(catalog_status_router)
-    app.include_router(logical_datasets_router)
-    app.include_router(selections_router)
-    app.include_router(splits_router)
-    app.include_router(federated_splits_router)
-    app.include_router(scheduler_router)
-    app.include_router(scheduler_jobs_router)
-    app.include_router(components_router)
-    app.include_router(artifacts_router)
-    app.include_router(checkpoints_router)
-    app.include_router(results_router)
-    app.include_router(domain_shift_router)
-    app.include_router(single_model_router)
-    app.include_router(validated_experiments_router)
-    app.include_router(exports_router)
-    app.include_router(training_router)
-
-    @app.get("/api/v1/health", response_model=Envelope[dict[str, str]], tags=["service"])
-    def health() -> dict[str, object]:
-        return {"data": {"service": "data", "status": "ready"}}
-
-    # Probes and port forwarders conventionally look for the health endpoint at the
-    # site root; keep it out of the public API contract.
-    @app.get(
-        "/health",
-        response_model=Envelope[dict[str, str]],
-        tags=["service"],
-        include_in_schema=False,
-    )
-    def root_health() -> dict[str, object]:
-        return {"data": {"service": "data", "status": "ready"}}
+    register_routers(app)
+    register_service_routes(app)
 
     @app.exception_handler(DomainError)
     async def business_error(request: Request, exc: DomainError) -> JSONResponse:
@@ -260,12 +147,9 @@ def create_app(
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
         if exc.status_code == 404 and request.method == "GET":
-            first = request.url.path.strip("/").split("/", 1)[0]
-            # The single-page application owns every GET outside the reserved API
-            # prefixes. Doing this in the 404 handler (instead of a catch-all route)
-            # keeps later routes working and leaves the OpenAPI document unchanged.
-            if first not in RESERVED_PREFIXES:
-                return _ui_response(configuration.ui_dist, request, request.url.path)
+            fallback = ui_fallback(configuration.ui_dist, request)
+            if fallback is not None:
+                return fallback
         symbol = "not_found" if exc.status_code == 404 else "invalid_input"
         body = ErrorEnvelope(
             code=ERRORS[symbol][0], message=str(exc.detail), data=ErrorData(error=symbol)
