@@ -139,4 +139,21 @@ describe("multi model page", () => {
       max_points: 300,
     })
   })
+
+  it("shows the selected round for a mix of federated and ordinary results", async () => {
+    const original = vi.mocked(api.results).getMockImplementation()
+    if (!original) throw new Error("Missing baseline results mock")
+    vi.mocked(api.results).mockImplementation(async (...args) => {
+      const result = await original(...args)
+      return args[0] === "a"
+        ? { ...result, best_epoch: 1, selection_rule: "last_round", selected_epoch: 2 }
+        : result
+    })
+    renderPage()
+
+    const roundRow = await screen.findByRole("row", { name: /结果轮次/ })
+    expect(roundRow).toHaveTextContent("2")
+    expect(roundRow).toHaveTextContent("12")
+    expect(screen.queryByRole("rowheader", { name: "最佳轮次" })).not.toBeInTheDocument()
+  })
 })

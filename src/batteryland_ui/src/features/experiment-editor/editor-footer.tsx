@@ -6,8 +6,8 @@ import { limitationLines, limitationTargets } from "../../lib/validation"
 import type { EditorController } from "./use-experiment-editor"
 
 /**
- * The validation summary and the two actions of the save-only flow.  Limitation
- * lines jump to the matching control in the unified outline.
+ * The validation summary and the two actions of the save-only flow. Limitation
+ * lines jump to the matching key in the YAML editor.
  */
 export function EditorFooter({ editor }: { editor: EditorController }) {
   const {
@@ -22,7 +22,6 @@ export function EditorFooter({ editor }: { editor: EditorController }) {
     busy,
     validate,
     save,
-    fingerprint,
   } = editor
   return (
     <footer className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -111,16 +110,7 @@ export function EditorFooter({ editor }: { editor: EditorController }) {
           variant="outline"
           disabled={Boolean(validateBlocked) || busy}
           title={validateBlocked}
-          onClick={() =>
-            validate.mutate({
-              configText: editor.configText,
-              splitId: editor.splitId,
-              version: editor.selectedSplit?.version ?? 0,
-              federatedSplitId: editor.federated ? editor.federatedSplitId : null,
-              checkpointId: editor.checkpointId || null,
-              fingerprint,
-            })
-          }
+          onClick={editor.validateCurrent}
         >
           {validate.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
           校验配置

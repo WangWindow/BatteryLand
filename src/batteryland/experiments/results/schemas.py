@@ -31,6 +31,8 @@ class Result(RequestModel):
     available: bool
     version: int | None
     best_epoch: int | None
+    selection_rule: str | None = None
+    selected_epoch: int | None = None
     reason: str | None
     metrics: list[Metric]
     predictions: list[Prediction]

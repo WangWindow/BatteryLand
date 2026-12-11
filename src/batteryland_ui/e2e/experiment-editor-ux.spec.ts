@@ -173,6 +173,10 @@ const editorOptions = {
       await route.fulfill(envelope({ items: [bundle], total: 1, page: 1, page_size: 200 }))
       return true
     }
+    if (method === "GET" && path === "/validated-experiments") {
+      await route.fulfill(envelope({ items: [], total: 0, page: 1, page_size: 20 }))
+      return true
+    }
     if (method === "POST" && path === "/validated-experiments") {
       await route.fulfill(envelope(savedExperiment, 201))
       return true
@@ -197,11 +201,12 @@ test("guards unsaved edits before leaving the page", async ({ page }) => {
   await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  // Make the draft dirty by editing a config value in 运行设置.
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  const seed = page.getByLabel("随机种子")
-  await seed.fill("7")
-  await expect(seed).toHaveValue("7")
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText("BatteryLifeRun")
+  await yaml.click()
+  await page.keyboard.press("Control+End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("# local change")
 
   // In-app navigation asks first; staying keeps the draft.
   await page.getByRole("link", { name: "实验", exact: true }).first().click()
@@ -222,17 +227,45 @@ test("asks before switching task type with edits and converts the draft", async 
   await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await page.getByLabel("随机种子").fill("7")
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await page.getByRole("combobox", { name: "任务类型" }).selectOption({ value: "finetune" })
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText("BatteryLifeRun")
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE 实验",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "mate:",
+      "  seed: 7",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeRun",
+      "datafactory:",
+      "  type: BatteryLifeDatasetFactory",
+      "  params:",
+      "    dataset: CALCE",
+      "    batch_size: 4",
+      "model:",
+      "  type: CPMLP",
+      "  params:",
+      "    d_model: 64",
+    ].join("\n"),
+  )
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
+  const taskChoice = page.getByRole("button", { name: /batterylifefinetune/i })
+  await expect(taskChoice).toBeVisible()
+  await taskChoice.click()
 
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
-  await expect(page.getByText("任务级参数会重置")).toBeVisible()
-  await dialog.getByRole("button", { name: "切换为微调" }).click()
+  await expect(dialog).toContainText("模板会重建任务专用组件和任务参数")
+  await dialog.getByRole("button", { name: "生成模板" }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("finetune")
+  await expect(yaml).toContainText("batterylifefinetune")
+  await expect(yaml).toContainText("seed: 7")
+  await expect(yaml).toContainText("batch_size: 4")
+  await expect(yaml).toContainText("d_model: 64")
   await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
 })
 
@@ -240,16 +273,25 @@ test("surfaces YAML errors next to the editor and reports import errors", async 
   await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "YAML", exact: true }).click()
-  const content = page.locator(".cm-content").first()
-  await content.click()
+  const content = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await content.fill("model: [")
 
   const banner = page.getByRole("alert").filter({ hasText: "YAML 解析失败" })
   await expect(banner).toBeVisible()
 
-  await content.click()
-  await content.fill("mate:\n  seed: 42\nmodel:\n  type: CPMLP\n")
+  await content.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "task:",
+      "  type: BatteryLifeRun",
+      "mate:",
+      "  seed: 42",
+    ].join("\n"),
+  )
   await expect(banner).toBeHidden()
 
   const fileInput = page.getByLabel("导入 YAML 配置")
@@ -265,12 +307,12 @@ test("surfaces YAML errors next to the editor and reports import errors", async 
   await fileInput.setInputFiles({
     name: "ok.yaml",
     mimeType: "text/yaml",
-    buffer: Buffer.from("mate:\n  seed: 9\n", "utf-8"),
+    buffer: Buffer.from("mate:\n  seed: 9\ntask:\n  type: BatteryLifeRun\n", "utf-8"),
   })
   await expect(page.getByText("导入 ok.yaml？")).toBeVisible()
   await page.getByRole("button", { name: "应用", exact: true }).click()
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await expect(page.getByLabel("随机种子")).toHaveValue("9")
+  await expect(content).toContainText("seed: 9")
+  await expect(content).toContainText(`id: ${splitId}`)
 })
 
 test("runs validation by itself and points federated limits at their fields", async ({ page }) => {
@@ -283,25 +325,36 @@ test("runs validation by itself and points federated limits at their fields", as
   })
   await page.goto(`/experiments/new?task=federated&federated_split=${fedSplitId}`)
 
-  // Auto-validation runs without a click once name, split and config are ready.
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  // Auto-validation runs without a click once the YAML envelope is complete.
   await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
   await expect(page.getByText("配置未通过校验")).toBeVisible()
   const line = page.getByRole("button", { name: "轮数必须是正整数。" })
   await expect(line).toBeVisible()
 
-  // The 任务 section owns the federated fields; open it to see the marked field.
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(page.locator('[data-editor-target="rounds"]')).toHaveClass(/ring-destructive\/30/)
-
-  // The limitation line jumps to the field, even from another section.
-  await page.getByRole("button", { name: "数据", exact: true }).click()
   await line.click()
-  const rounds = page.getByRole("textbox", { name: "轮数", exact: true })
-  await expect(rounds).toBeFocused()
+  await expect(yaml).toBeFocused()
 
-  // Editing makes the previous result stale on its own; the fix revalidates.
-  await rounds.fill("5")
-  await expect(page.getByText("修改前的校验未通过")).toBeVisible()
+  // Editing YAML invalidates the old result and triggers another validation.
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE 联邦 实验",
+      `  federated_split: ${fedSplitId}`,
+      "mate:",
+      "  seed: 42",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy:",
+      "      name: fedavg",
+      "      parameters: {}",
+      "    rounds: 5",
+      "    local_epochs: 1",
+    ].join("\n"),
+  )
+  await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(2)
   await expect(page.getByText("配置已通过校验")).toBeVisible()
 })
 
@@ -319,31 +372,29 @@ test("points a checkpoint mismatch at the checkpoint binding", async ({ page }) 
   })
   await page.goto(`/experiments/new?task=finetune&split=${splitId}&checkpoint=${checkpointId}`)
 
-  await page.getByRole("button", { name: "任务", exact: true }).click()
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(page.getByText("配置未通过校验")).toBeVisible()
   const line = page.getByRole("button", { name: "权重与配置中的模型不匹配。" })
   await expect(line).toBeVisible()
-  await expect(page.locator('[data-editor-target="checkpoint"]')).toHaveClass(/ring-destructive\/30/)
   await line.click()
-  await expect(page.getByRole("button", { name: /源模型：CALCE 权重/ })).toBeFocused()
+  await expect(yaml).toBeFocused()
+  await expect(yaml).toContainText(`checkpoint: ${checkpointId}`)
 })
 
-test("keeps the device selector usable when the resource list fails", async ({ page }) => {
+test("keeps device-entry guidance available when the resource list fails", async ({ page }) => {
   await mockEditor(page, { ...editorOptions, resourcesFail: true })
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  const device = page.getByRole("combobox", { name: "计算设备" })
-  await expect(device).toBeVisible()
-  await expect(device.locator("option")).toHaveText(["自动选择"])
-  await expect(page.getByText("无法读取 GPU 列表")).toBeVisible()
-  await expect(page.getByRole("button", { name: "重试" })).toBeVisible()
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText("device: auto")
+  await expect(page.getByText(/GPU 列表暂不可用/)).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
 })
 
 test("saves a valid draft and lands on the 待提交 detail page", async ({ page }) => {
   const state = await mockEditor(page, editorOptions)
   await page.goto(`/experiments/new?split=${splitId}`)
-  await expect(page.getByLabel("实验名称")).toHaveValue("CALCE 实验")
+  await expect(page.getByRole("textbox", { name: "YAML 配置编辑器" })).toContainText("name: CALCE 实验")
 
   await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
   await expect(page.getByText("配置已通过校验")).toBeVisible()
@@ -360,11 +411,10 @@ test("opens the editor from a federated split via 用于新建实验", async ({ 
   await expect(page.getByRole("dialog")).toBeVisible()
   await page.getByRole("dialog").getByRole("link", { name: "用于新建实验" }).click()
 
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("federated")
-  await expect(page.getByRole("combobox", { name: "算法" })).toHaveValue("fedavg")
-  await page.getByRole("button", { name: "数据", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "联邦划分" })).toHaveValue(fedSplitId)
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText(`federated_split: ${fedSplitId}`)
+  await expect(yaml).toContainText("BatteryLifeFederated")
+  await expect(page.getByRole("combobox")).toHaveCount(0)
   await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
   await expect(page.getByText("配置已通过校验")).toBeVisible()
 })

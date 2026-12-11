@@ -40,6 +40,7 @@ _ROUND_DIRECTORY = "rounds"
 _TRAIN_SPLIT_FILE = "federated_train.json"
 _CLIENTS_FILE = "federated_clients.json"
 _SELECTION_RULE = "lowest_validation_mape"
+_RESULT_SELECTION_RULE = "last_round"
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,15 +220,18 @@ class FederatedTask(FederatedRun):
                         label_scaler,
                         life_class_scaler,
                     )
-                    self.save_best_result(
-                        accelerator,
-                        round_number,
-                        train_result,
-                        validation,
-                        test_result,
-                        test_evaluation.predictions,
-                    )
-                    self._stamp_selection(Path(self.path) / "best_result.json")
+                # The shared result filename is a legacy contract.  Its default
+                # federated contents represent the latest completed round;
+                # checkpoint/best remains the validation-selected alternative.
+                self.save_best_result(
+                    accelerator,
+                    round_number,
+                    train_result,
+                    validation,
+                    test_result,
+                    test_evaluation.predictions,
+                )
+                self._stamp_selection(Path(self.path) / "best_result.json", best_round)
 
                 last_clients = client_metrics
                 last_round = round_number
@@ -510,13 +514,14 @@ class FederatedTask(FederatedRun):
             )
         return {"round": round_number, "clients": records}
 
-    def _stamp_selection(self, path: Path) -> None:
+    def _stamp_selection(self, path: Path, best_round: int | None) -> None:
         from batteryland.common.atomic import replace_json
 
         record = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(record, dict):
             raise ValueError("best_result.json must be an object")
-        record["selection_rule"] = _SELECTION_RULE
+        record["selection_rule"] = _RESULT_SELECTION_RULE
+        record["validation_best_round"] = best_round
         replace_json(path, record, indent=2)
 
     def _write_clients(

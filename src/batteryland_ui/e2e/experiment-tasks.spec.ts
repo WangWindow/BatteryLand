@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
@@ -23,104 +23,99 @@ const split = {
 
 const tasks = [
   {
-    type: "batteryliferun",
+    type: "BatteryLifeRun",
     kind: "train",
     requires_checkpoint: false,
     evaluation_only: false,
     schema: {},
   },
   {
-    type: "batterylifefinetune",
+    type: "BatteryLifeFinetune",
     kind: "finetune",
     requires_checkpoint: true,
     evaluation_only: false,
     schema: {},
   },
   {
-    type: "lpft",
+    type: "LPFT",
     kind: "finetune",
     requires_checkpoint: true,
     evaluation_only: false,
     schema: {},
   },
   {
-    type: "batterylifeevaluate",
+    type: "BatteryLifeEvaluate",
     kind: "evaluate",
     requires_checkpoint: true,
     evaluation_only: true,
     schema: {},
   },
-  { type: "mytask", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
+  {
+    type: "mytask",
+    kind: "train",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {},
+  },
 ]
 
-test("drives task types, the LPFT draft and fine-tune presets from the training endpoint", async ({
-  page,
-}) => {
-  const state = await mockEditor(page, {
+function yamlEditor(page: Page) {
+  return page.getByRole("textbox", { name: "YAML 配置编辑器" })
+}
+
+test("task suggestions use catalog templates and fine-tune presets update YAML only", async ({ page }) => {
+  await mockEditor(page, {
     tasks,
     components: [],
     split,
     splitId,
     notFoundFallback: true,
   })
-  const validation = () => state.validateBodies.at(-1) ?? {}
   await page.goto(`/experiments/new?split=${splitId}`)
-  await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  await page.getByRole("button", { name: "任务", exact: true }).click()
+  const yaml = yamlEditor(page)
+  await expect(yaml).toContainText("BatteryLifeRun")
 
-  const taskType = page.getByRole("combobox", { name: "任务类型" })
-  await expect(taskType).toHaveValue("run")
-  await expect(taskType.locator("option")).toHaveText(["训练", "微调", "LPFT 微调", "评估", "mytask"])
-  await expect(page.getByText("任务类型列表加载失败，已使用标准任务。")).toHaveCount(0)
+  // Clicking a task value exposes catalog candidates in the contextual panel.
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
+  await expect(page.getByRole("button", { name: /mytask/ })).toBeVisible()
+  await page.getByRole("button", { name: /LPFT/ }).click()
 
-  await taskType.selectOption({ value: "lpft" })
-  await expect(taskType).toHaveValue("lpft")
+  await expect(yaml).toContainText("type: LPFT")
+  await expect(yaml).toContainText("lp_epochs: 10")
+  await expect(yaml).toContainText("optimizer_LP")
+  await expect(yaml).toContainText("scheduler_FT")
+  await expect(yaml).toContainText("early_stop_LP")
+
+  // Switching away from an edited task shape is confirmed before conversion.
+  await yaml.locator(".cm-line").filter({ hasText: "LPFT" }).click()
+  await page.getByRole("button", { name: /BatteryLifeFinetune/ }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText("生成任务 YAML 模板")
+  await dialog.getByRole("button", { name: "生成模板" }).click()
+
+  await expect(yaml).toContainText("BatteryLifeFinetune")
+  await expect(yaml).not.toContainText("optimizer_LP")
   await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-  await expect(page.getByText("需选择权重")).toBeVisible()
-  await expect(page.getByRole("combobox", { name: "微调方式" })).toHaveCount(0)
 
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect.poll(() => String(validation().config_text ?? "")).toContain("type: lpft")
-  expect(String(validation().config_text)).toContain("lp_epochs: 10")
-  expect(String(validation().config_text)).toContain("optimizer_LP")
-  expect(String(validation().config_text)).toContain("optimizer_FT")
-  expect(String(validation().config_text)).toContain("scheduler_LP")
-  expect(String(validation().config_text)).toContain("scheduler_FT")
-  expect(String(validation().config_text)).toContain("early_stop_LP")
-  expect(String(validation().config_text)).toContain("early_stop_FT")
-  expect(String(validation().config_text)).toContain("used_parameters: ALL")
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
+  await page.getByRole("button", { name: "知识蒸馏", exact: true }).click()
+  await expect(yaml).toContainText("teacher_capture")
+  await expect(yaml).toContainText("KDRegularization")
 
-  await taskType.selectOption({ value: "finetune" })
-  await expect(taskType).toHaveValue("finetune")
-  const mode = page.getByRole("combobox", { name: "微调方式" })
-  await expect(mode).toHaveValue("standard")
-  await expect(page.getByText("教师为「源模型」所选权重。")).toHaveCount(0)
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
+  await page.getByRole("button", { name: "L2SP", exact: true }).click()
+  await expect(yaml).toContainText("lambda_sp: 0.1")
+  await expect(yaml).not.toContainText("teacher_capture")
 
-  await mode.selectOption({ value: "knowledge" })
-  await expect(page.getByText("教师为「源模型」所选权重。")).toBeVisible()
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect.poll(() => String(validation().config_text ?? "")).toContain("type: KDRegularization")
-  expect(String(validation().config_text)).toContain("teacher_capture")
-  expect(String(validation().config_text)).toContain("feature_layers:")
-
-  await mode.selectOption({ value: "l2sp" })
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect.poll(() => String(validation().config_text ?? "")).toContain("type: L2SP")
-  expect(String(validation().config_text)).not.toContain("teacher_capture")
-  expect(String(validation().config_text)).toContain("lambda_sp: 0.1")
-
-  await mode.selectOption({ value: "standard" })
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect.poll(() => String(validation().config_text ?? "")).toContain("loss:\n  type: mse")
-  expect(String(validation().config_text)).not.toContain("KDRegularization")
-  expect(String(validation().config_text)).not.toContain("L2SP")
-
-  await taskType.selectOption({ value: "lpft" })
-  await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-  await expect(page.getByRole("combobox", { name: "微调方式" })).toHaveCount(0)
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
+  await page.getByRole("button", { name: "标准", exact: true }).click()
+  await expect(yaml).toContainText("loss:")
+  await expect(yaml).not.toContainText("KDRegularization")
+  await expect(yaml).not.toContainText("L2SP")
 })
 
-test("keeps the standard tasks usable when the training endpoint fails", async ({ page }) => {
+test("task catalog failures still leave standard task candidates available in YAML", async ({ page }) => {
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname.replace("/api/v1", "")
@@ -136,12 +131,13 @@ test("keeps the standard tasks usable when the training endpoint fails", async (
   })
 
   await page.goto(`/experiments/new?split=${splitId}`)
-  await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(page.getByText("任务类型列表加载失败，已使用标准任务。")).toHaveCount(1)
-  const taskType = page.getByRole("combobox", { name: "任务类型" })
-  await expect(taskType.locator("option")).toHaveText(["训练", "微调", "评估"])
-  await taskType.selectOption({ value: "finetune" })
+  const yaml = yamlEditor(page)
+  await expect(yaml).toContainText("BatteryLifeRun")
+  await expect(page.getByText(/任务目录暂不可用/)).toBeVisible()
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
+  await page.getByRole("button", { name: /BatteryLifeFinetune/ }).click()
+
+  await expect(yaml).toContainText("BatteryLifeFinetune")
   await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-  await expect(page.getByText("需选择权重")).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
 })

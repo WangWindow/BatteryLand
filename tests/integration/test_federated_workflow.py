@@ -103,15 +103,15 @@ class FederatedTrainingStub:
     def outputs(self, identity):
         assert identity == self.identity and self.directory is not None
         metrics = [
-            {"epoch": 1, "train": {"loss": 0.5}, "validation": {"mape": 0.2}, "test": {"mape": 0.2}}
+            {"epoch": 1, "train": {"loss": 0.5}, "validation": {"mape": 0.1}, "test": {"mape": 0.1}}
         ]
         if not self.alive:
             metrics.append(
                 {
                     "epoch": 2,
                     "train": {"loss": 0.4},
-                    "validation": {"mape": 0.1},
-                    "test": {"mape": 0.1},
+                    "validation": {"mape": 0.2},
+                    "test": {"mape": 0.2},
                 }
             )
         (self.directory / "metrics.jsonl").write_text(
@@ -120,17 +120,18 @@ class FederatedTrainingStub:
         best_result = {
             "epoch": 2,
             "train": {"loss": 0.4},
-            "validation": {"mape": 0.1},
-            "test": {"mape": 0.1},
+            "validation": {"mape": 0.2},
+            "test": {"mape": 0.2},
             "test_predictions": [{"file_name": "d.pkl", "prediction": 1.0, "target": 2.0}],
-            "selection_rule": "lowest_validation_mape",
+            "selection_rule": "last_round",
+            "validation_best_round": 1,
         }
         (self.directory / "best_result.json").write_text(json.dumps(best_result), encoding="utf-8")
         clients = {
             "selection_rule": "lowest_validation_mape",
-            "best_round": 2,
+            "best_round": 1,
             "last_round": 2,
-            "rounds": {"best": {"round": 2, "clients": []}, "last": {"round": 2, "clients": []}},
+            "rounds": {"best": {"round": 1, "clients": []}, "last": {"round": 2, "clients": []}},
         }
         (self.directory / "federated_clients.json").write_text(
             json.dumps(clients), encoding="utf-8"
@@ -262,7 +263,18 @@ def test_federated_validate_create_submit_and_collect(settings):
         ]
         assert {"validation", "test"} <= {metric["stage"] for metric in round_two}
         result = client.get(f"/api/v1/experiments/{identity}/results").json()["data"]
-        assert result["best_epoch"] == 2
+        assert result["best_epoch"] == 1
+        assert result["selected_epoch"] == 2
+        assert result["selection_rule"] == "last_round"
+        assert result["warnings"] == []
+        assert (
+            next(
+                metric
+                for metric in result["metrics"]
+                if metric["stage"] == "test" and metric["name"] == "mape"
+            )["value"]
+            == 0.2
+        )
 
         bundles = client.get(
             "/api/v1/checkpoints", params={"source_experiment_id": identity}

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 from uuid import uuid4
 
 from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
-from batteryland.common.serialization import load_config, load_json
+from batteryland.common.serialization import load_json
 from batteryland.common.time import utc_now
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
@@ -18,6 +17,11 @@ from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
+from batteryland.experiments.document import (
+    check_envelope,
+    parse_document,
+    requires_external_checkpoint,
+)
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.provider.interface import TrainingProvider
@@ -25,20 +29,12 @@ from batteryland.provider.interface import TrainingProvider
 
 def parse_config_text(config_text: str) -> Record:
     """Parse the experiment config text and its execution device."""
-    if len(config_text.encode("utf-8")) > 1024 * 1024:
-        raise DomainError("invalid_input", "Configuration exceeds 1 MiB")
-    config = load_config(config_text.encode("utf-8"))
-    mate = config.get("mate")
-    device = mate.get("device") if isinstance(mate, dict) else None
-    if not isinstance(device, str) or re.fullmatch(r"auto|cuda:\d+", device) is None:
-        raise DomainError("unsupported_device", "Only auto or explicit cuda:N is supported")
-    return config
+    return parse_document(config_text)[0]
 
 
-def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
+def parse_split_text(split_text: str) -> Record:
     if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
         raise DomainError("invalid_input", "Split exceeds 8 MiB")
-    config = parse_config_text(config_text)
     split = load_json(split_text.encode("utf-8"))
     if set(split) != {"dataset", "train", "val", "test"}:
         raise DomainError("invalid_input", "Split must contain only dataset, train, val and test")
@@ -62,7 +58,12 @@ def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
     members = [item for group in groups for item in group]
     if len(members) != len(set(members)):
         raise DomainError("invalid_input", "Split members overlap or repeat")
-    return config, split
+    return split
+
+
+def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
+    config = parse_config_text(config_text)
+    return config, parse_split_text(split_text)
 
 
 class ValidatedExperimentService:
@@ -95,6 +96,7 @@ class ValidatedExperimentService:
         federated_split_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
+            name,
             config_text,
             split_text,
             split_id,
@@ -182,6 +184,7 @@ class ValidatedExperimentService:
 
     def _validated(
         self,
+        name: str,
         config_text: str,
         split_text: str,
         split_id: str | None,
@@ -195,8 +198,23 @@ class ValidatedExperimentService:
             ordinary and (split_id is None or split_version is None)
         ):
             raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
+        config, envelope = parse_document(config_text)
+        check_envelope(
+            envelope,
+            name=name,
+            split_id=split_id,
+            split_version=split_version,
+            federated_split_id=federated_split_id,
+            checkpoint_id=checkpoint_id,
+        )
         expected_ref = None
         if checkpoint_id is not None:
+            if envelope is not None and not requires_external_checkpoint(
+                self.provider.task_for(config)
+            ):
+                raise DomainError(
+                    "invalid_input", "Checkpoint binding is not supported for this task"
+                )
             if self.checkpoints is None:
                 raise DomainError("unsupported_capability", "Checkpoint binding is not configured")
             expected_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
@@ -206,7 +224,6 @@ class ValidatedExperimentService:
                     "unsupported_capability", "Federated split binding is not configured"
                 )
             binding = self.federated_splits.execution_binding(federated_split_id)
-            config = parse_config_text(config_text)
             split = binding["payload"]
             expected_text = json.dumps(split, ensure_ascii=False)
             if split_text != expected_text:
@@ -224,7 +241,7 @@ class ValidatedExperimentService:
         else:
             assert split_id is not None and split_version is not None
             binding = self.splits.execution_binding(split_id, split_version)
-            config, split = parse_inputs(config_text, split_text)
+            split = parse_split_text(split_text)
             claims = verify_receipt(
                 receipt,
                 config_text,
@@ -284,6 +301,7 @@ class ValidatedExperimentService:
         federated_split_id: str | None = None,
     ) -> Record:
         claims, config, split, binding = self._validated(
+            name,
             config_text,
             split_text,
             split_id,

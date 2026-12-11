@@ -1,8 +1,10 @@
+import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
+import yaml
 
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles
@@ -490,3 +492,94 @@ def test_checkpoint_validation_reports_a_model_mismatch(tmp_path: Path):
     assert validation["checkpoint"]["differences"] == [
         {"name": "encoder.weight", "reason": "shape"}
     ]
+
+
+def with_envelope(
+    config_text: str,
+    *,
+    name: str,
+    split_id: str | None = None,
+    split_version: int | None = None,
+    federated_split_id: str | None = None,
+    checkpoint: str | None = None,
+) -> str:
+    document = yaml.safe_load(config_text)
+    envelope: dict = {"name": name}
+    if federated_split_id is not None:
+        envelope["federated_split"] = federated_split_id
+    else:
+        envelope["split"] = {"id": split_id, "version": split_version}
+    if checkpoint is not None:
+        envelope["checkpoint"] = checkpoint
+    return yaml.safe_dump(
+        {"batteryland": envelope, **document},
+        allow_unicode=True,
+        sort_keys=False,
+    )
+
+
+def test_envelope_configuration_is_validated_and_started_as_native_config(tmp_path: Path):
+    service, gateway, split = create_service(tmp_path)
+    config_text = with_envelope(
+        CONFIG,
+        name="listed",
+        split_id=split["id"],
+        split_version=split["version"],
+    )
+
+    validation = service.validate(config_text, split["id"], split["version"])
+
+    assert validation["execution_supported"] is True
+    assert "batteryland" not in validation["config"]
+    assert (
+        validation["receipt"]["config_sha256"] == hashlib.sha256(config_text.encode()).hexdigest()
+    )
+    result = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=config_text,
+            split_text=validation["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=validation["receipt"],
+        )
+    )
+
+    assert result == {"experiment_id": "experiment-1", "intent_id": "intent-1"}
+    assert gateway.prepared_config is not None
+    assert "batteryland" not in gateway.prepared_config
+
+
+def test_envelope_configuration_rejects_mismatched_split_reference(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+    config_text = with_envelope(
+        CONFIG,
+        name="listed",
+        split_id=split["id"],
+        split_version=split["version"],
+    )
+
+    with pytest.raises(DomainError) as error:
+        service.validate(config_text, split["id"], split["version"] + 1)
+
+    assert error.value.symbol == "invalid_input"
+    assert "batteryland.split" in error.value.message
+
+
+def test_envelope_configuration_rejects_a_checkpoint_for_plain_training(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+    config_text = with_envelope(
+        CONFIG,
+        name="listed",
+        split_id=split["id"],
+        split_version=split["version"],
+        checkpoint="checkpoint-1",
+    )
+
+    with pytest.raises(DomainError) as error:
+        service.validate(config_text, split["id"], split["version"], "checkpoint-1")
+
+    assert error.value.symbol == "invalid_input"
+    assert "not supported" in error.value.message

@@ -1,9 +1,8 @@
 import { expect, type Page, test } from "@playwright/test"
 import { mockEditor } from "./fixtures"
 
-// The unified configuration card: one outline for bindings and all scopes,
-// the 结构化/YAML switch, catalog-driven completion, inline lint markers,
-// Literal selects, reference datalists and the route error boundary.
+// YAML-only workbench coverage: contextual choices, safe task templates,
+// catalog linting, and responsive inspector placement.
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const now = "2026-10-25T10:00:00Z"
@@ -87,9 +86,22 @@ const components = [
 ]
 
 const tasks = [
-  { type: "batteryliferun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
   {
-    type: "batterylifeevaluate",
+    type: "BatteryLifeRun",
+    kind: "train",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeFinetune",
+    kind: "finetune",
+    requires_checkpoint: true,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeEvaluate",
     kind: "evaluate",
     requires_checkpoint: true,
     evaluation_only: true,
@@ -97,134 +109,124 @@ const tasks = [
   },
 ]
 
-const nav = (page: Page) => page.locator('nav[aria-label="配置条目"]')
+const editor = (page: Page) => page.getByRole("textbox", { name: "YAML 配置编辑器" })
 
-test("shows the whole configuration as one outline with bindings inside", async ({ page }) => {
+test("starts with one editable YAML source and split candidates even without query parameters", async ({
+  page,
+}) => {
   await mockEditor(page, { tasks, components, split, splitId })
-  await page.goto(`/experiments/new?split=${splitId}`)
+  await page.goto("/experiments/new")
 
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  const items = await nav(page).locator("button").allTextContents()
-  expect(items.map((item) => item.replace(/\d+$/, "").trim())).toEqual([
-    "基本信息",
-    "任务",
-    "数据",
-    "模型",
-    "运行设置",
-    "优化器",
-    "学习率调度",
-    "损失函数",
-    "评估指标",
-    "运行环境",
-    "验证器",
-    "扩展组件",
-  ])
+  await expect(editor(page)).toBeEditable()
+  await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "CALCE · v3" })).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
+  await expect(page.getByLabel("实验名称")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "结构化" })).toHaveCount(0)
+  await expect(editor(page)).toContainText("batteryland:")
 
-  // 基本信息 keeps the name; 任务 carries the type and the capability badge.
-  await expect(page.getByLabel("实验名称")).toHaveValue("CALCE 实验")
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-  await expect(page.getByText("可运行")).toBeVisible()
-
-  // 数据 carries the dataset binding above the data-factory parameters.
-  await page.getByRole("button", { name: "数据", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "数据集" })).toContainText("CALCE")
-  await expect(page.getByRole("heading", { name: "数据处理" })).toBeVisible()
-  await expect(page.getByLabel(/^dataset/)).toBeDisabled()
+  await page.getByRole("button", { name: "CALCE · v3" }).click()
+  await expect(editor(page)).toContainText("id: 22222222-2222-4222-8222-222222222222")
+  await expect(editor(page)).toContainText("version: 3")
+  await expect(editor(page)).toContainText('dataset: "CALCE"')
 })
 
-test("switching 结构化 and YAML keeps every edit", async ({ page }) => {
+test("task candidates convert a clean YAML draft into the selected native template", async ({ page }) => {
   await mockEditor(page, { tasks, components, split, splitId })
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await page.getByLabel("随机种子").fill("7")
+  const yaml = editor(page)
+  await expect(yaml).toContainText("BatteryLifeRun")
+  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
+  const taskCandidate = page.getByRole("button", { name: /BatteryLifeFinetune/ })
+  await expect(taskCandidate).toBeVisible()
+  await taskCandidate.click()
 
-  await page.getByRole("button", { name: "YAML", exact: true }).click()
-  const content = page.locator(".cm-content").first()
-  await expect(content).toContainText("seed: 7")
-  await expect(page.getByText(/不包含在 YAML 文本/)).toBeVisible()
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-  await expect(page.getByRole("combobox", { name: "数据集" })).toContainText("CALCE")
-
-  await content.click()
-  await content.fill("mate:\n  seed: 9\n  device: auto\n")
-  await page.getByRole("button", { name: "结构化" }).click()
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await expect(page.getByLabel("随机种子")).toHaveValue("9")
+  await expect(yaml).toContainText("BatteryLifeFinetune")
+  await expect(yaml).toContainText("BatteryLifeDatasetFactory")
+  await expect(yaml).toContainText("BatteryLifeFinetune")
+  await expect(page.getByText("任务结构")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
 })
 
-test("completes YAML from the component catalog and inserts a parameter", async ({ page }) => {
+test("local lint marks unknown types, unresolved references, and missing parameters in YAML", async ({
+  page,
+}) => {
   await mockEditor(page, { tasks, components, split, splitId })
+  let releaseCatalog!: () => void
+  const catalogGate = new Promise<void>((resolve) => {
+    releaseCatalog = resolve
+  })
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/v1", "")
+    if (path === "/components" || path === "/training/tasks") await catalogGate
+    await route.fallback()
+  })
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "YAML", exact: true }).click()
-  const content = page.locator(".cm-content").first()
-  await content.click()
-  // Pre-fill the structure (fill bypasses CodeMirror's auto-indent), then type
-  // only the parameter key so the completion popup offers catalog fields.
-  await content.fill("loss:\n  type: mse\n  params:\n    ")
-  await page.keyboard.type("redu", { delay: 40 })
+  const yaml = editor(page)
+  try {
+    await yaml.fill(
+      [
+        "batteryland:",
+        "  name: CALCE",
+        "  split:",
+        `    id: ${splitId}`,
+        "    version: 3",
+        "task:",
+        "  type: BatteryLifeRun",
+        "loss:",
+        "  type: GhostY",
+        "model:",
+        "  type: CPMLP",
+        "  params:",
+        "    d_model: '@ghost'",
+      ].join("\n"),
+    )
+  } finally {
+    releaseCatalog()
+  }
 
-  const popup = page.locator(".cm-tooltip-autocomplete")
-  await expect(popup).toBeVisible()
-  const option = popup.locator("li[role='option']", { hasText: "reduction" })
-  await expect(option).toBeVisible()
-  // Clicking the candidate is deterministic; Enter races the query state.
-  await option.click()
-
-  await expect(content).toContainText("reduction")
-  await expect(page.getByRole("button", { name: "结构化" })).toBeEnabled()
-})
-
-test("marks unknown types, unresolved references and missing required parameters", async ({ page }) => {
-  await mockEditor(page, { tasks, components, split, splitId })
-  await page.goto(`/experiments/new?split=${splitId}`)
-
-  await page.getByRole("button", { name: "YAML", exact: true }).click()
-  const content = page.locator(".cm-content").first()
-  await content.click()
-  await content.fill("loss:\n  type: GhostY\nmodel:\n  type: CPMLP\n  params:\n    dropout: '@ghost'\n")
-
-  // Unknown type and missing required parameter are warnings; the unresolved
-  // @reference is an error.
-  await expect(page.locator(".cm-lintRange-warning")).toHaveCount(2)
+  await expect(yaml).toContainText("GhostY")
+  await expect(yaml).toContainText("@ghost")
+  await expect(page.locator(".cm-lintRange-warning")).toHaveCount(1)
   await expect(page.locator(".cm-lintRange-error")).toHaveCount(1)
+  await expect(page.getByRole("button", { name: /GhostY/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /@ghost/ })).toBeVisible()
 
-  await content.fill("model:\n  type: CPMLP\n  params:\n    d_model: 64\n")
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "task:",
+      "  type: BatteryLifeRun",
+      "model:",
+      "  type: CPMLP",
+      "  params:",
+      "    d_model: 64",
+    ].join("\n"),
+  )
   await expect(page.locator(".cm-lintRange")).toHaveCount(0)
 })
 
-test("gives Literal annotations a select and reference datalists to text fields", async ({ page }) => {
+test("the inspector stacks below the editor at narrow widths", async ({ page }) => {
   await mockEditor(page, { tasks, components, split, splitId })
+  await page.setViewportSize({ width: 700, height: 900 })
   await page.goto(`/experiments/new?split=${splitId}`)
 
-  await page.getByRole("button", { name: "损失函数", exact: true }).click()
-  const reduction = page.getByRole("combobox", { name: "reduction" })
-  await expect(reduction).toBeVisible()
-  await expect(reduction.locator("option")).toHaveText(["未设置", "mean", "sum"])
-  await reduction.selectOption("sum")
-
-  await page.getByRole("button", { name: "优化器", exact: true }).click()
-  const modelParam = page.getByLabel("model · 必填")
-  await expect(modelParam).toHaveValue("@model")
-  const listId = await modelParam.getAttribute("list")
-  expect(listId).toBeTruthy()
-  const datalistValues = await page
-    .locator(`datalist[id="${listId}"] option`)
-    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))
-  expect(datalistValues).toContain("@model")
-  expect(datalistValues).toContain("CALCE")
-
-  // The Literal change survives a round trip through the YAML text.
-  await page.getByRole("button", { name: "YAML", exact: true }).click()
-  await page.getByRole("button", { name: "结构化" }).click()
-  await page.getByRole("button", { name: "损失函数", exact: true }).click()
-  await expect(reduction).toHaveValue("sum")
+  const editorBox = await editor(page).boundingBox()
+  const inspectorBox = await page.getByRole("complementary", { name: "YAML 提示和检查" }).boundingBox()
+  if (!editorBox || !inspectorBox) throw new Error("Editor or inspector is not laid out")
+  expect(inspectorBox.y).toBeGreaterThan(editorBox.y)
+  await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toBeVisible()
+  await expect(editor(page)).toBeVisible()
 })
 
 test("renders the route error boundary instead of a blank page", async ({ page }) => {
-  // Failing the lazy route module simulates an unexpected render error.
   await page.route(/pages\/scheduler\./, (route) => route.abort("failed"))
   await page.goto("/scheduler")
   await expect(page.getByRole("heading", { name: "页面出现了一点问题" })).toBeVisible({ timeout: 15000 })

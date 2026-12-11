@@ -67,7 +67,7 @@ export function nodeify(document: ConfigDocument, value: unknown): unknown {
 }
 
 export function scopeNames(value: Data): string[] {
-  return Object.keys(value).filter((scope) => scope !== "mate" && scope !== "task")
+  return Object.keys(value).filter((scope) => scope !== "mate" && scope !== "task" && scope !== "batteryland")
 }
 
 export function scopeShape(value: Data, scope: string): "missing" | "object" | "list" {

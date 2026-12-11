@@ -1,42 +1,27 @@
-import { FileCode2, LayoutList, TriangleAlert, Upload } from "lucide-react"
-import { useRef } from "react"
+import { Upload } from "lucide-react"
+import { useRef, useState } from "react"
 import { PageHeader, PageShell, Panel } from "@/components/layout"
-import type { TrainingTask } from "../api/types"
 import { CheckpointPicker } from "../components/checkpoint-picker"
 import { ErrorNotice, Loading, Modal } from "../components/common"
 import { Alert, AlertDescription } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
-import { DataSection, NameSection, TaskSection } from "../features/experiment-editor/bindings"
-import { ConfigOutline } from "../features/experiment-editor/config-outline"
 import { EditorFooter } from "../features/experiment-editor/editor-footer"
 import { useExperimentEditor } from "../features/experiment-editor/use-experiment-editor"
-import { YamlPane } from "../features/experiment-editor/yaml-pane"
-import { type TaskOption, taskShape } from "../lib/task-support"
+import { YamlWorkspace } from "../features/experiment-editor/yaml-workspace"
+import { taskLabel } from "../lib/task-support"
 
-function switchDescription(type: string, tasks?: TrainingTask[]): string {
-  if (taskShape(type, tasks) === "evaluate") {
-    return "会保留名称、数据集、种子、设备、模型与数据工厂参数；评估不使用的优化器、调度、损失和早停会被移除。"
-  }
-  return "会保留名称、数据集、种子、设备、模型与数据工厂参数；任务类型与任务级参数会重置。"
-}
-
-/**
- * 新建/编辑实验：整页只有一张配置卡。结构化视图里基本信息、任务、数据与全部
- * YAML 组件分类共用一个配置大纲；YAML 视图把参数替换为带提示和检查的代码编辑器。
- */
 export default function ExperimentEditorPage() {
   const editor = useExperimentEditor()
-  const fileRef = useRef<HTMLInputElement>(null)
   const { blocker } = editor
-  const yamlView = editor.showYaml || Boolean(editor.yamlError)
-  const structuredView = !yamlView
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [cursorPosition, setCursorPosition] = useState(0)
 
   return (
     <PageShell>
       <PageHeader
         back={{ to: "/experiments", label: "返回实验列表" }}
         title={editor.editId ? "编辑实验配置" : "新建实验"}
-        description={editor.editId ? "修改后需重新校验才能保存。" : "保存为草稿后，到实验详情页提交训练。"}
+        description="实验名称、数据划分、源模型和训练参数都写在 YAML 中；校验通过后保存为草稿。"
       />
       <ErrorNotice error={editor.queries.existingQuery.error} />
       {editor.editId && editor.queries.existingQuery.isPending ? (
@@ -44,11 +29,11 @@ export default function ExperimentEditorPage() {
       ) : editor.editId && editor.queries.existingQuery.isError ? null : (
         <div className="flex flex-col gap-6">
           <Panel
-            title="实验配置"
+            title="实验配置 YAML"
             className="bg-muted/20"
             bodyClassName="flex flex-col gap-4"
             actions={
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
                 <input
                   ref={fileRef}
                   className="sr-only"
@@ -65,40 +50,13 @@ export default function ExperimentEditorPage() {
                   <Upload aria-hidden="true" />
                   导入 YAML
                 </Button>
-                <fieldset
-                  aria-label="配置视图"
-                  className="m-0 flex overflow-hidden rounded-lg border border-border p-0"
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={structuredView ? "secondary" : "ghost"}
-                    aria-pressed={structuredView}
-                    disabled={Boolean(editor.yamlError)}
-                    title={editor.yamlError ? "请先在 YAML 视图修复语法错误" : undefined}
-                    onClick={() => editor.setShowYaml(false)}
-                  >
-                    <LayoutList aria-hidden="true" />
-                    结构化
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={yamlView ? "secondary" : "ghost"}
-                    aria-pressed={yamlView}
-                    onClick={() => editor.setShowYaml(true)}
-                  >
-                    <FileCode2 aria-hidden="true" />
-                    {editor.yamlError && structuredView ? "修复 YAML" : "YAML"}
-                  </Button>
-                </fieldset>
               </div>
             }
           >
             {editor.queries.componentsQuery.error && (
               <Alert>
                 <AlertDescription className="flex flex-col gap-2">
-                  <span>组件目录暂不可用；当前配置仍可查看和编辑。</span>
+                  <span>组件目录暂不可用；当前 YAML 仍可查看和编辑。</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -113,8 +71,29 @@ export default function ExperimentEditorPage() {
             {editor.importPreview && (
               <Alert>
                 <AlertDescription>
-                  导入 {editor.importPreview.name}？将替换当前配置并保留 YAML 原文。
-                  {editor.importPreview.taskType && `任务类型设为 ${editor.importPreview.taskType}。`}
+                  <div className="font-medium">导入 {editor.importPreview.name}？</div>
+                  {editor.importPreview.includesMetadata ? (
+                    <p className="mt-1 text-xs">
+                      将使用文件中的 BatteryLand 信息：名称「{editor.importPreview.metadata.name || "未填写"}
+                      」
+                      {editor.importPreview.metadata.split
+                        ? ` · 数据划分 ${editor.importPreview.metadata.split.id} v${editor.importPreview.metadata.split.version}`
+                        : editor.importPreview.metadata.federatedSplit
+                          ? ` · 联邦划分 ${editor.importPreview.metadata.federatedSplit}`
+                          : " · 尚未设置数据划分"}
+                      {editor.importPreview.metadata.checkpoint
+                        ? ` · 源模型 ${editor.importPreview.metadata.checkpoint}`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs">
+                      此文件没有 batteryland 信息；导入时会保留当前 YAML 中的名称、数据划分和源模型引用。
+                      如果当前也没有这些信息，请在 YAML 或右侧候选中补齐。
+                    </p>
+                  )}
+                  {editor.importPreview.taskType && (
+                    <p className="mt-1 text-xs">文件中的任务类型：{editor.importPreview.taskType}</p>
+                  )}
                   <span className="mt-2 flex flex-wrap gap-2">
                     <Button size="sm" onClick={editor.applyImport}>
                       应用
@@ -130,58 +109,20 @@ export default function ExperimentEditorPage() {
 
             {editor.yamlError && (
               <Alert variant="destructive" role="alert">
-                <TriangleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-col gap-1">
                   <span className="break-all">YAML 解析失败：{editor.yamlError.message}</span>
                   <span className="text-xs opacity-80">
-                    {editor.showYaml
-                      ? "请在下方编辑器修正缩进或语法；修正后自动恢复。"
-                      : "已切换到 YAML 视图，修正后结构化编辑自动恢复。"}
+                    请在下方 YAML 编辑器修正缩进或语法；修正后检查会自动恢复。
                   </span>
                 </AlertDescription>
               </Alert>
             )}
 
-            {yamlView ? (
-              <div className="flex flex-col gap-4">
-                <p className="text-xs text-muted-foreground">
-                  实验名称、任务与数据集/源模型绑定保存在实验记录里，不包含在 YAML
-                  文本中；下面的编辑器负责其余全部参数。
-                </p>
-                <div className="grid gap-4 xl:grid-cols-3">
-                  <NameSection editor={editor} />
-                  <TaskSection editor={editor} />
-                  <DataSection editor={editor} />
-                </div>
-                <YamlPane
-                  value={editor.configText}
-                  onChange={editor.updateConfig}
-                  components={editor.components}
-                  tasks={editor.tasks}
-                  datasetNames={editor.datasetNames}
-                  height="min(65vh, 680px)"
-                  minHeight="470px"
-                  ariaLabel="YAML 配置编辑器"
-                />
-              </div>
-            ) : (
-              <ConfigOutline
-                text={editor.configText}
-                components={editor.components}
-                devices={editor.devices}
-                devicesLoading={editor.queries.resourcesQuery.isPending}
-                devicesError={editor.queries.resourcesQuery.error}
-                onRefreshDevices={() => editor.queries.resourcesQuery.refetch()}
-                datasetNames={editor.datasetNames}
-                sections={{
-                  meta: <NameSection editor={editor} />,
-                  task: <TaskSection editor={editor} />,
-                  data: <DataSection editor={editor} />,
-                }}
-                revealRequest={editor.revealRequest}
-                onChange={editor.updateConfig}
-              />
-            )}
+            <YamlWorkspace
+              editor={editor}
+              cursorPosition={cursorPosition}
+              onCursorChange={setCursorPosition}
+            />
           </Panel>
 
           <EditorFooter editor={editor} />
@@ -195,25 +136,24 @@ export default function ExperimentEditorPage() {
           onClose={() => editor.setPickerOpen(false)}
         />
       )}
-      {editor.pendingTask && (
+      {editor.pendingTaskTemplate && (
         <Modal
-          title="切换任务类型"
-          onClose={() => editor.setPendingTask(null)}
+          title="生成任务 YAML 模板？"
+          onClose={() => editor.setPendingTaskTemplate(null)}
           footer={
             <>
-              <Button variant="outline" onClick={() => editor.setPendingTask(null)}>
-                取消
+              <Button variant="outline" onClick={() => editor.setPendingTaskTemplate(null)}>
+                继续编辑
               </Button>
-              <Button
-                variant="destructive"
-                onClick={() => editor.applyTaskType(editor.pendingTask as TaskOption)}
-              >
-                切换为{(editor.pendingTask as TaskOption).label}
-              </Button>
+              <Button onClick={editor.applyPendingTaskTemplate}>生成模板</Button>
             </>
           }
         >
-          <p>当前配置有尚未保存的修改。{switchDescription(editor.pendingTask.type, editor.tasks)}</p>
+          <p>
+            当前 YAML 有未保存修改。切换为「{taskLabel(editor.pendingTaskTemplate)}
+            」模板会重建任务专用组件和任务参数； 实验名称、数据划分、设备、模型及其他通用配置值会保留，但 YAML
+            会重新排版，原有注释可能丢失。
+          </p>
         </Modal>
       )}
       {editor.guardOpen && blocker.state === "blocked" && (
@@ -247,7 +187,7 @@ export default function ExperimentEditorPage() {
             </>
           }
         >
-          <p>当前配置还没有保存。离开这一页后，未保存的修改会丢失；先保存草稿可以保留它们。</p>
+          <p>当前配置还没有保存。离开这一页后，未保存的 YAML 修改会丢失；先保存草稿可以保留它们。</p>
         </Modal>
       )}
     </PageShell>

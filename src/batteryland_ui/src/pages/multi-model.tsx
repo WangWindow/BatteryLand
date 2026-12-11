@@ -373,11 +373,15 @@ export default function MultiModelPage() {
                   </TableRow>
                   <TableRow>
                     <TableHead scope="row" className="bg-muted/40 py-2.5 font-normal">
-                      最佳轮次
+                      {resultQueries.some((query) => query.data?.selection_rule === "last_round")
+                        ? "结果轮次"
+                        : "最佳轮次"}
                     </TableHead>
                     {resultQueries.map((query, index) => (
                       <TableCell key={selectedIds[index]} className="tabular-nums">
-                        {query.data?.best_epoch ?? "—"}
+                        {query.data?.selection_rule === "last_round"
+                          ? (query.data.selected_epoch ?? "—")
+                          : (query.data?.best_epoch ?? "—")}
                       </TableCell>
                     ))}
                   </TableRow>

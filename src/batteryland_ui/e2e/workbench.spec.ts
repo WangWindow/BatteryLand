@@ -400,14 +400,13 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "用于新实验" }).click()
 
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  // The unified outline shows one section at a time; visit 任务 and 数据.
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-  await page.getByRole("button", { name: "数据", exact: true }).click()
-  await expect(page.getByRole("combobox", { name: "数据集" })).toHaveValue(splitId)
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toBeEditable()
+  await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toBeVisible()
+  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(yaml).toContainText("BatteryLifeRun")
   await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-  await expect(page.getByLabel("dataset")).toBeDisabled()
-  await expect(page.getByText("由「数据」里的数据集选择决定；改数据集请回到「数据」分类。")).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
   await page.getByRole("button", { name: "校验配置" }).click()
   await expect(page.getByText("配置已通过校验")).toBeVisible()
   await expect(page.getByRole("button", { name: "保存草稿" })).toBeEnabled()
@@ -422,6 +421,8 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   expect((previewRequest.source_selections as { battery_ids: string[] }[])[0].battery_ids).toHaveLength(5)
   expect(validationRequest.split_id).toBe(splitId)
   const configText = String(validationRequest.config_text)
+  expect(configText).toContain("batteryland:")
+  expect(configText).toContain("split:")
   expect(configText).toContain("BatteryLifeDatasetFactory")
   expect(configText).toContain("eval_cycle_max: 100")
   expect(configText).toContain("used_metric:")
@@ -477,6 +478,31 @@ test("switches task types and imports YAML on the single creation screen", async
     const path = url.pathname.replace("/api/v1", "")
     const success = successFor(route)
     if (request.method() === "GET" && path === "/components") return success(components)
+    if (request.method() === "GET" && path === "/training/tasks") {
+      return success([
+        {
+          type: "BatteryLifeRun",
+          kind: "train",
+          requires_checkpoint: false,
+          evaluation_only: false,
+          schema: {},
+        },
+        {
+          type: "BatteryLifeFinetune",
+          kind: "finetune",
+          requires_checkpoint: true,
+          evaluation_only: false,
+          schema: {},
+        },
+        {
+          type: "BatteryLifeEvaluate",
+          kind: "evaluate",
+          requires_checkpoint: true,
+          evaluation_only: true,
+          schema: {},
+        },
+      ])
+    }
     if (request.method() === "GET" && path === "/scheduler/resources") return success([])
     if (request.method() === "GET" && path === "/splits") {
       return success({
@@ -513,38 +539,11 @@ test("switches task types and imports YAML on the single creation screen", async
 
   await page.goto(`/experiments/new?split=${splitId}`)
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
-  const taskType = page.getByRole("combobox", { name: "任务类型" })
-  const seed = page.getByRole("spinbutton", { name: "随机种子" })
-
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(taskType).toHaveValue("run")
-
-  await taskType.selectOption({ label: "微调" })
-  await expect(taskType).toHaveValue("finetune")
-  await expect(page.getByText("需选择权重")).toBeVisible()
-  await expect(page.getByRole("heading", { name: "切换任务类型" })).toHaveCount(0)
-
-  await taskType.selectOption({ label: "训练" })
-  await expect(taskType).toHaveValue("run")
-
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await expect(seed).toHaveValue("42")
-  await seed.fill("43")
-
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await taskType.selectOption({ label: "评估" })
-  await expect(page.getByRole("heading", { name: "切换任务类型" })).toBeVisible()
-  await expect(page.getByText(/会保留名称、数据集、种子、设备、模型与数据工厂参数/)).toBeVisible()
-  await page.getByRole("button", { name: "取消" }).click()
-  await expect(taskType).toHaveValue("run")
-
-  await taskType.selectOption({ label: "评估" })
-  await page.getByRole("button", { name: "切换为评估" }).click()
-  await expect(taskType).toHaveValue("evaluate")
-  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await expect(seed).toHaveValue("43")
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toBeEditable()
+  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(yaml).toContainText("BatteryLifeRun")
+  await expect(page.getByRole("combobox")).toHaveCount(0)
 
   await page.getByLabel("导入 YAML 配置").setInputFiles({
     name: "evaluate.yaml",
@@ -565,11 +564,11 @@ test("switches task types and imports YAML on the single creation screen", async
     ),
   })
   await expect(page.getByText(/导入 evaluate.yaml/)).toBeVisible()
+  await expect(page.getByText(/保留当前 YAML 中的名称、数据划分和源模型引用/)).toBeVisible()
   await page.getByRole("button", { name: "应用" }).click()
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await expect(taskType).toHaveValue("finetune")
-  await expect(page.getByText("需选择权重")).toBeVisible()
-  await page.getByRole("button", { name: "运行设置", exact: true }).click()
-  await expect(seed).toHaveValue("9")
-  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
+  await expect(yaml).toContainText("BatteryLifeFinetune")
+  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(yaml).toContainText("seed: 9")
+  await expect(yaml).toContainText("batteryland:")
+  await expect(page.getByRole("combobox")).toHaveCount(0)
 })

@@ -21,6 +21,9 @@ export type CompletionCatalog = {
   tasks: TrainingTask[]
   /** Dataset names offered for `datafactory.params.dataset`. */
   datasetNames: string[]
+  splits?: Array<{ id: string; version: number; name: string }>
+  federatedSplits?: Array<{ id: string; name: string }>
+  devices?: string[]
 }
 
 export type CompletionKind = "scope" | "type" | "task" | "param" | "value" | "reference" | "key"
@@ -41,6 +44,7 @@ export type CompletionMatch = {
 }
 
 const topScopes = [
+  "batteryland",
   "mate",
   "task",
   "model",
@@ -55,7 +59,9 @@ const topScopes = [
   "others",
 ]
 
-const componentScopes = new Set(topScopes.filter((scope) => scope !== "mate" && scope !== "task"))
+const componentScopes = new Set(
+  topScopes.filter((scope) => scope !== "batteryland" && scope !== "mate" && scope !== "task"),
+)
 
 const mateKeys: Array<{ key: string; detail: string }> = [
   { key: "seed", detail: "随机种子" },
@@ -261,6 +267,40 @@ function datasetOptions(names: string[]): CompletionOption[] {
   return names.map((name) => ({ label: name, detail: "数据集", kind: "value" as const }))
 }
 
+function metadataKeyOptions(parentKey: string | null): CompletionOption[] {
+  const keys =
+    parentKey === "split"
+      ? [
+          { key: "id", detail: "已保存数据划分 ID" },
+          { key: "version", detail: "数据划分版本" },
+        ]
+      : parentKey === null
+        ? [
+            { key: "name", detail: "实验名称" },
+            { key: "split", detail: "普通数据划分引用" },
+            { key: "federated_split", detail: "联邦划分 ID" },
+            { key: "checkpoint", detail: "源模型权重 ID（可选）" },
+          ]
+        : []
+  return keys.map(({ key, detail }) => ({ label: key, detail, kind: "key" }))
+}
+
+function splitIdOptions(catalog: CompletionCatalog): CompletionOption[] {
+  return (catalog.splits ?? []).map((split) => ({
+    label: split.id,
+    detail: `${split.name} · v${split.version}`,
+    kind: "value",
+  }))
+}
+
+function federatedSplitIdOptions(catalog: CompletionCatalog): CompletionOption[] {
+  return (catalog.federatedSplits ?? []).map((split) => ({
+    label: split.id,
+    detail: split.name,
+    kind: "value",
+  }))
+}
+
 function safeConfig(text: string): Data {
   // Completion must never throw on half-written YAML; when the last line is
   // still incomplete (e.g. an unterminated quote), parse without it.
@@ -291,6 +331,28 @@ export function matchCompletion(textBefore: string, catalog: CompletionCatalog):
   if (current.key !== null) {
     const value = current.value ?? ""
     const rawPrefix = value.trim().length > 0 ? value : ""
+    if (context.scope === "batteryland") {
+      if (context.parentKey === "split" && current.key === "id") {
+        return { options: splitIdOptions(catalog), prefixLength: value.length }
+      }
+      if (context.parentKey === null && current.key === "federated_split") {
+        return { options: federatedSplitIdOptions(catalog), prefixLength: value.length }
+      }
+      if (context.parentKey === null && current.key === "split") {
+        return {
+          options: [{ label: "{}", detail: "填写 id 和 version", kind: "value" }],
+          prefixLength: value.length,
+        }
+      }
+    }
+    if (context.scope === "mate" && context.parentKey === null && current.key === "device") {
+      const options = [...new Set(["auto", ...(catalog.devices ?? [])])].map((device) => ({
+        label: device,
+        detail: device === "auto" ? "自动选择" : "GPU",
+        kind: "value" as const,
+      }))
+      return { options, prefixLength: value.length }
+    }
     if (/^["']?\s*@/.test(value)) {
       return { options: referenceOptions(config), prefixLength: value.length }
     }
@@ -342,6 +404,18 @@ export function matchCompletion(textBefore: string, catalog: CompletionCatalog):
   const typed = current.body.trim()
   if (!/^[A-Za-z_][\w.-]*$/.test(typed)) return null
   if (current.indent === 0) return { options: documentKeyOptions(), prefixLength: typed.length }
+  if (context.scope === "batteryland" && context.parentKey !== "split") {
+    return {
+      options: metadataKeyOptions(context.parentKey),
+      prefixLength: typed.length,
+    }
+  }
+  if (context.scope === "batteryland" && context.parentKey === "split") {
+    return {
+      options: metadataKeyOptions("split"),
+      prefixLength: typed.length,
+    }
+  }
   if (context.insideParams && context.parentKey === "params") {
     return {
       options: parameterOptions(schemaParams(catalog.components, context.scope ?? "", context.componentType)),

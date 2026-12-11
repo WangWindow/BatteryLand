@@ -8,10 +8,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from batteryland.common.errors import DomainError
+from batteryland.experiments.document import (
+    check_envelope,
+    parse_document,
+    requires_external_checkpoint,
+)
 from batteryland.experiments.receipt import issue_receipt
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.workspaces import workspace_fingerprint
-from batteryland.experiments.validated import parse_config_text, parse_inputs
+from batteryland.experiments.validated import parse_split_text
 
 if TYPE_CHECKING:
     from batteryland.experiments.training.runs import TrainingRunService
@@ -29,10 +34,18 @@ def validate(
     federated = federated_split_id is not None
     if ordinary == federated or (ordinary and (split_id is None or split_version is None)):
         raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
+    config, envelope = parse_document(config_text)
+    check_envelope(
+        envelope,
+        name=None,
+        split_id=split_id,
+        split_version=split_version,
+        federated_split_id=federated_split_id,
+        checkpoint_id=checkpoint_id,
+    )
     details: list[dict[str, Any]] = []
     if federated:
         assert federated_split_id is not None
-        config = parse_config_text(config_text)
         binding: dict[str, Any] | None
         try:
             binding = service._federated_binding(federated_split_id)
@@ -55,10 +68,16 @@ def validate(
         assert split_id is not None and split_version is not None
         binding = service.splits.execution_binding(split_id, split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
-        config, split = parse_inputs(config_text, split_text)
+        split = parse_split_text(split_text)
         split_ref = {"id": split_id, "version": split_version}
     config = service.gateway.normalize_config(config)
     task = service.gateway.task_for(config)
+    if (
+        envelope is not None
+        and checkpoint_id is not None
+        and not requires_external_checkpoint(task)
+    ):
+        raise DomainError("invalid_input", "Checkpoint binding is not supported for this task")
     support = service.gateway.federated_support() if federated or task.kind == "federated" else None
     federated_supported = True
     if federated:

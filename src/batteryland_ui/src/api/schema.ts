@@ -5193,6 +5193,10 @@ export interface components {
             version: number | null;
             /** Best Epoch */
             best_epoch: number | null;
+            /** Selection Rule */
+            selection_rule?: string | null;
+            /** Selected Epoch */
+            selected_epoch?: number | null;
             /** Reason */
             reason: string | null;
             /** Metrics */

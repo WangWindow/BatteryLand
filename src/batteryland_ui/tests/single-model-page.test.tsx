@@ -143,6 +143,34 @@ describe("single model page", () => {
     expect(screen.getByRole("rowheader", { name: "cell-2.pkl" })).toBeInTheDocument()
   })
 
+  it("labels a federated final-round result without calling it the validation best", async () => {
+    vi.mocked(api.results).mockResolvedValue({
+      available: true,
+      version: 1,
+      best_epoch: 1,
+      selection_rule: "last_round",
+      selected_epoch: 2,
+      reason: null,
+      metrics: [],
+      sources: [],
+      warnings: [],
+      predictions: [
+        {
+          battery_id: "unresolved:experiment-a:cell-1.pkl",
+          file_name: "cell-1.pkl",
+          prediction: 110,
+          target: 100,
+          granularity: "mean_by_battery",
+        },
+      ],
+    })
+    renderPage()
+
+    const label = await screen.findByText("最后一轮")
+    expect(label.nextElementSibling).toHaveTextContent("2")
+    expect(screen.queryByText("最佳轮次")).not.toBeInTheDocument()
+  })
+
   it("directs users to create an experiment when none has completed", async () => {
     vi.mocked(api.experiments).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100 })
     renderPage()

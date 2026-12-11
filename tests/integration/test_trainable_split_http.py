@@ -89,10 +89,12 @@ async def _exercise_catalog_flow(tmp_path: Path) -> None:
             assert exported.json() == ready_manifest
             deleted = await client.delete(f"/api/v1/splits/{baseline['id']}")
             assert deleted.status_code == 409
+            # The document is parsed before the split is resolved, so a valid
+            # minimal config is needed to reach the execution-readiness check.
             rejected_run = await client.post(
                 "/api/v1/training/validation",
                 json={
-                    "config_text": "{}",
+                    "config_text": "mate:\n  device: auto\n",
                     "split_id": missing["id"],
                     "split_version": missing["version"],
                 },

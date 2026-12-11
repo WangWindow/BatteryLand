@@ -1,8 +1,15 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { QueryClient } from "@tanstack/react-query"
+import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
 import type { CheckpointBundle, Validation } from "../src/api/types"
+import {
+  type EditorController,
+  useExperimentEditor,
+} from "../src/features/experiment-editor/use-experiment-editor"
+import { nodeify, parseYamlDocument, serializeYaml } from "../src/lib/config-document"
+import { readExperimentMetadata, updateExperimentMetadata } from "../src/lib/experiment-document"
 import ExperimentEditorPage from "../src/pages/experiment-editor"
 import { renderWithProviders } from "./render"
 
@@ -33,7 +40,25 @@ const split = {
   execution_ready: true,
 }
 
-const bundle: CheckpointBundle = {
+const federatedSplit = {
+  id: "fed-a",
+  name: "CALCE 联邦划分",
+  dataset: "CALCE",
+  base_split_id: "split-a",
+  base_split_version: 3,
+  content_hash: "content-hash",
+  method: "random" as const,
+  seed: 7,
+  client_count: 2,
+  ratio: null,
+  alpha: null,
+  revision: 1,
+  counts: { clients: 2, members: 4, val: 1, test: 1 },
+  created_at: "2026-12-05T10:00:00Z",
+  updated_at: "2026-12-05T10:00:00Z",
+}
+
+const checkpoint: CheckpointBundle = {
   id: "checkpoint-a",
   name: "CALCE CPMLP 权重",
   description: "",
@@ -69,7 +94,39 @@ const bundle: CheckpointBundle = {
   size: 1000,
 }
 
-function validation(executionSupported = true, patch: Partial<Validation> = {}): Validation {
+const tasks = [
+  {
+    type: "BatteryLifeRun",
+    kind: "train" as const,
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeFinetune",
+    kind: "finetune" as const,
+    requires_checkpoint: true,
+    evaluation_only: false,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeEvaluate",
+    kind: "evaluate" as const,
+    requires_checkpoint: true,
+    evaluation_only: true,
+    schema: {},
+  },
+  {
+    type: "BatteryLifeFederated",
+    kind: "federated" as const,
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {},
+    federated: { runner: "federated", strategies: [] },
+  },
+]
+
+function validation(patch: Partial<Validation> = {}): Validation {
   return {
     valid: true,
     config: {},
@@ -78,16 +135,22 @@ function validation(executionSupported = true, patch: Partial<Validation> = {}):
     split_id: "split-a",
     split_version: 3,
     receipt: {},
-    execution_supported: executionSupported,
-    limitations: executionSupported ? [] : ["checkpoint_required"],
+    execution_supported: true,
+    limitations: [],
     checkpoint: null,
     ...patch,
   }
 }
 
-function renderPage(entry = "/experiments/new?split=split-a") {
-  // The page uses useBlocker for its unsaved-changes guard, which needs the
-  // same data router the app ships with.
+function splitPage() {
+  return { items: [split], total: 1, page: 1, page_size: 100 }
+}
+
+function federatedPage() {
+  return { items: [federatedSplit], total: 1, page: 1, page_size: 100 }
+}
+
+function renderPage(entry = "/experiments/new") {
   const router = createMemoryRouter(
     [
       { path: "/experiments/new", element: <ExperimentEditorPage /> },
@@ -98,267 +161,133 @@ function renderPage(entry = "/experiments/new?split=split-a") {
   return renderWithProviders(<RouterProvider router={router} />, { router: false })
 }
 
-/** The unified outline shows one section at a time; tests pick what they need. */
-function openSection(button: HTMLElement | string | RegExp) {
-  fireEvent.click(
-    typeof button === "string" || button instanceof RegExp
-      ? screen.getByRole("button", { name: button })
-      : button,
-  )
+let currentEditor: EditorController | null = null
+
+function CaptureEditor() {
+  currentEditor = useExperimentEditor()
+  return null
 }
 
-describe("experiment editor", () => {
+function renderEditorController(entry = "/experiments/new") {
+  currentEditor = null
+  const router = createMemoryRouter(
+    [
+      { path: "/experiments/new", element: <CaptureEditor /> },
+      { path: "/experiments/:id", element: <p>实验详情页</p> },
+    ],
+    { initialEntries: [entry] },
+  )
+  const view = renderWithProviders(<RouterProvider router={router} />, {
+    router: false,
+    client: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  })
+  const editor = new Proxy({} as EditorController, {
+    get(_target, property) {
+      if (!currentEditor) throw new Error("Editor controller has not mounted")
+      return Reflect.get(currentEditor, property)
+    },
+  })
+  return {
+    ...view,
+    editor,
+  }
+}
+
+function setYamlValues(editor: EditorController, values: Array<{ path: string[]; value: unknown }>) {
+  const parsed = parseYamlDocument(editor.configText)
+  if (parsed.error) throw parsed.error
+  const document = parsed.document.clone()
+  for (const { path, value } of values) document.setIn(path, nodeify(document, value))
+  editor.updateConfig(serializeYaml(document))
+}
+
+function shownYaml() {
+  return document.querySelector(".cm-content")?.textContent ?? ""
+}
+
+function nestedValue(value: unknown, ...path: string[]): unknown {
+  return path.reduce<unknown>((current, key) => {
+    if (!current || typeof current !== "object" || Array.isArray(current)) return undefined
+    return (current as Record<string, unknown>)[key]
+  }, value)
+}
+
+describe("YAML experiment editor", () => {
   beforeEach(() => {
-    vi.mocked(api.components).mockRejectedValue(new Error("catalog offline"))
-    vi.mocked(api.tasks).mockRejectedValue(new Error("tasks offline"))
-    vi.mocked(api.splits).mockResolvedValue({
-      items: [split],
-      total: 1,
-      page: 1,
-      page_size: 100,
-    } as never)
+    vi.clearAllMocks()
+    vi.mocked(api.components).mockResolvedValue([])
+    vi.mocked(api.tasks).mockResolvedValue(tasks)
+    vi.mocked(api.splits).mockResolvedValue(splitPage() as never)
     vi.mocked(api.resources).mockResolvedValue([])
+    vi.mocked(api.federatedSplits).mockResolvedValue(federatedPage() as never)
+    vi.mocked(api.federatedSplit).mockResolvedValue(federatedSplit as never)
+    vi.mocked(api.split).mockResolvedValue(split as never)
     vi.mocked(api.checkpoints).mockResolvedValue({
-      items: [bundle],
+      items: [checkpoint],
       total: 1,
       page: 1,
       page_size: 200,
     })
-    vi.mocked(api.checkpoint).mockResolvedValue(bundle)
+    vi.mocked(api.checkpoint).mockResolvedValue(checkpoint)
     vi.mocked(api.validate).mockResolvedValue(validation())
     vi.mocked(api.validateFederated).mockResolvedValue(validation())
     vi.mocked(api.saveExperiment).mockResolvedValue({
       id: "exp-new",
-      name: "Three batteries 实验",
+      name: "Experiment",
       state: "draft",
       revision: 1,
     } as never)
+    vi.mocked(api.updateExperiment).mockResolvedValue({
+      id: "exp-existing",
+      name: "Experiment",
+      state: "draft",
+      revision: 2,
+    } as never)
   })
 
-  it("opens on one card and drafts the train task", async () => {
+  it("starts with editable YAML and split candidates without query parameters or parallel forms", async () => {
     renderPage()
 
     expect(await screen.findByRole("heading", { name: "新建实验" })).toBeInTheDocument()
-    expect(await screen.findByDisplayValue("Three batteries 实验")).toBeInTheDocument()
-    // The unified outline lists the binding sections and the config scopes together.
-    for (const section of ["基本信息", "任务", "数据", "模型", "运行设置"]) {
-      expect(screen.getByRole("button", { name: section })).toBeInTheDocument()
-    }
-    expect(screen.queryByText("可运行")).not.toBeInTheDocument()
-    openSection("任务")
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-    expect(screen.getByText("可运行")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
-    openSection("数据")
-    expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
-    expect(screen.getByText(/组件目录暂不可用/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^训练/ })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "校验配置" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "YAML 配置编辑器" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Three batteries · v3" })).toBeInTheDocument()
+    await waitFor(() => expect(shownYaml()).toContain("batteryland:"))
+    expect(shownYaml()).toContain("datafactory:")
+    expect(screen.queryByLabelText("实验名称")).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Three batteries · v3" }))
+    await waitFor(() => expect(shownYaml()).toContain("id: split-a"))
+    expect(shownYaml()).toContain("version: 3")
+    expect(shownYaml()).toContain('dataset: "Three batteries"')
   })
 
-  it("lists every task from the training endpoint and treats a custom task as registered", async () => {
-    vi.mocked(api.tasks).mockResolvedValue([
-      {
-        type: "batteryliferun",
-        kind: "train",
-        requires_checkpoint: false,
-        evaluation_only: false,
-        schema: {},
-      },
-      {
-        type: "mytask",
-        kind: "train",
-        requires_checkpoint: false,
-        evaluation_only: false,
-        schema: {},
-      },
-    ])
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
+  it("hydrates an older saved draft once and keeps its name and split in YAML", async () => {
+    vi.mocked(api.experiment).mockResolvedValue({
+      id: "exp-existing",
+      name: "已有实验",
+      state: "draft",
+      revision: 1,
+      config_text: "mate:\n  seed: 7\n  device: auto\n",
+      split_id: "split-a",
+      split_version: 3,
+      federated_split_id: null,
+      checkpoint_id: null,
+    } as never)
+    renderPage("/experiments/new?edit=exp-existing")
 
-    expect(screen.getByRole("option", { name: "mytask" })).toBeInTheDocument()
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "task:mytask" },
-    })
-
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("task:mytask")
-    expect(screen.getByText("已注册")).toBeInTheDocument()
-    expect(screen.getByText("已注册任务；校验通过后可提交运行。")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "编辑实验配置" })).toBeInTheDocument()
+    await waitFor(() => expect(shownYaml()).toContain("name: 已有实验"))
+    expect(shownYaml()).toContain("id: split-a")
+    expect(shownYaml()).toContain("version: 3")
+    expect(shownYaml()).toContain("seed: 7")
+    expect(screen.queryByLabelText("实验名称")).not.toBeInTheDocument()
   })
 
-  it("falls back to the three standard tasks and shows the task-list error once", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-
-    const select = screen.getByRole("combobox", { name: "任务类型" })
-    expect(select).toHaveValue("run")
-    expect(Array.from(select.querySelectorAll("option")).map((option) => option.textContent)).toEqual([
-      "训练",
-      "微调",
-      "评估",
-    ])
-    expect(screen.getAllByText("任务类型列表加载失败，已使用标准任务。")).toHaveLength(1)
-
-    fireEvent.change(select, { target: { value: "finetune" } })
-    expect(screen.getByRole("button", { name: "选择源模型" })).toBeInTheDocument()
-    expect(screen.getByText("需选择权重")).toBeInTheDocument()
-  })
-
-  it("builds an LPFT draft with a checkpoint requirement from the endpoint", async () => {
-    vi.mocked(api.tasks).mockResolvedValue([
-      {
-        type: "batteryliferun",
-        kind: "train",
-        requires_checkpoint: false,
-        evaluation_only: false,
-        schema: {},
-      },
-      {
-        type: "batterylifefinetune",
-        kind: "finetune",
-        requires_checkpoint: true,
-        evaluation_only: false,
-        schema: {},
-      },
-      {
-        type: "lpft",
-        kind: "finetune",
-        requires_checkpoint: true,
-        evaluation_only: false,
-        schema: {},
-      },
-      {
-        type: "batterylifeevaluate",
-        kind: "evaluate",
-        requires_checkpoint: true,
-        evaluation_only: true,
-        schema: {},
-      },
-    ])
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-    expect(screen.getByRole("option", { name: "LPFT 微调" })).toBeInTheDocument()
-
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "lpft" },
-    })
-
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("lpft")
-    expect(screen.getByRole("button", { name: "选择源模型" })).toBeInTheDocument()
-    expect(screen.getByText("需选择权重")).toBeInTheDocument()
-    expect(screen.queryByRole("combobox", { name: "微调方式" })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    await waitFor(() => expect(api.validate).toHaveBeenCalled())
-    const configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
-    expect(configText).toContain("type: lpft")
-    expect(configText).toContain("lp_epochs: 10")
-    expect(configText).toContain("optimizer_LP")
-    expect(configText).toContain("scheduler_FT")
-    expect(configText).toContain("early_stop_LP")
-    expect(configText).toContain("used_parameters: ALL")
-  })
-
-  it("switches the fine-tune preset by editing only the teacher hook and loss", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-    expect(screen.queryByRole("combobox", { name: "微调方式" })).not.toBeInTheDocument()
-
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "finetune" },
-    })
-    const mode = screen.getByRole("combobox", { name: "微调方式" })
-    expect(mode).toHaveValue("standard")
-    expect(screen.queryByText("教师为「源模型」所选权重。")).not.toBeInTheDocument()
-
-    fireEvent.change(mode, { target: { value: "knowledge" } })
-    expect(screen.getByText("教师为「源模型」所选权重。")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    await waitFor(() => expect(api.validate).toHaveBeenCalled())
-    let configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
-    expect(configText).toContain("teacher_capture")
-    expect(configText).toContain("KDRegularization")
-    expect(configText).toContain("lambda_kd: 0.1")
-    expect(configText).toContain('pretrain_path: "@pretrain_path"')
-
-    fireEvent.change(mode, { target: { value: "l2sp" } })
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    await waitFor(() => expect(vi.mocked(api.validate).mock.calls.length).toBeGreaterThan(1))
-    configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
-    expect(configText).toContain("type: L2SP")
-    expect(configText).toContain("lambda_sp: 0.1")
-    expect(configText).not.toContain("teacher_capture")
-
-    fireEvent.change(mode, { target: { value: "standard" } })
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    await waitFor(() => expect(vi.mocked(api.validate).mock.calls.length).toBeGreaterThan(2))
-    configText = vi.mocked(api.validate).mock.calls.at(-1)?.[0] ?? ""
-    expect(configText).toContain("loss:\n  type: mse")
-    expect(configText).not.toContain("teacher_capture")
-    expect(configText).not.toContain("L2SP")
-    expect(screen.queryByText("教师为「源模型」所选权重。")).not.toBeInTheDocument()
-  })
-
-  it("switches task type without asking when the draft is untouched", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "finetune" },
-    })
-
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("finetune")
-    expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
-    expect(screen.getByText("需选择权重")).toBeInTheDocument()
-    expect(screen.getByText("选择权重后才能运行。")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
-  })
-
-  it("asks before replacing an edited config and keeps shared values", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("运行设置")
-    fireEvent.change(screen.getByRole("spinbutton", { name: "随机种子" }), { target: { value: "43" } })
-    expect(screen.getByRole("button", { name: "优化器" })).toBeInTheDocument()
-
-    openSection("任务")
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "evaluate" },
-    })
-
-    expect(screen.getByRole("heading", { name: "切换任务类型" })).toBeInTheDocument()
-    expect(screen.getByText(/会保留名称、数据集、种子、设备、模型与数据工厂参数/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "取消" }))
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "evaluate" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "切换为评估" }))
-
-    await waitFor(() => {
-      expect(screen.queryByRole("heading", { name: "切换任务类型" })).not.toBeInTheDocument()
-    })
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("evaluate")
-    openSection("运行设置")
-    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(43)
-    expect(screen.queryByRole("button", { name: "优化器" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /评估指标/ })).toBeInTheDocument()
-  })
-
-  it("imports YAML and takes its task type", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-    const text = [
+  it("preserves BatteryLand bindings when importing provider-only YAML", async () => {
+    const { editor } = renderEditorController("/experiments/new?split=split-a")
+    await waitFor(() => expect(editor.configText).toContain("batteryland:"))
+    const imported = [
       "mate:",
       "  seed: 9",
       "  device: auto",
@@ -368,283 +297,159 @@ describe("experiment editor", () => {
       "  type: BatteryLifeDatasetFactory",
       "  params:",
       "    dataset: Three batteries",
-      "",
     ].join("\n")
 
-    fireEvent.change(screen.getByLabelText("导入 YAML 配置"), {
-      target: { files: [new File([text], "evaluate.yaml", { type: "application/yaml" })] },
+    await act(async () => {
+      await editor.chooseImport(new File([imported], "evaluate.yaml", { type: "application/yaml" }))
     })
+    expect(editor.importPreview?.includesMetadata).toBe(false)
+    act(() => editor.applyImport())
 
-    expect(await screen.findByText(/导入 evaluate.yaml/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "应用" }))
-
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("evaluate")
-    expect(screen.getByText("需选择权重")).toBeInTheDocument()
-    openSection("运行设置")
-    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(9)
+    const metadata = readExperimentMetadata(parseYamlDocument(editor.configText).value)
+    expect(metadata.name).toBe("Three batteries 实验")
+    expect(metadata.split).toEqual({ id: "split-a", version: 3 })
+    expect(editor.configText).toContain("seed: 9")
+    expect(editor.configText).toContain("BatteryLifeEvaluate")
   })
 
-  it("loads an existing config directly in the same card", async () => {
-    vi.mocked(api.experiment).mockResolvedValue({
-      id: "exp-existing",
-      name: "已有实验",
-      state: "draft",
-      revision: 1,
-      config_text: "mate:\n  seed: 7\n  device: auto\n",
-      split_id: "split-a",
-    } as never)
-    renderPage("/experiments/new?edit=exp-existing")
-
-    expect(await screen.findByRole("heading", { name: "编辑实验配置" })).toBeInTheDocument()
-    expect(await screen.findByDisplayValue("已有实验")).toBeInTheDocument()
-    openSection("任务")
-    expect(screen.getByRole("combobox", { name: "任务类型" })).toHaveValue("run")
-    openSection("数据")
-    expect(screen.getByRole("combobox", { name: "数据集" })).toHaveValue("split-a")
-    openSection("运行设置")
-    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(7)
-  })
-
-  it("shows a draft saved with the retired factory under the DeepPlatform name", async () => {
-    vi.mocked(api.experiment).mockResolvedValue({
-      id: "exp-legacy",
-      name: "旧草稿",
-      state: "draft",
-      revision: 1,
-      config_text:
-        "mate:\n  seed: 7\n  device: auto\ndatafactory:\n  type: BatteryLandBatteryLifeDatasetFactory\n  params:\n    dataset: Three batteries\n",
-      split_id: "split-a",
-    } as never)
-    renderPage("/experiments/new?edit=exp-legacy")
-
-    expect(await screen.findByDisplayValue("旧草稿")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "YAML" }))
-    await waitFor(() => {
-      const shown = document.querySelector(".cm-content")?.textContent ?? ""
-      expect(shown).toContain("BatteryLifeDatasetFactory")
-      expect(shown).not.toContain("BatteryLandBatteryLifeDatasetFactory")
-    })
-  })
-
-  it("switches between structured and YAML views without losing edits", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("运行设置")
-    fireEvent.change(screen.getByRole("spinbutton", { name: "随机种子" }), { target: { value: "11" } })
-
-    fireEvent.click(screen.getByRole("button", { name: "YAML" }))
-    await waitFor(() => {
-      expect(document.querySelector(".cm-content")?.textContent).toContain("seed: 11")
-    })
-    const content = document.querySelector(".cm-content")
-    expect(content).not.toBeNull()
-    expect(screen.getByText(/不包含在 YAML 文本/)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("button", { name: "结构化" }))
-    openSection("运行设置")
-    expect(screen.getByRole("spinbutton", { name: "随机种子" })).toHaveValue(11)
-  })
-
-  it("ignores a validation success that arrives after the config changed", async () => {
-    let resolveValidation: (value: Validation) => void = () => undefined
-    vi.mocked(api.validate).mockReturnValue(
-      new Promise((resolve) => {
-        resolveValidation = resolve
-      }),
+  it("prefills task, split and checkpoint from the URL and uses that checkpoint for validation", async () => {
+    const { editor } = renderEditorController(
+      "/experiments/new?split=split-a&task=evaluate&checkpoint=checkpoint-a",
     )
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("运行设置")
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeEvaluate"))
+    expect(editor.configText).toContain("checkpoint: checkpoint-a")
+    expect(editor.configText).toContain("d_model: 64")
 
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
+    act(() => editor.validateCurrent())
     await waitFor(() => expect(api.validate).toHaveBeenCalled())
-    fireEvent.change(screen.getByRole("spinbutton", { name: "随机种子" }), { target: { value: "43" } })
-    resolveValidation(validation())
-    await waitFor(() => {
-      expect(screen.queryByText("配置已通过校验")).not.toBeInTheDocument()
-    })
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
-    expect(await screen.findByText("配置已变更，请重新校验。")).toBeInTheDocument()
+    const call = vi.mocked(api.validate).mock.calls.at(-1)
+    expect(call?.[1]).toBe("split-a")
+    expect(call?.[2]).toBe(3)
+    expect(call?.[3]).toBe("checkpoint-a")
+    expect(call?.[0]).toContain("checkpoint: checkpoint-a")
   })
 
-  it("saves only after a runnable validation and leaves running to the experiment page", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    const saveButton = screen.getByRole("button", { name: "保存草稿" })
-    expect(saveButton).toBeDisabled()
+  it("chooses federated validation from YAML metadata rather than task type", async () => {
+    const { editor } = renderEditorController("/experiments/new?task=federated&federated_split=fed-a")
+    await waitFor(() => expect(editor.configText).toContain("federated_split: fed-a"))
+    expect(editor.configText).toContain("dataset: CALCE")
+    expect(readExperimentMetadata(parseYamlDocument(editor.configText).value).split).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
-    expect(saveButton).toBeEnabled()
-    fireEvent.click(saveButton)
+    act(() => editor.validateCurrent())
+    await waitFor(() => expect(api.validateFederated).toHaveBeenCalled())
+    expect(vi.mocked(api.validateFederated).mock.calls.at(-1)?.[1]).toBe("fed-a")
+    expect(api.validate).not.toHaveBeenCalled()
+  })
 
-    expect(await screen.findByText("实验详情页")).toBeInTheDocument()
+  it("converts an untouched run draft to fine-tune while preserving native shared YAML", async () => {
+    const { editor } = renderEditorController("/experiments/new?split=split-a")
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeRun"))
+
+    act(() => editor.requestTaskTemplate("BatteryLifeFinetune"))
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeFinetune"))
+    const converted = parseYamlDocument(editor.configText).value
+    expect(nestedValue(converted, "mate", "seed")).toBe(42)
+    expect(nestedValue(converted, "datafactory", "params", "dataset")).toBe("Three batteries")
+    expect(nestedValue(converted, "model", "params", "d_model")).toBe(128)
+    expect(nestedValue(converted, "batteryland", "split")).toEqual({ id: "split-a", version: 3 })
+    expect(nestedValue(converted, "optimizers", "params", "lr")).toBe("@lr")
+  })
+
+  it("holds a dirty run-to-federated template until confirmation and then preserves edits", async () => {
+    const { editor } = renderEditorController("/experiments/new?split=split-a")
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeRun"))
+    act(() => {
+      setYamlValues(editor, [
+        { path: ["mate", "seed"], value: 19 },
+        { path: ["model", "params", "d_ff"], value: 333 },
+        { path: ["datafactory", "params", "batch_size"], value: 5 },
+      ])
+    })
+    await waitFor(() => expect(editor.dirty).toBe(true))
+    const authoredYaml = editor.configText
+
+    act(() => editor.requestTaskTemplate("BatteryLifeFederated"))
+    await waitFor(() => expect(editor.pendingTaskTemplate).toBe("BatteryLifeFederated"))
+    expect(editor.configText).toBe(authoredYaml)
+    expect(editor.configText).toContain("BatteryLifeRun")
+
+    act(() => editor.setPendingTaskTemplate(null))
+    expect(editor.configText).toBe(authoredYaml)
+    act(() => editor.requestTaskTemplate("BatteryLifeFederated"))
+    await waitFor(() => expect(editor.pendingTaskTemplate).toBe("BatteryLifeFederated"))
+    act(() => editor.applyPendingTaskTemplate())
+
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeFederated"))
+    const converted = parseYamlDocument(editor.configText).value
+    expect(nestedValue(converted, "mate", "seed")).toBe(19)
+    expect(nestedValue(converted, "model", "params", "d_ff")).toBe(333)
+    expect(nestedValue(converted, "datafactory", "params", "batch_size")).toBe(5)
+    // The task template does not silently change the request's split binding.
+    expect(nestedValue(converted, "batteryland", "split")).toEqual({ id: "split-a", version: 3 })
+    expect(nestedValue(converted, "task", "params", "strategy")).toBeDefined()
+  })
+
+  it("keeps a manually edited task type and offers conversion against the original template", async () => {
+    const { editor } = renderEditorController("/experiments/new?split=split-a")
+    await waitFor(() => expect(editor.configText).toContain("BatteryLifeRun"))
+    act(() => setYamlValues(editor, [{ path: ["model", "params", "d_model"], value: 71 }]))
+    await waitFor(() => expect(editor.dirty).toBe(true))
+    act(() => setYamlValues(editor, [{ path: ["task", "type"], value: "BatteryLifeFinetune" }]))
+    await waitFor(() => expect(editor.taskTemplateNeeded).toBe(true))
+    act(() => editor.requestTaskTemplate(editor.currentTaskType, editor.baselineTaskType))
+    await waitFor(() => expect(editor.pendingTaskTemplate).toBe("BatteryLifeFinetune"))
+    expect(editor.configText).toContain("BatteryLifeFinetune")
+    expect(nestedValue(parseYamlDocument(editor.configText).value, "model", "params", "d_model")).toBe(71)
+    act(() => editor.applyPendingTaskTemplate())
+    await waitFor(() => expect(editor.pendingTaskTemplate).toBeNull())
+    expect(nestedValue(parseYamlDocument(editor.configText).value, "model", "params", "d_model")).toBe(71)
+  })
+
+  it("sends the exact YAML name and metadata-derived split when validating and saving", async () => {
+    const { editor } = renderEditorController("/experiments/new?split=split-a")
+    await waitFor(() => expect(editor.configText).toContain("batteryland:"))
+    act(() => {
+      editor.updateConfig(
+        updateExperimentMetadata(editor.configText, {
+          name: "  exact YAML name  ",
+          split: { id: "split-a", version: 3 },
+        }),
+      )
+    })
+    await waitFor(() => expect(editor.metadata.name).toBe("  exact YAML name  "))
+
+    act(() => editor.validateCurrent())
+    await waitFor(() => expect(api.validate).toHaveBeenCalled())
+    await waitFor(() => expect(editor.validation).toBeDefined())
+    const validationCall = vi.mocked(api.validate).mock.calls.at(-1)
+    expect(validationCall?.[0]).toContain('name: "  exact YAML name  "')
+    expect(validationCall?.[1]).toBe("split-a")
+    expect(validationCall?.[2]).toBe(3)
+
+    await act(async () => {
+      editor.save.mutate()
+    })
+    await waitFor(() => expect(api.saveExperiment).toHaveBeenCalled())
     expect(api.saveExperiment).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: "Three batteries 实验",
+        name: "  exact YAML name  ",
         split_id: "split-a",
-        config_text: expect.stringContaining("BatteryLifeRun"),
+        split_version: 3,
+        config_text: expect.stringContaining('name: "  exact YAML name  "'),
       }),
     )
   })
 
-  it("allows saving a valid config that cannot run yet", async () => {
-    vi.mocked(api.validate).mockResolvedValue(validation(false))
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
+  it("shows a YAML-only editor without the retired structured controls", async () => {
+    renderPage("/experiments/new?split=split-a")
+    await screen.findByRole("textbox", { name: "YAML 配置编辑器" })
+    expect(await screen.findByRole("button", { name: "保存草稿" })).toBeDisabled()
 
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-
-    expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled()
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
-  })
-
-  it("binds a selected checkpoint and fills the model section from it", async () => {
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    openSection("任务")
-    fireEvent.change(screen.getByRole("combobox", { name: "任务类型" }), {
-      target: { value: "evaluate" },
-    })
-
-    fireEvent.click(screen.getByRole("button", { name: "选择源模型" }))
-    expect(await screen.findByRole("heading", { name: "选择源模型" })).toBeInTheDocument()
-    fireEvent.click(await screen.findByRole("button", { name: /CALCE CPMLP 权重/ }))
-
-    expect(await screen.findByText(/CALCE CPMLP 权重 · CPMLP/)).toBeInTheDocument()
-    expect(screen.getByText("可运行")).toBeInTheDocument()
-    expect(screen.getByText("评估只使用所选数据集的测试集。")).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-    await waitFor(() => expect(api.validate).toHaveBeenCalled())
-    expect(vi.mocked(api.validate).mock.calls.at(-1)?.[3]).toBe("checkpoint-a")
-
-    expect(await screen.findByText("配置已通过校验")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }))
-    expect(await screen.findByText("实验详情页")).toBeInTheDocument()
-    expect(api.saveExperiment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        checkpoint_id: "checkpoint-a",
-        config_text: expect.stringContaining("d_model: 64"),
-      }),
-    )
-  })
-
-  it("preselects a checkpoint from the URL and reports model differences", async () => {
-    vi.mocked(api.validate).mockResolvedValue(
-      validation(false, {
-        limitations: ["checkpoint_model_mismatch"],
-        checkpoint: {
-          id: "checkpoint-a",
-          matches: false,
-          differences: [{ name: "d_model", reason: "shape", expected: [128], actual: [64] }],
-          missing_scalers: [],
-        },
-      }),
-    )
-    renderPage("/experiments/new?split=split-a&task=evaluate&checkpoint=checkpoint-a")
-
-    openSection(await screen.findByRole("button", { name: "任务" }))
-    expect(await screen.findByText(/CALCE CPMLP 权重 · CPMLP/)).toBeInTheDocument()
-    expect(screen.getByText("评估只使用所选数据集的测试集。")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "校验配置" }))
-
-    expect(await screen.findByText("配置有效，暂不可运行")).toBeInTheDocument()
-    expect(screen.getByText(/权重与配置中的模型不匹配/)).toBeInTheDocument()
-    expect(screen.getByText(/d_model 形状不符/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
-  })
-
-  it("names disabled and deleted components with a link to the library", async () => {
-    vi.mocked(api.validate).mockResolvedValue(
-      validation(false, {
-        valid: false,
-        limitations: ["component_disabled", "component_deleted"],
-        limitation_details: [
-          { code: "component_disabled", message: "backend text", scope: "model", type: "CPMLP" },
-          { code: "component_deleted", message: "backend text", scope: "metric", type: "mape" },
-        ],
-      }),
-    )
-    renderPage()
-    await screen.findByDisplayValue("Three batteries 实验")
-    fireEvent.click(await screen.findByRole("button", { name: "校验配置" }))
-
-    expect(await screen.findByText("配置未通过校验")).toBeInTheDocument()
-    expect(screen.getByText("组件 模型 CPMLP 已禁用。")).toBeInTheDocument()
-    expect(screen.getByText("组件 评估指标 mape 已删除。")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "前往组件库启用" })).toHaveAttribute("href", "/components")
-    expect(screen.getByRole("link", { name: "前往组件库恢复" })).toHaveAttribute("href", "/components")
-    expect(screen.queryByRole("button", { name: "保存并提交" })).not.toBeInTheDocument()
-  })
-
-  it("jumps from a limitation line to the outline section that owns the field", async () => {
-    vi.mocked(api.tasks).mockResolvedValue([
-      {
-        type: "batteryliferun",
-        kind: "train",
-        requires_checkpoint: false,
-        evaluation_only: false,
-        schema: {},
-      },
-      {
-        type: "batterylifefederated",
-        kind: "federated",
-        requires_checkpoint: false,
-        evaluation_only: false,
-        schema: {},
-        federated: {
-          runner: "federated",
-          strategies: [
-            {
-              name: "fedavg",
-              description: "加权平均。",
-              parameters: { type: "object", properties: {}, required: [] },
-            },
-          ],
-        },
-      },
-    ])
-    vi.mocked(api.federatedSplits).mockResolvedValue({
-      items: [
-        {
-          id: "fed-1",
-          name: "CALCE 联邦",
-          dataset: "Three batteries",
-          counts: { clients: 2, members: 2, val: 1, test: 1 },
-        },
-      ],
-      total: 1,
-      page: 1,
-      page_size: 100,
-    } as never)
-    vi.mocked(api.validate).mockResolvedValue(
-      validation(false, {
-        valid: false,
-        limitations: ["federated_rounds_invalid"],
-      }),
-    )
-    vi.mocked(api.validateFederated).mockResolvedValue(
-      validation(false, {
-        valid: false,
-        limitations: ["federated_rounds_invalid"],
-      }),
-    )
-    renderPage("/experiments/new?task=federated&federated_split=fed-1")
-
-    await screen.findByDisplayValue("CALCE 联邦 实验")
-    fireEvent.click(await screen.findByRole("button", { name: "校验配置" }))
-    expect(await screen.findByText("配置未通过校验")).toBeInTheDocument()
-
-    // The 数据 section holds the federated split binding; the field is not
-    // visible until the limitation line jumps there.
-    fireEvent.click(screen.getByRole("button", { name: "轮数必须是正整数。" }))
-    const rounds = await screen.findByRole("textbox", { name: "轮数" })
-    await waitFor(() => {
-      expect(document.activeElement?.getAttribute("id")).toBe("experiment-federated-rounds")
-    })
-    expect(rounds.closest('[data-editor-target="rounds"]')).toHaveClass("ring-destructive/30")
+    // The form-less page still exposes one editor and the inspector, not the
+    // retired task/data/configuration controls.
+    expect(screen.getByRole("complementary", { name: "YAML 提示和检查" })).toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "结构化" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "YAML" })).not.toBeInTheDocument()
   })
 })

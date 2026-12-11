@@ -368,6 +368,7 @@ class CheckpointService:
         An ordinary run produces one checkpoint directory and therefore one
         bundle.  A federated run writes both the best and the last global model,
         so each directory becomes its own bundle with a distinct Chinese name.
+        The representative return value for a federated run is the last round.
         """
         with self.units() as unit:
             experiment = unit.experiments.get(experiment_id)
@@ -405,6 +406,7 @@ class CheckpointService:
             "component_id": component["id"] if component else None,
         }
         results: list[Record] = []
+        last_bundle: Record | None = None
         for suffix, files in groups:
             if files is None:
                 continue
@@ -454,8 +456,11 @@ class CheckpointService:
                 if current is None:
                     self.files.remove(identity)
                 raise
-            results.append(self.public(value))
-        return results[0] if results else None
+            public = self.public(value)
+            results.append(public)
+            if federated and suffix == "last":
+                last_bundle = public
+        return last_bundle or (results[0] if results else None)
 
     @staticmethod
     def _weight_candidates(artifacts: list[Record]) -> list[Record]:

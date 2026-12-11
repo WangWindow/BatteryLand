@@ -287,23 +287,16 @@ test("offers only enabled components and links lifecycle limitations to the libr
   })
 
   await page.goto(`/experiments/new?split=${splitId}`)
-  await expect(page.getByLabel("实验名称")).toHaveValue("Three batteries 实验")
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toBeEditable()
+  await expect(yaml).toContainText("batteryland:")
+  await expect(yaml).toContainText("CPMLP")
+  await expect(page.getByRole("combobox")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "优化器" })).toHaveCount(0)
 
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  const taskType = page.getByRole("combobox", { name: "任务类型" })
-  await expect(taskType.locator("option", { hasText: "微调" })).toHaveCount(1)
-
-  await page.getByRole("button", { name: "模型" }).click()
-  const modelType = page.getByRole("combobox", { name: "组件类型", exact: true })
-  await expect(modelType).toHaveValue("CPMLP")
-  await expect(modelType.locator("option", { hasText: "CPMLP（已禁用，参数原样保留）" })).toHaveCount(1)
-
-  await page.getByRole("button", { name: "优化器" }).click()
-  const optimizerType = page.getByRole("combobox", { name: "组件类型", exact: true })
-  await expect(optimizerType.locator("option", { hasText: "SGD" })).toHaveCount(0)
-  await expect(optimizerType.locator("option", { hasText: "adamBuilder" })).toHaveCount(1)
-
-  await page.getByRole("button", { name: "校验配置" }).click()
+  // Validation feedback remains actionable even though the former component
+  // selectors are gone; YAML is the only authored configuration.
+  await expect.poll(async () => page.getByText("配置未通过校验").count()).toBe(1)
   await expect(page.getByText("配置未通过校验")).toBeVisible()
   await expect(page.getByText("组件 模型 CPMLP 已禁用。")).toBeVisible()
   await expect(page.getByText("组件 评估指标 mape 已删除。")).toBeVisible()

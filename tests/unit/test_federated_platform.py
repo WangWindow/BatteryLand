@@ -442,6 +442,7 @@ def test_register_run_creates_best_and_last_bundles(tmp_path: Path) -> None:
     first = service.register_run(experiment_id)
 
     assert first is not None
+    assert first["name"] == "联邦实验 的最后一轮权重"
     with database.unit_of_work() as unit:
         bundles = unit.checkpoints.run_bundles(experiment_id)
     assert [bundle["name"] for bundle in bundles] == [

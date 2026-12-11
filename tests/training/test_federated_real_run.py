@@ -297,16 +297,17 @@ def _run_tiny_federated(
     assert all(row["validation"]["mape"] >= 0 for row in rows)
     assert all(row["test"]["mape"] >= 0 for row in rows)
 
-    best = json.loads((run_directory / "best_result.json").read_text(encoding="utf-8"))
+    result = json.loads((run_directory / "best_result.json").read_text(encoding="utf-8"))
     expected = min(rows, key=lambda row: row["validation"]["mape"])
-    assert best["epoch"] == expected["epoch"]
-    assert best["selection_rule"] == "lowest_validation_mape"
-    assert best["test_predictions_aggregation"] == "mean_by_battery"
-    assert best["test_predictions"]
+    assert result["epoch"] == rows[-1]["epoch"]
+    assert result["validation_best_round"] == expected["epoch"]
+    assert result["selection_rule"] == "last_round"
+    assert result["test_predictions_aggregation"] == "mean_by_battery"
+    assert result["test_predictions"]
 
     clients = json.loads((run_directory / "federated_clients.json").read_text(encoding="utf-8"))
     assert clients["selection_rule"] == "lowest_validation_mape"
-    assert clients["best_round"] == best["epoch"]
+    assert clients["best_round"] == expected["epoch"]
     assert clients["last_round"] == 2
     for name, expected_round in (("best", clients["best_round"]), ("last", 2)):
         entry = clients["rounds"][name]

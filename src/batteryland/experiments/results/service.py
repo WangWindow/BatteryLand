@@ -121,19 +121,23 @@ class ResultService:
             original = unit.validated_inputs.get(identity)
             split = original["split"]
             config = original["config"]
+            last_round_selected = raw.get("selection_rule") == "last_round"
             best_record = None
-            try:
-                metrics_content = self.files.read_result(_sibling_metrics_key(relative_key))
-            except DomainError, OSError:
-                metrics_content = None
-            if metrics_content is not None:
-                best_record = _best_metric_record(metrics_content, config)
+            if not last_round_selected:
+                try:
+                    metrics_content = self.files.read_result(_sibling_metrics_key(relative_key))
+                except DomainError, OSError:
+                    metrics_content = None
+                if metrics_content is not None:
+                    best_record = _best_metric_record(metrics_content, config)
             if best_record is not None:
                 metrics = normalize_metrics(best_record, config)
                 best_epoch = best_record.get("epoch")
             else:
                 metrics = normalize_metrics(raw, config)
-                best_epoch = raw.get("epoch")
+                best_epoch = (
+                    raw.get("validation_best_round") if last_round_selected else raw.get("epoch")
+                )
             allowed = {name for group in ("train", "val", "test") for name in split.get(group, [])}
             values = raw.get("test_predictions") or []
             if not isinstance(values, list):
@@ -192,6 +196,8 @@ class ResultService:
             "source_hash": checksum,
             "original": raw,
             "best_epoch": best_epoch,
+            "selection_rule": "last_round" if last_round_selected else None,
+            "selected_epoch": raw.get("epoch") if last_round_selected else None,
         }
         with self.units() as unit:
             artifact = unit.artifacts.upsert(artifact_value)
@@ -271,6 +277,8 @@ class ResultService:
             "available": reference is not None,
             "version": reference.version if reference else None,
             "best_epoch": payload.get("best_epoch", payload.get("original", {}).get("epoch")),
+            "selection_rule": payload.get("selection_rule"),
+            "selected_epoch": payload.get("selected_epoch"),
             "reason": result["error"],
             "metrics": payload.get("metrics", []),
             "predictions": payload.get("predictions", []),

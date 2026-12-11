@@ -240,7 +240,14 @@ export default function SingleModelPage() {
                 label="训练 / 验证 / 测试"
                 value={`${experiment.data?.split_counts.train ?? 0} / ${experiment.data?.split_counts.val ?? 0} / ${experiment.data?.split_counts.test ?? 0}`}
               />
-              <Meta label="最佳轮次" value={String(result.data?.best_epoch ?? "未记录")} />
+              <Meta
+                label={result.data?.selection_rule === "last_round" ? "最后一轮" : "最佳轮次"}
+                value={String(
+                  result.data?.selection_rule === "last_round"
+                    ? (result.data.selected_epoch ?? "未记录")
+                    : (result.data?.best_epoch ?? "未记录"),
+                )}
+              />
               <Meta label="配置版本" value={`v${experiment.data?.version ?? "—"}`} />
               <Meta label="创建时间" value={formatTime(selected?.created_at)} />
             </dl>

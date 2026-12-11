@@ -34,7 +34,7 @@ runner。
 - **重的**：基础版 52 个包、212 MB，带仿真 418 MB；3 个节点常驻约 8 个进程、1.15 GB 内存；客户端代码只能由服务端下发，节点不能运行固定的本地代码；1.44 刚重做过消息系统。
 - **结论**：保留房间语义时，用 Flower 并不能少写服务端——房间控制面仍要自己写，还要多写一层适配并承担它的运维。
 
-Flower 的用途：只用它的**服务端策略**做聚合数值对照，不把它的仿真当运行时。对照脚本是
+Flower 不作为运行时；参考其训练轮数、评估等成熟设计，另用它的**服务端策略**做聚合数值对照。对照脚本是
 `scripts/flower-crosscheck/crosscheck.py`：4 个客户端（样本数 4/8/15/16）各返回自己的
 当前全局参数加固定 `delta_i(round)`，跑 5 轮，分别驱动本仓库的 `ServerStrategy` 和
 Flower 1.45 的 `FedAvg` / `FedAdam` / `FedYogi` / `FedAdagrad`。FedAvg 和 FedAdagrad
@@ -261,7 +261,8 @@ w⁺   = w_start + scaffold_server_lr · (w_avg - w_start)
   `min_updates` 个上传（默认全部客户端）或 `round_timeout_seconds` 到期时关闭；低于
   `min_updates` 记为 `too_few_updates`。
 - 上传先校验签名、有限值和样本数；校验失败释放许可并记录一次拒绝，客户端可以重新申请许可
-  再试。轮次关闭后聚合、评估验证集和测试集、记录本轮指标、选择最佳轮次，再开始下一轮。
+  再试。轮次关闭后聚合、调用评估器并记录其返回的指标；有可用验证指标时才据此选择最佳轮次，
+  默认空评估器不提供这样的指标。
 - 失败原因：`join_timeout`、`too_few_updates`、`aborted`、`error`。中止只能由操作员发起。
 
 ## 客户端循环
@@ -384,6 +385,25 @@ python runner.py --experiment-dir RUN_DIR \
 操作员客户端和权限为 `0600` 的密钥文件辅助模块已经实现（`76c90cb`），并在真实服务端应用
 的进程内测试中通过；它们尚未与实验提交、房间控制进程或训练作业相连。
 
+**轮数与模型选择（维护者于 2026-12-08 确认的 F3 默认语义）**：每一轮先让客户端各训练指定的
+`local_epochs`，再聚合成一个全局模型；`rounds` 是联邦轮数，并不是训练总 epoch 数。
+F3 默认按预设轮数跑完，以最后一轮的全局模型作为结果；验证评估和提前停止以后可作为显式配置，
+不能把它们误称为已实现。**最后一轮不等于验证集上的最佳轮次**。参考 Flower 的
+`FedAvg.start`：默认按 `num_rounds` 运行，返回最终模型及可用指标；可以另配客户端评估、
+服务端 `evaluate_fn` 和提前停止回调，框架并不会自动从所有轮次挑出
+验证最优的权重（参见 [Flower 策略指南](https://flower.ai/docs/framework/how-to-use-strategies.html)
+与 [FedAvg API](https://flower.ai/docs/framework/ref-api/flwr.serverapp.strategy.FedAvg.html)）。
+Flower 用作设计参照和算法对照，不改变前述独立 HTTP 房间协议的选型。
+
+进程内执行仍在共享验证集上逐轮计算 `val_mape`，分别保存验证最优权重 `checkpoint/best`
+和最后一轮权重 `checkpoint/last`；**默认结果的指标、预测及轮次改用最后一轮**。
+`best_result.json` 是宿主既有的结果文件名，新记录以 `selection_rule: last_round` 标明内容，
+并单独保留 `validation_best_round`；`federated_clients.json` 的 `selection_rule` 仍指验证最优
+权重的选择规则，而不是默认结果。旧实验记录不改写。独立服务端的默认 `NullEvaluator` 返回
+空指标；房间跑完后虽把 `best_round` 兜底指向最后一轮，它并非按验证集选出。F3 接线时须把
+默认结果明确标为“最后一轮”，不得以此填充“验证最佳”含义。可选验证评估和提前停止的指标、
+验证数据位置、归档规则以及服务端的 `best_round` 表达方式需另行设计与验收。
+
 平台还需要把“联邦实验”从进程内 runner 改成真正的房间流程：
 
 1. **建房间**：平台用操作员接口 `POST /api/v1/operator/rooms` 创建房间，写入轮数、本地轮数、
@@ -476,7 +496,8 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
   保持不变。
 - 每轮一条 `metrics.jsonl`（`epoch` = 轮次）。结果收集把 `checkpoint/best` 和
   `checkpoint/last` 分别登记为权重包（中文名区分“最佳轮次”和“最后一轮”），
-  `federated_clients.json` 作为普通产物登记；调度器的训练进度按已完成轮数 / 总轮数报告。
+  `federated_clients.json` 作为普通产物登记；默认结果取最后一轮，`best_epoch` 保留验证最佳轮次，
+  `selected_epoch` 为默认结果轮次；调度器的训练进度按已完成轮数 / 总轮数报告。
 - 服务端项目可用后，平台的联邦实验改为：调度器启动服务端房间和本机客户端，客户端加入房间、
   按轮训练并上传；服务端负责聚合和结果。进程内 runner 和它的进程内任务注册届时退役。
 
@@ -545,7 +566,7 @@ tests/architecture/test_federated_project.py
 ## 明确不做
 
 - 加密聚合、差分隐私、安全多方计算。
-- 不采用 Flower 作为框架；原因见「框架选型」，它的仿真只用来做算法对照。
+- 不采用 Flower 作为框架；原因见「框架选型」。参考其轮次与评估设计，聚合数值另做对照。
 - 在客户端库内实现房间、调度或聚合：这些属于独立服务端项目。
 - 按客户端拆分子任务并行训练（多块 GPU 的并行留待以后）。
 - 断点续跑：不在本阶段实现。策略接口已经提供 `save_state` / `load_state`，FedOpt 和 SCAFFOLD

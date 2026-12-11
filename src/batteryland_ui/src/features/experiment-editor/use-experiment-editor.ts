@@ -1,18 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../../api/client"
 import type { CheckpointBundle, Experiment, FederatedSplit, Split, Validation } from "../../api/types"
 import { setModelFromCheckpoint } from "../../lib/checkpoints"
 import {
   isRecord,
+  nodeify,
   normalizeConfigText,
   parseYamlDocument,
   serializeYaml,
   setDatasetInDocument,
 } from "../../lib/config-document"
 import {
-  applyFederatedTask,
+  type ExperimentMetadata,
+  hasExperimentMetadata,
+  hydrateExperimentYaml,
+  preserveExperimentMetadata,
+  readExperimentMetadata,
+  updateExperimentMetadata,
+} from "../../lib/experiment-document"
+import {
   defaultFederatedForm,
   federatedFormFromConfig,
   federatedStrategies,
@@ -25,10 +33,8 @@ import { convertConfigShape, initialConfig } from "../../lib/initial-config"
 import { invalidateQueries, qk } from "../../lib/query-keys"
 import {
   fallbackTasks,
-  type TaskOption,
   taskCapability,
   taskEvaluationOnly,
-  taskOptions,
   taskRegistered,
   taskRequiresCheckpoint,
   taskShape,
@@ -36,7 +42,6 @@ import {
 import {
   currentValidation,
   limitationLines,
-  limitationTargets,
   type ValidationState,
   type ValidationTarget,
   validationFingerprint,
@@ -46,6 +51,8 @@ type ImportPreview = {
   name: string
   text: string
   taskType: string
+  includesMetadata: boolean
+  metadata: ExperimentMetadata
 }
 
 type ValidationRequest = {
@@ -57,20 +64,66 @@ type ValidationRequest = {
   fingerprint: string
 }
 
+type RevealRequest = {
+  section: string
+  target?: ValidationTarget
+  nonce: number
+}
+
 function taskTypeFromConfig(value: unknown): string {
   if (!isRecord(value) || !isRecord(value.task)) return ""
   return typeof value.task.type === "string" ? value.task.type.trim() : ""
 }
 
+function entryTaskType(value: string | null, hasFederatedSplit: boolean): string {
+  if (value === "finetune") return "BatteryLifeFinetune"
+  if (value === "evaluate") return "BatteryLifeEvaluate"
+  if (value === "federated" || (!value && hasFederatedSplit)) return "BatteryLifeFederated"
+  return "BatteryLifeRun"
+}
+
 /**
- * All editor state and behaviour in one controller object.  The page and the
- * section components (bindings, footer, outline) are views over it.
+ * YAML is the single source for all authored experiment values. The API's
+ * existing name/split/checkpoint fields are derived from its BatteryLand block.
  */
 export function useExperimentEditor() {
   const [params] = useSearchParams()
   const editId = params.get("edit")
+  const initialSplitId = params.get("split") ?? ""
+  const initialFederatedSplitId = params.get("federated_split") ?? ""
+  const initialCheckpointId = params.get("checkpoint") ?? ""
+  const initialTaskType = entryTaskType(params.get("task"), Boolean(initialFederatedSplitId))
   const navigate = useNavigate()
   const client = useQueryClient()
+
+  const [configText, setConfigText] = useState("")
+  const [draftBaseline, setDraftBaseline] = useState("")
+  const [validationState, setValidationState] = useState<ValidationState | null>(null)
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
+  const [importError, setImportError] = useState<unknown>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pendingTaskTemplate, setPendingTaskTemplate] = useState<string | null>(null)
+  const [pendingTaskSourceType, setPendingTaskSourceType] = useState("")
+  const [templateSourceTaskType, setTemplateSourceTaskType] = useState(initialTaskType)
+  const [templateAppliedType, setTemplateAppliedType] = useState("")
+  const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null)
+  const initialized = useRef<string | null>(null)
+  const generatedFor = useRef<string | null>(null)
+  const checkpointApplied = useRef<string | null>(null)
+  const savedDraft = useRef<Experiment | null>(null)
+  // Catalog queries can finish after the user has already started authoring YAML.
+  const userEditedConfig = useRef(false)
+
+  const parsedConfig = useMemo(() => parseYamlDocument(configText), [configText])
+  const yamlError = configText.trim() ? parsedConfig.error : null
+  const metadata = useMemo(() => readExperimentMetadata(parsedConfig.value), [parsedConfig.value])
+  const hasConfigText = Boolean(configText.trim())
+  const splitId = hasConfigText ? (metadata.split?.id ?? "") : initialSplitId
+  const federatedSplitId = hasConfigText ? metadata.federatedSplit : initialFederatedSplitId
+  const checkpointId = hasConfigText ? metadata.checkpoint : initialCheckpointId
+  const useFederatedBinding = hasConfigText
+    ? Boolean(metadata.federatedSplit)
+    : Boolean(initialFederatedSplitId)
 
   const componentsQuery = useQuery({
     queryKey: qk.components(),
@@ -86,7 +139,6 @@ export function useExperimentEditor() {
     queryKey: qk.splitSelect(),
     queryFn: ({ signal }) => api.splits({ page_size: 100 }, signal),
   })
-  // Device metadata is loaded once. It is not polled and never blocks the editor.
   const resourcesQuery = useQuery({
     queryKey: qk.resources(),
     queryFn: ({ signal }) => api.resources(signal),
@@ -97,47 +149,20 @@ export function useExperimentEditor() {
     queryFn: ({ signal }) => api.experiment(editId as string, signal),
     enabled: Boolean(editId),
   })
-  const entryTask = params.get("task")
-  const [taskType, setTaskType] = useState(
-    entryTask === "finetune"
-      ? "BatteryLifeFinetune"
-      : entryTask === "evaluate"
-        ? "BatteryLifeEvaluate"
-        : entryTask === "federated"
-          ? "BatteryLifeFederated"
-          : "BatteryLifeRun",
-  )
-  const [name, setName] = useState("")
-  const nameBaseline = useRef("")
-  const [splitId, setSplitId] = useState(params.get("split") ?? "")
-  const [federatedSplitId, setFederatedSplitId] = useState(params.get("federated_split") ?? "")
-  const [checkpointId, setCheckpointId] = useState(params.get("checkpoint") ?? "")
-  const [configText, setConfigText] = useState("")
-  const [draftBaseline, setDraftBaseline] = useState("")
-  const [showYaml, setShowYaml] = useState(false)
-  const [validationState, setValidationState] = useState<ValidationState | null>(null)
-  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
-  const [importError, setImportError] = useState<unknown>(null)
-  const [pendingTask, setPendingTask] = useState<TaskOption | null>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [revealRequest, setRevealRequest] = useState<{
-    section: string
-    target?: string
-    nonce: number
-  } | null>(null)
-  const initialized = useRef<string | null>(null)
-  const generatedFor = useRef<string | null>(null)
-  const checkpointApplied = useRef<string | null>(null)
-  const savedDraft = useRef<Experiment | null>(null)
 
-  // Federated splits are only listed when the provider declares the task, so an
-  // ordinary editor never asks for them.
-  const hasFederatedTask = Boolean(tasksQuery.data?.some((task) => task.kind === "federated"))
+  const tasks = tasksQuery.data
+  const tasksForEditor = tasks ?? fallbackTasks
+  const hasFederatedTask =
+    Boolean(tasks?.some((task) => task.kind === "federated")) ||
+    Boolean(federatedSplitId) ||
+    initialTaskType.toLowerCase() === "batterylifefederated"
   const federatedQuery = useQuery({
     queryKey: qk.federatedSplitSelect(),
     queryFn: ({ signal }) => api.federatedSplits({ page_size: 100 }, signal),
     enabled: hasFederatedTask,
   })
+  const federatedItems = useMemo(() => federatedQuery.data?.items ?? [], [federatedQuery.data])
+  const listFederatedSplit = federatedItems.find((item) => item.id === federatedSplitId)
   const federatedFallback = useQuery({
     queryKey: qk.federatedSplit(federatedSplitId),
     queryFn: ({ signal }) => api.federatedSplit(federatedSplitId, signal),
@@ -146,6 +171,16 @@ export function useExperimentEditor() {
       Boolean(federatedSplitId) &&
       !federatedQuery.data?.items.some((item) => item.id === federatedSplitId),
   })
+  const selectedFederatedSplit: FederatedSplit | undefined =
+    listFederatedSplit ??
+    (federatedFallback.data?.id === federatedSplitId ? federatedFallback.data : undefined)
+  const federatedOptions = useMemo(() => {
+    const items = [...federatedItems]
+    if (selectedFederatedSplit && !items.some((item) => item.id === selectedFederatedSplit.id)) {
+      items.push(selectedFederatedSplit)
+    }
+    return items
+  }, [federatedItems, selectedFederatedSplit])
 
   const checkpointQuery = useQuery({
     queryKey: qk.checkpoint(checkpointId),
@@ -156,7 +191,10 @@ export function useExperimentEditor() {
     checkpointQuery.data?.id === checkpointId ? checkpointQuery.data : undefined
 
   const components = useMemo(() => componentsQuery.data ?? [], [componentsQuery.data])
-  const runnableSplits = splitsQuery.data?.items.filter((item) => item.execution_ready) ?? []
+  const runnableSplits = useMemo(
+    () => splitsQuery.data?.items.filter((item) => item.execution_ready) ?? [],
+    [splitsQuery.data],
+  )
   const listSplit = splitsQuery.data?.items.find((item) => item.id === splitId)
   const splitFallback = useQuery({
     queryKey: qk.split(splitId),
@@ -165,8 +203,6 @@ export function useExperimentEditor() {
   })
   const selectedSplit: Split | undefined =
     listSplit ?? (splitFallback.data?.id === splitId ? splitFallback.data : undefined)
-  const parsedConfig = useMemo(() => parseYamlDocument(configText), [configText])
-  const yamlError = configText.trim() ? parsedConfig.error : null
   const splitOptions = useMemo(() => {
     const options = [...runnableSplits]
     if (selectedSplit && !options.some((item) => item.id === selectedSplit.id)) options.push(selectedSplit)
@@ -180,23 +216,22 @@ export function useExperimentEditor() {
     [resourcesQuery.data],
   )
 
-  const tasks = tasksQuery.data
-  const currentTaskType = taskTypeFromConfig(parsedConfig.value) || taskType
-  const draftShape = taskShape(currentTaskType, tasks)
-  const federatedDescriptor = federatedTask(tasks)
+  const currentTaskType = taskTypeFromConfig(parsedConfig.value) || initialTaskType
+  const draftShape =
+    currentTaskType.toLowerCase() === "batterylifefederated"
+      ? "federated"
+      : taskShape(currentTaskType, tasksForEditor)
   const federated = draftShape === "federated"
-  const federatedItems = useMemo(() => federatedQuery.data?.items ?? [], [federatedQuery.data])
-  const listFederatedSplit = federatedItems.find((item) => item.id === federatedSplitId)
-  const selectedFederatedSplit: FederatedSplit | undefined =
-    listFederatedSplit ??
-    (federatedFallback.data?.id === federatedSplitId ? federatedFallback.data : undefined)
-  const federatedOptions = useMemo(() => {
-    const items = [...federatedItems]
-    if (selectedFederatedSplit && !items.some((item) => item.id === selectedFederatedSplit.id)) {
-      items.push(selectedFederatedSplit)
-    }
-    return items
-  }, [federatedItems, selectedFederatedSplit])
+  const baselineShape =
+    templateSourceTaskType.toLowerCase() === "batterylifefederated"
+      ? "federated"
+      : taskShape(templateSourceTaskType, tasksForEditor)
+  const taskTemplateNeeded =
+    draftShape !== baselineShape && currentTaskType !== templateAppliedType && Boolean(configText.trim())
+  const fineTuning =
+    currentTaskType.toLowerCase() === "batterylifefinetune" || currentTaskType.toLowerCase() === "lpft"
+  const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
+  const federatedDescriptor = federatedTask(tasksForEditor)
   const federatedForm = useMemo(
     () => federatedFormFromConfig(parsedConfig.value, federatedDescriptor),
     [parsedConfig.value, federatedDescriptor],
@@ -210,146 +245,182 @@ export function useExperimentEditor() {
   const roundsInvalid = federatedForm.rounds.trim() !== "" && !positiveInteger(federatedForm.rounds)
   const localEpochsInvalid =
     federatedForm.localEpochs.trim() !== "" && !positiveInteger(federatedForm.localEpochs)
-  const datasetName = federated ? (selectedFederatedSplit?.dataset ?? "") : (selectedSplit?.name ?? "")
-  const options = useMemo(() => taskOptions(tasks, currentTaskType), [tasks, currentTaskType])
-  const selectedTaskToken =
-    options.find((option) => option.type.toLowerCase() === currentTaskType.toLowerCase())?.token ??
-    options[0]?.token ??
-    ""
-  const checkpointRequired = taskRequiresCheckpoint(currentTaskType, tasks)
-  const evaluating = taskEvaluationOnly(currentTaskType, tasks)
-  const fineTuning = currentTaskType.toLowerCase() === "batterylifefinetune"
-  const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
-  const boundCheckpointId = checkpointRequired || federated ? checkpointId : ""
+  const datasetName = useFederatedBinding
+    ? (selectedFederatedSplit?.dataset ?? "")
+    : (selectedSplit?.name ?? "")
+  const checkpointRequired = taskRequiresCheckpoint(currentTaskType, tasksForEditor)
+  const evaluating = taskEvaluationOnly(currentTaskType, tasksForEditor)
   const capability = taskCapability(currentTaskType, {
-    registered: taskRegistered(currentTaskType, tasks),
+    registered: taskRegistered(currentTaskType, tasksForEditor),
     requiresCheckpoint: checkpointRequired,
-    checkpointSelected: Boolean(boundCheckpointId),
+    checkpointSelected: Boolean(metadata.checkpoint),
   })
-  const capabilityClass =
-    capability.tone === "success"
-      ? "border-success/30 bg-success/10 text-success"
-      : capability.tone === "warning"
-        ? "border-warning/30 bg-warning/10 text-warning"
-        : undefined
 
+  // Hydrate old drafts once. Newer drafts already carry the canonical YAML block.
   useEffect(() => {
     if (!editId || !existingQuery.data) return
     const key = `edit:${editId}`
     if (initialized.current === key) return
-    setName(existingQuery.data.name)
-    nameBaseline.current = existingQuery.data.name
-    setSplitId(existingQuery.data.split_id ?? "")
-    setCheckpointId(existingQuery.data.checkpoint_id ?? "")
-    checkpointApplied.current = existingQuery.data.checkpoint_id ?? null
-    // Drafts saved before the BatteryLand adapter was retired are shown and
-    // saved with DeepPlatform's own factory name.
-    const loaded = normalizeConfigText(existingQuery.data.config_text)
-    setConfigText(loaded)
-    setDraftBaseline(loaded)
-    setTaskType(taskTypeFromConfig(parseYamlDocument(loaded).value) || "BatteryLifeRun")
+    const normalized = normalizeConfigText(existingQuery.data.config_text)
+    const hydrated = hydrateExperimentYaml(normalized, existingQuery.data)
+    setConfigText(hydrated)
+    setDraftBaseline(hydrated)
+    setTemplateSourceTaskType(taskTypeFromConfig(parseYamlDocument(hydrated).value) || initialTaskType)
+    const loadedMetadata = readExperimentMetadata(parseYamlDocument(hydrated).value)
+    checkpointApplied.current = loadedMetadata.checkpoint || null
     initialized.current = key
-  }, [editId, existingQuery.data])
+  }, [editId, existingQuery.data, initialTaskType])
 
+  // Always provide a YAML starter, even when the route has no data query. A
+  // split can be added from the contextual inspector instead of a setup form.
   useEffect(() => {
-    if (editId) return
-    const source = federated ? selectedFederatedSplit?.name : selectedSplit?.name
-    if (!source) return
-    setName((current) => {
-      if (current) return current
-      const suggested = `${source} 实验`
-      nameBaseline.current = suggested
-      return suggested
-    })
-  }, [editId, federated, selectedFederatedSplit, selectedSplit])
+    if (
+      editId ||
+      configText.trim() ||
+      userEditedConfig.current ||
+      componentsQuery.isPending ||
+      tasksQuery.isPending
+    )
+      return
+    if (initialSplitId && splitsQuery.isPending) return
+    if (initialFederatedSplitId && federatedQuery.isPending) return
+    if (initialCheckpointId && checkpointQuery.isPending) return
+    if (initialSplitId && !selectedSplit && splitFallback.isPending) return
+    if (initialFederatedSplitId && !selectedFederatedSplit && federatedFallback.isPending) return
 
-  useEffect(() => {
-    if (editId || !datasetName || componentsQuery.isPending) return
-    if (configText.trim()) return
-    const key = federated
-      ? `new:${currentTaskType.toLowerCase()}:${draftShape}:federated:${federatedSplitId}`
-      : `new:${currentTaskType.toLowerCase()}:${draftShape}:${selectedSplit?.id}:${selectedSplit?.version}`
+    const key = [
+      "new",
+      initialTaskType.toLowerCase(),
+      initialSplitId,
+      selectedSplit?.version ?? "",
+      initialFederatedSplitId,
+      initialCheckpointId,
+    ].join(":")
     if (generatedFor.current === key) return
     generatedFor.current = key
+
+    const initialShape =
+      initialTaskType.toLowerCase() === "batterylifefederated"
+        ? "federated"
+        : taskShape(initialTaskType, tasksForEditor)
+    const initialDescriptor = federatedTask(tasksForEditor)
     const generated = initialConfig(components, datasetName, {
-      shape: draftShape,
-      taskType: currentTaskType,
-      taskParams: federated
-        ? federatedTaskParams(defaultFederatedForm(federatedDescriptor), federatedDescriptor)
-        : undefined,
+      shape: initialShape,
+      taskType: initialTaskType,
+      taskParams:
+        initialShape === "federated"
+          ? federatedTaskParams(defaultFederatedForm(initialDescriptor), initialDescriptor)
+          : undefined,
     })
-    const draft = federated
-      ? applyFederatedTask(
-          generated,
-          defaultFederatedForm(federatedDescriptor),
-          currentTaskType,
-          federatedDescriptor,
-        )
-      : generated
-    const text = checkpoint ? setModelFromCheckpoint(draft, checkpoint.model) : draft
-    if (checkpoint) checkpointApplied.current = checkpoint.id
+    const source = useFederatedBinding ? selectedFederatedSplit?.name : selectedSplit?.name
+    let text = updateExperimentMetadata(generated, {
+      name: source ? `${source} 实验` : "",
+      ...(initialFederatedSplitId
+        ? { federatedSplit: initialFederatedSplitId }
+        : initialSplitId
+          ? {
+              split: {
+                id: initialSplitId,
+                version: selectedSplit?.version ?? 0,
+              },
+            }
+          : {}),
+      ...(initialCheckpointId ? { checkpoint: initialCheckpointId } : {}),
+    })
+    if (checkpoint && initialCheckpointId) {
+      text = setModelFromCheckpoint(text, checkpoint.model)
+      checkpointApplied.current = checkpoint.id
+    }
     setConfigText(text)
     setDraftBaseline(text)
+    setTemplateSourceTaskType(taskTypeFromConfig(parseYamlDocument(text).value) || initialTaskType)
   }, [
     checkpoint,
+    checkpointQuery.isPending,
     components,
     componentsQuery.isPending,
     configText,
-    currentTaskType,
     datasetName,
-    draftShape,
     editId,
-    federated,
-    federatedDescriptor,
-    federatedSplitId,
+    federatedFallback.isPending,
+    federatedQuery.isPending,
+    initialCheckpointId,
+    initialFederatedSplitId,
+    initialSplitId,
+    initialTaskType,
+    selectedFederatedSplit,
     selectedSplit,
+    splitFallback.isPending,
+    splitsQuery.isPending,
+    tasksForEditor,
+    tasksQuery.isPending,
+    useFederatedBinding,
   ])
 
-  // A deep link can load its bundle after the starter config already exists.
+  // A deep-linked checkpoint may arrive after the initial starter YAML.
   useEffect(() => {
     if (editId || !checkpoint || !configText.trim()) return
-    if (checkpointApplied.current === checkpoint.id) return
-    if (configText !== draftBaseline) return
-    checkpointApplied.current = checkpoint.id
-    const next = setModelFromCheckpoint(configText, checkpoint.model)
+    if (checkpointApplied.current === checkpoint.id || configText !== draftBaseline) return
+    const next = updateExperimentMetadata(setModelFromCheckpoint(configText, checkpoint.model), {
+      checkpoint: checkpoint.id,
+    })
     if (next === configText) return
+    checkpointApplied.current = checkpoint.id
     setConfigText(next)
     setDraftBaseline(next)
   }, [checkpoint, configText, draftBaseline, editId])
 
-  const splitReference = federated
+  const splitReference = useFederatedBinding
     ? `federated:${federatedSplitId}`
-    : `split:${splitId}:${selectedSplit?.version ?? 0}`
-  const fingerprint = validationFingerprint(configText, splitReference, boundCheckpointId)
+    : `split:${metadata.split?.id ?? ""}:${metadata.split?.version ?? 0}`
+  const fingerprint = validationFingerprint(configText, splitReference, metadata.checkpoint)
   const fingerprintRef = useRef(fingerprint)
   fingerprintRef.current = fingerprint
-  fingerprintRef.current = fingerprint
   const validation = currentValidation(validationState, fingerprint)
-  // The last result stays visible (dimmed) after an edit until auto-validation replaces it.
   const staleValidation =
     validationState && validationState.fingerprint !== fingerprint ? validationState.validation : null
 
-  const validateBlocked = !name.trim()
-    ? "请填写实验名称"
-    : federated
-      ? !federatedSplitId
-        ? "请选择联邦划分"
-        : !configText
-          ? "请先导入或生成配置"
-          : yamlError
-            ? "请先修复 YAML"
-            : undefined
-      : !splitId
-        ? "请选择数据集"
-        : !configText
-          ? "请先导入或生成配置"
-          : yamlError
-            ? "请先修复 YAML"
-            : !selectedSplit
-              ? "数据集尚未加载"
-              : selectedSplit.execution_ready === false
-                ? "数据集尚未就绪"
+  const validateBlocked = !metadata.name.trim()
+    ? "请在 batteryland.name 填写实验名称"
+    : !configText.trim()
+      ? "请先编辑或导入 YAML 配置"
+      : yamlError
+        ? "请先修复 YAML"
+        : metadata.split && metadata.federatedSplit
+          ? "普通数据划分和联邦划分只能填写一个"
+          : useFederatedBinding
+            ? !federatedSplitId
+              ? "请在 YAML 中填写联邦划分 ID"
+              : !selectedFederatedSplit
+                ? "联邦划分尚未加载"
                 : undefined
+            : !metadata.split
+              ? "请在 YAML 中选择或填写数据划分"
+              : !selectedSplit
+                ? "数据划分尚未加载"
+                : selectedSplit.execution_ready === false
+                  ? "数据划分尚未就绪"
+                  : undefined
+
+  const validationRequest = useMemo<ValidationRequest>(
+    () => ({
+      configText,
+      splitId: useFederatedBinding ? "" : (metadata.split?.id ?? ""),
+      version: useFederatedBinding ? 0 : (metadata.split?.version ?? 0),
+      federatedSplitId: useFederatedBinding ? federatedSplitId : null,
+      checkpointId: metadata.checkpoint || null,
+      fingerprint,
+    }),
+    [
+      configText,
+      federatedSplitId,
+      fingerprint,
+      metadata.checkpoint,
+      metadata.split?.id,
+      metadata.split?.version,
+      useFederatedBinding,
+    ],
+  )
 
   const validate = useMutation({
     mutationFn: (request: ValidationRequest) =>
@@ -362,107 +433,126 @@ export function useExperimentEditor() {
     },
   })
 
-  function updateConfig(text: string) {
+  const updateConfig = useCallback((text: string) => {
+    userEditedConfig.current = true
     setConfigText(text)
+  }, [])
+
+  function validateCurrent() {
+    if (validateBlocked) return
+    validate.mutate(validationRequest)
   }
 
   function selectCheckpoint(bundle: CheckpointBundle) {
-    const pristine = configText === draftBaseline
-    setCheckpointId(bundle.id)
-    checkpointApplied.current = bundle.id
-    setPickerOpen(false)
-    if (!configText.trim()) return
-    const next = setModelFromCheckpoint(configText, bundle.model)
+    if (yamlError) return
+    const next = updateExperimentMetadata(setModelFromCheckpoint(configText, bundle.model), {
+      checkpoint: bundle.id,
+    })
     if (next === configText) return
-    setConfigText(next)
-    if (pristine) setDraftBaseline(next)
+    checkpointApplied.current = bundle.id
+    updateConfig(next)
+    setPickerOpen(false)
   }
 
   function clearCheckpoint() {
-    setCheckpointId("")
+    if (yamlError) return
+    updateConfig(updateExperimentMetadata(configText, { checkpoint: null }))
     checkpointApplied.current = null
   }
 
-  function requestTaskType(token: string) {
-    const option = options.find((item) => item.token === token)
-    if (!option || option.type.toLowerCase() === currentTaskType.toLowerCase()) return
-    if (!configText.trim()) {
-      setTaskType(option.type)
-      return
-    }
-    if (configText !== draftBaseline) {
-      setPendingTask(option)
-      return
-    }
-    applyTaskType(option)
-  }
-
-  function applyTaskType(option: TaskOption) {
-    const shape = taskShape(option.type, tasks)
-    const target = shape === "federated" ? federatedTask(tasks) : undefined
-    const text = convertConfigShape(configText, components, datasetName, {
+  function applyTaskTemplate(type: string, sourceType = currentTaskType) {
+    if (yamlError) return
+    const shape =
+      type.toLowerCase() === "batterylifefederated" ? "federated" : taskShape(type, tasksForEditor)
+    const descriptor = shape === "federated" ? federatedTask(tasksForEditor) : undefined
+    const source = parseYamlDocument(configText)
+    if (source.error) return
+    const sourceTaskType = taskTypeFromConfig(source.value)
+    const sourceText =
+      sourceTaskType && sourceType && sourceTaskType !== sourceType
+        ? (() => {
+            const document = source.document.clone()
+            const task = isRecord(source.value.task) ? source.value.task : {}
+            document.setIn(["task"], nodeify(document, { ...task, type: sourceType }))
+            return serializeYaml(document)
+          })()
+        : configText
+    const text = convertConfigShape(sourceText, components, datasetName, {
       shape,
-      taskType: option.type,
+      taskType: type,
       taskParams:
-        shape === "federated" ? federatedTaskParams(defaultFederatedForm(target), target) : undefined,
+        shape === "federated" ? federatedTaskParams(defaultFederatedForm(descriptor), descriptor) : undefined,
     })
-    setTaskType(option.type)
-    setConfigText(text)
-    setDraftBaseline(text)
-    setPendingTask(null)
+    updateConfig(text)
+    setTemplateAppliedType(type)
+    setTemplateSourceTaskType(type)
+    setPendingTaskTemplate(null)
+    setPendingTaskSourceType("")
   }
 
-  function changeFineTuneMode(next: FineTuneVariant) {
-    const text = applyFineTuneVariant(configText, next, components)
-    if (text === configText) return
-    const pristine = configText === draftBaseline
-    setConfigText(text)
-    if (pristine) setDraftBaseline(text)
+  function requestTaskTemplate(type: string, sourceType = currentTaskType) {
+    if (!type || yamlError) return
+    const sourceShape =
+      sourceType.toLowerCase() === "batterylifefederated"
+        ? "federated"
+        : taskShape(sourceType, tasksForEditor)
+    const targetShape =
+      type.toLowerCase() === "batterylifefederated" ? "federated" : taskShape(type, tasksForEditor)
+    if (sourceShape === targetShape) {
+      const parsed = parseYamlDocument(configText)
+      if (parsed.error) return
+      const task = isRecord(parsed.value.task) ? parsed.value.task : {}
+      parsed.document.setIn(["task"], nodeify(parsed.document, { ...task, type }))
+      updateConfig(serializeYaml(parsed.document))
+      setTemplateSourceTaskType(type)
+      setPendingTaskTemplate(null)
+      return
+    }
+    if (dirty) {
+      setPendingTaskTemplate(type)
+      setPendingTaskSourceType(sourceType)
+      return
+    }
+    applyTaskTemplate(type, sourceType)
   }
 
-  function updateFederated(next: Partial<typeof federatedForm>) {
-    const text = applyFederatedTask(
-      configText,
-      { ...federatedForm, ...next },
-      currentTaskType,
-      federatedDescriptor,
-    )
-    if (text === configText) return
-    const pristine = configText === draftBaseline
-    setConfigText(text)
-    if (pristine) setDraftBaseline(text)
+  function applyFineTuneMode(next: FineTuneVariant) {
+    if (!fineTuning || yamlError) return
+    updateConfig(applyFineTuneVariant(configText, next, components))
   }
 
   function changeFederatedSplit(id: string) {
-    const wasPristine = configText === draftBaseline
-    setFederatedSplitId(id)
+    if (yamlError) return
     const splitToUse =
       federatedItems.find((item) => item.id === id) ??
       (federatedFallback.data?.id === id ? federatedFallback.data : undefined)
-    if (!splitToUse || !configText) return
+    if (!splitToUse) return
     const parsed = parseYamlDocument(configText)
     if (parsed.error) return
     const document = parsed.document.clone()
     setDatasetInDocument(document, splitToUse.dataset)
-    const next = serializeYaml(document)
-    setConfigText(next)
-    if (wasPristine) setDraftBaseline(next)
+    const text = updateExperimentMetadata(serializeYaml(document), {
+      name: metadata.name.trim() ? metadata.name : `${splitToUse.name} 实验`,
+      federatedSplit: id,
+    })
+    updateConfig(text)
   }
 
   function changeSplit(id: string) {
-    const wasPristine = configText === draftBaseline
-    setSplitId(id)
+    if (yamlError) return
     const splitToUse =
       splitsQuery.data?.items.find((item) => item.id === id) ??
       (splitFallback.data?.id === id ? splitFallback.data : undefined)
-    if (!splitToUse || !configText) return
+    if (!splitToUse) return
     const parsed = parseYamlDocument(configText)
     if (parsed.error) return
     const document = parsed.document.clone()
     setDatasetInDocument(document, splitToUse.name)
-    const next = serializeYaml(document)
-    setConfigText(next)
-    if (wasPristine) setDraftBaseline(next)
+    const text = updateExperimentMetadata(serializeYaml(document), {
+      name: metadata.name.trim() ? metadata.name : `${splitToUse.name} 实验`,
+      split: { id: splitToUse.id, version: splitToUse.version },
+    })
+    updateConfig(text)
   }
 
   async function chooseImport(file: File) {
@@ -472,7 +562,13 @@ export function useExperimentEditor() {
       const text = await file.text()
       const parsed = parseYamlDocument(text)
       if (parsed.error) throw parsed.error
-      setImportPreview({ name: file.name, text, taskType: taskTypeFromConfig(parsed.value) })
+      setImportPreview({
+        name: file.name,
+        text,
+        taskType: taskTypeFromConfig(parsed.value),
+        includesMetadata: hasExperimentMetadata(parsed.value),
+        metadata: readExperimentMetadata(parsed.value),
+      })
     } catch (error) {
       setImportError(error instanceof Error ? error : new Error(String(error)))
     }
@@ -480,29 +576,38 @@ export function useExperimentEditor() {
 
   function applyImport() {
     if (!importPreview) return
-    updateConfig(importPreview.text)
-    if (importPreview.taskType) setTaskType(importPreview.taskType)
-    setShowYaml(false)
+    updateConfig(
+      importPreview.includesMetadata
+        ? importPreview.text
+        : preserveExperimentMetadata(importPreview.text, configText),
+    )
+    if (importPreview.taskType) setTemplateSourceTaskType(importPreview.taskType)
     setImportPreview(null)
   }
 
   function bodyFor(result: Validation) {
     const base = {
-      name: name.trim(),
+      // Keep this byte-for-byte identical to batteryland.name in config_text:
+      // the server verifies that the outer request agrees with the YAML source.
+      name: metadata.name,
       config_text: configText,
       split_text: result.split_text,
       receipt: result.receipt,
-      checkpoint_id: boundCheckpointId || null,
+      checkpoint_id: metadata.checkpoint || null,
     }
-    return federated
-      ? { ...base, federated_split_id: federatedSplitId }
-      : { ...base, split_id: splitId, split_version: result.split_version }
+    return metadata.federatedSplit
+      ? { ...base, federated_split_id: metadata.federatedSplit }
+      : {
+          ...base,
+          split_id: metadata.split?.id,
+          split_version: metadata.split?.version,
+        }
   }
 
   async function writeDraft(result: Validation): Promise<Experiment> {
-    const reference = federated ? federatedSplitId : splitId
-    if (!reference || !name.trim()) {
-      throw new Error(federated ? "请先填写实验名称并选择联邦划分" : "请先填写实验名称并选择数据集")
+    if (!metadata.name.trim()) throw new Error("请在 batteryland.name 填写实验名称")
+    if (!metadata.federatedSplit && !metadata.split) {
+      throw new Error("请在 YAML 中选择或填写数据划分")
     }
     if (!result.valid) throw new Error("请先通过配置校验")
     const body = bodyFor(result)
@@ -536,8 +641,6 @@ export function useExperimentEditor() {
     },
   })
 
-  // Validation runs by itself once the bindings are complete; the button stays
-  // for an explicit re-check after a failed attempt.
   const autoRequested = useRef("")
   const autoValidateReady =
     !validateBlocked &&
@@ -545,36 +648,15 @@ export function useExperimentEditor() {
     !validate.isPending &&
     validationState?.fingerprint !== fingerprint
   useEffect(() => {
-    if (!autoValidateReady) return
-    if (autoRequested.current === fingerprint) return
+    if (!autoValidateReady || autoRequested.current === fingerprint) return
     const timer = window.setTimeout(() => {
-      // Recorded when fired, not when scheduled: StrictMode runs this effect
-      // twice per render and the first timer is cleaned up.
       autoRequested.current = fingerprint
-      validate.mutate({
-        configText,
-        splitId,
-        version: selectedSplit?.version ?? 0,
-        federatedSplitId: federated ? federatedSplitId : null,
-        checkpointId: boundCheckpointId || null,
-        fingerprint,
-      })
+      validate.mutate(validationRequest)
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [
-    autoValidateReady,
-    boundCheckpointId,
-    configText,
-    federated,
-    federatedSplitId,
-    fingerprint,
-    selectedSplit,
-    splitId,
-    validate,
-  ])
+  }, [autoValidateReady, fingerprint, validate, validationRequest])
 
-  // Leaving with unsaved edits asks first; saving releases the guard itself.
-  const dirty = configText !== draftBaseline || name !== nameBaseline.current
+  const dirty = configText !== draftBaseline
   const allowLeave = useRef(false)
   const [guardOpen, setGuardOpen] = useState(false)
   const blocker = useBlocker(
@@ -596,12 +678,6 @@ export function useExperimentEditor() {
     return () => window.removeEventListener("beforeunload", handler)
   }, [dirty])
 
-  // Server limitations can name the control they concern; the footer lines and
-  // the highlighted fields share these targets.
-  const problemTargets = useMemo(
-    () => new Set(validation ? limitationTargets(validation.limitations) : []),
-    [validation],
-  )
   const validationLimited = Boolean(validation && (!validation.valid || !validation.execution_supported))
   const validationTitle = validation
     ? !validation.valid
@@ -631,8 +707,8 @@ export function useExperimentEditor() {
         : autoValidateReady
           ? "正在准备校验…"
           : "保存前需要校验配置。"
-  const saveBlocked = !name.trim()
-    ? "请填写实验名称"
+  const saveBlocked = !metadata.name.trim()
+    ? "请在 batteryland.name 填写实验名称"
     : !validation
       ? validate.isPending || staleValidation
         ? "正在重新校验，请稍候"
@@ -644,14 +720,18 @@ export function useExperimentEditor() {
         : undefined
   const busy = validate.isPending || save.isPending
 
-  /** Jump from a limitation line to the unified outline section and control. */
   function jumpToTarget(target: ValidationTarget) {
-    setRevealRequest({ section: targetSection(target), target, nonce: Date.now() })
+    const section =
+      target === "dataset" || target === "federatedSplit"
+        ? "batteryland"
+        : target === "checkpoint"
+          ? "batteryland"
+          : "task"
+    setRevealRequest({ section, target, nonce: Date.now() })
   }
 
-  /** Jump from a "在配置中定位" line to the component scope it concerns. */
   function jumpToScope(scope: string) {
-    setRevealRequest({ section: scope === "datafactory" ? "data" : scope, nonce: Date.now() })
+    setRevealRequest({ section: scope, nonce: Date.now() })
   }
 
   const datasetNames = useMemo(
@@ -679,32 +759,15 @@ export function useExperimentEditor() {
       federatedFallback,
       splitFallback,
     },
-    tasks: tasks ?? fallbackTasks,
+    tasks: tasksForEditor,
     components,
     devices,
-    // bindings
-    name,
-    setName,
-    taskType,
+    metadata,
+    name: metadata.name,
     currentTaskType,
-    options,
-    selectedTaskToken,
-    requestTaskType,
-    fineTuning,
-    variant,
-    changeFineTuneMode,
-    fineTuneDisabled: !configText.trim(),
-    federated,
-    federatedForm,
-    strategies,
-    selectedStrategy,
-    parameterFields,
-    roundsInvalid,
-    localEpochsInvalid,
-    updateFederated,
     checkpointRequired,
     evaluating,
-    checkpointId,
+    checkpointId: metadata.checkpoint,
     checkpoint,
     checkpointLoading: checkpointQuery.isPending,
     checkpointError: checkpointQuery.isError,
@@ -712,24 +775,41 @@ export function useExperimentEditor() {
     setPickerOpen,
     selectCheckpoint,
     clearCheckpoint,
-    splitId,
+    splitId: metadata.split?.id ?? "",
     splitOptions,
     selectedSplit,
     changeSplit,
-    federatedSplitId,
+    federatedSplitId: metadata.federatedSplit,
     federatedOptions,
     selectedFederatedSplit,
     changeFederatedSplit,
-    // config
+    useFederatedBinding,
     configText,
     updateConfig,
     parsedConfig,
     yamlError,
-    showYaml,
-    setShowYaml,
-    // yaml hints
     datasetNames,
-    // validation
+    federated,
+    federatedForm,
+    strategies,
+    selectedStrategy,
+    parameterFields,
+    roundsInvalid,
+    localEpochsInvalid,
+    capability,
+    fineTuning,
+    variant,
+    applyFineTuneMode,
+    taskTemplateNeeded,
+    baselineTaskType: templateSourceTaskType,
+    pendingTaskTemplate,
+    setPendingTaskTemplate,
+    requestTaskTemplate,
+    applyPendingTaskTemplate: () => {
+      if (pendingTaskTemplate) {
+        applyTaskTemplate(pendingTaskTemplate, pendingTaskSourceType || templateSourceTaskType)
+      }
+    },
     validation,
     staleValidation,
     validationState,
@@ -738,53 +818,28 @@ export function useExperimentEditor() {
     validationLines,
     validationDetail,
     validationSeen,
-    problemTargets,
     validateBlocked,
     saveBlocked,
     autoValidateReady,
     busy,
     validate,
+    validateCurrent,
     save,
     fingerprint,
     jumpToTarget,
     jumpToScope,
     revealRequest,
-    capability,
-    capabilityClass,
-    // import
     importPreview,
     importError,
     chooseImport,
     applyImport,
     setImportPreview,
-    // guard + modals
     dirty,
     blocker,
     guardOpen,
     setGuardOpen,
     allowLeave,
-    pendingTask,
-    setPendingTask,
-    applyTaskType,
   }
 }
 
 export type EditorController = ReturnType<typeof useExperimentEditor>
-
-/** Which unified outline section a validation target lives in. */
-function targetSection(target: ValidationTarget): string {
-  switch (target) {
-    case "dataset":
-    case "federatedSplit":
-      return "data"
-    case "checkpoint":
-    case "strategy":
-    case "strategyParams":
-    case "rounds":
-    case "localEpochs":
-    case "split":
-      return "task"
-    default:
-      return target
-  }
-}

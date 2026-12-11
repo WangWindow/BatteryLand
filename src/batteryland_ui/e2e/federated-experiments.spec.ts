@@ -229,20 +229,32 @@ async function mockApi(page: Page, mode: "success" | "limitation") {
 test("a federated experiment is created from the task the provider declares", async ({ page }) => {
   const state = await mockApi(page, "success")
 
-  await page.goto("/experiments/new")
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await page.getByLabel("任务类型").selectOption("federated")
-  await page.getByRole("button", { name: "数据", exact: true }).click()
-  await page.getByRole("combobox", { name: "联邦划分" }).selectOption(federatedSplitId)
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await page.getByLabel("算法", { exact: true }).selectOption("fedprox")
-  await page.getByLabel("参数 mu", { exact: true }).fill("0.1")
-  await page.getByLabel("轮数", { exact: true }).fill("2")
-  await page.getByLabel("本地轮数", { exact: true }).fill("1")
+  await page.goto(`/experiments/new?task=federated&federated_split=${federatedSplitId}`)
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText(`federated_split: ${federatedSplitId}`)
+  await expect(yaml).toContainText("BatteryLifeFederated")
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: 联邦演示 实验",
+      `  federated_split: ${federatedSplitId}`,
+      "mate:",
+      "  seed: 42",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy:",
+      "      name: fedprox",
+      "      parameters:",
+      "        mu: 0.1",
+      "    rounds: 2",
+      "    local_epochs: 1",
+    ].join("\n"),
+  )
 
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect.poll(() => state.validations.length).toBe(1)
-  const validation = state.validations[0]
+  await expect.poll(() => state.validations.length).toBeGreaterThanOrEqual(1)
+  const validation = state.validations.at(-1) ?? {}
   expect(validation.federated_split_id).toBe(federatedSplitId)
   expect(validation.split_id ?? null).toBeNull()
   const config = String(validation.config_text)
@@ -253,6 +265,7 @@ test("a federated experiment is created from the task the provider declares", as
   expect(config).toContain("local_epochs: 1")
 
   await expect(page.getByText("配置已通过校验")).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
   await page.getByRole("button", { name: "保存草稿" }).click()
   await expect.poll(() => state.creations.length).toBe(1)
   expect(state.submits).toBe(0)
@@ -272,12 +285,10 @@ test("a federated experiment is created from the task the provider declares", as
 test("a missing federated split is explained in Chinese", async ({ page }) => {
   await mockApi(page, "limitation")
 
-  await page.goto("/experiments/new")
-  await page.getByRole("button", { name: "任务", exact: true }).click()
-  await page.getByLabel("任务类型").selectOption("federated")
-  await page.getByRole("button", { name: "数据", exact: true }).click()
-  await page.getByRole("combobox", { name: "联邦划分" }).selectOption(federatedSplitId)
-  await page.getByRole("button", { name: "校验配置" }).click()
+  await page.goto(`/experiments/new?task=federated&federated_split=${federatedSplitId}`)
+  await expect(page.getByRole("textbox", { name: "YAML 配置编辑器" })).toContainText(
+    `federated_split: ${federatedSplitId}`,
+  )
 
   await expect(page.getByText("所选联邦划分已不存在，请重新选择。")).toBeVisible()
 })

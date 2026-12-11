@@ -13,12 +13,16 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import yaml
+
 from batteryland.common.atomic import atomic_replace
 from batteryland.common.errors import DomainError
+from batteryland.common.serialization import load_config
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.document import split_document
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.interface import TrainingProvider
 from batteryland.provider.records import is_process_origin
@@ -42,22 +46,37 @@ def export_digest(source: Record) -> str:
     cache key must cover all of them; using the weights alone would serve an
     archive built from a different scaler or configuration.
     """
-    material = "\0".join(
-        str(source.get(key) or "")
-        for key in (
-            "config_sha256",
-            "split_sha256",
-            "weights_sha256",
-            "scaler_sha256",
-            "life_class_scaler_sha256",
-        )
-    )
+    keys = [
+        "config_sha256",
+        "split_sha256",
+        "weights_sha256",
+        "scaler_sha256",
+        "life_class_scaler_sha256",
+    ]
+    if "document_sha256" in source:
+        keys.append("document_sha256")
+    material = "\0".join(str(source.get(key) or "") for key in keys)
     return hashlib.sha256(material.encode()).hexdigest()[:10]
 
 
 def _safe_name(value: str) -> str:
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("-._")
     return name[:60] or "model"
+
+
+def archive_configuration(config_text: str, config: Record) -> tuple[str, str | None]:
+    """Return the native provider YAML and the original document for an archive.
+
+    Legacy inputs keep their original bytes. A document with a BatteryLand
+    envelope is written as the provider-only configuration that actually ran;
+    the full document is preserved next to it for provenance.
+    """
+    document = load_config(config_text.encode("utf-8"))
+    _, envelope = split_document(document)
+    if envelope is None:
+        # Rows written before the envelope existed keep their exact bytes.
+        return config_text, None
+    return yaml.safe_dump(config, allow_unicode=True, sort_keys=False), config_text
 
 
 def _read_json(path: Path) -> Record:
@@ -165,12 +184,15 @@ class ModelExportService:
         split_sha = validated.get("split_sha256")
         if not isinstance(split_sha, str) or not split_sha:
             split_sha = hashlib.sha256(str(validated.get("split_text") or "").encode()).hexdigest()
+        archive_text, document_text = archive_configuration(config_text, config)
         source = {
-            "config_sha256": hashlib.sha256(config_text.encode()).hexdigest(),
+            "config_sha256": hashlib.sha256(archive_text.encode()).hexdigest(),
             "split_sha256": split_sha,
             "weights_sha256": weights.get("sha256") or _sha256(weights_path),
             "scaler_sha256": scaler_sha or _sha256(scaler_path),
         }
+        if document_text is not None:
+            source["document_sha256"] = hashlib.sha256(config_text.encode()).hexdigest()
         if life_source is not None:
             source["life_class_scaler_sha256"] = life_source[1] or _sha256(life_source[0])
         early_cycles = explicit_shape[0] if explicit_shape is not None else None
@@ -209,7 +231,8 @@ class ModelExportService:
                         target,
                         work,
                         experiment,
-                        config_text,
+                        archive_text,
+                        document_text,
                         weights_path,
                         scaler_path,
                         life_source[0] if life_source is not None else None,
@@ -408,6 +431,7 @@ class ModelExportService:
         work: Path,
         experiment: Record,
         config_text: str,
+        document_text: str | None,
         weights_path: Path,
         scaler_path: Path,
         life_scaler_path: Path | None,
@@ -420,6 +444,8 @@ class ModelExportService:
                     if path.is_file() and path.name not in {"request.json", "worker-result.json"}:
                         archive.write(path, f"{root}/{path.name}")
                 archive.writestr(f"{root}/source/config.yaml", config_text)
+                if document_text is not None:
+                    archive.writestr(f"{root}/source/experiment.yaml", document_text)
                 archive.write(weights_path, f"{root}/source/{weights_path.name}")
                 archive.write(scaler_path, f"{root}/source/{scaler_path.name}")
                 if life_scaler_path is not None:

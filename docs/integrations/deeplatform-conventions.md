@@ -25,7 +25,7 @@ class BatteryLifeFinetune(Task):
     outputs = ["metrics.jsonl", "best_result.json", "checkpoint/"]
 ```
 
-**平台侧**：适配层从 `tasks()` 读取这些声明，自动生成新建实验的表单和校验规则。平台目前自己维护这张表，并有一条检查：任务代码里只要出现 `context.pretrain_path`，该任务就必须声明需要权重，否则测试失败。
+**平台侧**：适配层从 `tasks()` 读取任务能力，为实验 YAML 编辑器提供任务候选与校验提示；保存前仍以服务端校验为准。部分任务需求目前仍由平台维护，并有一条检查：任务代码里只要出现 `context.pretrain_path`，该任务就必须声明需要权重，否则测试失败。
 
 ### 2. 配置约束只来自一个来源
 

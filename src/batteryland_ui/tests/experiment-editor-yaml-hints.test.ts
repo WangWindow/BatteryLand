@@ -90,9 +90,17 @@ const catalog = {
   components: [...components, disabledLoss],
   tasks,
   datasetNames: ["CALCE", "MIX large"],
+  splits: [{ id: "split-1", version: 3, name: "CALCE" }],
+  federatedSplits: [{ id: "fed-1", name: "CALCE 联邦" }],
+  devices: ["cuda:0", "cuda:1"],
 }
 
 const configText = [
+  "batteryland:",
+  "  name: CALCE 实验",
+  "  split:",
+  "    id: split-1",
+  "    version: 3",
   "mate:",
   "  seed: 42",
   "  device: auto",
@@ -111,6 +119,15 @@ const configText = [
   "  type: mse",
   "  params:",
   "    reduction: mean",
+].join("\n")
+const validLintEnvelope = [
+  "batteryland:",
+  "  name: Test experiment",
+  "  split:",
+  "    id: split-1",
+  "    version: 3",
+  "task:",
+  "  type: BatteryLifeRun",
 ].join("\n")
 
 describe("annotations", () => {
@@ -151,6 +168,23 @@ describe("matchCompletion", () => {
     const match = complete("mod")
     expect(match?.options.map((option) => option.label)).toContain("model")
     expect(match?.prefixLength).toBe(3)
+    expect(complete("batt")?.options.map((option) => option.label)).toContain("batteryland")
+  })
+
+  it("offers BatteryLand metadata keys, data IDs and supported devices", () => {
+    expect(complete("batteryland:\n  nam")?.options.map((item) => item.label)).toContain("name")
+    expect(complete("batteryland:\n  split:\n    id: split")?.options.map((item) => item.label)).toContain(
+      "split-1",
+    )
+    expect(complete("batteryland:\n  federated_split: fed")?.options[0]).toMatchObject({
+      label: "fed-1",
+      detail: "CALCE 联邦",
+    })
+    expect(complete("mate:\n  device: cuda")?.options.map((item) => item.label)).toEqual([
+      "auto",
+      "cuda:0",
+      "cuda:1",
+    ])
   })
 
   it("offers component types after `type:` inside a scope, enabled first", () => {
@@ -176,6 +210,29 @@ describe("matchCompletion", () => {
     const lossMatch = complete(`${configText}\nloss:\n  type: mse\n  params:\n    re`)
     expect(lossMatch?.options.map((option) => option.label)).toEqual(["reduction"])
     expect(lossMatch?.options[0]?.detail).toBe("可选值：mean、sum、none · 默认 mean")
+  })
+
+  it("keeps schema defaults informational instead of inserting them into YAML", () => {
+    const draft = [
+      "batteryland:",
+      "  name: CALCE 实验",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "model:",
+      "  type: CPMLP",
+      "  params:",
+      "    drop",
+    ].join("\n")
+    const match = complete(draft)
+    expect(match?.options).toContainEqual(
+      expect.objectContaining({
+        label: "dropout",
+        detail: "填写数字 · 默认 0",
+        kind: "param",
+      }),
+    )
+    expect(draft).not.toContain("dropout: 0")
   })
 
   it("offers Literal values for a parameter value", () => {
@@ -245,7 +302,7 @@ describe("configDiagnostics", () => {
   })
 
   it("marks unknown component types", () => {
-    const text = "model:\n  type: CPMLPX\n  params:\n    d_model: 1\n"
+    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLPX\n  params:\n    d_model: 1\n`
     const diagnostics = configDiagnostics(text, catalog)
     expect(diagnostics).toHaveLength(1)
     expect(diagnostics[0]?.severity).toBe("warning")
@@ -255,17 +312,57 @@ describe("configDiagnostics", () => {
   })
 
   it("marks missing required parameters", () => {
-    const text = "model:\n  type: CPMLP\n  params:\n    dropout: 0\n"
+    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLP\n  params:\n    dropout: 0\n`
     const diagnostics = configDiagnostics(text, catalog)
     expect(diagnostics.map((item) => item.message)).toContain("缺少必填参数：d_model。")
   })
 
   it("marks unresolved @references", () => {
-    const text = "model:\n  type: CPMLP\n  params:\n    d_model: '@ghost'\n"
+    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLP\n  params:\n    d_model: '@ghost'\n`
     const diagnostics = configDiagnostics(text, catalog)
     expect(diagnostics).toHaveLength(1)
     expect(diagnostics[0]?.severity).toBe("error")
     expect(diagnostics[0]?.message).toContain("@ghost")
+  })
+
+  it("reports invalid BatteryLand envelope fields and server-owned constraints", () => {
+    const text = [
+      "batteryland:",
+      `  name: "${"x".repeat(201)}"`,
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "    comment: no",
+      "  unsupported: null",
+      "mate:",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeRun",
+    ].join("\n")
+    const messages = configDiagnostics(text, catalog).map((item) => item.message)
+    expect(messages).toContain("batteryland.name 最多 200 个字符。")
+    expect(messages).toContain("batteryland.split 不支持字段 comment。")
+    expect(messages).toContain("batteryland 不支持字段 unsupported。")
+  })
+
+  it("marks null and mismatched split metadata without treating it as a component scope", () => {
+    const text = [
+      "batteryland:",
+      "  name: CALCE",
+      "  federated_split: null",
+      "mate:",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeRun",
+    ].join("\n")
+    const diagnostics = configDiagnostics(text, catalog)
+    expect(diagnostics.map((item) => item.message)).toContain(
+      "batteryland.federated_split 需要已保存联邦划分的 ID。",
+    )
+    expect(diagnostics.map((item) => item.message)).toContain(
+      "普通任务应使用 batteryland.split 数据划分引用。",
+    )
+    expect(diagnostics.some((item) => item.message.includes("batteryland 中的"))).toBe(false)
   })
 
   it("accepts a valid document quietly", () => {
