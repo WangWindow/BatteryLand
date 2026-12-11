@@ -76,7 +76,8 @@ export function CheckpointPicker({
           onChange={setSearch}
         />
         <span className="text-xs text-muted-foreground">
-          {query.isFetching ? "读取中…" : `${rows.length} 项`}
+          {query.isFetching ? "读取中 · " : ""}
+          显示 {rows.length} / {query.data?.length ?? 0} 项
         </span>
       </div>
       <QueryState

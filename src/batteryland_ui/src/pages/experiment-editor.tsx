@@ -5,7 +5,6 @@ import { CheckpointPicker } from "../components/checkpoint-picker"
 import { ErrorNotice, Loading, Modal } from "../components/common"
 import { Alert, AlertDescription } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
-import { EditorFooter } from "../features/experiment-editor/editor-footer"
 import { useExperimentEditor } from "../features/experiment-editor/use-experiment-editor"
 import { YamlWorkspace } from "../features/experiment-editor/yaml-workspace"
 import { taskLabel } from "../lib/task-support"
@@ -30,7 +29,7 @@ export default function ExperimentEditorPage() {
         <div className="flex flex-col gap-6">
           <Panel
             title="实验配置 YAML"
-            className="bg-muted/20"
+            className="overflow-visible bg-muted/20"
             bodyClassName="flex flex-col gap-4"
             actions={
               <div className="flex items-center gap-2">
@@ -125,7 +124,6 @@ export default function ExperimentEditorPage() {
             />
           </Panel>
 
-          <EditorFooter editor={editor} />
           <ErrorNotice error={editor.validate.error ?? editor.save.error} />
         </div>
       )}

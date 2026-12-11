@@ -83,6 +83,25 @@ const tasks: TrainingTask[] = [
     requires_checkpoint: false,
     evaluation_only: false,
     schema: {},
+    federated: {
+      runner: "federated",
+      strategies: [
+        {
+          name: "fedavg",
+          description: "加权平均。",
+          parameters: { type: "object", properties: {}, required: [] },
+        },
+        {
+          name: "fedprox",
+          description: "近端惩罚。",
+          parameters: {
+            type: "object",
+            properties: { mu: { type: "number", minimum: 0 } },
+            required: ["mu"],
+          },
+        },
+      ],
+    },
   },
 ]
 
@@ -363,6 +382,63 @@ describe("configDiagnostics", () => {
       "普通任务应使用 batteryland.split 数据划分引用。",
     )
     expect(diagnostics.some((item) => item.message.includes("batteryland 中的"))).toBe(false)
+  })
+
+  it("marks invalid federated rounds and local epochs at their YAML values", () => {
+    const text = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  federated_split: fed-1",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    rounds: 0.5",
+      "    local_epochs: 0",
+      "    strategy:",
+      "      name: fedavg",
+      "      parameters: {}",
+    ].join("\n")
+    const diagnostics = configDiagnostics(text, catalog)
+    expect(diagnostics.map((item) => item.message)).toContain("轮数需要是正整数。")
+    expect(diagnostics.map((item) => item.message)).toContain("本地轮数需要是正整数。")
+    const rounds = diagnostics.find((item) => item.message === "轮数需要是正整数。")
+    expect(text.slice(rounds?.from, rounds?.to)).toBe("0")
+    const epochs = diagnostics.find((item) => item.message === "本地轮数需要是正整数。")
+    expect(text.slice(epochs?.from, epochs?.to)).toBe("0")
+  })
+
+  it("marks unknown strategies and invalid strategy parameters inline", () => {
+    const unknownText = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  federated_split: fed-1",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy:",
+      "      name: fedmystery",
+      "      parameters: {}",
+    ].join("\n")
+    expect(configDiagnostics(unknownText, catalog).map((item) => item.message)).toContain(
+      "未知联邦算法：fedmystery。",
+    )
+
+    const invalidText = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  federated_split: fed-1",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy:",
+      "      name: fedprox",
+      "      parameters:",
+      "        mu: -1",
+      "        stale: true",
+    ].join("\n")
+    const diagnostics = configDiagnostics(invalidText, catalog)
+    expect(diagnostics.map((item) => item.message)).toContain("fedprox 不支持参数 stale。")
+    expect(diagnostics.map((item) => item.message)).toContain("mu 不能小于 0。")
   })
 
   it("accepts a valid document quietly", () => {

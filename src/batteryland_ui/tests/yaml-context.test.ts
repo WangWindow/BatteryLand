@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { matchCompletion } from "../src/features/experiment-editor/completion-items"
 import {
   yamlCompletionRangeAt,
+  yamlOutline,
   yamlPathAt,
   yamlPathPosition,
   yamlScalarRangeAt,
@@ -34,6 +35,38 @@ describe("yaml cursor context", () => {
     const cursor = text.indexOf("split-a") + 3
     expect(yamlPathAt(text, cursor)).toEqual(["batteryland", "split", "id"])
     expect(yamlPathPosition(text, ["batteryland", "split", "id"])).toBe(text.indexOf("    id") + 4)
+  })
+
+  it("lists top-level and mate/task keys with jump positions, and stays calm on invalid YAML", () => {
+    const text = [
+      "batteryland:",
+      "  name: CALCE",
+      "mate:",
+      "  seed: 42",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeRun",
+      "  params:",
+      "    epochs: 5",
+      "model:",
+      "  type: CPMLP",
+    ].join("\n")
+    const outline = yamlOutline(text)
+    expect(outline.map((item) => item.path)).toEqual([
+      ["batteryland"],
+      ["mate"],
+      ["mate", "seed"],
+      ["mate", "device"],
+      ["task"],
+      ["task", "type"],
+      ["task", "params"],
+      ["model"],
+    ])
+    expect(outline.find((item) => item.path.join(".") === "mate.seed")?.position).toBe(
+      yamlPathPosition(text, ["mate", "seed"]),
+    )
+    expect(yamlOutline("model: [")).toEqual([])
+    expect(yamlOutline("")).toEqual([])
   })
 
   it("replaces the whole scalar when the cursor is in the middle and keeps comments", () => {

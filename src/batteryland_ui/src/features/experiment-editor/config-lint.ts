@@ -8,6 +8,7 @@ import {
   scopeNames,
 } from "../../lib/config-document"
 import { configTitles } from "../../lib/config-metadata"
+import { federatedTask, strategyFields } from "../../lib/federated"
 import { knownTask, taskRequiresCheckpoint, taskShape } from "../../lib/task-support"
 
 /**
@@ -367,6 +368,133 @@ function metadataDiagnostics(
   }
 }
 
+function federatedDiagnostics(
+  document: Document,
+  config: Data,
+  tasks: TrainingTask[] | undefined,
+  length: number,
+  out: ConfigDiagnostic[],
+): void {
+  const task = isRecord(config.task) ? config.task : null
+  const taskType = typeof task?.type === "string" ? task.type : ""
+  const federated =
+    taskType.toLowerCase() === "batterylifefederated" || taskShape(taskType, tasks) === "federated"
+  if (!federated || !task) return
+
+  const params = isRecord(task.params) ? task.params : {}
+  const paramsNode = (document.getIn(["task", "params"], true) as YamlNode | null) ?? { range: null }
+  const addAtPath = (path: string[], message: string, fallback: YamlNode = paramsNode) => {
+    const node = (document.getIn(path, true) as YamlNode | null) ?? fallback
+    const { from, to } = node.range ? range(node, length) : range(fallback, length)
+    out.push({ from, to, severity: "error", message })
+  }
+
+  for (const [key, label] of [
+    ["rounds", "轮数"],
+    ["local_epochs", "本地轮数"],
+  ] as const) {
+    if (!Object.hasOwn(params, key)) continue
+    const value = params[key]
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+      addAtPath(["task", "params", key], `${label}需要是正整数。`)
+    }
+  }
+
+  const descriptor = federatedTask(tasks)
+  const strategies = descriptor?.federated?.strategies ?? []
+  if (strategies.length === 0) return
+
+  const strategyValue = params.strategy
+  const strategyNode = (document.getIn(["task", "params", "strategy"], true) as YamlNode | null) ?? paramsNode
+  if (!isRecord(strategyValue)) {
+    addAtPath(
+      ["task", "params", "strategy"],
+      "task.params.strategy 需要包含一个已知的算法名称和参数对象。",
+      strategyNode,
+    )
+    return
+  }
+
+  const strategyName = typeof strategyValue.name === "string" ? strategyValue.name.trim() : ""
+  const strategy = strategies.find((item) => item.name.toLowerCase() === strategyName.toLowerCase())
+  if (!strategy) {
+    addAtPath(
+      ["task", "params", "strategy", "name"],
+      strategyName ? `未知联邦算法：${strategyName}。` : "请在 task.params.strategy.name 选择已知联邦算法。",
+      strategyNode,
+    )
+    return
+  }
+
+  const parameterValue = strategyValue.parameters
+  const parameterNode =
+    (document.getIn(["task", "params", "strategy", "parameters"], true) as YamlNode | null) ??
+    (strategyNode as YamlMap)
+  if (parameterValue !== undefined && !isRecord(parameterValue)) {
+    addAtPath(
+      ["task", "params", "strategy", "parameters"],
+      `${strategy.name} 的 parameters 需要是对象。`,
+      parameterNode,
+    )
+    return
+  }
+
+  const parameters = isRecord(parameterValue) ? parameterValue : {}
+  const fields = strategyFields(strategy)
+  const fieldsByName = new Map(fields.map((field) => [field.name, field]))
+  for (const key of Object.keys(parameters)) {
+    if (!fieldsByName.has(key)) {
+      addAtPath(
+        ["task", "params", "strategy", "parameters", key],
+        `${strategy.name} 不支持参数 ${key}。`,
+        parameterNode,
+      )
+    }
+  }
+  for (const field of fields) {
+    if (!Object.hasOwn(parameters, field.name)) {
+      if (field.required) {
+        addAtPath(
+          ["task", "params", "strategy", "parameters", field.name],
+          `${strategy.name} 缺少必填参数 ${field.name}。`,
+          parameterNode,
+        )
+      }
+      continue
+    }
+    const value = parameters[field.name]
+    const validType =
+      field.kind === "number"
+        ? typeof value === "number" && Number.isFinite(value)
+        : field.kind === "integer"
+          ? typeof value === "number" && Number.isInteger(value)
+          : field.kind === "boolean"
+            ? typeof value === "boolean"
+            : typeof value === "string"
+    if (!validType) {
+      addAtPath(
+        ["task", "params", "strategy", "parameters", field.name],
+        `${field.name} 的值类型不符合 ${strategy.name} 参数要求。`,
+        parameterNode,
+      )
+      continue
+    }
+    if (typeof value === "number" && field.minimum !== null && value < field.minimum) {
+      addAtPath(
+        ["task", "params", "strategy", "parameters", field.name],
+        `${field.name} 不能小于 ${field.minimum}。`,
+        parameterNode,
+      )
+    } else if (typeof value === "number" && field.maximum !== null && value > field.maximum) {
+      addAtPath(
+        ["task", "params", "strategy", "parameters", field.name],
+        `${field.name} 不能大于 ${field.maximum}。`,
+        parameterNode,
+      )
+    }
+  }
+}
+
 /** Syntax plus catalog diagnostics for the current document text. */
 export function configDiagnostics(text: string, catalog: LintCatalog): ConfigDiagnostic[] {
   const out: ConfigDiagnostic[] = []
@@ -384,6 +512,7 @@ export function configDiagnostics(text: string, catalog: LintCatalog): ConfigDia
     const value = document.toJS({ maxAliasCount: 100 })
     if (isRecord(value)) {
       metadataDiagnostics(document, value, catalog.tasks, text.length, out)
+      federatedDiagnostics(document, value, catalog.tasks, text.length, out)
       scopeDiagnostics(document, value, catalog.components, text.length, out)
     } else if (text.trim()) {
       out.push({ from: 0, to: 1, severity: "error", message: "YAML 根节点需要是配置对象。" })

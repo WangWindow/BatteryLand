@@ -1,10 +1,11 @@
 import { EditorView } from "@codemirror/view"
 import { AlertCircle, CheckCircle2, CircleHelp, FileCode2, Plus } from "lucide-react"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { FederatedSplit, Split } from "../../api/types"
 import { Alert, AlertDescription } from "../../components/ui/alert"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
+import { Input } from "../../components/ui/input"
 import { nodeify, parseYamlDocument, serializeYaml } from "../../lib/config-document"
 import { strategyDescription } from "../../lib/federated"
 import { fineTuneVariantOptions } from "../../lib/fine-tune"
@@ -17,8 +18,9 @@ import {
   parameterInfoAt,
 } from "./completion-items"
 import { configDiagnostics } from "./config-lint"
+import { EditorFooter } from "./editor-footer"
 import type { EditorController } from "./use-experiment-editor"
-import { yamlCompletionRangeAt, yamlPathAt, yamlPathPosition } from "./yaml-context"
+import { yamlCompletionRangeAt, yamlOutline, yamlPathAt, yamlPathPosition } from "./yaml-context"
 import { YamlPane } from "./yaml-pane"
 
 type Props = {
@@ -29,6 +31,9 @@ type Props = {
 
 export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props) {
   const viewRef = useRef<EditorView | null>(null)
+  const [completionSearch, setCompletionSearch] = useState("")
+  const [splitSearch, setSplitSearch] = useState("")
+  const [federatedSearch, setFederatedSearch] = useState("")
   const metadata = editor.metadata
   const catalog = useMemo<CompletionCatalog>(
     () => ({
@@ -53,6 +58,7 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
     [editor.configText, cursorPosition],
   )
   const pathText = path.join(".")
+  const outline = useMemo(() => yamlOutline(editor.configText), [editor.configText])
   const completion = useMemo(
     () => matchCompletion(editor.configText.slice(0, cursorPosition), catalog),
     [editor.configText, cursorPosition, catalog],
@@ -61,14 +67,41 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
     () => configDiagnostics(editor.configText, { components: editor.components, tasks: editor.tasks }),
     [editor.configText, editor.components, editor.tasks],
   )
+  const localErrorCount = diagnostics.filter((item) => item.severity === "error").length
   const parameterInfo = useMemo(
     () => parameterInfoAt(editor.configText, cursorPosition, editor.components),
     [editor.configText, cursorPosition, editor.components],
   )
   const strategies = editor.strategies
-  const selectedStrategyName = editor.federatedForm.strategy
+  const selectedStrategyName = editor.selectedStrategy?.name ?? ""
   const splitChoices = editor.splitOptions
   const federatedChoices = editor.federatedOptions
+  const filteredCompletionOptions = (completion?.options ?? []).filter((option) => {
+    const term = completionSearch.trim().toLocaleLowerCase()
+    return (
+      !term ||
+      option.label.toLocaleLowerCase().includes(term) ||
+      option.detail?.toLocaleLowerCase().includes(term)
+    )
+  })
+  const filteredSplitChoices = splitChoices.filter((split) => {
+    const term = splitSearch.trim().toLocaleLowerCase()
+    return (
+      !term ||
+      split.name.toLocaleLowerCase().includes(term) ||
+      split.id.toLocaleLowerCase().includes(term) ||
+      String(split.version).includes(term)
+    )
+  })
+  const filteredFederatedChoices = federatedChoices.filter((split) => {
+    const term = federatedSearch.trim().toLocaleLowerCase()
+    return (
+      !term ||
+      split.name.toLocaleLowerCase().includes(term) ||
+      split.dataset.toLocaleLowerCase().includes(term) ||
+      split.id.toLocaleLowerCase().includes(term)
+    )
+  })
   const selectableStrategies =
     editor.federated &&
     (pathText === "task.params.strategy" ||
@@ -202,12 +235,54 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
             viewRef.current = view
           }}
         />
+        <EditorFooter editor={editor} localErrors={localErrorCount} />
       </section>
 
       <aside
         className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-background p-3 lg:max-h-[min(72vh,760px)] lg:overflow-y-auto"
         aria-label="YAML 提示和检查"
       >
+        <section className="border-b border-border pb-3" aria-label="配置大纲">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold">配置大纲</h3>
+            <span className="text-[11px] text-muted-foreground">
+              {outline.length ? `${outline.length} 项` : "—"}
+            </span>
+          </div>
+          {outline.length ? (
+            <nav aria-label="YAML 配置大纲" className="max-h-48 overflow-y-auto">
+              <ul className="flex flex-col gap-0.5">
+                {outline.map((item) => {
+                  const active =
+                    pathText === item.path.join(".") || (item.depth === 0 && path[0] === item.key)
+                  return (
+                    <li key={item.path.join(".")}>
+                      <button
+                        type="button"
+                        aria-current={active ? "location" : undefined}
+                        className={`w-full rounded px-2 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${
+                          item.depth === 1 ? "pl-5 text-muted-foreground" : "font-medium"
+                        } ${active ? "bg-accent text-accent-foreground" : ""}`}
+                        onClick={() => {
+                          const position = yamlPathPosition(editor.configText, item.path)
+                          if (position !== null) jumpTo(position)
+                        }}
+                      >
+                        {item.key}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </nav>
+          ) : (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {editor.configText.trim()
+                ? "YAML 暂不可解析；修正后会显示可定位的配置项。"
+                : "输入 YAML 后，这里会显示可定位的配置项。"}
+            </p>
+          )}
+        </section>
         <div className="flex items-start gap-2">
           <CircleHelp className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
@@ -244,9 +319,24 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
 
         {completion?.options.length ? (
           <div className="border-t border-border pt-3">
-            <h3 className="mb-2 text-xs font-semibold">此处可选</h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold">此处可选</h3>
+              <span className="text-[11px] text-muted-foreground">
+                {filteredCompletionOptions.length === completion.options.length
+                  ? `共 ${completion.options.length} 项`
+                  : `显示 ${filteredCompletionOptions.length} / ${completion.options.length} 项`}
+              </span>
+            </div>
+            <Input
+              type="search"
+              aria-label="搜索此处候选项"
+              placeholder="搜索候选项…"
+              value={completionSearch}
+              onChange={(event) => setCompletionSearch(event.target.value)}
+              className="mb-2 h-8 text-xs"
+            />
             <div className="flex max-h-52 flex-col gap-1 overflow-y-auto">
-              {completion.options.slice(0, 20).map((option) => (
+              {filteredCompletionOptions.map((option) => (
                 <button
                   type="button"
                   key={`${option.kind}:${option.label}`}
@@ -260,6 +350,9 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
                   )}
                 </button>
               ))}
+              {filteredCompletionOptions.length === 0 && (
+                <p className="px-2 py-1 text-xs text-muted-foreground">没有匹配的候选项。</p>
+              )}
             </div>
           </div>
         ) : null}
@@ -313,7 +406,7 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
         {showSplitChoices && (
           <OptionGroup
             title={metadata.split ? "可用数据划分" : "选择数据划分"}
-            hint="点选后会把 ID、版本和数据集名称写入 YAML。"
+            hint={`点选后会把 ID、版本和数据集名称写入 YAML。共 ${splitChoices.length} 项。`}
           >
             {editor.queries.splitsQuery.isPending ? (
               <p className="text-xs text-muted-foreground">正在读取数据划分…</p>
@@ -325,16 +418,34 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
                 </Button>
               </div>
             ) : splitChoices.length ? (
-              splitChoices.slice(0, 8).map((split) => (
-                <OptionButton
-                  key={split.id}
-                  pressed={metadata.split?.id === split.id && metadata.split.version === split.version}
-                  onClick={() => selectSplit(split)}
-                  title={`v${split.version} · 训练 ${split.counts.train ?? 0} · 验证 ${split.counts.val ?? 0} · 测试 ${split.counts.test ?? 0}`}
-                >
-                  {split.name} · v{split.version}
-                </OptionButton>
-              ))
+              <>
+                <Input
+                  type="search"
+                  aria-label="搜索数据划分"
+                  placeholder="搜索名称或 ID…"
+                  value={splitSearch}
+                  onChange={(event) => setSplitSearch(event.target.value)}
+                  className="h-8 text-xs"
+                />
+                <div className="max-h-52 overflow-y-auto">
+                  {filteredSplitChoices.map((split) => (
+                    <OptionButton
+                      key={split.id}
+                      pressed={metadata.split?.id === split.id && metadata.split.version === split.version}
+                      onClick={() => selectSplit(split)}
+                      title={`v${split.version} · 训练 ${split.counts.train ?? 0} · 验证 ${split.counts.val ?? 0} · 测试 ${split.counts.test ?? 0}`}
+                    >
+                      {split.name} · v{split.version}
+                    </OptionButton>
+                  ))}
+                  {filteredSplitChoices.length === 0 && (
+                    <p className="py-2 text-xs text-muted-foreground">没有匹配的数据划分。</p>
+                  )}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  显示 {filteredSplitChoices.length} / {splitChoices.length} 项
+                </span>
+              </>
             ) : (
               <p className="text-xs text-muted-foreground">还没有可用的数据划分。</p>
             )}
@@ -342,7 +453,10 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
         )}
 
         {showFederatedChoices && (
-          <OptionGroup title={metadata.federatedSplit ? "可用联邦划分" : "选择联邦划分"}>
+          <OptionGroup
+            title={metadata.federatedSplit ? "可用联邦划分" : "选择联邦划分"}
+            hint={`共 ${federatedChoices.length} 项。`}
+          >
             {editor.queries.federatedQuery.isPending ? (
               <p className="text-xs text-muted-foreground">正在读取联邦划分…</p>
             ) : editor.queries.federatedQuery.error ? (
@@ -353,16 +467,34 @@ export function YamlWorkspace({ editor, cursorPosition, onCursorChange }: Props)
                 </Button>
               </div>
             ) : federatedChoices.length ? (
-              federatedChoices.slice(0, 8).map((split) => (
-                <OptionButton
-                  key={split.id}
-                  pressed={metadata.federatedSplit === split.id}
-                  onClick={() => selectFederatedSplit(split)}
-                  title={`${split.dataset} · ${split.counts.clients} 个客户端`}
-                >
-                  {split.name}
-                </OptionButton>
-              ))
+              <>
+                <Input
+                  type="search"
+                  aria-label="搜索联邦划分"
+                  placeholder="搜索名称、数据集或 ID…"
+                  value={federatedSearch}
+                  onChange={(event) => setFederatedSearch(event.target.value)}
+                  className="h-8 text-xs"
+                />
+                <div className="max-h-52 overflow-y-auto">
+                  {filteredFederatedChoices.map((split) => (
+                    <OptionButton
+                      key={split.id}
+                      pressed={metadata.federatedSplit === split.id}
+                      onClick={() => selectFederatedSplit(split)}
+                      title={`${split.dataset} · ${split.counts.clients} 个客户端`}
+                    >
+                      {split.name}
+                    </OptionButton>
+                  ))}
+                  {filteredFederatedChoices.length === 0 && (
+                    <p className="py-2 text-xs text-muted-foreground">没有匹配的联邦划分。</p>
+                  )}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  显示 {filteredFederatedChoices.length} / {federatedChoices.length} 项
+                </span>
+              </>
             ) : (
               <p className="text-xs text-muted-foreground">还没有可用的联邦划分。</p>
             )}

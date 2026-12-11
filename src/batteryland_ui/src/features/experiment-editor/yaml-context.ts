@@ -1,3 +1,5 @@
+import { isMap, parseDocument } from "yaml"
+
 type LineToken = {
   indent: number
   key: string | null
@@ -43,6 +45,52 @@ export function yamlPathPosition(text: string, path: string[]): number | null {
     lineStart += line.length + 1
   }
   return null
+}
+
+export type YamlOutlineEntry = {
+  key: string
+  path: string[]
+  position: number
+  depth: 0 | 1
+}
+
+function mapEntries(node: unknown): Array<{ key: string; value: unknown }> {
+  if (!isMap(node)) return []
+  return node.items.flatMap((pair) => {
+    const keyNode = pair.key
+    const key =
+      keyNode && typeof keyNode === "object" && "value" in keyNode
+        ? (keyNode as { value?: unknown }).value
+        : null
+    return typeof key === "string" ? [{ key, value: pair.value }] : []
+  })
+}
+
+/** Return navigable root keys and the immediate keys of mate/task when YAML is valid. */
+export function yamlOutline(text: string): YamlOutlineEntry[] {
+  if (!text.trim()) return []
+  try {
+    const document = parseDocument(text)
+    if (document.errors.length > 0 || !isMap(document.contents)) return []
+    const entries: YamlOutlineEntry[] = []
+    for (const { key, value } of mapEntries(document.contents)) {
+      const path = [key]
+      const position = yamlPathPosition(text, path)
+      if (position === null) continue
+      entries.push({ key, path, position, depth: 0 })
+      if (key !== "mate" && key !== "task") continue
+      for (const nested of mapEntries(value)) {
+        const nestedPath = [key, nested.key]
+        const nestedPosition = yamlPathPosition(text, nestedPath)
+        if (nestedPosition !== null) {
+          entries.push({ key: nested.key, path: nestedPath, position: nestedPosition, depth: 1 })
+        }
+      }
+    }
+    return entries
+  } catch {
+    return []
+  }
 }
 
 /** Whole scalar span for contextual suggestions, including text to the cursor's right. */

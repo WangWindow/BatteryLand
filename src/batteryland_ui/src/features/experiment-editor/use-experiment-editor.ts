@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../../api/client"
-import type { CheckpointBundle, Experiment, FederatedSplit, Split, Validation } from "../../api/types"
+import type { CheckpointBundle, Experiment, FederatedSplit, Page, Split, Validation } from "../../api/types"
 import { setModelFromCheckpoint } from "../../lib/checkpoints"
 import {
   isRecord,
@@ -22,11 +22,9 @@ import {
 } from "../../lib/experiment-document"
 import {
   defaultFederatedForm,
-  federatedFormFromConfig,
   federatedStrategies,
   federatedTask,
   federatedTaskParams,
-  strategyFields,
 } from "../../lib/federated"
 import { applyFineTuneVariant, type FineTuneVariant, fineTuneVariant } from "../../lib/fine-tune"
 import { convertConfigShape, initialConfig } from "../../lib/initial-config"
@@ -80,6 +78,20 @@ function entryTaskType(value: string | null, hasFederatedSplit: boolean): string
   if (value === "evaluate") return "BatteryLifeEvaluate"
   if (value === "federated" || (!value && hasFederatedSplit)) return "BatteryLifeFederated"
   return "BatteryLifeRun"
+}
+
+async function allPages<T>(
+  fetchPage: (page: number, signal?: AbortSignal) => Promise<Page<T>>,
+  signal?: AbortSignal,
+): Promise<Page<T>> {
+  const first = await fetchPage(1, signal)
+  const items = [...first.items]
+  const pages = Math.ceil(first.total / first.page_size)
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await fetchPage(page, signal)
+    items.push(...next.items)
+  }
+  return { ...first, items, page_size: items.length }
 }
 
 /**
@@ -137,7 +149,8 @@ export function useExperimentEditor() {
   })
   const splitsQuery = useQuery({
     queryKey: qk.splitSelect(),
-    queryFn: ({ signal }) => api.splits({ page_size: 100 }, signal),
+    queryFn: ({ signal }) =>
+      allPages((page, requestSignal) => api.splits({ page, page_size: 100 }, requestSignal), signal),
   })
   const resourcesQuery = useQuery({
     queryKey: qk.resources(),
@@ -158,7 +171,8 @@ export function useExperimentEditor() {
     initialTaskType.toLowerCase() === "batterylifefederated"
   const federatedQuery = useQuery({
     queryKey: qk.federatedSplitSelect(),
-    queryFn: ({ signal }) => api.federatedSplits({ page_size: 100 }, signal),
+    queryFn: ({ signal }) =>
+      allPages((page, requestSignal) => api.federatedSplits({ page, page_size: 100 }, requestSignal), signal),
     enabled: hasFederatedTask,
   })
   const federatedItems = useMemo(() => federatedQuery.data?.items ?? [], [federatedQuery.data])
@@ -232,19 +246,18 @@ export function useExperimentEditor() {
     currentTaskType.toLowerCase() === "batterylifefinetune" || currentTaskType.toLowerCase() === "lpft"
   const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
   const federatedDescriptor = federatedTask(tasksForEditor)
-  const federatedForm = useMemo(
-    () => federatedFormFromConfig(parsedConfig.value, federatedDescriptor),
-    [parsedConfig.value, federatedDescriptor],
-  )
   const strategies = federatedStrategies(federatedDescriptor)
+  const configuredStrategyName =
+    isRecord(parsedConfig.value) &&
+    isRecord(parsedConfig.value.task) &&
+    isRecord(parsedConfig.value.task.params) &&
+    isRecord(parsedConfig.value.task.params.strategy) &&
+    typeof parsedConfig.value.task.params.strategy.name === "string"
+      ? parsedConfig.value.task.params.strategy.name
+      : ""
   const selectedStrategy = strategies.find(
-    (item) => item.name.toLowerCase() === federatedForm.strategy.toLowerCase(),
+    (item) => item.name.toLowerCase() === configuredStrategyName.toLowerCase(),
   )
-  const parameterFields = strategyFields(selectedStrategy)
-  const positiveInteger = (text: string) => /^\d+$/.test(text.trim()) && Number(text) > 0
-  const roundsInvalid = federatedForm.rounds.trim() !== "" && !positiveInteger(federatedForm.rounds)
-  const localEpochsInvalid =
-    federatedForm.localEpochs.trim() !== "" && !positiveInteger(federatedForm.localEpochs)
   const datasetName = useFederatedBinding
     ? (selectedFederatedSplit?.dataset ?? "")
     : (selectedSplit?.name ?? "")
@@ -790,12 +803,8 @@ export function useExperimentEditor() {
     yamlError,
     datasetNames,
     federated,
-    federatedForm,
     strategies,
     selectedStrategy,
-    parameterFields,
-    roundsInvalid,
-    localEpochsInvalid,
     capability,
     fineTuning,
     variant,
