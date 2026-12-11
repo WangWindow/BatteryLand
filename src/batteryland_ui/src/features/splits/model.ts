@@ -3,10 +3,25 @@ import type { Battery, Schema, Split } from "@/api/types"
 import { partitions } from "@/lib/format"
 import type { Selection } from "@/lib/selection"
 
-export const partitionColor: Record<(typeof partitions)[number], string> = {
+export type Partition = (typeof partitions)[number]
+export type PartitionScope = "all" | Partition
+
+export const partitionColor: Record<Partition, string> = {
   train: "bg-chart-1",
   val: "bg-chart-2",
   test: "bg-chart-3",
+}
+
+/** Map every split payload member ID to its partition, so an all-members view can label rows. */
+export function memberPartitionMap(payload: Split["payload"]): Map<string, Partition> {
+  const result = new Map<string, Partition>()
+  if (!payload) return result
+  for (const partition of partitions) {
+    const members = payload[partition]
+    if (!Array.isArray(members)) continue
+    for (const id of members) if (typeof id === "string") result.set(id, partition)
+  }
+  return result
 }
 
 /** Read every battery of a workbench selection, following pagination. */

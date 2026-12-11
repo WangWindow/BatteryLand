@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Download, Loader2, Trash2, TriangleAlert } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { api, download } from "@/api/client"
 import type { Split } from "@/api/types"
@@ -14,7 +14,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { date, partitions, partLabel } from "@/lib/format"
 import { qk } from "@/lib/query-keys"
 import { cn } from "@/lib/utils"
-import { providerPartitionMembers, resolutionLabel } from "./model"
+import {
+  memberPartitionMap,
+  type PartitionScope,
+  partitionColor,
+  providerPartitionMembers,
+  resolutionLabel,
+} from "./model"
 import { Statistics } from "./statistics"
 
 export function SplitDetails({
@@ -29,16 +35,20 @@ export function SplitDetails({
   const navigate = useNavigate()
   const split = useQuery({ queryKey: qk.split(id), queryFn: ({ signal }) => api.split(id, signal) })
   const sources = useQuery({ queryKey: qk.sources(), queryFn: ({ signal }) => api.sources(signal) })
-  const [partition, setPartition] = useState("train"),
+  const [partition, setPartition] = useState<PartitionScope>("all"),
     [page, setPage] = useState(1),
     [showMembers, setShowMembers] = useState(false),
     [memberSearch, setMemberSearch] = useState("")
   const members = useQuery({
     queryKey: qk.splitMembers(id, partition, page, memberSearch),
     enabled: showMembers,
-    queryFn: ({ signal }) => api.splitMembers(id, partition, page, memberSearch, signal),
+    queryFn: ({ signal }) =>
+      api.splitMembers(id, partition === "all" ? undefined : partition, page, memberSearch, signal),
   })
-  const manifestMemberNames = providerPartitionMembers(split.data?.payload, partition)
+  const memberPartitions = useMemo(() => memberPartitionMap(split.data?.payload), [split.data?.payload])
+  const manifestMemberNames = (partition === "all" ? partitions : [partition]).flatMap((item) =>
+    providerPartitionMembers(split.data?.payload, item),
+  )
   const partitionIssues = (split.data?.resolution.issues ?? []).filter(
     (issue) => issue.status !== "empty_partition" && manifestMemberNames.includes(issue.file_name),
   )
@@ -48,6 +58,11 @@ export function SplitDetails({
   const unavailableOnPage =
     members.data?.items.filter((item) => item.availability !== "available").length ?? 0
   const visibleProblemCount = unavailableOnPage + visiblePartitionIssues.length
+  const totalMembers = partitions.reduce((total, item) => total + (split.data?.counts[item] ?? 0), 0)
+  function selectPartition(next: PartitionScope) {
+    setPartition(next)
+    setPage(1)
+  }
   const exportFile = useMutation({
     mutationFn: () =>
       download(`/splits/${encodeURIComponent(id)}/export`, `${split.data?.name ?? "split"}.json`),
@@ -142,7 +157,11 @@ export function SplitDetails({
                 </AlertDescription>
               </Alert>
             )}
-            <Statistics statistics={split.data.statistics} />
+            <Statistics
+              statistics={split.data.statistics}
+              scope={partition}
+              onScopeChange={selectPartition}
+            />
             <div>
               <Button variant="outline" onClick={() => setShowMembers(!showMembers)}>
                 {showMembers ? "隐藏成员" : "查看电池成员"}
@@ -154,7 +173,7 @@ export function SplitDetails({
                   <div>
                     <h3 className="text-sm font-semibold">电池成员</h3>
                     <p className="text-xs text-muted-foreground">
-                      按分组浏览文件；异常成员会标出原因和来源位置。
+                      与上方统计范围同步；异常成员会标出原因和来源位置。
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -184,8 +203,9 @@ export function SplitDetails({
                 </div>
                 <fieldset className="m-0 inline-flex w-fit min-w-0 rounded-lg bg-muted p-[3px]">
                   <legend className="sr-only">选择数据分组</legend>
-                  {partitions.map((item) => {
+                  {(["all", ...partitions] as const).map((item) => {
                     const active = partition === item
+                    const count = item === "all" ? totalMembers : (split.data?.counts[item] ?? 0)
                     return (
                       <button
                         aria-pressed={active}
@@ -196,16 +216,11 @@ export function SplitDetails({
                             : "text-muted-foreground hover:text-foreground",
                         )}
                         key={item}
-                        onClick={() => {
-                          setPartition(item)
-                          setPage(1)
-                        }}
+                        onClick={() => selectPartition(item)}
                         type="button"
                       >
-                        {partLabel[item]}
-                        <span className="font-mono text-[11px] tabular-nums">
-                          {(split.data?.counts[item] ?? 0).toLocaleString()}
-                        </span>
+                        {item === "all" ? "全部" : partLabel[item]}
+                        <span className="font-mono text-[11px] tabular-nums">{count.toLocaleString()}</span>
                       </button>
                     )
                   })}
@@ -283,50 +298,81 @@ export function SplitDetails({
                                 #
                               </TableHead>
                               <TableHead>电池文件</TableHead>
+                              <TableHead>分组</TableHead>
                               <TableHead>数据来源</TableHead>
                               <TableHead>状态</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {members.data.items.map((item, index) => (
-                              <TableRow
-                                className={
-                                  item.availability === "available"
-                                    ? undefined
-                                    : item.availability === "missing"
-                                      ? "is-missing"
-                                      : "is-warning"
-                                }
-                                key={item.id}
-                              >
-                                <TableCell numeric className="font-mono text-xs text-muted-foreground">
-                                  {((page - 1) * 100 + index + 1).toLocaleString()}
-                                </TableCell>
-                                <TableCell className="whitespace-normal">
-                                  <code className="font-mono text-xs break-all" title={item.file_name}>
-                                    {item.file_name}
-                                  </code>
-                                  <span
-                                    className="mt-0.5 block text-[11px] break-all text-muted-foreground"
-                                    title={item.relative_key}
-                                  >
-                                    {item.relative_key}
-                                  </span>
-                                </TableCell>
-                                <TableCell className="text-muted-foreground">
-                                  {sources.data?.items.find((source) => source.id === item.source_id)?.name ??
-                                    "未知来源"}
-                                </TableCell>
-                                <TableCell>
-                                  <AvailabilityTag availability={item.availability} />
-                                </TableCell>
-                              </TableRow>
-                            ))}
+                            {members.data.items.map((item, index) => {
+                              const memberPartition = memberPartitions.get(item.id)
+                              return (
+                                <TableRow
+                                  className={
+                                    item.availability === "available"
+                                      ? undefined
+                                      : item.availability === "missing"
+                                        ? "is-missing"
+                                        : "is-warning"
+                                  }
+                                  key={item.id}
+                                >
+                                  <TableCell numeric className="font-mono text-xs text-muted-foreground">
+                                    {((page - 1) * 100 + index + 1).toLocaleString()}
+                                  </TableCell>
+                                  <TableCell className="whitespace-normal">
+                                    <code className="font-mono text-xs break-all" title={item.file_name}>
+                                      {item.file_name}
+                                    </code>
+                                    <span
+                                      className="mt-0.5 block text-[11px] break-all text-muted-foreground"
+                                      title={item.relative_key}
+                                    >
+                                      {item.relative_key}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell>
+                                    {memberPartition ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="h-5 gap-1 rounded-full px-2 text-[11px] font-medium"
+                                      >
+                                        <span
+                                          className={cn(
+                                            "size-1.5 rounded-full",
+                                            partitionColor[memberPartition],
+                                          )}
+                                          aria-hidden="true"
+                                        />
+                                        {partLabel[memberPartition]}
+                                      </Badge>
+                                    ) : (
+                                      <span className="text-muted-foreground">—</span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="text-muted-foreground">
+                                    {sources.data?.items.find((source) => source.id === item.source_id)
+                                      ?.name ?? "未知来源"}
+                                  </TableCell>
+                                  <TableCell>
+                                    <AvailabilityTag availability={item.availability} />
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
                           </TableBody>
                         </Table>
                       </div>
                     ) : visiblePartitionIssues.length === 0 ? (
-                      <Empty title={memberSearch ? "没有匹配的电池文件" : "此分组没有已登记的电池文件"} />
+                      <Empty
+                        title={
+                          memberSearch
+                            ? "没有匹配的电池文件"
+                            : partition === "all"
+                              ? "还没有已登记的电池成员"
+                              : "此分组没有已登记的电池文件"
+                        }
+                      />
                     ) : null}
                     {(members.data?.total ?? 0) > 100 && (
                       <Pager page={page} size={100} total={members.data?.total ?? 0} onChange={setPage} />

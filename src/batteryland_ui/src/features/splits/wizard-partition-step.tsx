@@ -249,6 +249,7 @@ export function PartitionStep({
             >
               取消指定
             </Button>
+            {!marked.length && <span className="text-xs text-muted-foreground">请先勾选电池</span>}
             <span className="ml-auto text-xs text-muted-foreground">已勾选 {marked.length} 个</span>
           </div>
           <div className="overflow-hidden rounded-lg border border-border">

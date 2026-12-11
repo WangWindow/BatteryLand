@@ -1,22 +1,32 @@
-import { useState } from "react"
 import type { Schema } from "@/api/types"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { partitions, partLabel } from "@/lib/format"
+import type { PartitionScope } from "./model"
 
-export function Statistics({ statistics }: { statistics: Schema["DatasetStatistics"] | null | undefined }) {
-  const [scope, setScope] = useState<"all" | "train" | "val" | "test">("all")
+export function Statistics({
+  statistics,
+  scope,
+  onScopeChange,
+}: {
+  statistics: Schema["DatasetStatistics"] | null | undefined
+  scope: PartitionScope
+  onScopeChange: (scope: PartitionScope) => void
+}) {
   if (!statistics) return <p className="text-sm text-muted-foreground">尚无预计算统计特征。</p>
   const scopes = ["all", ...partitions] as const
   const values = statistics.scopes[scope]
   return (
     <section aria-label="数据统计" className="flex flex-col gap-3">
-      <Tabs value={scope} onValueChange={(value) => setScope(value as typeof scope)}>
+      <Tabs value={scope} onValueChange={(value) => onScopeChange(value as PartitionScope)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList variant="line" aria-label="统计范围">
             {scopes.map((key) => (
               <TabsTrigger key={key} value={key} className="px-2.5">
                 {key === "all" ? "全部" : partLabel[key]}
+                <span className="font-mono text-[11px] tabular-nums opacity-60">
+                  {statistics.scopes[key].sample_count.toLocaleString()}
+                </span>
               </TabsTrigger>
             ))}
           </TabsList>

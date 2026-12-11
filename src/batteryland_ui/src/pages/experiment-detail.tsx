@@ -108,16 +108,30 @@ function displayLogText(text: string): string {
     .join("\n")
 }
 
+type LogStreamState = { cursor: string | undefined; text: string }
+type ExperimentLogState = { id: string; console: LogStreamState; train: LogStreamState }
+
+function emptyLogState(id: string): ExperimentLogState {
+  return {
+    id,
+    console: { cursor: undefined, text: "" },
+    train: { cursor: undefined, text: "" },
+  }
+}
+
 export default function ExperimentDetailPage() {
   const { id = "" } = useParams()
   const client = useQueryClient()
-  const [stream, setStream] = useState<"train" | "console">("console")
-  const [cursor, setCursor] = useState<string | undefined>()
-  const [logText, setLogText] = useState("")
+  const [logState, setLogState] = useState(() => emptyLogState(id))
+  const [followState, setFollowState] = useState({ id, enabled: true })
   const [previewArtifact, setPreviewArtifact] = useState<Artifact | null>(null)
   const [predictionsOpen, setPredictionsOpen] = useState(false)
   const [stopOpen, setStopOpen] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
+  const appliedLogChunks = useRef<{
+    console: { id: string; data: object } | null
+    train: { id: string; data: object } | null
+  }>({ console: null, train: null })
   const experiment = useQuery({
     queryKey: qk.experiment(id),
     queryFn: ({ signal }) => api.experiment(id, signal),
@@ -173,28 +187,71 @@ export default function ExperimentDetailPage() {
     queryFn: ({ signal }) => api.artifactText(previewArtifact?.id ?? "", signal),
     enabled: Boolean(previewArtifact) && artifactPreviewable,
   })
-  const logs = useQuery({
-    queryKey: qk.logs(id, stream, cursor),
-    queryFn: ({ signal }) => api.logs(id, stream, cursor, signal),
+  // Keep each stream's cursor under its experiment ID. A route change therefore
+  // queries the new run from the beginning, without a post-render reset race.
+  const currentLogs = logState.id === id ? logState : emptyLogState(id)
+  const consoleLogs = useQuery({
+    queryKey: qk.logs(id, "console", currentLogs.console.cursor),
+    queryFn: ({ signal }) => api.logs(id, "console", currentLogs.console.cursor, signal),
     enabled: Boolean(state && state !== "draft" && state !== "cancelled"),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 1500),
   })
-  // Log data is scoped to the selected experiment and stream; reset it when either key changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: this effect resets state on identity change.
+  const needsTrainFallback =
+    Boolean(state && state !== "draft" && state !== "cancelled") &&
+    currentLogs.console.text.length === 0 &&
+    (consoleLogs.isSuccess || consoleLogs.isError)
+  const trainLogs = useQuery({
+    queryKey: qk.logs(id, "train", currentLogs.train.cursor),
+    queryFn: ({ signal }) => api.logs(id, "train", currentLogs.train.cursor, signal),
+    enabled: needsTrainFallback,
+    refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 1500),
+  })
+  const logText = currentLogs.console.text || currentLogs.train.text
+  const followLogs = followState.id !== id || followState.enabled
+  const logs = {
+    error:
+      currentLogs.console.text.length > 0
+        ? consoleLogs.error
+        : needsTrainFallback
+          ? trainLogs.error
+          : consoleLogs.error,
+  }
+
   useEffect(() => {
-    setCursor(undefined)
-    setLogText("")
-  }, [stream, id])
+    const chunk = consoleLogs.data
+    if (!chunk) return
+    const requestCursor = currentLogs.console.cursor
+    const applied = appliedLogChunks.current.console
+    if (applied?.id === id && applied.data === chunk) return
+    appliedLogChunks.current.console = { id, data: chunk }
+    setLogState((previous) => {
+      const current = previous.id === id ? previous : emptyLogState(id)
+      if (current.console.cursor !== requestCursor) return previous
+      const text = (current.console.text + chunk.text).slice(-500_000)
+      const cursor = chunk.eof ? current.console.cursor : chunk.next_cursor
+      if (text === current.console.text && cursor === current.console.cursor) return previous
+      return { ...current, console: { text, cursor } }
+    })
+  }, [consoleLogs.data, currentLogs.console.cursor, id])
   useEffect(() => {
-    if (!logs.data) return
-    if (logs.data.text) setLogText((old) => (old + logs.data.text).slice(-500_000))
-    if (logs.data.next_cursor !== cursor) setCursor(logs.data.next_cursor)
-  }, [logs.data, cursor])
-  // Scroll after appended text; the ref's scrollHeight is the only value needed in the effect.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: logText signals a new rendered chunk.
+    const chunk = trainLogs.data
+    if (!chunk) return
+    const requestCursor = currentLogs.train.cursor
+    const applied = appliedLogChunks.current.train
+    if (applied?.id === id && applied.data === chunk) return
+    appliedLogChunks.current.train = { id, data: chunk }
+    setLogState((previous) => {
+      const current = previous.id === id ? previous : emptyLogState(id)
+      if (current.train.cursor !== requestCursor) return previous
+      const text = (current.train.text + chunk.text).slice(-500_000)
+      const cursor = chunk.eof ? current.train.cursor : chunk.next_cursor
+      if (text === current.train.text && cursor === current.train.cursor) return previous
+      return { ...current, train: { text, cursor } }
+    })
+  }, [currentLogs.train.cursor, id, trainLogs.data])
   useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
-  }, [logText])
+    if (followLogs && logText && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [followLogs, logText])
   async function updateRun(response: Experiment) {
     const statusKey = qk.experimentStatus(id)
     await client.cancelQueries({ queryKey: statusKey })
@@ -426,41 +483,46 @@ export default function ExperimentDetailPage() {
                 </dl>
               </Panel>
 
-              <Panel
-                title="运行日志"
-                actions={
-                  <fieldset className="flex min-w-0 items-center rounded-lg border border-border bg-muted/40 p-0.5">
-                    <legend className="sr-only">日志流</legend>
-                    <Button
-                      size="xs"
-                      variant={stream === "console" ? "secondary" : "ghost"}
-                      aria-pressed={stream === "console"}
-                      onClick={() => setStream("console")}
-                    >
-                      控制台
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant={stream === "train" ? "secondary" : "ghost"}
-                      aria-pressed={stream === "train"}
-                      onClick={() => setStream("train")}
-                    >
-                      训练输出
-                    </Button>
-                  </fieldset>
-                }
-              >
+              <Panel title="运行日志">
                 {row.state === "draft" ? (
                   <p className="text-sm text-muted-foreground">提交训练后可在此查看日志。</p>
-                ) : logs.isPending && !logText ? (
-                  <Loading label="等待训练日志" />
                 ) : (
-                  <pre
-                    ref={logRef}
-                    className="max-h-[520px] min-h-[200px] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre"
-                  >
-                    {logText ? displayLogText(logText) : "暂无日志输出。"}
-                  </pre>
+                  <div className="relative">
+                    {!logText && (consoleLogs.isPending || (needsTrainFallback && trainLogs.isPending)) ? (
+                      <Loading label="等待训练日志" />
+                    ) : (
+                      <pre
+                        ref={logRef}
+                        onScroll={(event) => {
+                          const element = event.currentTarget
+                          const atBottom =
+                            element.scrollHeight - element.scrollTop - element.clientHeight <= 24
+                          setFollowState((previous) =>
+                            previous.id === id && previous.enabled === atBottom
+                              ? previous
+                              : { id, enabled: atBottom },
+                          )
+                        }}
+                        className="max-h-[520px] min-h-[200px] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre"
+                      >
+                        {logText ? displayLogText(logText) : "暂无日志输出。"}
+                      </pre>
+                    )}
+                    {logText && !followLogs && (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        className="absolute right-3 bottom-3 shadow-sm"
+                        onClick={() => {
+                          setFollowState({ id, enabled: true })
+                          if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+                        }}
+                      >
+                        <ChevronDown aria-hidden="true" />
+                        回到最新
+                      </Button>
+                    )}
+                  </div>
                 )}
               </Panel>
 
