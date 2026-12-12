@@ -83,7 +83,7 @@ def verify_preflight(context: PreflightContext, config: Record, resources: Recor
         _verify_managed_split(context, config, reference, expected_split_path)
 
     _verify_data_pool(context, selected)
-    _verify_members(selected)
+    _verify_members(context, selected)
 
 
 def _preflight_checkpoint(context: PreflightContext, config: Record, resources: Record) -> None:
@@ -235,38 +235,36 @@ def _verify_data_pool(context: PreflightContext, selected: Record) -> None:
             )
         verify_workspace(workspace, selected, context.provider_data_root)
         return
-    # Experiments prepared before shared workspaces keep their own pool.
-    expected_pool = (
-        context.roots.data_pool(context.expected_experiment_id)
+    # Experiments prepared before shared workspaces keep their own workspace;
+    # ``prepare`` stages its ``data/`` pool before this check because the managed
+    # factory reads ``root_path/data`` rather than the legacy ``data-pool``.
+    workspace = (
+        context.roots.experiment_workspace(context.expected_experiment_id)
         if context.expected_experiment_id
         else None
     )
-    try:
-        data_pool = Path(selected["data_pool"]).resolve(strict=True)
-    except (KeyError, OSError, TypeError) as exc:
-        raise DomainError(
-            "integration_precondition_failed",
-            "The per-experiment training data pool is unavailable",
-        ) from exc
-    if (
-        expected_pool is None
-        or data_pool != expected_pool
-        or Path(selected["data_pool"]).is_symlink()
-        or not data_pool.is_dir()
-    ):
+    if workspace is None or workspace.is_symlink():
         raise DomainError(
             "integration_precondition_failed", "Training data pool is outside its managed root"
         )
+    if not workspace.is_dir():
+        raise DomainError(
+            "integration_precondition_failed",
+            "The per-experiment training data pool is unavailable",
+        )
 
 
-def _verify_members(selected: Record) -> None:
+def _verify_members(context: PreflightContext, selected: Record) -> None:
     members = selected.get("batteries")
     if not isinstance(members, list) or not members:
         raise DomainError("integration_precondition_failed", "Training split has no file map")
     shared = selected.get("workspace")
-    pool = (
-        Path(shared) / "data" if isinstance(shared, str) else Path(str(selected.get("data_pool")))
-    )
+    if isinstance(shared, str):
+        pool = Path(shared) / "data"
+    elif context.expected_experiment_id:
+        pool = context.roots.experiment_workspace(context.expected_experiment_id) / "data"
+    else:
+        pool = Path(str(selected.get("data_pool")))
     if pool.is_symlink():
         raise DomainError("integration_precondition_failed", "Training data pool is unsafe")
     seen_names: set[str] = set()

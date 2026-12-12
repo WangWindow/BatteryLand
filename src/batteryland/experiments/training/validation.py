@@ -275,13 +275,24 @@ def resolve_resources(
     workspace: Path | None = None
     workspace_root: Path | None = None
     fingerprint: str | None = None
-    factory = config.get("datafactory") if isinstance(config, dict) else None
-    factory_type = factory.get("type") if isinstance(factory, dict) else None
-    shared = (
-        experiment_id is not None
-        and isinstance(factory_type, str)
-        and factory_type.casefold() in service.gateway.managed_split_factories()
+    declared = config.get("datafactory") if isinstance(config, dict) else None
+    factories = (
+        [declared]
+        if isinstance(declared, dict)
+        else [item for item in declared if isinstance(item, dict)]
+        if isinstance(declared, list)
+        else []
     )
+    # The YAML accepts one factory object or a list of them; both forms share the
+    # workspace when any declared battery factory is platform-managed.
+    shared = False
+    if experiment_id is not None:
+        managed_factories = service.gateway.managed_split_factories()
+        for factory in factories:
+            factory_type = factory.get("type")
+            if isinstance(factory_type, str) and factory_type.casefold() in managed_factories:
+                shared = True
+                break
     if experiment_id is not None and not shared:
         # Provider-owned (or unmanaged) factories keep the experiment pool.
         data_pool = service.roots.data_pool(experiment_id)

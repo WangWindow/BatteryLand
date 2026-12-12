@@ -1,6 +1,6 @@
 """Direct preflight checks for mutated managed inputs.
 
-Each test builds the smallest valid legacy-pool managed execution fixture,
+Each test builds the smallest valid legacy-workspace managed execution fixture,
 proves it passes intact, then mutates exactly one staged input.
 """
 
@@ -48,12 +48,12 @@ def _managed_fixture(tmp_path: Path) -> tuple[PreflightContext, dict, dict]:
     split_path.write_text(json.dumps(reference), encoding="utf-8")
     split_path.chmod(0o444)
 
-    pool = context.roots.data_pool(EXPERIMENT)
-    pool.mkdir(parents=True)
+    workspace = context.roots.experiment_workspace(EXPERIMENT)
+    (workspace / "data").mkdir(parents=True)
     source = tmp_path / "cells" / "battery.pkl"
     source.parent.mkdir()
     source.write_bytes(b"battery")
-    (pool / "battery.pkl").symlink_to(source)
+    (workspace / "data" / "battery.pkl").symlink_to(source)
 
     config = {
         "mate": {"device": "cpu"},
@@ -65,7 +65,7 @@ def _managed_fixture(tmp_path: Path) -> tuple[PreflightContext, dict, dict]:
     }
     selected = {
         "provider_split": reference,
-        "data_pool": str(pool),
+        "data_pool": str(context.roots.data_pool(EXPERIMENT)),
         "batteries": [{"file_name": "battery.pkl", "source_path": str(source)}],
     }
     return context, config, {"kind": "train", "splits": {"split": selected}}
@@ -161,12 +161,13 @@ def test_checkpoint_same_size_content_mismatch_is_rejected(tmp_path: Path) -> No
     assert error.value.message == "A staged checkpoint file differs from its identity"
 
 
-def test_symlinked_data_pool_is_rejected(tmp_path: Path) -> None:
+def test_symlinked_experiment_workspace_is_rejected(tmp_path: Path) -> None:
     context, config, resources = _managed_fixture(tmp_path)
-    pool = Path(resources["splits"]["split"]["data_pool"])
-    moved = tmp_path / "moved-pool"
-    pool.rename(moved)
-    pool.symlink_to(moved)
+    assert context.expected_experiment_id is not None
+    workspace = context.roots.experiment_workspace(context.expected_experiment_id)
+    moved = tmp_path / "moved-workspace"
+    workspace.rename(moved)
+    workspace.symlink_to(moved)
 
     with pytest.raises(DomainError) as error:
         verify_preflight(context, config, resources)
@@ -177,7 +178,10 @@ def test_symlinked_data_pool_is_rejected(tmp_path: Path) -> None:
 
 def test_substituted_pool_member_is_rejected(tmp_path: Path) -> None:
     context, config, resources = _managed_fixture(tmp_path)
-    link = Path(resources["splits"]["split"]["data_pool"]) / "battery.pkl"
+    assert context.expected_experiment_id is not None
+    link = (
+        context.roots.experiment_workspace(context.expected_experiment_id) / "data" / "battery.pkl"
+    )
     link.unlink()
     replacement = tmp_path / "cells" / "replacement.pkl"
     replacement.write_bytes(b"not-the-staged-battery")
@@ -188,3 +192,18 @@ def test_substituted_pool_member_is_rejected(tmp_path: Path) -> None:
 
     assert error.value.symbol == "integration_precondition_failed"
     assert error.value.message == "A staged battery file differs from its source"
+
+
+def test_missing_pool_member_is_rejected(tmp_path: Path) -> None:
+    context, config, resources = _managed_fixture(tmp_path)
+    assert context.expected_experiment_id is not None
+    link = (
+        context.roots.experiment_workspace(context.expected_experiment_id) / "data" / "battery.pkl"
+    )
+    link.unlink()
+
+    with pytest.raises(DomainError) as error:
+        verify_preflight(context, config, resources)
+
+    assert error.value.symbol == "integration_precondition_failed"
+    assert error.value.message == "A staged battery file is missing"

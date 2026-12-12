@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
@@ -34,10 +33,10 @@ from batteryland.providers.deeplatform.execution.preflight import (
 )
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.registry import is_federated_config
-from batteryland.providers.deeplatform.runtime.spec import WORKSPACE_DATA_FOLDERS
 from batteryland.providers.deeplatform.runtime.workspace import (
     ensure_workspace,
-    metadata_directories,
+    stage_experiment_workspace,
+    stage_workspace_labels,
 )
 from batteryland.providers.deeplatform.validation import policy
 from batteryland.storage.roots import StorageRoots
@@ -162,21 +161,7 @@ class ExecutionCoordinator:
         New managed splits get the same layout once in a shared workspace; this
         path remains for runs prepared before shared workspaces existed.
         """
-        aliases = selected.get("source_roots")
-        roots = (
-            [alias for alias in aliases if isinstance(alias, str)]
-            if isinstance(aliases, list)
-            else []
-        )
-        metadata = selected.get("metadata")
-        for folder in WORKSPACE_DATA_FOLDERS:
-            target_folder = workspace / folder
-            target_folder.mkdir(parents=True, exist_ok=True)
-            for source in metadata_directories(folder, roots, metadata, self._provider_data_root()):
-                for path in source.glob("*.json"):
-                    target = target_folder / path.name
-                    if not target.exists():
-                        shutil.copyfile(path, target)
+        stage_workspace_labels(workspace, selected, self._provider_data_root())
 
     def prepare(self, materialized: Record) -> Record:
         self.ensure_runtime()
@@ -208,6 +193,15 @@ class ExecutionCoordinator:
             workspace = ensure_workspace(
                 Path(selected["workspace_root"]),
                 Path(shared_workspace),
+                selected,
+                self._provider_data_root(),
+            )
+        elif managed_split:
+            # Experiments materialised before shared workspaces keep their own
+            # workspace; stage the member links and labels before preflight so the
+            # factory's ``root_path/data`` exists and is what preflight verifies.
+            workspace = stage_experiment_workspace(
+                self.roots.experiment_workspace(materialized["experiment_id"]),
                 selected,
                 self._provider_data_root(),
             )
@@ -252,11 +246,11 @@ class ExecutionCoordinator:
                 or str(factory.get("type", "")).casefold() not in policy.MANAGED_SPLIT_FACTORIES
             ):
                 continue
-            if isinstance(shared_workspace, str):
-                assert workspace is not None
-            else:
-                workspace = self.roots.experiment_workspace(materialized["experiment_id"])
-                self._stage_workspace_metadata(workspace, selected)
+            if workspace is None:
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "BatteryLand training split was not materialized",
+                )
             parameters = factory.setdefault("params", {})
             parameters["root_path"] = str(workspace)
             if str(factory.get("type", "")).casefold() == policy.XQ_BATTERY_FACTORY:

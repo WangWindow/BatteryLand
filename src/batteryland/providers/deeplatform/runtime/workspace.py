@@ -1,10 +1,15 @@
-"""Create and verify one shared, read-only data workspace per split binding.
+"""Create and verify one shared data workspace per split binding.
 
 The platform chooses ``var/workspaces/<fingerprint>``.  This module stages the
 provider's expected layout exactly once: one symlink pool in ``data/`` plus the
 label folders the data factories read from disk.  Workspaces are created under
 a lock and published by one atomic rename, then frozen read-only.  Every later
 use re-checks the manifest, the symlinks and every label against its source.
+
+Experiments materialised before shared workspaces existed get the same layout
+inside their own ``experiments/<id>/workspace``; there is no manifest or lock
+because one experiment owns the directory, but the staging and publishing rules
+are the same.
 """
 
 from __future__ import annotations
@@ -168,17 +173,20 @@ def _freeze(workspace: Path) -> None:
     workspace.chmod(0o555)
 
 
-def _populate(
-    workspace: Path,
-    selected: Record,
-    provider_data_root: Path,
-) -> tuple[dict[str, Path], dict[str, dict[str, str]], str]:
+def link_members(data: Path, selected: Record) -> dict[str, Path]:
+    """Create the flat ``data/<battery>.pkl`` symlink pool in a fresh directory."""
     members = _expected_members(selected)
-    data = workspace / "data"
     data.mkdir()
     for name, source in sorted(members.items()):
         (data / name).symlink_to(source)
+    return members
 
+
+def _stage_labels(
+    workspace: Path,
+    selected: Record,
+    provider_data_root: Path,
+) -> tuple[dict[str, dict[str, str]], str]:
     labels: dict[str, dict[str, str]] = {}
     for folder in WORKSPACE_DATA_FOLDERS:
         target_folder = workspace / folder
@@ -192,6 +200,38 @@ def _populate(
             if path.is_file() and not path.is_symlink()
         }
     merged_sha256 = _merge_seen_unseen(workspace / "seen_unseen_labels")
+    return labels, merged_sha256
+
+
+def stage_workspace_labels(
+    workspace: Path,
+    selected: Record,
+    provider_data_root: Path,
+) -> None:
+    """Copy descriptor labels and the provider fallback into a legacy workspace.
+
+    Unlike the shared workspace this copies files as provided (including a
+    provider-supplied merged file) and never derives or verifies them.
+    """
+    aliases = _selected_aliases(selected)
+    metadata = selected.get("metadata")
+    for folder in WORKSPACE_DATA_FOLDERS:
+        target_folder = workspace / folder
+        target_folder.mkdir(parents=True, exist_ok=True)
+        for source in metadata_directories(folder, aliases, metadata, provider_data_root):
+            for path in source.glob("*.json"):
+                target = target_folder / path.name
+                if not target.exists():
+                    shutil.copyfile(path, target)
+
+
+def _populate(
+    workspace: Path,
+    selected: Record,
+    provider_data_root: Path,
+) -> tuple[dict[str, Path], dict[str, dict[str, str]], str]:
+    members = link_members(workspace / "data", selected)
+    labels, merged_sha256 = _stage_labels(workspace, selected, provider_data_root)
     _write_manifest(workspace, selected, members, labels, merged_sha256)
     return members, labels, merged_sha256
 
@@ -328,3 +368,87 @@ def ensure_workspace(
                 _discard(temporary)
         verify_workspace(workspace, selected, provider_data_root)
         return workspace
+
+
+def verify_member_links(data: Path, selected: Record) -> None:
+    """Refuse a pool that is not exactly one link per recorded member.
+
+    Entries are inspected with ``lstat`` first, so a link is never followed to
+    decide whether it is an acceptable entry; only the target comparison follows
+    it, and a link whose target is missing is reported as missing.
+    """
+    if data.is_symlink() or not data.is_dir():
+        raise DomainError("integration_precondition_failed", "Training data pool is unsafe")
+    members = _expected_members(selected)
+    try:
+        entries = sorted(data.iterdir())
+    except OSError:
+        raise DomainError(
+            "integration_precondition_failed", "Training data pool is unsafe"
+        ) from None
+    seen: set[str] = set()
+    for entry in entries:
+        expected = members.get(entry.name)
+        if expected is None or not entry.is_symlink():
+            raise DomainError(
+                "integration_precondition_failed",
+                "A staged battery file differs from its source",
+            )
+        try:
+            target = entry.resolve(strict=True)
+        except OSError:
+            raise DomainError(
+                "integration_precondition_failed", "A staged battery file is missing"
+            ) from None
+        if target != expected:
+            raise DomainError(
+                "integration_precondition_failed",
+                "A staged battery file differs from its source",
+            )
+        seen.add(entry.name)
+    if seen != set(members):
+        raise DomainError("integration_precondition_failed", "A staged battery file is missing")
+
+
+def verify_experiment_workspace(workspace: Path, selected: Record) -> None:
+    """Refuse an experiment-owned workspace whose member links no longer match."""
+    if workspace.is_symlink() or not workspace.is_dir():
+        raise DomainError("integration_precondition_failed", "Per-experiment workspace is unsafe")
+    verify_member_links(workspace / "data", selected)
+
+
+def stage_experiment_workspace(
+    workspace: Path,
+    selected: Record,
+    provider_data_root: Path,
+) -> Path:
+    """Stage the legacy per-experiment data root atomically, or verify the existing one."""
+    parent = workspace.parent
+    if parent.is_symlink():
+        raise DomainError("integration_precondition_failed", "Experiment root is a symbolic link")
+    root = parent.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    if workspace.is_symlink() or workspace.resolve().parent != root:
+        raise DomainError(
+            "integration_precondition_failed",
+            "Per-experiment workspace is outside its managed root",
+        )
+    workspace = root / workspace.name
+    if workspace.exists():
+        verify_experiment_workspace(workspace, selected)
+        return workspace
+    temporary = Path(tempfile.mkdtemp(prefix=".tmp-", dir=root))
+    try:
+        temporary.chmod(0o755)
+        link_members(temporary / "data", selected)
+        stage_workspace_labels(temporary, selected, provider_data_root)
+        try:
+            os.rename(temporary, workspace)
+        except OSError:
+            if workspace.is_symlink() or not workspace.exists():
+                raise
+    finally:
+        if temporary.exists():
+            _discard(temporary)
+    verify_experiment_workspace(workspace, selected)
+    return workspace

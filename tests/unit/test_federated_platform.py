@@ -162,6 +162,8 @@ class _Worker:
 def test_prepare_writes_federated_inputs_and_forces_mate_epochs(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
+    for name in ("a.pkl", "b.pkl", "c.pkl", "d.pkl"):
+        (source / name).write_bytes(name.encode())
     experiment_root = tmp_path / "state" / "experiments"
     settings = Settings(
         data_dir=tmp_path / "state",
@@ -250,6 +252,10 @@ def test_prepare_writes_federated_inputs_and_forces_mate_epochs(tmp_path: Path) 
                         },
                         "source_roots": ["demo"],
                         "data_pool": str(tmp_path / "pool"),
+                        "batteries": [
+                            {"file_name": name, "source_path": str(source / name)}
+                            for name in ("a.pkl", "b.pkl", "c.pkl", "d.pkl")
+                        ],
                     }
                 },
                 "federated": {
