@@ -82,8 +82,10 @@ SCAFFOLD 没有 Flower 对应物；FedProx 的差异在客户端近端项，服�
 
 ## 数据：联邦划分
 
-- **存储**：新建一种版本化的产物，和现有划分分开保存。现有划分的结构固定为训练、验证、测试三部分，扩展它会牵动已有的校验和界面。
-- **内容**：`dataset`、`clients`（每个客户端有名称和成员文件名列表）、`val`、`test`，以及生成方式（方法、随机种子、客户端数量、比例或 Dirichlet 参数）。内容哈希用于去重和版本比对。
+- **声明**：联邦实验在 YAML 的 `batteryland.split` 里写基础划分（和普通实验相同），在
+  `batteryland.federated` 里写划分设置；平台在[校验与提交](#实验校验与提交)时计算各客户端的分配。
+  不再有「联邦划分」页面，也不需要在实验之外先创建划分。
+- **内容**：`dataset`、`clients`（每个客户端有名称和成员文件名列表）、`val`、`test`，以及生成方式（方法、随机种子、客户端数量、比例或 Dirichlet 参数）。记录保存整份载荷，`content_hash` 是包含基础划分和规范化设置的完整身份。
 - **生成方式**（都基于一个已有划分的训练成员）：
   - 随机等分
   - 按数据集：每个数据集作为一个客户端
@@ -98,13 +100,13 @@ SCAFFOLD 没有 Flower 对应物；FedProx 的差异在客户端近端项，服�
 | 字段 | 说明 |
 |---|---|
 | `id` | UUID 主键 |
-| `name` | 显示名称 |
+| `name` | 平台生成的名称 `auto:<content_hash 前 16 位>`，稳定且不在界面展示 |
 | `dataset` | 数据集名称，来自基础划分 |
-| `base_split_id` / `base_split_version` | 生成时使用的基础划分及版本；后续导入可为空，且不设外键，基础划分删除后产物仍可读 |
-| `content_hash` | 载荷的规范 JSON SHA-256，唯一约束；相同内容返回已有行 |
+| `base_split_id` / `base_split_version` | 计算时使用的基础划分及版本；旧记录可为空，且不设外键，基础划分删除后产物仍可读 |
+| `content_hash` | 完整身份的规范 JSON SHA-256，唯一约束；相同基础划分、设置和载荷只有一行 |
 | `payload` | `dataset`、`clients`（`name` 和 `files` 文件名列表）、`val`、`test` |
 | `method` | `random`、`by_dataset`、`by_dataset_ratio`、`dirichlet` |
-| `seed` | 随机种子；请求省略时生成并记录 |
+| `seed` | 随机种子，必须在声明里显式给出；平台不生成种子，也不把种子写回文档 |
 | `client_count` | 实际客户端数量 |
 | `ratio` / `alpha` | 按数据集加比例时记录 ratio，Dirichlet 时记录 alpha，其余为空 |
 | `revision` / `created_at` / `updated_at` | 修订号和创建、更新时间 |
@@ -118,18 +120,15 @@ SCAFFOLD 没有 Flower 对应物；FedProx 的差异在客户端近端项，服�
 
 ### 接口
 
-路径在 `/api/v1/federated-splits` 下，使用平台统一的 Envelope 和错误格式。
+路径在 `/api/v1/federated-splits` 下，使用平台统一的 Envelope 和错误格式。列表、创建和删除接口已随「联邦划分」页面移除；旧记录仍可按 id 读取。
 
 | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|
-| GET | `` | `q`、`page`、`page_size` | 分页摘要，不含 `payload` |
-| POST | `` | `name`、`base_split_id`、`base_split_version`、`method`、`client_count`、`ratio`、`alpha`、`seed` | 201 详情；内容相同返回已有行 |
-| POST | `/preview` | 同创建请求体的生成参数，`name` 可省略 | 每客户端 `member_count`、`labelled_count` 和标签的 `minimum`/`median`/`maximum` |
+| POST | `/preview` | `base_split_id`、`base_split_version`、`method`、`client_count`、`ratio`、`alpha`、`seed`（必填） | 每客户端 `member_count`、`labelled_count` 和标签的 `minimum`/`median`/`maximum`，以及基础划分、`content_hash`、`settings_sha256` |
 | GET | `/{split_id}` | — | 详情，含 `payload` |
 | GET | `/{split_id}/members` | `client`（必填）、`q`、`page`、`page_size` | 该客户端的电池分页 |
-| DELETE | `/{split_id}` | — | `{"deleted": true}` |
 
-`client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览统计使用现有标签解析器（`datasets/batteries/reading/labels.py`），同时读取数据源描述符和 provider 自带的标签。
+`client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览不写库，请求里没有名称，也不会生成种子。预览统计使用现有标签解析器（`datasets/batteries/reading/labels.py`），同时读取数据源描述符和 provider 自带的标签。
 
 ## 两个插件接口
 
@@ -450,15 +449,44 @@ bfloat16 只在 torch 路径可用。
 
 - **配置里的任务类型**是联邦训练，参数包括 `strategy`、`rounds`、`local_epochs`，都写在
   `task.params` 里，和普通任务共享同一套回执绑定和结构校验。
-- **实验引用一个联邦划分**（`federated_split_id`，不可变，只按 id 引用），由平台保存和解析，
-  用户不需要在配置里写路径。普通划分和联邦划分二选一。
+- **划分在 YAML 里声明**：`batteryland.split` 是基础划分（含义与普通实验相同），
+  `batteryland.federated` 是平台计算划分的设置。两者只在联邦任务上、且同时出现时合法。
+  旧写法 `batteryland.federated_split: <uuid>` 继续表示「引用一条已存记录」，与 `split` 互斥。
+- **计算模式**：校验调用只读的 `FederatedSplitService.prepare(base, settings)`，返回各客户端的
+  成员数、标签范围和 val/test 计数，不写库，也不生成种子。保存时在实验的同一事务里按
+  `content_hash` 查找或创建 `auto:<content_hash 前 16 位>` 记录，再把记录 id 写入实验
+  （`experiments.federated_split_id` 和 `validated_inputs.federated_split_id`）。
+- **旧写法**：草稿里的 `batteryland.federated_split` 和提交字段 `federated_split_id` 仍然可用；
+  这类草稿的打开、校验、保存和启动不变，回执仍是 `{"federated_id": ...}`。旧记录通过
+  `GET /api/v1/federated-splits/{id}` 和成员接口仍可读，不再提供列表、创建和删除。
+  只有按记录中的基础划分和设置调用预览、重算出的 `content_hash` 与原记录一致时，编辑器才提供
+  显式的「改为平台生成的划分」动作；否则保留旧引用。
 - **初始模型可选**：绑定一个已有的权重包时，第一轮从它开始；不绑定时随机初始化。
-- **校验**检查联邦划分存在且可用、算法已注册、策略参数符合 schema、轮数和本地轮数为正整数、
+- **校验**检查设置合法、基础划分可用、算法已注册、策略参数符合 schema、轮数和本地轮数为正整数、
   绑定权重与模型定义匹配。问题以 `federated_*` limitation code 返回，不改变普通训练的行为。
 - **提交**时平台为每个客户端生成划分文件，准备数据目录和标签，写入算法和轮数参数，然后像普通
   训练一样启动。
 
-最终配置形状：
+声明的形状：
+
+```yaml
+batteryland:
+  name: CALCE 联邦实验
+  split: {id: 6f1c5c1e-…, version: 2}     # 基础划分，含义与普通实验相同
+  federated:                               # 平台生成的划分
+    method: dirichlet                      # random | by_dataset | by_dataset_ratio | dirichlet
+    client_count: 4                        # random/dirichlet 必填；by_dataset* 可选
+    alpha: 0.5                             # 仅 dirichlet
+    # ratio: 0.8                           # 仅 by_dataset_ratio
+    seed: 42                               # 必填，0..2^32-1
+  checkpoint: 0b3e…                        # 可选，不变
+task:
+  type: BatteryLifeFederated
+  params:
+    strategy: {name: fedprox, parameters: {mu: 0.1}}
+    rounds: 20
+    local_epochs: 1
+```
 
 ```yaml
 mate:
@@ -466,23 +494,26 @@ mate:
   device: auto
   experiment: federated-demo
   epochs: 1          # 用户值；prepare 会强制改成 local_epochs
-task:
-  type: BatteryLifeFederated
-  params:
-    strategy:
-      name: fedprox
-      parameters: {mu: 0.1}
-    rounds: 2
-    local_epochs: 1
-datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一致
+datafactory: ...      # BatteryLifeDatasetFactory，dataset 与基础划分一致
 # model / optimizer / scheduler / loss / metric / validate 与普通训练相同
 ```
 
-`GET /api/v1/training/tasks` 为联邦任务返回 `kind: federated`、任务参数 schema，以及
-`federated.runner` 和每个策略的 `parameters` schema；没有联邦能力的 provider 不列出该任务。
-`POST /api/v1/training/validation` 与 `/api/v1/validated-experiments` 接受
-`federated_split_id`，与 `split_id` + `split_version` 互斥；校验结果的 `split` / `split_text`
-是联邦划分载荷，回执以 `{"federated_id": ...}` 绑定它。列表和详情都暴露该引用。
+`GET /api/v1/training/tasks` 为联邦任务返回 `kind: federated`、任务参数 schema、平台声明的
+`envelope`（含 `batteryland.federated` 的 JSON Schema），以及 `federated.runner` 和每个策略的
+`parameters` schema；没有联邦能力的 provider 不列出该任务。
+`POST /api/v1/training/validation` 与 `/api/v1/validated-experiments` 在计算模式下接受
+`split_id` + `split_version`（基础划分），并从 YAML 读取设置；在校验结果的 `federated` 里返回
+摘要。回执的 `split_ref` 增加第三种形状：
+
+```json
+{"federated": {
+  "base_split": {"id": "…", "version": 2},
+  "settings_sha256": "<sha256 of canonical {v:1,method,client_count,ratio,alpha,seed}>",
+  "content_hash": "<sha256 of canonical {v:1,base_split,settings,payload}>"
+}}
+```
+
+旧的 `{"id", "version"}`（普通划分）和 `{"federated_id": ...}`（已存联邦划分）回执继续有效。
 
 ## 执行与结果收集
 
@@ -505,13 +536,15 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 
 ## 界面
 
-- **数据集页**：新建联邦划分（选择基础划分、生成方式、客户端数量），查看每个客户端的成员数量和标签分布。
-- **新建实验**：直接编辑 YAML，`batteryland.federated_split` 引用联邦划分，
+- **新建实验**：直接编辑 YAML，`batteryland.split` 选择基础划分，`batteryland.federated` 写划分设置，
   `task.params` 设置算法、轮数和每轮本地训练轮数；可选的初始权重写入 `batteryland.checkpoint`。
   参数以 provider 声明的 schema 为准：FedAvg 没有参数，FedProx 填 `mu`，FedOpt 和 SCAFFOLD
-  填各自的服务器参数。
-- **实验详情**：按轮次的指标曲线；最佳轮次和最后一轮的各客户端指标。
+  填各自的服务器参数。编辑器从平台声明得到补全、悬停和行内检查；基础划分和设置有效时调用预览。
+- **实验详情**：划分摘要（基础划分和版本、方法、客户端数量、ratio/alpha、种子、content_hash 前缀）
+  和各客户端成员，以及按轮次的指标曲线、最佳轮次和最后一轮的各客户端指标。
 - **权重页**：联邦实验产出的权重包和其他权重一样列出。
+
+不再有「联邦划分」页面；侧栏和路由均已移除，也没有手工创建或管理联邦划分的入口。
 
 ## 项目布局与测试
 
@@ -544,8 +577,13 @@ src/batteryland/providers/deeplatform/
     coordinator.py                         # 准备实验、选择进程内或房间入口并启动
     federated_inputs.py                    # 客户端和共享划分、federated.json
 tests/unit/test_federated_{signature,parameters,strategies,client_summary,client_mode}.py
-tests/integration/test_federated_client.py # MockTransport 脚本化假服务端
-tests/training/test_federated_client_real_run.py # 真实服务端 + 两个真实客户端
+tests/unit/test_federated_platform.py             # 划分声明、规范化、哈希与回执
+tests/integration/test_federated_client.py        # MockTransport 脚本化假服务端
+tests/integration/test_federated_computed_experiment.py # 计算模式校验、保存与启动
+tests/integration/test_federated_splits_api.py    # 预览、按 id 读取与成员接口
+tests/integration/test_federated_workflow.py      # 引用已存记录的旧草稿流程
+tests/training/test_federated_client_real_run.py  # 真实服务端 + 两个真实客户端
+tests/training/test_federated_platform_real_run.py # 计算模式的平台 GPU 验收
 tests/training/test_federated_room_platform_real_run.py # 从平台提交到最后权重归档
 tests/architecture/test_federated_project.py
 ```

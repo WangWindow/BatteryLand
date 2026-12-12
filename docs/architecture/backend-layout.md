@@ -52,7 +52,7 @@ src/batteryland/
     assets/         物理数据源和电池文件索引；HTTP 响应模型在 schemas.py
     catalog/        目录同步、文件选择和逻辑数据集；状态查询服务在 service.py
     splits/         版本化划分：resolution.py 解析 manifest 成员，payload.py 构建版本载荷，service.py 用例
-    federated/      联邦划分：纯生成函数、载荷校验、存储和 HTTP 接口
+    federated/      联邦划分：声明与 JSON Schema、纯生成函数、载荷校验、存储和预览/读取接口
     batteries/      按需电池分析：service.py、routes.py、schemas.py、contract.py；
                     pipeline/ 队列、任务、准备、存储、索引、调度适配和执行；
                     reading/ 读取、归一化、抽稀、增量容量、轨迹、标签和规则；
@@ -127,7 +127,7 @@ stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logg
 
 ## 操作日志
 
-`audit/` 是面向页面的操作审计，不是运行日志。每次成功改变实验、数据集、联邦划分、权重、组件、
+`audit/` 是面向页面的操作审计，不是运行日志。每次成功改变实验、数据集、权重、组件、
 调度队列或分析历史的操作，都在同一个工作单元里写一条 `operation_logs` 行；带计数的队列清理等没有现成事务的
 HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类、中文动作与摘要、目标类型/ID/名称、
 小型 `detail`（修订号、计数、设备、模型类型、文件角色等），不记录配置正文、划分正文或文件内容。
@@ -191,13 +191,18 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`（`datasets/splits/resolution.py`
   解析 manifest 成员，`datasets/splits/payload.py` 构建版本载荷）。物理文件身份和查询在
   `datasets/assets/`。
-- **联邦划分**：`datasets/federated/routes.py` → `datasets/federated/service.py`。
+- **联邦划分**：`datasets/federated/declaration.py` 平台声明 `batteryland.federated` 的 JSON Schema、
+  解析与规范化，以及设置/完整身份两种哈希；`schemas.py` 是预览、读取和校验摘要的响应模型。
+  `datasets/federated/routes.py` → `datasets/federated/service.py`，只保留预览、按 id 读取和成员接口；
+  划分由实验 YAML 的 `batteryland.split` + `batteryland.federated` 在
+  `datasets/federated/service.py` 的 `prepare()` 中计算，预览和校验只读且不生成种子。
   `datasets/federated/generation.py` 是只依赖文件名和数据源名称的纯函数，`datasets/federated/validation.py`
-  负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/batteries/reading/labels.py`
-  的解析器。`execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、
-  数据源和联合 provider 划分。
-- **实验输入**：校验、保存和启动都先用 `experiments/document/bindings.py` 检查普通划分与联邦划分二选一、
-  核对 YAML 元数据、生成回执里的划分引用。三个阶段的失败策略不同：校验可将不可用的联邦划分
+  负责载荷校验；标签统计复用 `datasets/batteries/reading/labels.py` 的解析器。
+  `execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、
+  数据源和联合 provider 划分。旧的已存记录不再有列表、创建和删除入口。
+- **实验输入**：校验、保存和启动都先用 `experiments/document/bindings.py` 检查划分引用的三种形状
+  （普通划分、计算模式的基础划分 + 设置、旧草稿的已存联邦划分），核对 YAML 元数据、生成回执里的
+  划分引用。三个阶段的失败策略不同：校验可将不可用的联邦划分
   作为限制返回；保存必须验证回执有效期；启动核对已保存内容和当前资源，不会因为排队时间长而拒绝回执。
 - **联邦实验**：`experiments/training/federated.py` 按 provider 声明的 JSON Schema 校验策略参数和轮数。
   `providers/deeplatform/federated/` 中，`providers/deeplatform/federated/support.py` 提供任务与策略描述，
