@@ -53,9 +53,10 @@ provider 目录处于相同内容的另一个提交时也不会被误判为已�
 
 - 该工厂与 `BatteryLifeDatasetFactory` 一样由平台管理划分：内置划分和 BatteryLand 自建划分都会在执行时
   注入 `split_file`；没有该参数时仍读取 provider 的内置划分记录。
-- 执行时后端把所选成员平铺到实验 workspace 的 `xq-raw/cells/`，注入 `root_path`，并把 `cache_dir` 固定到
-  训练数据目录下可写的 `cache/xq/`。模块级 `RAW_ROOT` 由 runtime seed 通过 `BATTERYLAND_XQ_RAW_ROOT` 覆盖，
-  缓存键按解析后的原始文件计算，因此不同实验可以复用观测缓存。
+- 执行时后端把所选成员放进数据工作区的 `data/`，并把该工作区注入 `root_path`；BatteryLifeXQDateset 以同一
+  工作区为 `RAW_ROOT` 按两级 `*/*.pkl` 读取（旧实验没有共享工作区时仍平铺到实验 workspace 的
+  `xq-raw/cells/`）。`cache_dir` 固定到训练数据目录下可写的 `cache/xq/`。模块级 `RAW_ROOT` 由 runtime seed
+  通过 `BATTERYLAND_XQ_RAW_ROOT` 覆盖，缓存键按解析后的原始文件计算，因此不同实验可以复用观测缓存。
 - 结果收集会用 `metrics.jsonl` 和 earlystop 的 `monitor`/`which_is_better` 复算真实最优 epoch；当
   `save_stopping_checkpoint` 覆盖 `best_result.json` 时，仍报告最优 epoch 的指标，并标注预测来自哪个 epoch。
 
@@ -66,8 +67,9 @@ provider 目录处于相同内容的另一个提交时也不会被误判为已�
 如果创建划分时把两个同名电池都选为成员，预览会标记冲突，不会在后台合并不同分组。
 首次扫描需要读取同名候选的内容；后续扫描从 `<data_dir>/cache/fingerprints.json` 复用未变更文件的指纹。
 
-默认数据组件仍从项目工作区的 `data` 目录读取文件。训练进程通过 `BATTERYLAND_DATA_ROOT` 指向本次运行选中的
-配置数据源；不会要求用户上传或复制原始电池文件。
+默认数据组件从平台准备的数据工作区的 `data/` 链接池读取文件（工厂的 `root_path` 指向该工作区）；
+`BATTERYLAND_DATA_ROOT` 指向本次运行选中的数据源根目录，供其他按数据根读取的组件使用；不会要求用户上传
+或复制原始电池文件。
 
 内置划分也不再要求数据根目录必须叫 `BatteryLife_Processed`。每次扫描会对每个已配置的数据根目录读取
 provider 的 `datasets/batteryLife/data_split/*.json`：只要该根目录（扫描到的任意层级）存在某个划分的

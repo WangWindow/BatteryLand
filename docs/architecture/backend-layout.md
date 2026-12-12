@@ -110,7 +110,7 @@ provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平�
 `validation.resolve_resources`（由 `TrainingRunService._resources` 委托）把指纹和路径写进物化记录；
 `ExecutionCoordinator.prepare` 在 preflight 前创建/核验它，导出 worker 从进程回执的
 `workspace`/`data_source_root` 读取路径。
-旧实验没有这些字段时继续使用实验自有的 `workspace/` 和 `data-pool/`。没有被引用的旧工作区
+旧实验没有这些字段时继续使用实验自有的 `workspace/` 和 `data-pool/`，但准备阶段会在 `workspace/data/` 中补齐每个所选成员的链接。没有被引用的旧工作区
 暂不自动清理：历史回执没有记录指纹，无法证明删除安全，见[部署](../deployment.md)的后续说明。
 
 ## 日志

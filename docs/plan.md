@@ -7,7 +7,7 @@
 ## 工作方式
 
 - 所有改动先合并到本地 `main`，不推送，由维护者推送。
-- 每项工作在独立的 Git 工作树里进行，合并前独立复验。后端：ruff、格式检查、ty、DeepPlatform 内容清单、默认测试、OpenAPI 与 `main` 相等，改到执行路径时加真实 GPU 验收。前端：typecheck、biome、单测、构建、Playwright。
+- 每项工作在独立的 Git 工作树里进行，合并前独立复验。后端：ruff、格式检查、ty、DeepPlatform 内容清单、默认测试、OpenAPI 与 `main` 相等，改到执行路径时加真实训练验收（不需要 GPU 的 `--run-training` 部分，以及短时的 GPU 用例）。前端：typecheck、biome、单测、构建、Playwright。
 - 不改数据库结构、不改接口路径、不改行为的步骤直接进行。涉及迁移、改名或行为变化的步骤先经确认。
 - 阶段性的审计报告（代码结构、存储与接口、依赖与性能、界面设计）是计划的依据，结论已经并入下文。
 
