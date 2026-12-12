@@ -5,12 +5,14 @@ from __future__ import annotations
 import mimetypes
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 
 from batteryland.api.compression import STATIC_GZIP, accepts_gzip, is_compressible_path
 from batteryland.api.schemas import Envelope
 from batteryland.common.storage import require_within
+
+router = APIRouter(tags=["service"])
 
 # Prefixes owned by the API. A request below one of these must never fall back to
 # the single-page application, so an unknown route still answers the JSON error.
@@ -80,20 +82,18 @@ def ui_fallback(ui_dist: Path, request: Request) -> Response | None:
     return _ui_response(ui_dist, request, request.url.path)
 
 
+@router.get("/health", response_model=Envelope[dict[str, str]])
+def health() -> dict[str, object]:
+    return {"data": {"service": "data", "status": "ready"}}
+
+
 def register_service_routes(app: FastAPI) -> None:
-    """Register the health endpoints that are not part of a domain router."""
-
-    @app.get("/api/v1/health", response_model=Envelope[dict[str, str]], tags=["service"])
-    def health() -> dict[str, object]:
-        return {"data": {"service": "data", "status": "ready"}}
-
-    # Probes and port forwarders conventionally look for the health endpoint at the
-    # site root; keep it out of the public API contract.
-    @app.get(
+    """Expose the same health probe at the site root, outside the versioned API."""
+    app.add_api_route(
         "/health",
+        health,
+        name="root_health",
         response_model=Envelope[dict[str, str]],
         tags=["service"],
         include_in_schema=False,
     )
-    def root_health() -> dict[str, object]:
-        return {"data": {"service": "data", "status": "ready"}}

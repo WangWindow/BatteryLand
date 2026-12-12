@@ -11,7 +11,7 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.experiments.components.service import ComponentService
 
-router = APIRouter(prefix="/api/v1", tags=["components"])
+router = APIRouter(tags=["components"])
 
 
 class Component(RequestModel):

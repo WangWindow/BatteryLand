@@ -12,7 +12,7 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.experiments.schemas import ExperimentStatus, ExperimentSummary
 from batteryland.experiments.validated import ValidatedExperimentService
 
-router = APIRouter(prefix="/api/v1/validated-experiments", tags=["validated experiments"])
+router = APIRouter(prefix="/validated-experiments", tags=["validated experiments"])
 
 
 class ValidatedExperimentWrite(RequestModel):

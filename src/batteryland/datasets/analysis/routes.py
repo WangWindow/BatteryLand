@@ -12,7 +12,7 @@ from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.datasets.analysis.schemas import CycleSample, IncrementalCapacity
 from batteryland.datasets.analysis.service import AnalysisService
 
-router = APIRouter(prefix="/api/v1", tags=["battery-analysis"])
+router = APIRouter(tags=["battery-analysis"])
 
 
 class JobCounters(RequestModel):

@@ -10,7 +10,7 @@ from starlette.background import BackgroundTask
 from batteryland.api.deps import get_model_exports
 from batteryland.experiments.artifacts.export.service import ModelExportService
 
-router = APIRouter(prefix="/api/v1", tags=["exports"])
+router = APIRouter(tags=["exports"])
 
 
 @router.get(

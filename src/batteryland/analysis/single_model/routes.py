@@ -11,7 +11,7 @@ from batteryland.api.schemas import Envelope, RequestModel
 from .schemas import SohCurvesResult
 from .service import SingleModelService
 
-router = APIRouter(prefix="/api/v1/single-model", tags=["single-model"])
+router = APIRouter(prefix="/single-model", tags=["single-model"])
 
 
 class SohCurveRequest(RequestModel):

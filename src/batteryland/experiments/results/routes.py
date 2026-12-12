@@ -14,7 +14,7 @@ from batteryland.common.errors import DomainError
 from batteryland.experiments.results.schemas import LogChunk, Metric, Result
 from batteryland.experiments.results.service import ResultService
 
-router = APIRouter(prefix="/api/v1/experiments", tags=["results and logs"])
+router = APIRouter(prefix="/experiments", tags=["results and logs"])
 
 
 @router.get("/{experiment_id}/results", response_model=Envelope[Result])

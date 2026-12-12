@@ -16,7 +16,7 @@ from batteryland.datasets.assets.schemas import (
 )
 from batteryland.datasets.assets.service import ResourceService
 
-router = APIRouter(prefix="/api/v1", tags=["resources"])
+router = APIRouter(tags=["resources"])
 
 
 @router.get("/data-sources", response_model=Envelope[Page[DataSource]])

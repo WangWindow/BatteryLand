@@ -20,7 +20,7 @@ from .schemas import (
 )
 from .service import DomainShiftService
 
-router = APIRouter(prefix="/api/v1/domain-shift", tags=["domain-shift"])
+router = APIRouter(prefix="/domain-shift", tags=["domain-shift"])
 
 
 class FeatureContext(RequestModel):

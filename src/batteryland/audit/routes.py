@@ -10,7 +10,7 @@ from batteryland.api.deps import get_operation_logs
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.audit.service import OperationLogService
 
-router = APIRouter(prefix="/api/v1/operation-logs", tags=["operation-logs"])
+router = APIRouter(prefix="/operation-logs", tags=["operation-logs"])
 
 
 class OperationLogEntry(RequestModel):

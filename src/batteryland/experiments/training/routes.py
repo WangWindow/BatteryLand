@@ -1,4 +1,4 @@
-"""Validate native DeepPlatform experiment inputs."""
+"""Expose the configured provider's tasks and validate experiment inputs."""
 
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -10,7 +10,7 @@ from batteryland.api.deps import get_training_runs
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.experiments.training.runs import TrainingRunService
 
-router = APIRouter(prefix="/api/v1/training", tags=["training"])
+router = APIRouter(prefix="/training", tags=["training"])
 
 
 class FederatedStrategyDescriptor(RequestModel):

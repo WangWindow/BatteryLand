@@ -12,7 +12,7 @@ from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.schemas import PreviewWrite, SourceSelection
 
-router = APIRouter(prefix="/api/v1/logical-datasets", tags=["logical-datasets"])
+router = APIRouter(prefix="/logical-datasets", tags=["logical-datasets"])
 
 
 class LogicalDatasetWrite(RequestModel):

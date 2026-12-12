@@ -8,7 +8,7 @@ from batteryland.api.deps import get_artifacts
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.experiments.artifacts.service import ArtifactService
 
-router = APIRouter(prefix="/api/v1", tags=["components and artifacts"])
+router = APIRouter(tags=["components and artifacts"])
 
 
 class Artifact(RequestModel):

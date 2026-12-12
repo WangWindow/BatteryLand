@@ -11,7 +11,7 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 
 from .service import AnalysisRunService
 
-router = APIRouter(prefix="/api/v1/analysis-runs", tags=["analysis-runs"])
+router = APIRouter(prefix="/analysis-runs", tags=["analysis-runs"])
 
 
 class AnalysisRun(RequestModel):

@@ -10,7 +10,7 @@ from batteryland.api.deps import get_battery_audits
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
 
-router = APIRouter(prefix="/api/v1", tags=["battery-audits"])
+router = APIRouter(tags=["battery-audits"])
 
 
 class ClassificationCategories(RequestModel):

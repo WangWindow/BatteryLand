@@ -10,7 +10,7 @@ from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.schemas import PreviewWrite
 
-router = APIRouter(prefix="/api/v1/selections", tags=["selections"])
+router = APIRouter(prefix="/selections", tags=["selections"])
 
 
 @router.post("/preview", response_model=Envelope[Page[Battery]])

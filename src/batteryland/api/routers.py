@@ -7,6 +7,7 @@ from batteryland.analysis.runs.routes import router as analysis_runs_router
 from batteryland.analysis.single_model.routes import router as single_model_router
 from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
 from batteryland.api.scheduler_routes import router as scheduler_router
+from batteryland.api.service_routes import router as service_router
 from batteryland.audit.routes import router as operation_logs_router
 from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
 from batteryland.datasets.analysis.routes import router as battery_analysis_router
@@ -23,6 +24,8 @@ from batteryland.experiments.components.routes import router as components_route
 from batteryland.experiments.results.routes import router as results_router
 from batteryland.experiments.training.routes import router as training_router
 from batteryland.experiments.validated_routes import router as validated_experiments_router
+
+API_PREFIX = "/api/v1"
 
 # OpenAPI path keys follow registration order; edit this list only together with
 # a contract diff.  Static battery analysis paths must match before
@@ -49,10 +52,11 @@ ROUTERS = (
     validated_experiments_router,
     exports_router,
     training_router,
+    service_router,
 )
 
 
 def register_routers(app: FastAPI) -> None:
     """Include the domain routers in contract order."""
     for router in ROUTERS:
-        app.include_router(router)
+        app.include_router(router, prefix=API_PREFIX)

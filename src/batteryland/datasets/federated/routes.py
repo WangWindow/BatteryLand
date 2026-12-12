@@ -11,7 +11,7 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.federated.service import FederatedSplitService
 
-router = APIRouter(prefix="/api/v1/federated-splits", tags=["federated-splits"])
+router = APIRouter(prefix="/federated-splits", tags=["federated-splits"])
 
 METHODS = Literal["random", "by_dataset", "by_dataset_ratio", "dirichlet"]
 

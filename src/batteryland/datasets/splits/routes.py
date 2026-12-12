@@ -12,7 +12,7 @@ from batteryland.common.serialization import load_json
 from batteryland.datasets.assets.schemas import Battery
 from batteryland.datasets.splits.service import SplitService
 
-router = APIRouter(prefix="/api/v1/splits", tags=["splits"])
+router = APIRouter(prefix="/splits", tags=["splits"])
 
 
 class Partitions(RequestModel):

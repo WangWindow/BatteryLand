@@ -12,7 +12,7 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.common.errors import DomainError
 from batteryland.experiments.checkpoints.service import CheckpointService
 
-router = APIRouter(prefix="/api/v1", tags=["checkpoints"])
+router = APIRouter(tags=["checkpoints"])
 
 ROLES = Literal["weights", "label_scaler", "life_class_scaler"]
 

@@ -8,7 +8,7 @@ from batteryland.api.deps import get_catalog_status
 from batteryland.api.schemas import Envelope, RequestModel
 from batteryland.datasets.catalog.service import CatalogStatusService
 
-router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
+router = APIRouter(prefix="/catalog", tags=["catalog"])
 
 
 class CatalogStatus(RequestModel):

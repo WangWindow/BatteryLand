@@ -21,8 +21,8 @@ from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.scheduler.core import SchedulerCore
 from batteryland.scheduler.states import ACTIVE_JOB_VIEW_STATES, JobState
 
-router = APIRouter(prefix="/api/v1/scheduler", tags=["scheduler"])
-jobs_router = APIRouter(prefix="/api/v1", tags=["scheduler"])
+router = APIRouter(prefix="/scheduler", tags=["scheduler"])
+jobs_router = APIRouter(tags=["scheduler"])
 
 
 class Queue(RequestModel):
@@ -199,7 +199,7 @@ def clear_scheduler_jobs(
     operations: Annotated[OperationLogService, Depends(get_operation_logs)],
 ) -> dict[str, Any]:
     counts = scheduler.clear_jobs(body.category)
-    total = counts["train"] + counts["analysis_index"]
+    total = sum(counts.values())
     label = "已完成" if body.category == "finished" else "异常"
     operations.record(
         OperationLogEntry(
