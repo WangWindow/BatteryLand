@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 from typing import get_protocol_members
 
-from batteryland.config import Settings
-from batteryland.provider.data_formats import LabelReader, ProviderDataFormats
-from batteryland.provider.features import ModelFeatures
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import TaskDescriptor
+from batteryland.app.config import Settings
+from batteryland.providers.data_formats import LabelReader, ProviderDataFormats
+from batteryland.providers.features import ModelFeatures
+from batteryland.providers.interface import TrainingProvider
+from batteryland.providers.records import TaskDescriptor
 from tests.providers.fake_provider import FakeProvider, create_provider
 
 

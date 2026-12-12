@@ -7,12 +7,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pandas as pd
 
+from batteryland.app.config import Settings
 from batteryland.common import feature_cache
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import ManagedArtifacts, contained_path
-from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.provider.features import ModelFeatures
+from batteryland.providers.features import ModelFeatures
 from batteryland.storage.roots import StorageRoots
 
 from . import cache, data

@@ -4,13 +4,13 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.provider.data_formats import ProviderDataFormats, SplitManifest
+from batteryland.providers.data_formats import ProviderDataFormats, SplitManifest
 
 
 class FixedCatalogIndexer:

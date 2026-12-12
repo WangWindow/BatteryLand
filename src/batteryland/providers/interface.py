@@ -1,10 +1,10 @@
 """The only training-provider interface the backend core is allowed to use.
 
 Everything DeepPlatform-specific lives under ``batteryland.providers``.  The
-core composes one provider through :mod:`batteryland.provider.registry` and
+core composes one provider through :mod:`batteryland.providers.registry` and
 talks to it through this protocol; when the provider changes, only the plugin
 package changes.  Methods that return records use the framework-agnostic types
-from :mod:`batteryland.provider.records`.
+from :mod:`batteryland.providers.records`.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from batteryland.common.types import Record
-from batteryland.provider.data_formats import ProviderDataFormats
-from batteryland.provider.features import ModelFeatures
-from batteryland.provider.federated import FederatedSupport
-from batteryland.provider.records import (
+from batteryland.providers.data_formats import ProviderDataFormats
+from batteryland.providers.features import ModelFeatures
+from batteryland.providers.federated import FederatedSupport
+from batteryland.providers.records import (
     Decision,
     PreparedRun,
     ProcessReceipt,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.composition.scheduler import build_scheduler
+from batteryland.app.composition import build_scheduler
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.app_support import api_client

@@ -11,7 +11,12 @@ from tests.architecture.imports import BACKEND, SOURCE, imports, modules, within
 
 
 def test_business_logic_does_not_depend_on_http_or_wiring() -> None:
-    forbidden = ("batteryland.api", "batteryland.composition", "batteryland.container", "fastapi")
+    forbidden = (
+        "batteryland.api",
+        "batteryland.app.composition",
+        "batteryland.app.container",
+        "fastapi",
+    )
     offenders = []
     for domain in ("datasets", "experiments", "analysis", "audit"):
         for path in modules(BACKEND / domain):

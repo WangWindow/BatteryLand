@@ -7,9 +7,9 @@ from typing import Annotated, Literal
 
 import typer
 
+from batteryland.app.config import Settings
+from batteryland.app.logging_setup import configure_logging, log_startup_facts
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
-from batteryland.logging_setup import configure_logging, log_startup_facts
 
 app = typer.Typer(
     name="batteryland",
@@ -35,7 +35,7 @@ def _execute(
     # Keep the application composition and Alembic out of ``--help``, ``doctor`` and
     # ``preflight``; only init/serve need to construct a container or translate its
     # migration failures.
-    from batteryland.container import Container
+    from batteryland.app.container import Container
     from batteryland.db.migrations.integrity import MigrationIntegrityError
 
     try:
@@ -101,7 +101,7 @@ def doctor(
     data_dir: Annotated[Path | None, typer.Option(help="Backend data directory.")] = None,
 ) -> None:
     """Print resolved settings and deployment checks."""
-    from batteryland.doctor import run_doctor
+    from batteryland.app.doctor import run_doctor
 
     try:
         settings = Settings.from_env(data_dir)
@@ -207,7 +207,7 @@ def preflight(
     ] = False,
 ) -> None:
     """Print effective locations and refuse a missing dataset root or data directory."""
-    from batteryland.env_file import env_file_path
+    from batteryland.app.env_file import env_file_path
 
     try:
         settings = Settings.from_env(data_dir)

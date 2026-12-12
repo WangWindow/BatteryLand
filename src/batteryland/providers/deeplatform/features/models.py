@@ -10,9 +10,13 @@ from pathlib import Path
 
 from batteryland.common.errors import DomainError
 from batteryland.common.types import Record
-from batteryland.provider.features import ModelSource, ModelSpecification
+from batteryland.providers.deeplatform.features.legacy_batterylife import (
+    LEGACY_LAYOUT,
+    SourceLayout,
+    legacy_layout,
+)
 from batteryland.providers.deeplatform.features.runner import DeeplatformFeatureRunner
-from batteryland.providers.legacy_batterylife import LEGACY_LAYOUT, SourceLayout, legacy_layout
+from batteryland.providers.features import ModelSource, ModelSpecification
 
 DEEPLATFORM_LAYOUT = SourceLayout(
     models=Path("components/models"),

@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from batteryland.datasets.descriptor import DatasetDescriptors
-from batteryland.provider.data_formats import LabelReader, ProviderDataFormats
+from batteryland.providers.data_formats import LabelReader, ProviderDataFormats
 
 
 class DatasetLabelResolver:

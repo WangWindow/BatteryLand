@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from batteryland.composition.scheduler import _validate_adapters
+from batteryland.app.composition import _validate_adapters
 
 
 def adapter(kind: str) -> tuple[SimpleNamespace, SimpleNamespace]:

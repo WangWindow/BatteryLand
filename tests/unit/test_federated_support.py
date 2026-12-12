@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from batteryland.config import Settings
-from batteryland.provider.federated import FederatedSupport
+from batteryland.app.config import Settings
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway
+from batteryland.providers.federated import FederatedSupport
 from tests.providers.fake_provider import create_provider as create_fake
 
 

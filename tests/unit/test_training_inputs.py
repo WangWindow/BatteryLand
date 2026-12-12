@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.experiments.bindings import SplitReference, parse_split_text
 from batteryland.experiments.document import parse_document
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway

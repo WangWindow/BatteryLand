@@ -11,9 +11,9 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from batteryland.app.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
-from batteryland.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.datasets.analysis.indexing import AnalysisIndexing
 from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.analysis.preparation import AnalysisPreparation
@@ -29,7 +29,7 @@ from batteryland.datasets.analysis.tasks import AnalysisTask
 from batteryland.datasets.analysis.worker_runner import WorkerRunner
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.storage.roots import StorageRoots
 
 LOGGER = logging.getLogger(__name__)

@@ -14,7 +14,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from batteryland.db.models import ExecutionRow
 from batteryland.experiments.training.runs import StartCommand
 from batteryland.scheduler.contract import JobEvent
@@ -251,7 +251,7 @@ def test_startup_reconciles_a_crash_between_spawn_and_started_and_reports_it(
             row = unit.session.get(ExecutionRow, identity)
             assert row is not None and row.receipt is None and row.prepare_receipt is None
 
-    with caplog.at_level(logging.INFO, logger="batteryland.logging_setup"):
+    with caplog.at_level(logging.INFO, logger="batteryland.app.logging_setup"):
         with api_client(configured) as client:
             container = client.app.state.container
             reconciled = container.receipt_reconciliation

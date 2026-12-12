@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 import yaml
 
-from batteryland.config import DEFAULT_TRAINING_PYTHON
+from batteryland.app.config import DEFAULT_TRAINING_PYTHON
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
 from batteryland.providers.deeplatform.provider.identity import (
     PROVIDER_COMMIT,

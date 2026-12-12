@@ -10,6 +10,7 @@ from typing import cast
 
 import yaml
 
+from batteryland.app.config import Settings
 from batteryland.common.atomic import publish_file
 from batteryland.common.environment import (
     FEDERATED_CREDENTIAL_VARIABLES,
@@ -21,8 +22,7 @@ from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.config import Settings
-from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.registry import is_federated_config
 from batteryland.providers.deeplatform.provider import operations, policy

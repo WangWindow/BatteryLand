@@ -4,9 +4,9 @@ A provider is selected by ``BATTERYLAND_PROVIDER``.  A bare lowercase name (the
 default is ``deeplatform``) loads ``batteryland.providers.<name>.gateway``; the
 qualified form ``module:factory`` loads ``factory`` from any importable module,
 which lets tests and third-party plugins live outside ``batteryland.providers``.
-This module is the only place outside ``batteryland/providers/`` that names a
-plugin module, and the import stays lazy so the API package can be imported (for
-example to generate OpenAPI) without importing a training framework.
+This module is the only place in the backend that names a plugin module, and the
+import stays lazy so the API package can be imported (for example to generate
+OpenAPI) without importing a training framework.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ import importlib
 import re
 from pathlib import Path
 
-from batteryland.config import Settings
-from batteryland.provider.interface import TrainingProvider
+from batteryland.app.config import Settings
+from batteryland.providers.interface import TrainingProvider
 
 _PLUGIN_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _MODULE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")

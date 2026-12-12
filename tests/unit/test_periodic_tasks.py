@@ -4,7 +4,7 @@ import asyncio
 from unittest.mock import Mock, call
 
 from batteryland.api.app import run_periodically
-from batteryland.logging_setup import FailureReporter
+from batteryland.app.logging_setup import FailureReporter
 
 
 def test_periodic_task_reports_failure_then_recovery_and_stops() -> None:

@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore
@@ -19,10 +19,10 @@ from batteryland.experiments.training.resources import (
     DuplicateMemberFileName,
 )
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
-from batteryland.provider.records import Decision
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from batteryland.providers.deeplatform.provider import policy
+from batteryland.providers.records import Decision
 from tests.app_support import open_database
 from tests.support import train_config
 

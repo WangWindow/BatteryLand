@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.config import Settings
-from batteryland.provider import registry
-from batteryland.provider.registry import ProviderSelectionError, load_provider
+from batteryland.app.config import Settings
+from batteryland.providers import registry
+from batteryland.providers.registry import ProviderSelectionError, load_provider
 
 
 def test_default_provider_is_deeplatform(tmp_path: Path) -> None:

@@ -9,17 +9,17 @@ import pytest
 import yaml
 from sqlalchemy.orm import Session
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.db.models import ArtifactRow, DocumentRow, ExperimentRow, ValidatedInputRow
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.runs import TrainingRunService
-from batteryland.provider.records import PROCESS_ORIGIN
 from batteryland.providers.deeplatform.federated.support import federated_support
 from batteryland.providers.deeplatform.provider import operations
 from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from batteryland.providers.records import PROCESS_ORIGIN
 from tests.app_support import open_database
 
 COMMIT = "federated-test-commit"
@@ -427,7 +427,7 @@ def test_register_run_creates_best_and_last_bundles(tmp_path: Path) -> None:
 
     class _Provider:
         def task_for(self, config: dict):
-            from batteryland.provider.records import TaskDescriptor
+            from batteryland.providers.records import TaskDescriptor
 
             return TaskDescriptor("federated", requires_checkpoint=False, evaluation_only=False)
 

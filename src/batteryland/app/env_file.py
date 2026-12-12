@@ -2,7 +2,7 @@
 
 The file format is deliberately small: one assignment per line, ``#`` starts a
 comment line, surrounding single or double quotes are removed, and nothing is
-expanded or executed. ``scripts/run.sh`` and :meth:`batteryland.config.Settings.from_env`
+expanded or executed. ``scripts/run.sh`` and :meth:`batteryland.app.config.Settings.from_env`
 both use this module so the two entry points cannot drift.
 """
 
@@ -28,7 +28,7 @@ class EnvFileError(ValueError):
 
 def project_root() -> Path:
     """Return the checkout root that contains ``src/batteryland``."""
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[3]
 
 
 def env_file_path() -> Path:
@@ -188,7 +188,7 @@ def _main(argv: list[str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     print(
-        "Usage: python -m batteryland.env_file "
+        "Usage: python -m batteryland.app.env_file "
         "(--export-null|--ensure|--update|--get KEY) [--file PATH] [--example PATH] "
         "[--set KEY=VALUE ...]",
         file=sys.stderr,

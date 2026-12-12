@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from batteryland.db.contracts import Record
-from batteryland.provider.federated import FederatedStrategySupport, FederatedSupport
+from batteryland.providers.federated import FederatedStrategySupport, FederatedSupport
 
 UNSUPPORTED = "federated_unsupported"
 PARAMETERS_INVALID = "federated_parameters_invalid"

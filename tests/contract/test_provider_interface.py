@@ -9,15 +9,15 @@ from typing import get_protocol_members
 
 import pytest
 
-from batteryland.config import Settings
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import TaskDescriptor
+from batteryland.app.config import Settings
 from batteryland.providers.deeplatform.constants import BOUND_CHECKPOINT_PLACEHOLDER
 from batteryland.providers.deeplatform.gateway import (
     PROVIDER_COMMIT,
     DeeplatformGateway,
     create_provider,
 )
+from batteryland.providers.interface import TrainingProvider
+from batteryland.providers.records import TaskDescriptor
 
 LEGACY = {
     "mate": {"device": "auto"},

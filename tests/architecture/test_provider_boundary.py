@@ -1,9 +1,28 @@
 """Keep the training contract, concrete providers and application independent."""
 
+from pathlib import Path
+
 from tests.architecture.imports import BACKEND, imports, modules, within
 
 PROVIDERS = BACKEND / "providers"
-CONTRACT = BACKEND / "provider"
+CONTRACT_MODULES = frozenset(
+    {"data_formats", "features", "federated", "interface", "records", "registry"}
+)
+CONTRACT = tuple(PROVIDERS / f"{name}.py" for name in sorted(CONTRACT_MODULES))
+
+
+def plugin_modules() -> list[Path]:
+    """Implementation files live below plugin subdirectories, not at providers root."""
+    return [path for path in modules(PROVIDERS) if path.parent != PROVIDERS]
+
+
+def concrete_plugin_import(name: str) -> bool:
+    """True for batteryland.providers.<x> unless <x> is one of the contract modules."""
+    prefix = "batteryland.providers."
+    if not name.startswith(prefix):
+        return False
+    return name.removeprefix(prefix).split(".", 1)[0] not in CONTRACT_MODULES
+
 
 FORBIDDEN_PLUGIN_ROOTS = (
     "batteryland.experiments",
@@ -12,8 +31,8 @@ FORBIDDEN_PLUGIN_ROOTS = (
     "batteryland.analysis",
     "batteryland.audit",
     "batteryland.api",
-    "batteryland.composition",
-    "batteryland.container",
+    "batteryland.app.composition",
+    "batteryland.app.container",
     "batteryland.db",
     "fastapi",
     "starlette",
@@ -41,7 +60,7 @@ def test_core_imports_the_contract_not_a_plugin() -> None:
         for path in modules(BACKEND)
         if not path.is_relative_to(PROVIDERS)
         for name in imports(path)
-        if within(name, "batteryland.providers")
+        if concrete_plugin_import(name)
     ]
     assert not offenders, "\n".join(offenders)
 
@@ -49,7 +68,7 @@ def test_core_imports_the_contract_not_a_plugin() -> None:
 def test_plugins_do_not_import_application_services() -> None:
     offenders = [
         f"{path.relative_to(BACKEND)} imports {name}"
-        for path in modules(PROVIDERS)
+        for path in plugin_modules()
         for name in imports(path)
         if any(within(name, root) for root in FORBIDDEN_PLUGIN_ROOTS)
     ]
@@ -57,12 +76,12 @@ def test_plugins_do_not_import_application_services() -> None:
 
 
 def test_contract_package_is_framework_agnostic() -> None:
-    forbidden = (*FORBIDDEN_PLUGIN_ROOTS, "batteryland.providers")
     offenders = [
         f"{path.relative_to(BACKEND)} imports {name}"
-        for path in modules(CONTRACT)
+        for path in CONTRACT
         for name in imports(path)
-        if any(within(name, root) for root in forbidden)
+        if any(within(name, root) for root in FORBIDDEN_PLUGIN_ROOTS)
+        or concrete_plugin_import(name)
     ]
     assert not offenders, "\n".join(offenders)
 
@@ -83,7 +102,7 @@ def test_training_implementation_stays_inside_experiments() -> None:
 def test_provider_plugins_do_not_open_host_storage() -> None:
     offenders = [
         path.relative_to(BACKEND)
-        for path in modules(PROVIDERS)
+        for path in plugin_modules()
         if "platform.sqlite" in path.read_text(encoding="utf-8")
     ]
     assert not offenders
@@ -91,7 +110,7 @@ def test_provider_plugins_do_not_open_host_storage() -> None:
 
 def test_provider_data_layout_stays_in_the_plugin() -> None:
     for path in modules(BACKEND):
-        if path.is_relative_to(PROVIDERS):
+        if path.is_relative_to(PROVIDERS) and path not in CONTRACT:
             continue
         text = path.read_text(encoding="utf-8")
         for value in PROVIDER_DATA_STRINGS:
@@ -99,7 +118,7 @@ def test_provider_data_layout_stays_in_the_plugin() -> None:
 
 
 def test_provider_process_origin_is_neutral_and_compatible() -> None:
-    contract = CONTRACT / "records.py"
+    contract = PROVIDERS / "records.py"
     literals = ("provider_process", "deeplatform_process")
     symbols = {"PROCESS_ORIGIN", "LEGACY_PROCESS_ORIGIN", "is_process_origin"}
     observed = {}
@@ -107,12 +126,12 @@ def test_provider_process_origin_is_neutral_and_compatible() -> None:
         text = path.read_text(encoding="utf-8")
         for value in literals:
             assert text.count(value) == (1 if path == contract else 0), (
-                f"Define {value!r} exactly once in provider/records.py; check {path}"
+                f"Define {value!r} exactly once in providers/records.py; check {path}"
             )
         used = {
-            name.removeprefix("batteryland.provider.records.")
+            name.removeprefix("batteryland.providers.records.")
             for name in imports(path)
-            if name.startswith("batteryland.provider.records.")
+            if name.startswith("batteryland.providers.records.")
         } & symbols
         if used:
             observed[path.relative_to(BACKEND).as_posix()] = used

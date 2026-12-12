@@ -91,7 +91,7 @@ ui_dist_from_environment=0
 # First run: create .env from the committed example instead of hiding defaults in
 # this script. A malformed example aborts before anything starts.
 if [[ ! -f "$env_file" ]]; then
-  "$python" -m batteryland.env_file --ensure \
+  "$python" -m batteryland.app.env_file --ensure \
     --file "$env_file" --example "$project_root/.env.example"
 fi
 
@@ -99,13 +99,13 @@ if [[ $doctor -eq 1 ]]; then
   # Doctor loads the file itself so it can report whether each value came from the
   # environment, from .env, or from a default.
   cd -- "$project_root"
-  exec "$python" -m batteryland.main doctor
+  exec "$python" -m batteryland.app.main doctor
 fi
 
 # Read the file through the shared parser; never source or execute it. Real
 # environment variables already set by the caller take precedence.
 env_dump="$(mktemp "${TMPDIR:-/tmp}/batteryland-env.XXXXXX")"
-if ! "$python" -m batteryland.env_file --export-null --file "$env_file" > "$env_dump"; then
+if ! "$python" -m batteryland.app.env_file --export-null --file "$env_file" > "$env_dump"; then
   rm -f "$env_dump"
   exit 1
 fi
@@ -127,15 +127,15 @@ ui_port="${BATTERYLAND_UI_PORT:-5173}"
 # the operator already had: bind the API where the UI was and make that one-time
 # change visible in .env instead of silently leaving a loopback-only default.
 if [[ $dev -eq 0 && $backend_host_from_environment -eq 0 && $ui_host_from_environment -eq 0 ]]; then
-  file_backend_host="$("$python" -m batteryland.env_file \
+  file_backend_host="$("$python" -m batteryland.app.env_file \
     --get BATTERYLAND_BACKEND_HOST --file "$env_file")"
-  file_ui_host="$("$python" -m batteryland.env_file \
+  file_ui_host="$("$python" -m batteryland.app.env_file \
     --get BATTERYLAND_UI_HOST --file "$env_file")"
   if [[ $file_backend_host == 127.0.0.1 && $file_ui_host == 0.0.0.0 ]]; then
     printf 'Notice: the UI moved from UI port %s to API port %s; it is now served at http://%s:%s/.\n' \
       "$ui_port" "$backend_port" "$file_ui_host" "$backend_port"
     printf 'Updating the old API/UI address pair in %s.\n' "$env_file"
-    "$python" -m batteryland.env_file --update --file "$env_file" \
+    "$python" -m batteryland.app.env_file --update --file "$env_file" \
       --set "BATTERYLAND_BACKEND_HOST=$file_ui_host" \
       --set "BATTERYLAND_UI_HOST=$file_ui_host"
     backend_host="$file_ui_host"
@@ -225,7 +225,7 @@ export VITE_PROXY_TARGET="http://127.0.0.1:$backend_port"
 # directory before creating state or launching a service.
 preflight_arguments=()
 [[ $dev -eq 1 ]] && preflight_arguments+=(--dev)
-"$python" -m batteryland.main preflight "${preflight_arguments[@]}"
+"$python" -m batteryland.app.main preflight "${preflight_arguments[@]}"
 
 # Resolve BATTERYLAND_UI_DIST the same way the settings do: a default is already
 # absolute, an environment value is relative to the working directory, and a
@@ -320,7 +320,7 @@ if pending=$(git status --porcelain -- src/batteryland pyproject.toml uv.lock 2>
     "$(printf '%s\n' "$pending" | wc -l)" >&2
 fi
 
-setsid "$python" -m batteryland.main serve \
+setsid "$python" -m batteryland.app.main serve \
   --data-dir "$data_dir" --host "$backend_host" --port "$backend_port" &
 pids+=("$!")
 if [[ $dev -eq 1 ]]; then

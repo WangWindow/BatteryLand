@@ -11,10 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from batteryland.app.config import Settings
 from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import managed_directory_statistics
-from batteryland.config import Settings
 from batteryland.db.database import Database
 from batteryland.db.migrations.integrity import (
     MigrationIntegrityError,
@@ -109,7 +109,7 @@ def _provider_check(settings: Settings) -> Check:
         return Check(WARNING, "provider checkout", f"{root} does not exist")
     if not root.is_dir():
         return Check(WARNING, "provider checkout", f"{root} is not a directory")
-    from batteryland.provider.registry import ProviderSelectionError, load_provider
+    from batteryland.providers.registry import ProviderSelectionError, load_provider
 
     try:
         identity = load_provider(settings).identity()

@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.storage.roots import StorageRoots
 

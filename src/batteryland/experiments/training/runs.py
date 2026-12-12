@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
@@ -21,7 +21,7 @@ from batteryland.experiments.training.receipts import (
     ReceiptReconciliation,
 )
 from batteryland.experiments.training.resources import BatteryFileResolver
-from batteryland.provider.interface import TrainingProvider
+from batteryland.providers.interface import TrainingProvider
 from batteryland.storage.roots import StorageRoots
 
 

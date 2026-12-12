@@ -7,11 +7,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from batteryland.app.config import Settings
 from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.config import Settings
 from batteryland.providers.deeplatform.provider import operations
 
 

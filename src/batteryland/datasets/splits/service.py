@@ -12,7 +12,7 @@ from batteryland.datasets.splits import resolution
 from batteryland.datasets.splits.rules import PARTITIONS
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
-from batteryland.provider.data_formats import ProviderDataFormats, SplitManifest
+from batteryland.providers.data_formats import ProviderDataFormats, SplitManifest
 
 
 class SplitService:

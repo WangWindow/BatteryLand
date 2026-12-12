@@ -7,8 +7,8 @@ from pydantic import ConfigDict, Field
 
 from batteryland.api.deps import get_components, get_settings
 from batteryland.api.schemas import Envelope, RequestModel
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.experiments.components.service import ComponentService
 
 router = APIRouter(tags=["components"])

@@ -8,7 +8,7 @@
 
 ```text
 src/batteryland/
-  scheduler/                 独立命名空间包，只依赖 common、config、db
+  scheduler/                 独立命名空间包，只依赖 common、app.config、db
     contract.py              记录、事件和协议
     states.py                作业种类、状态和标签
     view.py                  作业展示、实时进度策略和 last_action 文本
@@ -20,12 +20,12 @@ src/batteryland/
   experiments/scheduler/
     training_store.py        executions 表的 JobBackend（认领令牌、回执、状态）
     training_executor.py     训练进程启动、观察、停止和结果收集
-  composition/scheduler.py   生产和测试共用的调度器装配
+  app/composition.py         生产和测试共用的调度器装配
   datasets/analysis/jobs.py  分析索引的 JobBackend 和 JobExecutor
   api/scheduler_routes.py    /scheduler/* 与 /jobs/analysis-index* HTTP 适配
 ```
 
-`scheduler` 不导入 `experiments`、`datasets`、`analysis`、`api` 或 `container`；反向导入只允许
+`scheduler` 不导入 `experiments`、`datasets`、`analysis`、`api` 或 `app.container`；反向导入只允许
 `batteryland.scheduler.contract`、`batteryland.scheduler.core` 和 `batteryland.scheduler.states`，由
 `tests/architecture/test_scheduler_boundary.py` 保证。
 
@@ -114,7 +114,7 @@ queued -> starting -> running -> succeeded / failed
    `claim`、`active`、`apply_event`、`job/jobs/sweep`。
 2. 实现一个 `JobExecutor`：`kind` 与后端一致；`launch` 返回 `started`/`failed` 等事件，
    `observe` 返回事件或诊断信息，`stop` 执行停止。
-3. 在 `composition/scheduler.py` 把后端和执行器作为一对登记。`Container` 和测试调用同一个
+3. 在 `app/composition.py` 把后端和执行器作为一对登记。`Container` 和测试调用同一个
    `build_scheduler`，无需为测试再维护一份清单。
 4. 对外展示时检查 `scheduler/states.py` 的种类及标签、`scheduler/view.py` 的进度与动作文案，
    以及 `api/scheduler_routes.py` 的响应类型。不要把 HTTP 类型带进 `scheduler` 包。

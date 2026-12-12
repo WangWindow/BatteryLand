@@ -19,13 +19,13 @@ import joblib
 import torch  # ty: ignore[unresolved-import]
 from safetensors.torch import save_file
 
-from batteryland.provider.federated import Record
 from batteryland.providers.deeplatform.federated.base import (
     FederatedRun,
     LocalTrainer,
     build_factory,
 )
 from batteryland.providers.deeplatform.federated.config import ClientSpec
+from batteryland.providers.federated import Record
 from batteryland_federated.contract import (
     AggregateResult,
     ClientUpdate,

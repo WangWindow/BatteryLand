@@ -11,7 +11,7 @@ from batteryland.db.documents.contracts import DocumentStore
 from batteryland.experiments.results.metrics import normalize_metrics, number
 from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
 from batteryland.experiments.training import federated as federated_rules
-from batteryland.provider.records import PROCESS_ORIGIN
+from batteryland.providers.records import PROCESS_ORIGIN
 
 
 def _earlystop_monitor(config: Record) -> tuple[str, str, float] | None:

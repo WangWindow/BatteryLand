@@ -13,10 +13,10 @@ from typing import TYPE_CHECKING, Any
 from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
+from batteryland.app.composition import build_scheduler
+from batteryland.app.config import Settings
 from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
-from batteryland.composition.scheduler import build_scheduler
-from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
 from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
@@ -36,8 +36,8 @@ from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
-from batteryland.provider.data_formats import ProviderDataFormats
-from batteryland.provider.registry import load_provider
+from batteryland.providers.data_formats import ProviderDataFormats
+from batteryland.providers.registry import load_provider
 from batteryland.scheduler.core import RuntimeLease
 from batteryland.storage.roots import StorageRoots
 

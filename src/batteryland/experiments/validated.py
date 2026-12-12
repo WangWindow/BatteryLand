@@ -24,7 +24,7 @@ from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
-from batteryland.provider.interface import TrainingProvider
+from batteryland.providers.interface import TrainingProvider
 
 
 class ValidatedExperimentService:

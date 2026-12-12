@@ -14,8 +14,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 from fastapi.testclient import TestClient
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.datasets.analysis import (
     cell_io,
     contract,
@@ -925,7 +925,7 @@ def test_classification_pages_split_duplicates_and_allow_a_thousand_rows(
 def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
     analysis_client, settings
 ) -> None:
-    from batteryland.composition.scheduler import build_scheduler
+    from batteryland.app.composition import build_scheduler
 
     root = settings.source_roots["demo"]
     write_battery_cell(root / "MICH" / "a.pkl")

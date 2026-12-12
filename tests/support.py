@@ -9,8 +9,8 @@ from typing import Any
 
 import yaml
 
+from batteryland.app.config import Settings
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore

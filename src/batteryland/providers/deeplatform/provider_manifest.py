@@ -396,7 +396,7 @@ def _parser() -> argparse.ArgumentParser:
 def _provider_root(argument: Path | None) -> Path:
     if argument is not None:
         return Path(os.path.abspath(os.path.expanduser(argument)))
-    from batteryland.config import Settings
+    from batteryland.app.config import Settings
 
     return Settings.from_env().provider_root
 

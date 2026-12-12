@@ -8,12 +8,12 @@ in-process runner uses both strategy halves; room clients use the client half.
 
 from __future__ import annotations
 
-from batteryland.provider.federated import (
+from batteryland.providers.deeplatform.federated.config import TASK_TYPE
+from batteryland.providers.federated import (
     FederatedStrategySupport,
     FederatedSupport,
     Record,
 )
-from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland_federated.strategies.registry import STRATEGIES
 
 RUNNER_IDENTITY = "deeplatform/federated-runner/v1"

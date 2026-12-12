@@ -17,8 +17,8 @@ from batteryland.experiments.checkpoints.files import (
     CheckpointFiles,
     weights_name,
 )
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import is_process_origin
+from batteryland.providers.interface import TrainingProvider
+from batteryland.providers.records import is_process_origin
 
 SAFETENSORS_HEADER_LIMIT = 100 * 1024 * 1024
 

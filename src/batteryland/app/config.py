@@ -8,12 +8,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from batteryland.env_file import env_file_path, load_env_file
+from batteryland.app.env_file import env_file_path, load_env_file
 from batteryland.storage.roots import StorageRoots
 
-DEFAULT_PROVIDER_ROOT = Path(__file__).resolve().parents[1] / "deeplatform"
-DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[2] / ".venv-training/bin/python"
-DEFAULT_UI_DIST = Path(__file__).resolve().parents[2] / "src/batteryland_ui/dist"
+DEFAULT_PROVIDER_ROOT = Path(__file__).resolve().parents[2] / "deeplatform"
+DEFAULT_TRAINING_PYTHON = Path(__file__).resolve().parents[3] / ".venv-training/bin/python"
+DEFAULT_UI_DIST = Path(__file__).resolve().parents[3] / "src/batteryland_ui/dist"
 DEFAULT_SOURCE_ROOT = Path("/data/BatteryLife_Processed")
 DEFAULT_SOURCE_ALIAS = "battery_life"
 DEFAULT_ANALYSIS_WORKERS = 4

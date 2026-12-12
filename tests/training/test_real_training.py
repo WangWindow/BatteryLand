@@ -16,9 +16,9 @@ import yaml
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
+from batteryland.app.composition import build_scheduler
+from batteryland.app.config import Settings
 from batteryland.common.processes import ProcessSupervisor
-from batteryland.composition.scheduler import build_scheduler
-from batteryland.config import Settings
 from tests.support import calce_config, register_split
 
 pytestmark = pytest.mark.training
@@ -317,7 +317,7 @@ def test_real_training_survives_api_restart_and_stops_owned_group(training_setti
                 [
                     sys.executable,
                     "-m",
-                    "batteryland.main",
+                    "batteryland.app.main",
                     "serve",
                     "--data-dir",
                     str(training_settings.data_dir),

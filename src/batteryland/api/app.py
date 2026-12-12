@@ -13,10 +13,10 @@ from batteryland.api.compression import NegotiatedGZipMiddleware
 from batteryland.api.routers import register_routers
 from batteryland.api.schemas import ErrorData, ErrorEnvelope, ErrorField
 from batteryland.api.service_routes import register_service_routes, ui_fallback
+from batteryland.app.config import Settings
+from batteryland.app.container import Container
+from batteryland.app.logging_setup import FailureReporter, log_startup_facts
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
-from batteryland.container import Container
-from batteryland.logging_setup import FailureReporter, log_startup_facts
 
 ERRORS = {
     "invalid_input": (1001, 422),

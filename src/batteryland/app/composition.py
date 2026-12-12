@@ -23,7 +23,7 @@ from batteryland.scheduler.core import (
 from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
-    from batteryland.container import Container
+    from batteryland.app.container import Container
     from batteryland.datasets.analysis.service import AnalysisService
     from batteryland.experiments.training.runs import TrainingRunService
 

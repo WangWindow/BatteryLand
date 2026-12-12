@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from batteryland.api.app import create_app
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 
 
 def main() -> None:

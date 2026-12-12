@@ -30,7 +30,7 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
-from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.providers.data_formats import ProviderDataFormats
 
 DESCRIPTOR_FILENAME = "batteryland.datasets.json"
 DESCRIPTOR_SCHEMA = 1

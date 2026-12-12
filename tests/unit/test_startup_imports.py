@@ -14,7 +14,7 @@ def test_provider_contract_imports_without_backend_dependencies() -> None:
     code = (
         "import sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
-        "from batteryland.provider.interface import TrainingProvider\n"
+        "from batteryland.providers.interface import TrainingProvider\n"
     )
     completed = subprocess.run(
         [sys.executable, "-I", "-S", "-c", code, str(source)],
@@ -28,11 +28,11 @@ def test_provider_contract_imports_without_backend_dependencies() -> None:
 def test_importing_main_does_not_import_the_container_or_analysis_stack() -> None:
     code = (
         "import sys\n"
-        "import batteryland.main\n"
+        "import batteryland.app.main\n"
         "heavy = [\n"
         "    name\n"
         "    for name in (\n"
-        "        'batteryland.container',\n"
+        "        'batteryland.app.container',\n"
         "        'batteryland.analysis.domain_shift.analysis',\n"
         "        'batteryland.analysis.domain_shift.model_features',\n"
         "        'batteryland.db.migrations.integrity',\n"

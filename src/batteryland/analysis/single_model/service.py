@@ -6,9 +6,9 @@ from pathlib import Path, PurePosixPath
 
 import numpy as np
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import contained_path
-from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 

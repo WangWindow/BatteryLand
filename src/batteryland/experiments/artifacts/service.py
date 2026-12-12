@@ -7,8 +7,8 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import ArtifactFiles
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import PROCESS_ORIGIN
+from batteryland.providers.interface import TrainingProvider
+from batteryland.providers.records import PROCESS_ORIGIN
 
 TEXT_PREVIEW_LIMIT = 1024 * 1024
 TEXT_PREVIEW_SUFFIXES = frozenset(

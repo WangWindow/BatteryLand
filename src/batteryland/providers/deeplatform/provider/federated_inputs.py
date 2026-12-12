@@ -6,7 +6,7 @@ from pathlib import Path
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.types import Record
-from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.providers.data_formats import ProviderDataFormats
 
 
 def federated_parameters(config: Record) -> Record:

@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 
 

@@ -10,9 +10,9 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
+from batteryland.app.main import app
 from batteryland.db.database import Database
-from batteryland.main import app
 from batteryland.storage.migrations import build_proposals
 from batteryland.storage.report import build_report, read_database
 from batteryland.storage.roots import StorageRoots

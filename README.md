@@ -105,7 +105,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/batteryland` | 后端，命名空间包，按业务分目录；入口与组装见 `container.py`、`api/app.py` |
+| `src/batteryland` | 后端，命名空间包，按业务分目录；入口与组装见 `app/container.py`、`api/app.py` |
 | `src/batteryland/providers/deeplatform` | DeepPlatform 插件，唯一了解训练框架的代码 |
 | `src/batteryland_federated` | 联邦学习客户端库（uv 工作区成员，发行版 `batteryland-federated`） |
 | `src/batteryland_ui` | React 前端（Tailwind CSS + shadcn/ui + lucide） |

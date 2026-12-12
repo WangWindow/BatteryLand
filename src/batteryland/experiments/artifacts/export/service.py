@@ -15,17 +15,17 @@ from pathlib import Path
 
 import yaml
 
+from batteryland.app.config import Settings
 from batteryland.common.atomic import atomic_replace
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config
 from batteryland.common.training_runtime import TrainingRuntime
-from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.document import split_document
-from batteryland.provider.interface import TrainingProvider
-from batteryland.provider.records import is_process_origin
+from batteryland.providers.interface import TrainingProvider
+from batteryland.providers.records import is_process_origin
 from batteryland.storage.pruning import configured_export_cache, execute
 from batteryland.storage.roots import StorageRoots
 

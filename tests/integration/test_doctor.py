@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from tests.app_support import api_client, open_database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -35,7 +35,7 @@ def free_ports(count: int) -> list[int]:
 
 def run_doctor(tmp_path: Path, env_file: Path, environment: dict[str, str]):
     return subprocess.run(
-        [sys.executable, "-m", "batteryland.main", "doctor"],
+        [sys.executable, "-m", "batteryland.app.main", "doctor"],
         cwd=REPO_ROOT,
         env=os.environ
         | {

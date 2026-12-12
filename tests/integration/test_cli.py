@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 
 
 def command(settings, *arguments):
@@ -11,7 +11,7 @@ def command(settings, *arguments):
         [
             sys.executable,
             "-m",
-            "batteryland.main",
+            "batteryland.app.main",
             *arguments,
             "--data-dir",
             str(settings.data_dir),
@@ -33,7 +33,7 @@ def test_cli_init_is_idempotent_and_help_only_shows_current_commands(settings: S
     assert first.returncode == 0 and json.loads(first.stdout)["initialized"]
     assert command(settings, "init").returncode == 0
     help_result = subprocess.run(
-        [sys.executable, "-m", "batteryland.main", "--help"],
+        [sys.executable, "-m", "batteryland.app.main", "--help"],
         capture_output=True,
         text=True,
         timeout=30,

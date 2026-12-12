@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from batteryland import doctor
+from batteryland.app import doctor
+from batteryland.app.config import Settings
 from batteryland.common.environment import FEDERATED_CREDENTIAL_VARIABLES
-from batteryland.config import Settings
 from batteryland.datasets.analysis import worker_runner
 from batteryland.datasets.analysis.worker_runner import WorkerRunner
 

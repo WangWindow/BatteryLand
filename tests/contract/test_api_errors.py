@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 
 from batteryland.api.app import create_app
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 
 
 def test_business_failures_have_http_semantics_and_no_internal_details(tmp_path: Path) -> None:

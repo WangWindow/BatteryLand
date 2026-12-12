@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
+from batteryland.app.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.experiments.training.materializer import ExecutionMaterializer
 from batteryland.experiments.training.resources import BatteryFileResolver
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway

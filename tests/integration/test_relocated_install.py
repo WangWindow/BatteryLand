@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from tests.app_support import api_client
 from tests.support import write_battery_cell
 

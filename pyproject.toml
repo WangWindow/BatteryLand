@@ -72,7 +72,7 @@ url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [project.scripts]
-batteryland = "batteryland.main:main"
+batteryland = "batteryland.app.main:main"
 
 [build-system]
 requires = ["uv_build>=0.12.3,<0.13.0"]

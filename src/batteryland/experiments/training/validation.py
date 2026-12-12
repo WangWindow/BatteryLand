@@ -23,8 +23,8 @@ from batteryland.experiments.training.workspaces import workspace_fingerprint
 if TYPE_CHECKING:
     from batteryland.experiments.checkpoints.service import CheckpointService
     from batteryland.experiments.training.runs import TrainingRunService
-    from batteryland.provider.interface import TrainingProvider
-    from batteryland.provider.records import TaskDescriptor
+    from batteryland.providers.interface import TrainingProvider
+    from batteryland.providers.records import TaskDescriptor
 
 
 def validate(

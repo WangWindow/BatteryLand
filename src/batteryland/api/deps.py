@@ -15,9 +15,9 @@ from batteryland.analysis.domain_shift.service import DomainShiftService
 from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
+from batteryland.app.config import Settings
+from batteryland.app.container import Container
 from batteryland.audit.service import OperationLogService
-from batteryland.config import Settings
-from batteryland.container import Container
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
 from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService

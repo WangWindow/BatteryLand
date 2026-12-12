@@ -3,14 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.config import Settings
-from batteryland.logging_setup import (
+from batteryland.app.config import Settings
+from batteryland.app.logging_setup import (
     FailureReporter,
     configure_logging,
     log_startup_facts,
     reset_logging,
 )
-from batteryland.provider.records import ProviderFacts
+from batteryland.providers.records import ProviderFacts
 from tests.app_support import open_database
 
 
@@ -99,14 +99,16 @@ def test_periodic_failures_are_deduplicated_and_recovery_is_logged(caplog) -> No
 def test_startup_facts_name_every_deployment_fact(tmp_path: Path, monkeypatch, caplog) -> None:
     settings = Settings(data_dir=tmp_path / "data", source_roots={})
     configure_logging(settings)
-    monkeypatch.setattr("batteryland.logging_setup.checkout_revision", lambda root=None: "rev-1")
     monkeypatch.setattr(
-        "batteryland.logging_setup.provider_facts",
+        "batteryland.app.logging_setup.checkout_revision", lambda root=None: "rev-1"
+    )
+    monkeypatch.setattr(
+        "batteryland.app.logging_setup.provider_facts",
         lambda *args, **kwargs: ProviderFacts("deeplatform", "provider-2"),
     )
     database = open_database(settings.data_dir / "platform.sqlite")
     try:
-        with caplog.at_level(logging.INFO, logger="batteryland.logging_setup"):
+        with caplog.at_level(logging.INFO, logger="batteryland.app.logging_setup"):
             log_startup_facts(settings, database)
     finally:
         database.engine.dispose()

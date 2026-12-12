@@ -2,8 +2,8 @@
 
 ``BATTERYLAND_BATTERYLIFE_ROOT`` points at an upstream BatteryLife checkout
 whose model modules live in ``models/`` and whose curve loader lives in
-``data_provider/data_loader.py``.  This layout is provider-adjacent knowledge,
-so it stays beside the plugins instead of inside the backend core.
+``data_provider/data_loader.py``.  This layout is DeepPlatform's own knowledge,
+so it stays inside this plugin.
 """
 
 from __future__ import annotations

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from batteryland.app.config import Settings
 from batteryland.common.storage import ManagedArtifacts, experiment_directory
-from batteryland.config import Settings
 from batteryland.experiments.checkpoints.files import CheckpointFiles
 from batteryland.experiments.training.materializer import ExecutionMaterializer
 from batteryland.providers.deeplatform.provider.seeds import runtime_directory

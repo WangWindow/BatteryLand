@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.config import (
+from batteryland.app.config import (
     DEFAULT_SOURCE_ALIAS,
     DEFAULT_SOURCE_ROOT,
     DEFAULT_UI_DIST,

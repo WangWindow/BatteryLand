@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.db.models import ArtifactRow
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.artifacts.repository import SqlArtifactRepository
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.results.service import ResultService
-from batteryland.provider.records import PROCESS_ORIGIN, is_process_origin
+from batteryland.providers.records import PROCESS_ORIGIN, is_process_origin
 
 LEGACY_ORIGIN = "deeplatform_process"
 

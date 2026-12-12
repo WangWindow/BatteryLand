@@ -1,7 +1,7 @@
 # 编写训练 provider
 
 本文说明如何为 BatteryLand 新写一个训练 provider 插件。目标是：后端只依赖
-`batteryland.provider` 契约，provider 内部的框架、配置格式和进程启动方式全部封在插件里；
+`batteryland.providers` 契约，provider 内部的框架、配置格式和进程启动方式全部封在插件里；
 DeepPlatform 升级时只维护对应插件，不改核心。
 
 参考实现有两份：
@@ -41,7 +41,7 @@ def create_provider(
 
 ## 2. 必须实现的契约
 
-完整方法列表在 `src/batteryland/provider/interface.py` 的 `TrainingProvider`。按职责分为：
+完整方法列表在 `src/batteryland/providers/interface.py` 的 `TrainingProvider`。按职责分为：
 
 1. **身份与生命周期**：`runtime`、`revision()`、`identity()`、`facts()`、`environment()`、
    `start()`、`prune_runtime(keep)`、`close()`。`revision()` 用于校验回执和 checkpoint 绑定；`identity()` 应在

@@ -12,8 +12,8 @@ from typing import Any, cast
 
 import pytest
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT, DeeplatformGateway
 from batteryland.providers.deeplatform.provider import operations

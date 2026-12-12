@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from tests.support import register_split
 from tests.training.test_real_training import (
     calce_input,

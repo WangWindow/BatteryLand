@@ -6,10 +6,10 @@ from copy import deepcopy
 from pathlib import Path
 from typing import cast
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.config import Settings
 from batteryland.providers.deeplatform.provider import operations
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 

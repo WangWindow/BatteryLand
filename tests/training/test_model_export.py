@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from batteryland.api.app import create_app
-from batteryland.composition.scheduler import build_scheduler
-from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
+from batteryland.app.composition import build_scheduler
+from batteryland.app.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.db.models import (
     ArtifactRow,
     DocumentRow,

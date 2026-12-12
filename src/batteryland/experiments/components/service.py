@@ -9,7 +9,7 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
-from batteryland.provider.interface import TrainingProvider
+from batteryland.providers.interface import TrainingProvider
 
 DISABLED = "disabled"
 DELETED = "deleted"

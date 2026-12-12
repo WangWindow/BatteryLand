@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.providers.deeplatform.provider import execution
 from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
 

@@ -3,7 +3,7 @@
 Each responsibility lives in :mod:`batteryland.providers.deeplatform.provider`:
 identity verification, runtime seeds, the control channel, the component
 catalog, warm validation and execution preparation.  This class wires them
-together and implements :class:`batteryland.provider.interface.TrainingProvider`
+together and implements :class:`batteryland.providers.interface.TrainingProvider`
 on top of the pinned DeepPlatform integration.
 """
 
@@ -13,19 +13,11 @@ import threading
 from copy import deepcopy
 from pathlib import Path
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.config import Settings
-from batteryland.provider.federated import FederatedSupport
-from batteryland.provider.records import (
-    Decision,
-    PreparedRun,
-    ProcessReceipt,
-    ProviderFacts,
-    TaskDescriptor,
-)
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
@@ -44,6 +36,14 @@ from batteryland.providers.deeplatform.provider.seeds import RuntimeSeeder
 from batteryland.providers.deeplatform.provider.validation import ProviderValidation
 from batteryland.providers.deeplatform.provider_manifest import provider_revision
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
+from batteryland.providers.federated import FederatedSupport
+from batteryland.providers.records import (
+    Decision,
+    PreparedRun,
+    ProcessReceipt,
+    ProviderFacts,
+    TaskDescriptor,
+)
 from batteryland.storage.pruning import RUNTIME_REVISIONS, execute
 from batteryland.storage.roots import StorageRoots
 
@@ -367,7 +367,7 @@ def create_provider(
     experiment_root: Path | None = None,
     storage_root: Path | None = None,
 ) -> DeeplatformGateway:
-    """Plugin entry point used by :func:`batteryland.provider.registry.load_provider`."""
+    """Plugin entry point used by :func:`batteryland.providers.registry.load_provider`."""
     return DeeplatformGateway(
         settings,
         experiment_root=experiment_root,

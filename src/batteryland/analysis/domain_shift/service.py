@@ -11,10 +11,10 @@ from uuid import uuid4
 
 import numpy as np
 
+from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
 from batteryland.common.time import utc_now
-from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.storage.roots import StorageRoots
 

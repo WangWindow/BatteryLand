@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.env_file import (
+from batteryland.app.env_file import (
     EnvFileError,
     ensure_env_file,
     load_env_file,

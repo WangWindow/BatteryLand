@@ -20,10 +20,10 @@ from pathlib import Path
 module = sys.argv[sys.argv.index('-m') + 1] if '-m' in sys.argv else ''
 rest = sys.argv[sys.argv.index('-m') + 2:] if '-m' in sys.argv else []
 real = os.environ.get('REAL_PYTHON')
-if real and module == 'batteryland.env_file':
-    os.execv(real, [real, '-m', 'batteryland.env_file', *rest])
-if real and module == 'batteryland.main' and 'preflight' in rest:
-    os.execv(real, [real, '-m', 'batteryland.main', *rest])
+if real and module == 'batteryland.app.env_file':
+    os.execv(real, [real, '-m', 'batteryland.app.env_file', *rest])
+if real and module == 'batteryland.app.main' and 'preflight' in rest:
+    os.execv(real, [real, '-m', 'batteryland.app.main', *rest])
 if Path(sys.argv[0]).name == 'bun' and sys.argv[1:3] == ['run', 'build']:
     dist = Path.cwd() / 'dist'
     (dist / 'assets').mkdir(parents=True, exist_ok=True)
@@ -33,7 +33,7 @@ if Path(sys.argv[0]).name == 'bun' and sys.argv[1:3] == ['run', 'build']:
     }))
     sys.exit(0)
 role = {
-    'batteryland.main': 'backend',
+    'batteryland.app.main': 'backend',
 }.get(module, Path(sys.argv[0]).name)
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
 Path(os.environ['LAUNCHER_RECORDS'], role + '.json').write_text(json.dumps({

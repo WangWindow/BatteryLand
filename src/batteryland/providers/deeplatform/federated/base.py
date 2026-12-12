@@ -19,7 +19,6 @@ from core.builder.builder import resolve_params
 from core.register.registryhub import R
 from task.batteryLife_run import BatteryLifeRun as _BatteryLifeRun
 
-from batteryland.provider.federated import Record
 from batteryland.providers.deeplatform.federated.config import (
     TASK_TYPE,
     FederatedConfig,
@@ -27,6 +26,7 @@ from batteryland.providers.deeplatform.federated.config import (
 from batteryland.providers.deeplatform.federated.config import (
     load as load_federated_config,
 )
+from batteryland.providers.federated import Record
 from batteryland_federated.contract import (
     LocalObjective,
     LocalTrainingResult,

@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from batteryland.provider.federated import Record
+from batteryland.providers.federated import Record
 
 VERSION = 1
 TASK_TYPE = "BatteryLifeFederated"

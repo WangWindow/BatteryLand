@@ -1,7 +1,7 @@
 """A deliberately small, framework-free reference training provider.
 
 The fake exists to prove the plugin boundary: it implements every member of
-:class:`batteryland.provider.interface.TrainingProvider` with standard-library
+:class:`batteryland.providers.interface.TrainingProvider` with standard-library
 business logic and an in-memory catalog.  Its ``prepare``/``spawn`` pair launches
 ``fake_worker.py`` with the API's own interpreter, so the real result collector,
 artifact scanner and checkpoint registration run against files produced without
@@ -21,14 +21,14 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from batteryland.app.config import Settings
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
-from batteryland.config import Settings
 from batteryland.db.contracts import Record
-from batteryland.provider.data_formats import SplitManifest
-from batteryland.provider.records import (
+from batteryland.providers.data_formats import SplitManifest
+from batteryland.providers.records import (
     Decision,
     PreparedRun,
     ProcessReceipt,

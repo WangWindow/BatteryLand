@@ -11,8 +11,8 @@
 | 需求 | 先改这里 | 什么时候需要改别处 |
 |---|---|---|
 | 给划分增加一种查询 | `datasets/splits/service.py` 和 `routes.py` | 需要新查询才改仓储；沿用 `get_splits`，不再创建服务 |
-| 增加独立分析功能 | `analysis/<功能>/`，参考 `analysis/single_model/` | 新服务在 `container.py` 按依赖顺序构造，`api/deps.py` 提供类型明确的访问器，新路由登记到 `api/routers.py` |
-| 增加一种后台作业 | 在所属业务目录实现 `JobBackend` 和 `JobExecutor` | 在 `composition/scheduler.py` 成对登记，参见[新增一种作业](scheduler.md#新增一种作业) |
+| 增加独立分析功能 | `analysis/<功能>/`，参考 `analysis/single_model/` | 新服务在 `app/container.py` 按依赖顺序构造，`api/deps.py` 提供类型明确的访问器，新路由登记到 `api/routers.py` |
+| 增加一种后台作业 | 在所属业务目录实现 `JobBackend` 和 `JobExecutor` | 在 `app/composition.py` 成对登记，参见[新增一种作业](scheduler.md#新增一种作业) |
 | 接入 DeepPlatform 新训练任务 | `providers/deeplatform/constants.py` 的 `TASK_KINDS` 声明是否依赖初始权重、是否仅评估 | 划分适配看 `provider/policy.py`，任务语义用 `tests/unit/test_task_kinds.py` 验证；普通训练任务默认沿用 `train` |
 | 接入另一种训练框架 | 实现 [TrainingProvider 协议](../integrations/writing-a-provider.md)，参考 `tests/providers/fake_provider.py` | 用 `BATTERYLAND_PROVIDER` 选择工厂，运行 `tests/contract/test_provider_interface.py` 并补充新实现的集成测试，不在实验服务里按框架名分支 |
 | 增加联邦策略 | 另一个工作区成员 `src/batteryland_federated/strategies/` 的实现及 `registry.py` | `providers/deeplatform/federated/support.py` 读取参数定义；独立服务端需同步实现并做协议、算法对照，见[联邦学习设计](federated-learning.md) |
@@ -26,7 +26,7 @@
 
 ### 新服务需要后台资源时
 
-在 `container.py` 中按依赖顺序构造服务，直接把依赖传给构造函数。需要启动线程、子进程或持有锁的服务，
+在 `app/container.py` 中按依赖顺序构造服务，直接把依赖传给构造函数。需要启动线程、子进程或持有锁的服务，
 要分别处理两种退出路径：
 
 - **启动中途失败**：获取资源后立即登记回滚动作，逆序释放已获取的资源。只停止本次启动的工作，
@@ -85,7 +85,7 @@ src/batteryland/
   main.py           CLI 和服务启动入口
 ```
 
-`provider/` 是核心唯一认识的训练接口。`interface.py` 声明 `TrainingProvider`，`records.py` 定义
+`providers/` 根目录的契约模块是核心唯一认识的训练接口。`interface.py` 声明 `TrainingProvider`，`records.py` 定义
 `TaskDescriptor`、`Decision`、`ProviderFacts` 等普通记录，`registry.py` 的 `load_provider(settings)`
 按 `BATTERYLAND_PROVIDER` 懒加载 `providers/<name>` 插件。核心服务只接收接口或这些记录；HTTP、
 回执、磁盘布局和校验结果不随插件选择改变。
@@ -94,11 +94,11 @@ src/batteryland/
 运行时 seed 和 ONNX 导出 worker 都放在一起，因此 bridge 和训练解释器里的路径相对加载保持原样。
 DeepPlatform 的适配改动留在这个包；新增 provider 时通过 `registry.py` 已支持的名称或工厂路径加载。
 
-`tests/architecture/test_provider_boundary.py` 检查：核心不能静态导入 `batteryland.providers`，
-provider 及契约也不能反向依赖应用服务、HTTP 或数据库。只需要字典类型时从 `common/types.py`
+`tests/architecture/test_provider_boundary.py` 检查：核心只能静态导入 `batteryland.providers`
+根目录的契约模块，不能导入具体插件；provider 及契约也不能反向依赖应用服务、HTTP 或数据库。只需要字典类型时从 `common/types.py`
 导入 `Record`；训练解释器里没有 SQLAlchemy。解释器探测和子进程环境分别由
 `common/training_runtime.py`、`common/environment.py` 提供。
-`tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`config`
+`tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`app.config`
 和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract`、`scheduler.core` 或纯常量的
 `scheduler.states`。任务、实验和分析记录的状态名、集合与标签都只在 `scheduler.states` 定义一次。
 
@@ -121,7 +121,7 @@ provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平�
 
 ## 日志
 
-`logging_setup.py` 是唯一安装日志处理器的地方，`init`、`serve` 和 `doctor` 都经过它。日志同时写到
+`app/logging_setup.py` 是唯一安装日志处理器的地方，`init`、`serve` 和 `doctor` 都经过它。日志同时写到
 stderr 和 `<data_dir>/logs/backend.log`；文件使用时间戳、级别、logger 名和线程名，单文件 10 MiB
 后滚动并保留 `BATTERYLAND_LOG_BACKUPS` 份。`batteryland.*` 按 `BATTERYLAND_LOG_LEVEL` 输出，
 第三方 logger 保持 WARNING，`uvicorn.error` 复用同一组处理器，而 `uvicorn.access` 只写 stderr，
@@ -208,7 +208,7 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
-  经 `provider/features.py` 调用 `providers/deeplatform/features/`。特征缓存构建不写入分析历史。
+  经 `providers/features.py` 调用 `providers/deeplatform/features/`。特征缓存构建不写入分析历史。
 - **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过
   `audit/record.py` 的 `record_operation(unit, ...)` 在既有事务内写日志；页面读取
   `GET /api/v1/operation-logs` 和 `/meta`。

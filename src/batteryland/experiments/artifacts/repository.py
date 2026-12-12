@@ -7,7 +7,7 @@ from batteryland.common.errors import DomainError
 from batteryland.datasets.assets.repository import page_of
 from batteryland.db.contracts import Record
 from batteryland.db.models import ArtifactRow, ComponentRow
-from batteryland.provider.records import is_process_origin
+from batteryland.providers.records import is_process_origin
 
 
 def artifact_value(row: ArtifactRow) -> Record:

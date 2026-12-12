@@ -1,7 +1,7 @@
 from pathlib import Path
 
+from batteryland.app.config import Settings
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService

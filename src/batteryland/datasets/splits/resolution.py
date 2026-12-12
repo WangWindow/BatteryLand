@@ -8,7 +8,7 @@ from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.datasets.splits.rules import PARTITIONS
 from batteryland.db.contracts import Record, UnitOfWork
-from batteryland.provider.data_formats import ProviderDataFormats
+from batteryland.providers.data_formats import ProviderDataFormats
 
 
 def read_manifest(formats: ProviderDataFormats | None, content: bytes) -> Record:

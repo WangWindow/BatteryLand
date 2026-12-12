@@ -22,7 +22,7 @@ from batteryland.experiments.document import (
 
 if TYPE_CHECKING:
     from batteryland.datasets.federated.service import FederatedSplitService
-    from batteryland.provider.records import TaskDescriptor
+    from batteryland.providers.records import TaskDescriptor
 
 
 @dataclass(frozen=True)

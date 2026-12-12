@@ -8,8 +8,8 @@ through the services.
 from copy import deepcopy
 from typing import Any
 
-from batteryland.provider.records import TaskDescriptor
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE as FEDERATED_TASK_TYPE
+from batteryland.providers.records import TaskDescriptor
 
 # Provider components may reference ``@pretrain_path`` while their constructor
 # signature is validated.  The real path is injected at execution time, so

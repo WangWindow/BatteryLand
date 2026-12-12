@@ -51,7 +51,7 @@ def test_single_backend_process_exposes_scheduler_and_catalog(tmp_path):
             [
                 sys.executable,
                 "-m",
-                "batteryland.main",
+                "batteryland.app.main",
                 "serve",
                 "--host",
                 "127.0.0.1",

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.config import Settings
-from batteryland.container import Container
+from batteryland.app.config import Settings
+from batteryland.app.container import Container
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.scheduler.core import RuntimeLease
 from tests.app_support import open_database

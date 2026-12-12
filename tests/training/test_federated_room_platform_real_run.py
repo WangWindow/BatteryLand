@@ -18,10 +18,10 @@ import yaml
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
+from batteryland.app.composition import build_scheduler
+from batteryland.app.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
-from batteryland.composition.scheduler import build_scheduler
-from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
 from tests.support import register_split
 from tests.training.test_federated_platform_real_run import CONFIG, _least_used_gpu
 

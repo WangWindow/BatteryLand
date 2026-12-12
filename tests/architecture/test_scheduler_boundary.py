@@ -12,8 +12,8 @@ FORBIDDEN = (
     "batteryland.analysis",
     "batteryland.audit",
     "batteryland.api",
-    "batteryland.container",
-    "batteryland.composition",
+    "batteryland.app.container",
+    "batteryland.app.composition",
     "fastapi",
     "starlette",
 )
@@ -34,7 +34,7 @@ def test_scheduler_imports_no_application_service() -> None:
         for module in imports(path):
             if any(within(module, root) for root in FORBIDDEN):
                 offenders.append(f"{path.relative_to(BACKEND)} imports {module}")
-    assert not offenders, "The scheduler must stay inside common/config/db:\n" + "\n".join(
+    assert not offenders, "The scheduler must stay inside common/app.config/db:\n" + "\n".join(
         offenders
     )
 

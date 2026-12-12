@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.config import DEFAULT_TRAINING_PYTHON
+from batteryland.app.config import DEFAULT_TRAINING_PYTHON
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.training

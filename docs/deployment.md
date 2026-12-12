@@ -93,7 +93,7 @@ cp .env.example .env
 ```bash
 ./scripts/run.sh --doctor
 # 或
-.venv/bin/python -m batteryland.main doctor
+.venv/bin/python -m batteryland.app.main doctor
 ```
 
 | 设置 | 环境变量 | 默认值 |
@@ -247,8 +247,8 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 - `legacy_receipts_directory`：仍然存在的旧版 `inputs/<实验 id>/` 回执目录。
 
 ```bash
-.venv/bin/python -m batteryland.main storage migrate --dry-run
-.venv/bin/python -m batteryland.main storage migrate --dry-run --data-dir /path/to/var --json
+.venv/bin/python -m batteryland.app.main storage migrate --dry-run
+.venv/bin/python -m batteryland.app.main storage migrate --dry-run --data-dir /path/to/var --json
 ```
 
 普通输出逐条列出提案（按类型排序）；`--json` 输出 `dry_run`、`data_dir` 和每条带 `kind`、`label`、`subject`、
@@ -265,8 +265,8 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 打开（WAL 为空时使用 `immutable=1`，不创建侧文件），报告本身不会创建、修改或删除任何文件。
 
 ```bash
-.venv/bin/python -m batteryland.main storage report
-.venv/bin/python -m batteryland.main storage report --data-dir /path/to/var --json
+.venv/bin/python -m batteryland.app.main storage report
+.venv/bin/python -m batteryland.app.main storage report --data-dir /path/to/var --json
 ```
 
 `--json` 输出同一组带 `kind`、`severity`（`ok`、`info`、`warning`）的记录，供脚本消费。普通输出

@@ -18,13 +18,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from batteryland.app.config import Settings
 from batteryland.common.storage import managed_directory_statistics
-from batteryland.config import Settings
 from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
-    from batteryland.provider.interface import TrainingProvider
-    from batteryland.provider.records import ProviderFacts
+    from batteryland.providers.interface import TrainingProvider
+    from batteryland.providers.records import ProviderFacts
 
 LOG_FILENAME = "backend.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -137,7 +137,7 @@ def reset_logging() -> None:
 
 def checkout_revision(root: Path | None = None) -> str:
     """Describe this checkout with git, or return ``unknown`` outside a repository."""
-    directory = root or Path(__file__).resolve().parents[2]
+    directory = root or Path(__file__).resolve().parents[3]
     try:
         completed = subprocess.run(
             ["git", "describe", "--always", "--dirty", "--tags"],
@@ -156,12 +156,12 @@ def provider_facts(settings: Settings, provider: TrainingProvider | None = None)
     """Return the selected provider's facts, or ``unknown`` when it cannot load."""
     try:
         if provider is None:
-            from batteryland.provider.registry import load_provider
+            from batteryland.providers.registry import load_provider
 
             provider = load_provider(settings)
         return provider.facts()
     except Exception:  # noqa: BLE001 - startup facts must not stop the backend
-        from batteryland.provider.records import ProviderFacts
+        from batteryland.providers.records import ProviderFacts
 
         return ProviderFacts(name=settings.provider, revision="unknown")
 

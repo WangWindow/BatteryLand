@@ -8,7 +8,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from batteryland.api.app import create_app
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from batteryland.db.database import Database
 
 

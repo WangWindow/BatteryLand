@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from batteryland.api.app import create_app
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 
 
 async def _exercise_catalog_flow(tmp_path: Path) -> None:

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
-from batteryland.config import Settings
+from batteryland.app.config import Settings
 from tests.training.test_real_checkpoint_flow import (
     bundle_for,
     register_calce,

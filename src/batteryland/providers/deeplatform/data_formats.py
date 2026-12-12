@@ -12,7 +12,7 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
-from batteryland.provider.data_formats import SplitManifest
+from batteryland.providers.data_formats import SplitManifest
 
 SPLIT_FOLDER = Path("datasets/batteryLife/data_split")
 LABEL_FOLDER = Path("datasets/batteryLife/Life labels")

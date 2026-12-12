@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from batteryland.config import Settings, clamp_analysis_workers
+from batteryland.app.config import Settings, clamp_analysis_workers
 from batteryland.datasets.analysis import worker_runner as worker_runner_module
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.datasets.analysis.tasks import BULK, ON_DEMAND
