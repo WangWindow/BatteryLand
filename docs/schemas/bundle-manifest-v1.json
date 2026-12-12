@@ -393,7 +393,11 @@
           "pattern": "^/[^\\s]*$",
           "description": "下载动作的宿主路径模板，以 / 开头，可包含 {experiment_id} 占位符。"
         }
-      }
+      },
+      "allOf": [
+        {"if": {"required": ["kind"]}, "then": {"required": ["path"]}},
+        {"if": {"required": ["path"]}, "then": {"required": ["kind"]}}
+      ]
     }
   }
 }

@@ -67,9 +67,10 @@ OR，单个比较符为 `>=`、`>`、`<=`、`<`、`==`、`!=`、`=`、`~`、`^`�
 - `pages`：每项有 `path`、`title`，可选 `icon`（宿主允许的 lucide 组件名）和 `file`。
   `module` 模式下每个页面必须有 `file`；`declarative` 页面不得有 `file`。
 - `nav`：每项有 `group` 与 `path`，由宿主与核心导航合并。
-- `slots`：每项有 `slot` 与 `action`；动作名使用小写下划线/点/连字符。下载类动作另带可选
-  `label`、`kind`（当前只有 `"download"`）和 `path`（以 `/` 开头，可含 `{experiment_id}`
-  占位符）；能力接口把它们原样下发。
+- `slots`：每项有 `slot` 与 `action`；动作名使用小写下划线/点/连字符。可调用动作带 `kind` 与
+  `path`，两者必须同时出现：`kind` 当前只有 `"download"`，`path` 以 `/` 开头且不含空白，可含
+  `{experiment_id}` 占位符；`label` 可选，缺省时界面显示动作名。清单 JSON Schema 用条件约束表达
+  这一配对；能力接口把它们原样下发。
 - `assets`：界面资源的相对路径数组，阶段 0 检查文件存在。
 
 `ui.mode` 为 `none` 时不能声明页面、导航、插槽、资源或 `host.ui`。
