@@ -15,13 +15,6 @@ export const qk = {
   operationLogs: (search: string, category: string, page: number) =>
     ["operation-logs", search, category, page] as const,
 
-  // Bundles.
-  bundles: (search: string, page: number) => ["bundles", search, page] as const,
-  bundlesPrefix: () => ["bundles"] as const,
-  bundle: (id: string | null | undefined, version: string | null | undefined) =>
-    ["bundle", id, version] as const,
-  bundleUi: () => ["bundle-ui"] as const,
-
   // Experiments.
   experiments: (search: string, state: string, page: number) => ["experiments", search, state, page] as const,
   experimentsPrefix: () => ["experiments"] as const,

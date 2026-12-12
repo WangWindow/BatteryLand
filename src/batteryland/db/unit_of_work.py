@@ -2,7 +2,6 @@ from sqlalchemy.orm import Session
 
 from batteryland.analysis.runs.repository import SqlAnalysisRunRepository
 from batteryland.audit.repository import SqlOperationLogRepository
-from batteryland.bundles.repository import SqlBundleRepository
 from batteryland.datasets.analysis.repository import SqlAnalysisRepository
 from batteryland.datasets.assets.repository import SqlResourceRepository
 from batteryland.datasets.catalog.repository import (
@@ -38,4 +37,3 @@ class SqlUnitOfWork:
         self.analysis = SqlAnalysisRepository(session)
         self.analysis_runs = SqlAnalysisRunRepository(session)
         self.operation_logs = SqlOperationLogRepository(session)
-        self.bundles = SqlBundleRepository(session)

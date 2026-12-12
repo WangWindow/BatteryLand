@@ -9,7 +9,7 @@
 - `src/pages/` 放路由入口。已重整的 `splits.tsx`、`scheduler.tsx`、`components.tsx`、`domain-shift.tsx` 是薄模块，只从 `src/features/` 再导出页面组件（`pages/splits.tsx` 再导出 `SplitWorkspace`）；这些页面的状态和 JSX 放在对应 feature 目录。
 - `src/features/<feature>/` 放一个功能自己的页面、对话框、面板、hooks 和纯逻辑模块；文件名说明职责（如 `wizard-partition-step.tsx`、`selection-basket.tsx`、`job-row.tsx`）。功能之间通过 props 和 `src/lib/` 的共享 hook 通信，不互相导入内部文件。
 - `src/components/` 只放跨功能共享的组件：`ui/` 是设计系统原语，根下是 `PageShell`、`Panel`、`Modal`、`ConfirmDialog`、`SearchField` 等通用件，以及 `availability-tag.tsx`、`indeterminate-checkbox.tsx` 这类被多个功能复用的小控件。
-- `src/api/client/` 按后端领域拆模块（experiments、datasets、splits、components、scheduler、analysis、analysis-runs、system、bundles），`request.ts` 提供 `request`/`get`/`send`/`file`/`resource()` 与错误类型；`src/api/client.ts` 是组合根，继续导出同一个 `api` 对象和原有类型。
+- `src/api/client/` 按后端领域拆模块（experiments、datasets、splits、components、scheduler、analysis、analysis-runs、system），`request.ts` 提供 `request`/`get`/`send`/`file`/`resource()` 与错误类型；`src/api/client.ts` 是组合根，继续导出同一个 `api` 对象和原有类型。
 - `src/lib/` 放与 React 无关或跨功能的工具：格式化、查询键、选择模型、下载、校验等；不要在这里放具体页面的组件。
 
 ## 布局刻度

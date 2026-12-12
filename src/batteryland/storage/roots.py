@@ -178,7 +178,7 @@ ROOTS: tuple[StorageRoot, ...] = (
         "bundles",
         "bundles",
         "blob",
-        "Reserved for installed plugin bundles; the plugin host does not use it yet.",
+        "预留目录；当前功能不使用。",
         reserved=True,
     ),
 )

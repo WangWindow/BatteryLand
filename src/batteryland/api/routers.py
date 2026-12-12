@@ -8,7 +8,6 @@ from batteryland.analysis.single_model.routes import router as single_model_rout
 from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
 from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.audit.routes import router as operation_logs_router
-from batteryland.bundles.routes import router as bundles_router
 from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
 from batteryland.datasets.analysis.routes import router as battery_analysis_router
 from batteryland.datasets.assets.routes import router as resources_router
@@ -33,7 +32,6 @@ ROUTERS = (
     battery_audit_router,
     analysis_runs_router,
     operation_logs_router,
-    bundles_router,
     resources_router,
     catalog_status_router,
     logical_datasets_router,

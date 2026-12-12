@@ -24,7 +24,6 @@ src/batteryland/
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
   storage/          数据目录位置登记表、只读报告、声明式清理策略和迁移试运行提案
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
-  bundles/          捆绑包清单 v1、校验、首方登记与同步、受信任装载、HTTP 与 CLI；first_party/ 下是随仓库发布的捆绑包
   experiments/      草稿、已校验输入和状态
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
@@ -48,10 +47,6 @@ src/batteryland/
   logging_setup.py  日志处理器、启动事实和周期故障去重
   main.py           CLI 和服务启动入口
 ```
-
-捆绑包清单的 JSON Schema 和字段说明在仓库根目录的 `docs/schemas/`：
-`bundle-manifest-v1.json` 是冻结的 v1 契约，`README.md` 解释字段、校验规则和待定项。
-`src/batteryland/bundles/` 负责清单校验、首方捆绑包的启动同步与受信任装载；第三方捆绑包代码在来源校验与隔离落实前不会被执行。
 
 `provider/` 是核心唯一认识的训练接口。`interface.py` 声明 `TrainingProvider`，`records.py` 定义
 `TaskDescriptor`、`Decision`、`ProviderFacts` 等普通记录，`registry.py` 的 `load_provider(settings)`
@@ -165,8 +160,7 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   `jobs` 并在读取时映射状态/进度、终态时写回结果摘要；域差异记录在
   `domain_shift/routes.py` 的 `POST /analysis` 经由同一服务保存完整结果。列表/详情/重跑/归档都
   在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
-- **模型导出和特征提取**：导出服务实现已迁入第一方捆绑包 `bundles/first_party/onnx_export/`，
-  `experiments/artifacts/export/service.py` 是一个版本的兼容 shim；DeepPlatform 的
+- **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
   其 worker 仍与调用方放在一起（next-lane 清单）。特征缓存构建不写入分析历史。
 - **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过

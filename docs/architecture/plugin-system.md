@@ -1,6 +1,6 @@
 # 插件系统设计提案：核心与捆绑包
 
-状态：**方向已确认（2026-12-08）；阶段 0 已完成；阶段 1 已合入 main 并通过本地验收**（ONNX 导出迁为第一方捆绑包 `batteryland.onnx-export`、首方启动同步与 `bundle enable/disable/activate` 回滚入口、能力接口下发插槽动作、无后端样例 `batteryland.sample-page` 的浏览器运行时加载）。维护者已确认清单 v1 与权限边界：第一方 ONNX 包可声明 `subprocess: true`，经最小只读宿主接口和受控启动能力运行；无后端的样例页面验证刷新后生效，其余待定项留给后续阶段。清单在 `docs/schemas/bundle-manifest-v1.json`，字段说明与待定项见同目录的 README。依据 2026-12-07 的只读设计调研（基线 `cdb71ed`）。第 8 节的八项选择维护者已按默认值决定；3.5 节按维护者的补充调整。
+状态：**已放弃（2026-12-12）。** 维护者判断后续不会用到第三方捆绑包，宿主、登记表与运行时加载对功能实现帮助不大；捆绑包与插件宿主的代码、接口、管理页、`docs/schemas/` 契约和命令行已整体移除，ONNX 导出回到核心模块，DeepPlatform 继续经训练 provider 插件协议接入。以下内容保留为设计记录，其中引用的 `docs/schemas/…` 与 `src/batteryland/bundles/…` 路径已不存在。
 
 ## 1. 目标
 

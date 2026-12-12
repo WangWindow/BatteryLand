@@ -65,7 +65,7 @@ PROCESS_ORIGIN_USERS: dict[str, frozenset[str]] = {
     "experiments/artifacts/service.py": frozenset({"PROCESS_ORIGIN"}),
     "experiments/artifacts/repository.py": frozenset({"is_process_origin"}),
     "experiments/checkpoints/service.py": frozenset({"is_process_origin"}),
-    "bundles/first_party/onnx_export/1.0.0/backend/service.py": frozenset({"is_process_origin"}),
+    "experiments/artifacts/export/service.py": frozenset({"is_process_origin"}),
 }
 
 # Modules whose import outside experiments/ and providers/ is forbidden.  An

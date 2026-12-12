@@ -5,13 +5,10 @@ from __future__ import annotations
 import pickle
 from copy import deepcopy
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import yaml
 
-from batteryland.bundles.host import PACKAGED_FIRST_PARTY_ROOT
-from batteryland.bundles.loader import load_module
 from batteryland.common.storage import LocalSourceFiles
 from batteryland.config import Settings
 from batteryland.datasets.assets.service import ResourceService
@@ -19,24 +16,6 @@ from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.app_support import open_database
-
-_PACKAGED_EXPORT_SERVICE: ModuleType | None = None
-
-
-def load_packaged_export_service() -> ModuleType:
-    """Load the packaged ONNX export service once for behaviour-level tests.
-
-    The application shim is import-safe and deliberately exposes no bundle
-    functions, so tests that pin implementation details load the shipped module
-    explicitly through this helper.
-    """
-    global _PACKAGED_EXPORT_SERVICE
-    if _PACKAGED_EXPORT_SERVICE is None:
-        _PACKAGED_EXPORT_SERVICE = load_module(
-            PACKAGED_FIRST_PARTY_ROOT / "onnx_export" / "1.0.0" / "backend" / "service.py",
-            root=PACKAGED_FIRST_PARTY_ROOT,
-        )
-    return _PACKAGED_EXPORT_SERVICE
 
 
 def data_formats(settings: Settings) -> DeeplatformDataFormats:

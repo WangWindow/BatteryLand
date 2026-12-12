@@ -7,7 +7,6 @@ from typing import Annotated, Literal
 
 import typer
 
-from batteryland.bundles.cli import app as bundle_app
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.logging_setup import configure_logging, log_startup_facts
@@ -17,7 +16,6 @@ app = typer.Typer(
     help="Manage the BatteryLand backend and local data.",
     no_args_is_help=True,
 )
-app.add_typer(bundle_app, name="bundle")
 
 storage_app = typer.Typer(
     name="storage",

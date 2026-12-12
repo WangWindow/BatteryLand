@@ -13,7 +13,6 @@ from typing import Any, cast
 
 from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.analysis.domain_shift.service import DomainShiftService
-from batteryland.bundles import cli as bundle_cli
 from batteryland.datasets.analysis.service import AnalysisService
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.storage.roots import StorageRoots
@@ -21,40 +20,6 @@ from batteryland.storage.roots import StorageRoots
 
 def data_directory(tmp_path: Path) -> Path:
     return tmp_path / "var"
-
-
-def test_bundle_cli_uses_the_registered_bundle_and_database_paths(
-    tmp_path: Path, monkeypatch
-) -> None:
-    data_dir = data_directory(tmp_path)
-    data_dir.mkdir()
-    (data_dir / "platform.sqlite").touch()
-    seen: dict[str, Any] = {"roots": []}
-
-    class RecordingBundles:
-        def __init__(self, units: object, root: Path) -> None:
-            seen["roots"].append(root)
-
-        def summaries(self) -> list[dict]:
-            return []
-
-    class RecordingDatabase:
-        def __init__(self, path: Path) -> None:
-            seen["database"] = path
-            self.unit_of_work = object()
-            self.engine = SimpleNamespace(dispose=lambda: None)
-
-    monkeypatch.setattr("batteryland.bundles.service.BundleService", RecordingBundles)
-    monkeypatch.setattr("batteryland.db.database.Database", RecordingDatabase)
-
-    bundle_cli.list_bundles(data_dir=data_dir, json_output=True)
-
-    roots = StorageRoots(data_dir)
-    assert roots.bundles == data_dir / "bundles"
-    assert roots.database == data_dir / "platform.sqlite"
-    # The CLI builds the disk-only service first, then rebuilds it with the database.
-    assert seen["roots"] == [data_dir / "bundles", data_dir / "bundles"]
-    assert seen["database"] == data_dir / "platform.sqlite"
 
 
 def test_analysis_service_uses_the_registered_task_directory(tmp_path: Path) -> None:

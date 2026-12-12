@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from batteryland.api.deps import get_model_exports
-from batteryland.experiments.artifacts.export.service import ModelExportPort
+from batteryland.experiments.artifacts.export.service import ModelExportService
 
 router = APIRouter(prefix="/api/v1", tags=["exports"])
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v1", tags=["exports"])
 )
 def export_model(
     experiment_id: UUID,
-    exports: Annotated[ModelExportPort, Depends(get_model_exports)],
+    exports: Annotated[ModelExportService, Depends(get_model_exports)],
     precision: Annotated[Literal["fp32", "fp16", "int8"], Query()] = "fp32",
 ) -> FileResponse:
     path, name = exports.export(str(experiment_id), precision)

@@ -47,9 +47,8 @@ batteryland-export-<experiment>/
   source/life_class_scaler 可选的生命周期分类 scaler
 ```
 
-导出服务的实现位于第一方捆绑包 `src/batteryland/bundles/first_party/onnx_export/`；
-`experiments/artifacts/export/service.py` 是一个版本的兼容入口，公开路由
-`GET /api/v1/experiments/{id}/export` 不变。
+导出服务在 `experiments/artifacts/export/service.py`；公开路由
+`GET /api/v1/experiments/{id}/export`。
 
 ## 输入输出
 

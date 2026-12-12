@@ -1,7 +1,6 @@
 import {
   Activity,
   BookOpen,
-  Boxes,
   BrainCircuit,
   ChartLine,
   Check,
@@ -15,13 +14,10 @@ import {
   Network,
   Package,
   Palette,
-  Puzzle,
   ScrollText,
-  Sparkles,
   Sun,
   Weight,
 } from "lucide-react"
-import { useMemo } from "react"
 import { Link, Outlet, useLocation } from "react-router-dom"
 import { useTheme } from "@/app/theme"
 import { Button } from "@/components/ui/button"
@@ -31,26 +27,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { bundleNavEntries, mergeBundleNav, useBundleUiCatalog } from "@/features/bundles/runtime"
 import { cn } from "@/lib/utils"
 
 type NavPage = { to: string; name: string; icon: LucideIcon }
 type NavGroup = { label: string; pages: NavPage[] }
-
-/** Bundle nav icons come from the host's allowlist; unknown names fall back. */
-const bundleIcons: Record<string, LucideIcon> = {
-  Boxes,
-  ChartLine,
-  Database,
-  FlaskConical,
-  Package,
-  Puzzle,
-  Sparkles,
-}
-
-function bundleIcon(name: string | null): LucideIcon {
-  return (name && bundleIcons[name]) || Puzzle
-}
 
 const nav: NavGroup[] = [
   {
@@ -84,7 +64,6 @@ const nav: NavGroup[] = [
     pages: [
       { to: "/scheduler", name: "调度与资源", icon: Activity },
       { to: "/system/operation-logs", name: "操作日志", icon: ScrollText },
-      { to: "/system/bundles", name: "捆绑包", icon: Boxes },
     ],
   },
 ]
@@ -96,16 +75,6 @@ const navItemActive = "bg-sidebar-accent font-medium text-sidebar-accent-foregro
 export function Shell() {
   const location = useLocation()
   const { colorMode, followsSystem, setColorMode } = useTheme()
-  const catalog = useBundleUiCatalog()
-  const groups = useMemo(
-    () =>
-      mergeBundleNav(nav, bundleNavEntries(catalog.data), (entry) => ({
-        to: entry.path,
-        name: entry.title,
-        icon: bundleIcon(entry.icon),
-      })),
-    [catalog.data],
-  )
   const isDark = colorMode === "night"
   const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
   const isActive = (to: string) =>
@@ -130,7 +99,7 @@ export function Shell() {
           <span className="max-md:hidden">BatteryLand</span>
         </Link>
         <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pb-4">
-          {groups.map((group) => (
+          {nav.map((group) => (
             <div key={group.label}>
               <h3 className="mb-1 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:hidden">
                 {group.label}

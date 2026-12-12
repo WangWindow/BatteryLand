@@ -14,14 +14,12 @@ from batteryland.common.storage import experiment_directory
 from batteryland.config import Settings
 from batteryland.db.database import Database
 from batteryland.doctor import WARNING, _storage_check
+from batteryland.experiments.artifacts.export.service import _safe_name, export_digest
 from batteryland.experiments.checkpoints.files import CheckpointFiles
 from batteryland.experiments.training.materializer import ExecutionMaterializer
 from batteryland.main import app
 from batteryland.storage.report import build_report, read_database
 from batteryland.storage.roots import ROOTS, StorageRoots
-from tests.support import load_packaged_export_service
-
-_SERVICE = load_packaged_export_service()
 
 
 def add_experiment(units, identity: str) -> str:
@@ -231,9 +229,9 @@ def test_registry_helpers_match_the_existing_computations(tmp_path: Path) -> Non
         "scaler_sha256": "d",
         "life_class_scaler_sha256": "e",
     }
-    digest = _SERVICE.export_digest(source)
+    digest = export_digest(source)
     assert roots.export_archive("My Model", "fp32", digest) == (
-        data_dir / "exports" / f"{_SERVICE._safe_name('My Model')}-fp32-{digest}.zip"
+        data_dir / "exports" / f"{_safe_name('My Model')}-fp32-{digest}.zip"
     )
 
 

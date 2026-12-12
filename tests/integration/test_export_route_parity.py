@@ -1,4 +1,4 @@
-"""Pin the public ONNX export route while its implementation moves to a bundle."""
+"""Pin the public ONNX export route to the core export service."""
 
 from __future__ import annotations
 
@@ -17,23 +17,12 @@ import yaml
 
 from batteryland.api.app import create_app
 from batteryland.api.deps import get_model_exports
-from batteryland.bundles.host import (
-    ArtifactDownloadsAdapter,
-    BundleReadsAdapter,
-    ExportHostSettings,
-    ExportProviderAdapter,
-    HostPorts,
-    TrainingRuntimeAdapter,
-)
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.experiments.artifacts.export import routes as export_routes
+from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.training.runtime import TrainingRuntime
-from batteryland.storage.roots import StorageRoots
 from tests.app_support import api_client
-from tests.support import load_packaged_export_service
-
-_SERVICE = load_packaged_export_service()
 
 
 class Experiments:
@@ -118,11 +107,6 @@ class Provider:
         return Path("/tmp/export-worker.py")
 
 
-class Runtime:
-    def environment(self, overrides: dict[str, str]) -> dict[str, str]:
-        return overrides
-
-
 CONFIG = {
     "model": {"type": "ExternalLinear", "params": {}},
     "datafactory": {
@@ -157,39 +141,13 @@ def build_service(
         },
     ]
     settings = Settings(data_dir=tmp_path / "var", source_roots={})
-    ports = HostPorts(
-        settings=ExportHostSettings.from_settings(settings),
-        roots=StorageRoots(tmp_path / "var"),
-        reads=BundleReadsAdapter(Units(state, CONFIG, files, config_text)),  # type: ignore[arg-type]
-        artifacts=ArtifactDownloadsAdapter(Downloads({"weights": weights, "label": scaler})),
+    return ModelExportService(
+        settings,
+        cast(Any, Units(state, CONFIG, files, config_text)),
+        cast(Any, Downloads({"weights": weights, "label": scaler})),
         checkpoints=None,
-        provider=ExportProviderAdapter(Provider()),
-        runtime=TrainingRuntimeAdapter(Runtime()),
+        provider=cast(Any, Provider()),
     )
-    return _SERVICE.ModelExportService(ports)
-
-
-def test_host_ports_expose_only_the_declared_read_surface(tmp_path: Path) -> None:
-    service = build_service(tmp_path)
-
-    assert not hasattr(service, "units")
-    assert not hasattr(service.settings, "validation_secret")
-
-    with service.reads() as reads:
-        surface = {name for name in dir(reads) if not name.startswith("_")}
-        assert surface == {
-            "artifact_files",
-            "checkpoint_bundle",
-            "execution",
-            "experiment",
-            "validated_input",
-        }
-        assert not hasattr(reads, "units")
-        assert not hasattr(reads, "session")
-        assert reads.experiment("experiment-1")["id"] == "experiment-1"
-
-    assert not hasattr(service.artifacts, "units")
-    assert not hasattr(service.provider, "settings")
 
 
 def test_training_runtime_environment_strips_federated_credentials(monkeypatch) -> None:

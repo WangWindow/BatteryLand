@@ -409,43 +409,6 @@ class OperationLogRow(Identity, Base):
     actor: Mapped[str | None]
 
 
-class InstalledBundleRow(Base):
-    """One installed bundle version; at most one version of an id is active.
-
-    Stage 0 only reads this table.  Installation and activation write it in a
-    later stage; the composite key keeps old versions available for reruns.
-    """
-
-    __tablename__ = "installed_bundles"
-    __table_args__ = (
-        Index(
-            "ix_installed_bundle_active",
-            "id",
-            unique=True,
-            sqlite_where=text("active = 1"),
-        ),
-        Index("ix_installed_bundle_updated_at", "updated_at"),
-    )
-    id: Mapped[str] = mapped_column(String(200), primary_key=True)
-    version: Mapped[str] = mapped_column(String(100), primary_key=True)
-    manifest_sha256: Mapped[str] = mapped_column(String(64))
-    source: Mapped[str]
-    source_ref: Mapped[str | None]
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    permissions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
-    settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
-    host_api: Mapped[str]
-    status: Mapped[str] = mapped_column(default="installed", server_default="installed")
-    last_error: Mapped[str | None]
-    installed_at: Mapped[str] = mapped_column(
-        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
-    )
-    updated_at: Mapped[str] = mapped_column(
-        default=utc_now, server_default=text("(strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
-    )
-
-
 class ExecutionEventRow(Base):
     __tablename__ = "execution_events"
     __table_args__ = (UniqueConstraint("experiment_id", "event_id"),)

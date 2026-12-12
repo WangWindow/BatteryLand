@@ -1,7 +1,4 @@
-from tests.support import load_packaged_export_service
-
-_SERVICE = load_packaged_export_service()
-export_digest = _SERVICE.export_digest
+from batteryland.experiments.artifacts.export.service import export_digest
 
 
 def base_source() -> dict[str, str]:
@@ -19,8 +16,6 @@ def test_export_digest_is_stable_for_identical_content() -> None:
 
 
 def test_export_digest_keeps_legacy_material_unchanged() -> None:
-    # Pinned so moving the exporter into a bundle cannot silently change cache
-    # names already present in users' export directories.
     assert export_digest(base_source()) == "6b211da533"
 
 

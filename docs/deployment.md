@@ -193,12 +193,12 @@ var/
   analysis/tasks/                # 电池分析 worker 的临时请求/结果文件
   training/plugins/<provider 修订>/ # 训练运行时；只保留活动、被引用和上一版
   training/cache/{matplotlib,huggingface,wandb,xq}/ # 训练进程缓存
-  bundles/                       # 预留：安装的捆绑包（阶段 0 不写入）
+  bundles/                       # 预留目录；当前功能不使用
 ```
 
 这些位置只在 `src/batteryland/storage/roots.py` 的登记表里定义一次。本车道触及的模块——报告的根目录
 列表、清理策略、`doctor`、数据库备份、导出、检查点、共享/实验工作区、日志和上传——都通过
-`StorageRoots` 的辅助函数取路径，不再各自拼接目录名。数据集、分析、捆绑包等并行车道拥有的模块仍
+`StorageRoots` 的辅助函数取路径，不再各自拼接目录名。数据集、分析等并行车道拥有的模块仍
 暂时保留原有拼接，迁移由对应车道完成。设置项的含义不变：例如 `BATTERYLAND_LOG_DIR` 仍可覆盖
 日志目录，`BATTERYLAND_DATA_DIR` 仍是所有位置的根。
 

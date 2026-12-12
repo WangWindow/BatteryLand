@@ -77,9 +77,6 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 - **维护**：`batteryland storage report` 只读地列出数据目录里每个位置的大小、数据库与磁盘的
   不一致、孤儿目录和失效链接；`batteryland storage migrate --dry-run` 只列出可以清理的迁移提案，
   不会删除任何文件。见[部署与配置](docs/deployment.md)。
-- **捆绑包**：以后可以拆成插件的功能按[捆绑包清单 v1](docs/schemas/README.md) 描述；
-  `batteryland bundle verify` 不运行任何代码就能校验一个目录，界面上的「捆绑包」页只读地列出它们。
-  目前还没有加载或启用捆绑包的能力。
 - **组件与权重**：组件库支持禁用、启用、删除、恢复与更新；权重包统一上传、编辑、下载和被实验
   引用。与 DeepPlatform 的适配在一个插件包里，换 provider 只改 `BATTERYLAND_PROVIDER`；契约与
   选择方式见[编写训练 provider](docs/integrations/writing-a-provider.md)。
@@ -98,8 +95,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 [与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
 [原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
-**规划**：[开发计划与待办](docs/plan.md) · [插件系统设计提案](docs/architecture/plugin-system.md) ·
-[捆绑包清单 v1](docs/schemas/README.md)
+**规划**：[开发计划与待办](docs/plan.md) · [插件系统设计提案](docs/architecture/plugin-system.md)（已放弃，留作记录）
 
 **部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级、
 迁移前备份、存储报告） · [任务调度器](docs/architecture/scheduler.md) ·

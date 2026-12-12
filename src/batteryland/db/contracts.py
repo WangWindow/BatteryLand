@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -52,13 +51,6 @@ class DocumentRepository(Protocol):
     def find(self, kind: str, owner_id: str, version: int) -> DocumentRef: ...
 
 
-class BundleRepository(Protocol):
-    def list(self) -> builtins.list[Record]: ...
-    def get(self, identity: str, version: str) -> Record | None: ...
-    def versions(self, identity: str) -> builtins.list[Record]: ...
-    def active(self, identity: str) -> Record | None: ...
-
-
 class UnitOfWork(Protocol):
     @property
     def session(self) -> Session: ...
@@ -106,9 +98,6 @@ class UnitOfWork(Protocol):
 
     @property
     def operation_logs(self) -> OperationLogRepository: ...
-
-    @property
-    def bundles(self) -> BundleRepository: ...
 
 
 class AnalysisRunRepository(Protocol):

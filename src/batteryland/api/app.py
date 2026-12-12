@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -39,10 +38,7 @@ ERRORS = {
 
 
 def lifespan(
-    configuration: Settings,
-    *,
-    start_monitor: bool,
-    first_party_root: Path | None = None,
+    configuration: Settings, *, start_monitor: bool
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None, bool | None]]:
     """Build the startup and shutdown context manager for one configuration."""
 
@@ -51,7 +47,7 @@ def lifespan(
         logger = logging.getLogger(__name__)
         for problem in configuration.problems():
             logger.warning("Configuration problem: %s", problem)
-        container = Container(configuration, first_party_root=first_party_root)
+        container = Container(configuration)
         app.state.container = container
         app.state.scheduler_core = container.scheduler
         app.state.scheduler = None
@@ -111,18 +107,13 @@ def create_app(
     settings: Settings | None = None,
     *,
     start_monitor: bool = False,
-    first_party_root: Path | None = None,
 ) -> FastAPI:
     """Build the API without importing or launching the training framework."""
     configuration = settings or Settings.from_env()
     app = FastAPI(
         title="BatteryLand Backend",
         version="1.0.0",
-        lifespan=lifespan(
-            configuration,
-            start_monitor=start_monitor,
-            first_party_root=first_party_root,
-        ),
+        lifespan=lifespan(configuration, start_monitor=start_monitor),
         responses={status: {"model": ErrorEnvelope} for _, status in ERRORS.values()},
     )
     app.add_middleware(NegotiatedGZipMiddleware, minimum_size=500, compresslevel=4)

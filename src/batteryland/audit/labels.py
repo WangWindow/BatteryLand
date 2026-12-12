@@ -12,7 +12,7 @@ CATEGORY_LABELS: dict[str, str] = {
     "component": "组件",
     "scheduler": "调度任务",
     "analysis": "分析",
-    "bundle": "捆绑包",
+    # ``bundle`` is no longer emitted; historical rows keep their stored value.
 }
 
 __all__ = ["CATEGORY_LABELS"]
