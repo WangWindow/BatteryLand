@@ -12,6 +12,7 @@ from batteryland.db.models import (
     DataSourceRow,
     DocumentRow,
     ExperimentRow,
+    FederatedSplitRow,
     SplitMemberRow,
     SplitRow,
     SplitSourceRow,
@@ -325,6 +326,17 @@ class SqlSplitRepository:
             battery_value,
             page,
             page_size,
+        )
+
+    def referenced_by_federated_split(self, identity: str) -> bool:
+        """Whether any stored federated partition names this split as its base."""
+        return (
+            self.session.scalar(
+                select(FederatedSplitRow.id)
+                .where(FederatedSplitRow.base_split_id == identity)
+                .limit(1)
+            )
+            is not None
         )
 
     def delete(self, identity: str) -> None:

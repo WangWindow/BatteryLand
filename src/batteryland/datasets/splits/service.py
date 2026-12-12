@@ -437,6 +437,8 @@ class SplitService:
             record = unit.splits.get(identity)
             if record["read_only"]:
                 raise DomainError("conflict", "Built-in training datasets cannot be deleted")
+            if unit.splits.referenced_by_federated_split(identity):
+                raise DomainError("resource_in_use", "Split is referenced by a federated split")
             unit.splits.delete(identity)
             record_operation(
                 unit,
