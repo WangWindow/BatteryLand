@@ -254,7 +254,6 @@ export function federatedPreviewBody(
   const seed = typeof settings.seed === "number" ? settings.seed : null
   if (!method || seed === null) return null
   const body: FederatedSplitGenerate = {
-    name: "",
     base_split_id: envelope.split.id,
     base_split_version: envelope.split.version ?? 1,
     method: method as FederatedSplitGenerate["method"],
