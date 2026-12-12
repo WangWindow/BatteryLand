@@ -1,8 +1,8 @@
 """The federated client project stays independent of the platform backend.
 
-The new distribution must not import ``batteryland``.  The platform's legacy
-runner is the only consumer during the transition; only the two transitional
-plugin modules may import the client project, and that allowlist may shrink.
+The new distribution must not import ``batteryland``.  Only the federated
+provider/plugin modules may import the client project; platform core stays
+independent of its protocol and model codec.
 """
 
 from __future__ import annotations
@@ -14,13 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 CLIENT = ROOT / "src" / "batteryland_federated"
 BACKEND = ROOT / "src" / "batteryland"
 
-# The legacy in-process runner composes the two strategy interfaces, the real
-# client task uses the client library over HTTP and the provider capability
-# builds its strategy list from the new registry.  The legacy entries disappear
-# when the separate server project replaces the in-process runner.
+# The in-process runner composes the strategy interfaces, while the real client
+# task and room controller use the client protocol and safetensors codec.  Keep
+# those imports at the provider boundary, not in platform core.
 ALLOWED_CLIENT_IMPORTERS = {
     "providers/deeplatform/federated/base.py",
     "providers/deeplatform/federated/client.py",
+    "providers/deeplatform/federated/room_controller.py",
     "providers/deeplatform/federated/support.py",
     "providers/deeplatform/federated/task.py",
 }

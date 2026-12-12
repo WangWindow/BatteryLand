@@ -3,7 +3,7 @@
 ``httpx.MockTransport`` stands in for the separate federated server.  The tests
 pin request paths, request-scoped bearer headers, multipart room creation,
 envelope and payload validation, structured errors, and the non-idempotent
-create path.
+create path, including how every transport failure class is classified.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+from collections.abc import Callable
 from email.parser import BytesParser
 from email.policy import default
 from typing import Any
@@ -43,6 +44,17 @@ ERROR_CODES = {
     "invalid_update": 2006,
     "internal": 2007,
 }
+
+# One representative of each transport failure family the operator client must
+# classify: connect timeout, read timeout, connect, read, write and protocol.
+TRANSPORT_ERRORS = [
+    httpx.ConnectTimeout,
+    httpx.ReadTimeout,
+    httpx.ConnectError,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.RemoteProtocolError,
+]
 
 
 def _success(data: object, status: int = 200) -> httpx.Response:
@@ -109,6 +121,33 @@ def _created() -> dict[str, Any]:
         "rounds": 2,
         "expected_clients": 2,
     }
+
+
+def _created_without_secret() -> dict[str, Any]:
+    payload = _created()
+    del payload["join_secret"]
+    return payload
+
+
+def _created_with_untrusted_extra_field() -> dict[str, Any]:
+    payload = _created()
+    payload[f"{TOKEN}-{SECRET}"] = SECRET
+    return payload
+
+
+def _assert_error_does_not_leak(error: BaseException) -> None:
+    for text in (
+        str(error),
+        repr(error),
+        repr(error.args),
+        repr(getattr(error, "status_code", None)),
+        repr(getattr(error, "symbol", None)),
+        repr(getattr(error, "details", None)),
+        repr(error.__cause__),
+        repr(error.__context__),
+    ):
+        assert TOKEN not in text
+        assert SECRET not in text
 
 
 def _progress(**overrides: Any) -> dict[str, Any]:
@@ -281,6 +320,382 @@ def test_create_timeout_is_ambiguous_and_not_retried() -> None:
     assert calls == 1
 
 
+@pytest.mark.parametrize("error_type", TRANSPORT_ERRORS)
+def test_create_transport_error_is_ambiguous_and_not_retried(
+    error_type: type[httpx.TransportError],
+) -> None:
+    """No transport failure may be mistaken for a definitely-absent room.
+
+    The server may have created the room before a read/write/protocol failure,
+    so every class is ambiguous and the POST is attempted exactly once.  The
+    original exception, whose message can echo request or server data, must
+    not survive as text, cause or context.
+    """
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise error_type(leak, request=request)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(AmbiguousCreateError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            for text in (
+                str(error),
+                repr(error),
+                repr(error.args),
+                repr(error.__cause__),
+                repr(error.__context__),
+            ):
+                assert TOKEN not in text
+                assert SECRET not in text
+                assert leak not in text
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+@pytest.mark.parametrize("error_type", TRANSPORT_ERRORS)
+def test_non_create_transport_error_is_safe_operator_error_and_not_retried(
+    error_type: type[httpx.TransportError],
+) -> None:
+    """Non-create requests report a fixed OperatorError without the exception."""
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}"
+    room_id = leak
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise error_type(leak, request=request)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(OperatorError) as captured:
+                await operator.progress(room_id)
+            error = captured.value
+            assert type(error) is OperatorError
+            assert not isinstance(error, AmbiguousCreateError)
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert str(error) == "operator request failed due to a transport error"
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            for text in (
+                str(error),
+                repr(error),
+                repr(error.args),
+                repr(error.__cause__),
+                repr(error.__context__),
+            ):
+                assert TOKEN not in text
+                assert SECRET not in text
+                assert leak not in text
+                assert "timed out" not in text
+                assert "protocol" not in text
+                assert "connect" not in text
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+def test_all_non_create_operations_share_the_safe_transport_error() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.RemoteProtocolError("server sent a malformed frame", request=request)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            operations = (
+                lambda: operator.list_rooms(),
+                lambda: operator.progress(ROOM_ID),
+                lambda: operator.result(ROOM_ID),
+                lambda: operator.best_weights(ROOM_ID),
+                lambda: operator.last_weights(ROOM_ID),
+                lambda: operator.abort(ROOM_ID),
+            )
+            for operation in operations:
+                with pytest.raises(OperatorError) as captured:
+                    await operation()
+                error = captured.value
+                assert type(error) is OperatorError
+                assert not isinstance(error, AmbiguousCreateError)
+                assert error.__cause__ is None
+                assert error.__context__ is None
+
+    asyncio.run(scenario())
+    assert calls == 6
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (301, b"moved"),
+        (302, b"found"),
+        (307, b"temporary redirect"),
+        (500, b"internal error"),
+        (502, b"bad gateway"),
+        (503, b"service unavailable"),
+    ],
+)
+def test_create_3xx_and_5xx_are_ambiguous_and_not_retried(
+    status: int,
+    body: bytes,
+) -> None:
+    """A proxy may return these after the origin already created the room."""
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}".encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        headers = {"location": "/redirected"} if 300 <= status < 400 else {}
+        return httpx.Response(status, content=body + leak, headers=headers)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(AmbiguousCreateError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+@pytest.mark.parametrize("status", [408, 429])
+def test_create_proxy_408_and_429_are_ambiguous_and_not_retried(status: int) -> None:
+    """A proxy may generate these after forwarding the create to the origin."""
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}".encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(status, content=b"proxy response " + leak)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(AmbiguousCreateError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    "make_response",
+    [
+        pytest.param(
+            lambda: httpx.Response(201, text=f"{TOKEN}:{SECRET}"),
+            id="non-json-body",
+        ),
+        pytest.param(lambda: httpx.Response(201, content=b""), id="empty-body"),
+        pytest.param(
+            lambda: _success({"room_id": ROOM_ID, "status": "waiting"}),
+            id="missing-required-fields",
+        ),
+        pytest.param(
+            lambda: _success(_created_without_secret()),
+            id="missing-join-secret",
+        ),
+        pytest.param(
+            lambda: _success(_created_with_untrusted_extra_field()),
+            id="extra-untrusted-field",
+        ),
+        pytest.param(
+            lambda: httpx.Response(
+                201,
+                json={"code": 7, "message": "bad", "data": _created()},
+            ),
+            id="non-zero-envelope-code",
+        ),
+    ],
+)
+def test_create_unusable_2xx_success_is_ambiguous_and_does_not_leak(
+    make_response: Callable[[], httpx.Response],
+) -> None:
+    """A 2xx whose payload cannot be trusted may still have created the room."""
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return make_response()
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(AmbiguousCreateError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+@pytest.mark.parametrize("mode", ["invalid-gzip", "raised"])
+def test_create_decoding_error_is_ambiguous_and_does_not_leak(mode: str) -> None:
+    """Response decoding happens after the server may have created the room."""
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if mode == "raised":
+            raise httpx.DecodingError(leak, request=request)
+        return httpx.Response(
+            201,
+            content=leak.encode("utf-8"),
+            headers={"content-encoding": "gzip"},
+        )
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(AmbiguousCreateError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert error.status_code is None
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+def test_non_create_decoding_error_is_safe_operator_error() -> None:
+    leak = f"{TOKEN}:{SECRET}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=leak.encode("utf-8"),
+            headers={"content-encoding": "gzip"},
+        )
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(OperatorError) as captured:
+                await operator.progress(ROOM_ID)
+            error = captured.value
+            assert type(error) is OperatorError
+            assert not isinstance(error, AmbiguousCreateError)
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("status", "symbol", "error_type"),
+    [
+        (400, "invalid_input", OperatorError),
+        (401, "unauthorized", OperatorAuthenticationError),
+        (403, "unauthorized", OperatorAuthenticationError),
+        (404, "not_found", OperatorNotFoundError),
+        (409, "conflict", OperatorConflictError),
+        (422, "invalid_input", OperatorError),
+    ],
+)
+def test_create_definitive_4xx_keeps_structured_error(
+    status: int,
+    symbol: str,
+    error_type: type[OperatorError],
+) -> None:
+    """Definitive rejections must not become ambiguous and must not leak."""
+    calls = 0
+    leak = f"{TOKEN}:{SECRET}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _failure(status, symbol, message=leak, details={"echo": leak})
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(error_type) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert not isinstance(error, AmbiguousCreateError)
+            assert error.status_code == status
+            assert error.symbol == symbol
+            assert error.code == ERROR_CODES[symbol]
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+    assert calls == 1
+
+
+def test_create_4xx_without_envelope_keeps_status_without_leaking() -> None:
+    leak = f"{TOKEN}:{SECRET}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text=leak)
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(handler)
+        async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
+            with pytest.raises(OperatorError) as captured:
+                await operator.create_room(_spec(), b"initial-model")
+            error = captured.value
+            assert not isinstance(error, AmbiguousCreateError)
+            assert error.status_code == 400
+            assert error.symbol is None
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            _assert_error_does_not_leak(error)
+
+    asyncio.run(scenario())
+
+
 def test_bad_token_is_structured_and_the_token_is_not_echoed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return _failure(401, "unauthorized", "操作员令牌无效")
@@ -427,19 +842,20 @@ def test_create_response_validation_never_echoes_join_secret() -> None:
     async def scenario() -> None:
         transport = httpx.MockTransport(handler)
         async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
-            with pytest.raises(OperatorProtocolError) as captured:
+            with pytest.raises(AmbiguousCreateError) as captured:
                 await operator.create_room(_spec(), b"initial-model")
             error = captured.value
+            assert error.details is None
             assert error.__cause__ is None
             assert error.__context__ is None
             assert SECRET not in str(error)
             assert SECRET not in repr(error)
-            assert SECRET not in json.dumps(error.details, ensure_ascii=False)
+            _assert_error_does_not_leak(error)
 
     asyncio.run(scenario())
 
 
-def test_response_validation_details_hide_untrusted_field_names() -> None:
+def test_create_malformed_success_hides_untrusted_field_names() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         payload = _created()
         payload[f"{TOKEN}-{SECRET}"] = "unexpected"
@@ -448,17 +864,15 @@ def test_response_validation_details_hide_untrusted_field_names() -> None:
     async def scenario() -> None:
         transport = httpx.MockTransport(handler)
         async with OperatorClient(BASE_URL, TOKEN, transport=transport) as operator:
-            with pytest.raises(OperatorProtocolError) as captured:
+            with pytest.raises(AmbiguousCreateError) as captured:
                 await operator.create_room(_spec(), b"initial-model")
             error = captured.value
-            assert error.details
-            text = str(error) + repr(error) + json.dumps(error.details, ensure_ascii=False)
-            assert TOKEN not in text
-            assert SECRET not in text
-            assert all(
-                all(isinstance(part, int) or part == "<field>" for part in entry["loc"])
-                for entry in error.details
-            )
+            assert error.details is None
+            assert error.__cause__ is None
+            assert error.__context__ is None
+            assert TOKEN not in str(error)
+            assert SECRET not in repr(error)
+            _assert_error_does_not_leak(error)
 
     asyncio.run(scenario())
 

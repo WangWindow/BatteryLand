@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -62,7 +62,9 @@ joblib.dump(StandardScaler().fit(np.array([[100.0], [200.0]])), str(Path(sys.arg
     )
 
 
-def _insert_experiment(client, settings, root: Path, experiment_id: str) -> None:
+def _insert_experiment(
+    client, settings, root: Path, experiment_id: str, *, include_scaler: bool = True
+) -> None:
     config = {
         "mate": {"device": "cpu"},
         "datafactory": {
@@ -122,7 +124,10 @@ def _insert_experiment(client, settings, root: Path, experiment_id: str) -> None
                 provider_commit="test",
             )
         )
-        for name, path in (("model.safetensors", weights), ("label_scaler", scaler)):
+        files = [("model.safetensors", weights)]
+        if include_scaler:
+            files.append(("label_scaler", scaler))
+        for name, path in files:
             session.add(
                 ArtifactRow(
                     experiment_id=experiment_id,
@@ -176,13 +181,31 @@ def test_completed_experiment_exports_onnx_package(client, settings) -> None:
         assert any(name.endswith("/source/model.safetensors") for name in names)
 
 
+def test_weights_only_room_checkpoint_refuses_export_without_scaler(client, settings) -> None:
+    """A room's valid weights-only checkpoint is not an ONNX export bundle."""
+    import numpy as np
+    from safetensors.numpy import save
+
+    experiment_id = str(uuid4())
+    root = settings.data_dir / "export"
+    root.mkdir(parents=True)
+    (root / "model.safetensors").write_bytes(save({"weight": np.array([1.0], dtype=np.float32)}))
+    _insert_experiment(client, settings, root, experiment_id, include_scaler=False)
+
+    response = client.get(f"/api/v1/experiments/{experiment_id}/export?precision=fp32")
+    assert response.status_code == 409
+    assert response.json()["data"]["error"] == "integration_precondition_failed"
+    assert "label_scaler" in response.json()["message"]
+    assert not list(settings.data_dir.rglob("*.zip"))
+
+
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "src/deeplatform"
 SOURCE = Path("/data/BatteryLife_Processed")
 
 
 @contextmanager
-def platform(settings: Settings) -> Iterator[tuple[TestClient, Any, Any]]:
+def platform(settings: Settings) -> Generator[tuple[TestClient, Any, Any]]:
     app = create_app(settings, start_monitor=False)
     with TestClient(app) as client:
         container = app.state.container

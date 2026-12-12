@@ -395,6 +395,23 @@ def test_two_rounds_with_three_different_workers() -> None:
     assert all(record.seconds >= 0 for record in outcome.rounds)
 
 
+def test_client_does_not_send_room_tokens_through_environment_proxy(monkeypatch) -> None:
+    original = httpx.AsyncClient
+    trust_values: list[bool | None] = []
+
+    def create_client(*args, **kwargs):
+        trust_values.append(kwargs.get("trust_env"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setattr(httpx, "AsyncClient", create_client)
+    server = ScriptedServer(rounds=1, expected_clients=1)
+    outcome = asyncio.run(_sessions(server, _workers()[:1])[0].run())
+    assert outcome.status == "completed"
+    assert trust_values == [False]
+
+
 def test_round_callback_receives_each_accepted_upload() -> None:
     async def scenario() -> tuple[SessionOutcome, list[int]]:
         server = ScriptedServer(rounds=2, expected_clients=1)

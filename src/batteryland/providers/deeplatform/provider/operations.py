@@ -15,6 +15,7 @@ PREPARE = "prepare"
 INSPECT_CHECKPOINT = "inspect_checkpoint"
 CHECK_CHECKPOINT = "check_checkpoint"
 WRITE_PRETRAIN = "write_pretrain"
+WRITE_ROOM_MODEL = "write_room_model"
 READY = "ready"
 
 # Operations that must run in the API interpreter because they only touch the

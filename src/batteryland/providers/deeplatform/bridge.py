@@ -285,6 +285,80 @@ def _write_pretrain(source: Path, target: Path) -> dict[str, Any]:
     return {"sha256": checksum, "size": target.stat().st_size}
 
 
+def _require_absolute(path: Path, label: str) -> Path:
+    """Keep room-model paths anchored to the controller's managed location."""
+    if not path.is_absolute():
+        raise ValueError(f"{label} must be an absolute path")
+    return path
+
+
+def _room_model_seed(config: dict[str, Any]) -> int:
+    mate = config.get("mate")
+    seed = mate.get("seed") if isinstance(mate, dict) else None
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError("Configuration requires mate.seed between 0 and 2**32 - 1")
+    return seed
+
+
+def _require_matching_state(expected: dict[str, Any], actual: dict[str, Any]) -> None:
+    """Refuse a checkpoint whose tensor names or shapes differ from the model."""
+    missing = sorted(set(expected) - set(actual))
+    unexpected = sorted(set(actual) - set(expected))
+    mismatched = [
+        (name, tuple(expected[name].shape), tuple(actual[name].shape))
+        for name in sorted(set(expected) & set(actual))
+        if tuple(expected[name].shape) != tuple(actual[name].shape)
+    ]
+    if not (missing or unexpected or mismatched):
+        return
+    details: list[str] = []
+    if missing:
+        details.append(f"missing: {', '.join(missing[:5])}")
+    if unexpected:
+        details.append(f"unexpected: {', '.join(unexpected[:5])}")
+    details.extend(
+        f"shape {name}: expected {list(expected_shape)}, got {list(actual_shape)}"
+        for name, expected_shape, actual_shape in mismatched[:5]
+    )
+    raise ValueError("Checkpoint does not match the configured model; " + "; ".join(details))
+
+
+def _write_room_model(
+    config: dict[str, Any], target: Path, source: Path | None = None
+) -> dict[str, Any]:
+    """Create the safetensors model a federated room starts from.
+
+    Without ``source`` the provider model is seeded exactly as a training run
+    would seed it and its initial state is written.  With ``source`` an
+    existing torch or safetensors state dict is converted, but only after its
+    tensor names and shapes match the configured model.  The target is replaced
+    atomically, so a validation or encoding failure leaves no partial file.
+    """
+    if not isinstance(config, dict):
+        raise ValueError("Room model configuration must be an object")
+    target = _require_absolute(target, "Room model target")
+    source = None if source is None else _require_absolute(source, "Room model source")
+    if source is None:
+        importlib.import_module("utils.seed").set_seed(_room_model_seed(config))
+        state = _build_model(config).state_dict()
+    else:
+        expected = _build_model(config).state_dict()
+        loaded = _load_state(source)
+        _require_matching_state(expected, loaded)
+        state = {name: loaded[name] for name in expected}
+    # The room protocol receives a CPU safetensors file; detaching also keeps
+    # autograd metadata and device placement out of the encoded state.
+    state = {name: value.detach().cpu().contiguous() for name, value in state.items()}
+    module = importlib.import_module("safetensors.torch")
+    from batteryland.common.atomic import atomic_replace_path
+
+    with atomic_replace_path(target, mode=0o600, fsync=True) as temporary:
+        module.save_file(state, str(temporary))
+    with target.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"sha256": checksum, "size": target.stat().st_size}
+
+
 def _prepare_environment(provider: Path, runtime: Path) -> None:
     """Make the project-local runtime the import root for every request."""
     for folder in ["components", "task"]:
@@ -338,6 +412,13 @@ def dispatch(request: dict[str, Any]) -> Any:
         return _state_differences(request["config"], Path(request["weights_path"]))
     if operation == operations.WRITE_PRETRAIN:
         return _write_pretrain(Path(request["source"]), Path(request["target"]))
+    if operation == operations.WRITE_ROOM_MODEL:
+        source = request.get("source")
+        return _write_room_model(
+            request["config"],
+            Path(request["target"]),
+            None if source is None else Path(source),
+        )
     if operation == operations.CONFIG_SCHEMA:
         module = importlib.import_module("core.config.json_schema")
         return module.get_json_schema()
