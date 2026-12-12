@@ -13,7 +13,7 @@ from batteryland.datasets.descriptor import DESCRIPTOR_FILENAME, DatasetDescript
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
-from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from batteryland.providers.deeplatform.execution.coordinator import ExecutionCoordinator
 from tests.app_support import open_database
 
 

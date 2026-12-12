@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from batteryland.common.environment import scrub_environment
-from batteryland.providers.deeplatform.federated.room_contract import (
+from batteryland.providers.deeplatform import operations
+from batteryland.providers.deeplatform.federated.room.room_contract import (
     RoomPreparationError,
     RoomRunError,
 )
-from batteryland.providers.deeplatform.provider import operations
 from batteryland_federated.parameters import decode as decode_federated_parameters
 from batteryland_federated.parameters import ensure_finite as ensure_finite_parameters
 
@@ -64,7 +64,7 @@ class BridgeModelWriter:
     ) -> None:
         self._provider_root = provider_root
         self._runtime_root = runtime_root
-        self._bridge_path = bridge_path or Path(__file__).resolve().parents[1] / "bridge.py"
+        self._bridge_path = bridge_path or Path(__file__).resolve().parents[2] / "bridge.py"
         self._python = str(python or sys.executable)
         # The bridge runs in the training interpreter: without an explicit
         # environment it gets the scrubbed ambient one, never raw credentials.

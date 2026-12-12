@@ -16,9 +16,9 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.document.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.runs import TrainingRunService
+from batteryland.providers.deeplatform import operations
+from batteryland.providers.deeplatform.execution.coordinator import ExecutionCoordinator
 from batteryland.providers.deeplatform.federated.support import federated_support
-from batteryland.providers.deeplatform.provider import operations
-from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
 from batteryland.providers.records import PROCESS_ORIGIN
 from tests.app_support import open_database
 

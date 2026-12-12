@@ -12,14 +12,14 @@ from typing import cast
 from batteryland.common.atomic import publish_once, replace_bytes, replace_json
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
-from batteryland.providers.deeplatform.provider.spec import (
+from batteryland.providers.deeplatform.provider_manifest import LOCAL_SEED_OVERRIDES
+from batteryland.providers.deeplatform.runtime.spec import (
     DATA_FOLDERS,
     LOCAL_SEEDS,
     RUNTIME_PACKAGES,
     SEED_DIRECTORY,
     UPLOADED_SOURCE_ROOT,
 )
-from batteryland.providers.deeplatform.provider_manifest import LOCAL_SEED_OVERRIDES
 
 _MANIFEST = ".batteryland-runtime.json"
 _LOCK = ".batteryland-runtime.lock"

@@ -12,7 +12,7 @@ Covered files
     The entry point executed for every training run.
 ``components/``, ``task/``, ``utils/``, ``tools/`` (``*.py``, ``*.json``)
     Seeded into the project-local runtime.  ``utils/sync_flat_symlinks.py`` is
-    excluded because :mod:`batteryland.providers.deeplatform.provider.seeds`
+    excluded because :mod:`batteryland.providers.deeplatform.runtime.seeds`
     always publishes BatteryLand's own seed over it.
 ``core/``, ``frame/`` (``*.py``)
     Imported directly from the provider checkout by the bridge and the

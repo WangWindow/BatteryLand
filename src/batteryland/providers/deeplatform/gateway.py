@@ -1,10 +1,11 @@
 """DeepPlatform's training-provider plugin behind the backend contract.
 
-Each responsibility lives in :mod:`batteryland.providers.deeplatform.provider`:
-identity verification, runtime seeds, the control channel, the component
-catalog, warm validation and execution preparation.  This class wires them
-together and implements :class:`batteryland.providers.interface.TrainingProvider`
-on top of the pinned DeepPlatform integration.
+Each responsibility lives in the ``runtime``, ``validation`` and ``execution``
+subpackages of :mod:`batteryland.providers.deeplatform`: identity verification,
+runtime seeds, the control channel, the component catalog, warm validation and
+execution preparation.  This class wires them together and implements
+:class:`batteryland.providers.interface.TrainingProvider` on top of the pinned
+DeepPlatform integration.
 """
 
 import logging
@@ -20,21 +21,21 @@ from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
+from batteryland.providers.deeplatform.execution.coordinator import ExecutionCoordinator
 from batteryland.providers.deeplatform.features.models import DeeplatformModelFeatures
 from batteryland.providers.deeplatform.federated.support import (
     federated_support as build_federated_support,
 )
-from batteryland.providers.deeplatform.provider import policy
-from batteryland.providers.deeplatform.provider.catalog import ComponentCatalog
-from batteryland.providers.deeplatform.provider.control import ControlChannel
-from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
-from batteryland.providers.deeplatform.provider.identity import (
+from batteryland.providers.deeplatform.provider_manifest import provider_revision
+from batteryland.providers.deeplatform.runtime.catalog import ComponentCatalog
+from batteryland.providers.deeplatform.runtime.identity import (
     PROVIDER_COMMIT,
     verify_identity,
 )
-from batteryland.providers.deeplatform.provider.seeds import RuntimeSeeder
-from batteryland.providers.deeplatform.provider.validation import ProviderValidation
-from batteryland.providers.deeplatform.provider_manifest import provider_revision
+from batteryland.providers.deeplatform.runtime.seeds import RuntimeSeeder
+from batteryland.providers.deeplatform.validation import policy
+from batteryland.providers.deeplatform.validation.control import ControlChannel
+from batteryland.providers.deeplatform.validation.provider_validation import ProviderValidation
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 from batteryland.providers.federated import FederatedSupport
 from batteryland.providers.records import (

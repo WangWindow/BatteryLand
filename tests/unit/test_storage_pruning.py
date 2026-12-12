@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway
-from batteryland.providers.deeplatform.provider.identity import PROVIDER_COMMIT
+from batteryland.providers.deeplatform.runtime.identity import PROVIDER_COMMIT
 from batteryland.storage.pruning import (
     EXPORT_CACHE,
     RUNTIME_REVISIONS,

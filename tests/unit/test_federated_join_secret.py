@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.providers.deeplatform.federated import join_secret
-from batteryland.providers.deeplatform.federated.join_secret import (
+from batteryland.providers.deeplatform.federated.room import join_secret
+from batteryland.providers.deeplatform.federated.room.join_secret import (
     JOIN_SECRET_FILENAME,
     JoinSecretError,
     create_join_secret_file,

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
-from batteryland.providers.deeplatform.federated.operator import (
+from batteryland.providers.deeplatform.federated.room.operator import (
     OperatorClient,
     OperatorNotFoundError,
     RoomSpec,

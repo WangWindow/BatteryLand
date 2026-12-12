@@ -13,7 +13,7 @@
 | 给划分增加一种查询 | `datasets/splits/service.py` 和 `routes.py` | 需要新查询才改仓储；沿用 `get_splits`，不再创建服务 |
 | 增加独立分析功能 | `analysis/<功能>/`，参考 `analysis/single_model/` | 新服务在 `app/container.py` 按依赖顺序构造，`api/deps.py` 提供类型明确的访问器，新路由登记到 `api/routers.py` |
 | 增加一种后台作业 | 在所属业务目录实现 `JobBackend` 和 `JobExecutor` | 在 `app/composition.py` 成对登记，参见[新增一种作业](scheduler.md#新增一种作业) |
-| 接入 DeepPlatform 新训练任务 | `providers/deeplatform/constants.py` 的 `TASK_KINDS` 声明是否依赖初始权重、是否仅评估 | 划分适配看 `provider/policy.py`，任务语义用 `tests/unit/test_task_kinds.py` 验证；普通训练任务默认沿用 `train` |
+| 接入 DeepPlatform 新训练任务 | `providers/deeplatform/constants.py` 的 `TASK_KINDS` 声明是否依赖初始权重、是否仅评估 | 划分适配看 `validation/policy.py`，任务语义用 `tests/unit/test_task_kinds.py` 验证；普通训练任务默认沿用 `train` |
 | 接入另一种训练框架 | 实现 [TrainingProvider 协议](../integrations/writing-a-provider.md)，参考 `tests/providers/fake_provider.py` | 用 `BATTERYLAND_PROVIDER` 选择工厂，运行 `tests/contract/test_provider_interface.py` 并补充新实现的集成测试，不在实验服务里按框架名分支 |
 | 增加联邦策略 | 另一个工作区成员 `src/batteryland_federated/strategies/` 的实现及 `registry.py` | `providers/deeplatform/federated/support.py` 读取参数定义；独立服务端需同步实现并做协议、算法对照，见[联邦学习设计](federated-learning.md) |
 | 新增持久化数据 | 所属业务的仓储，`db/contracts.py` 和 `db/unit_of_work.py` | 表结构变化需新迁移和 `db/models.py` 映射；不要修改已经应用的迁移 |
@@ -107,7 +107,7 @@ DeepPlatform 的适配改动留在这个包；新增 provider 时通过 `registr
 `experiments/training/workspaces.py` 只计算工作区指纹：指纹覆盖排序后的
 `(根别名, 解析后的根路径)`、每个根使用的标签/seen-unseen 目录及其 JSON 内容，以及切分文档的
 id、版本和内容哈希；没有描述文件而回退到 provider 自带标签时，用 provider 修订号代表这部分
-内容。插件在 `providers/deeplatform/provider/workspace.py` 中按指纹把 `var/workspaces/<指纹>/`
+内容。插件在 `providers/deeplatform/runtime/workspace.py` 中按指纹把 `var/workspaces/<指纹>/`
 一次性物化：`data/` 是唯一的电池符号链接池，标签文件夹各复制一次，`seen_unseen_labels/`
 还包含派生出的合并文件；创建在锁内完成并通过一次原子改名发布，目录和文件随后置为只读。
 provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平台复制整个目录一次，而不是只挑
@@ -156,20 +156,23 @@ HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类�
 基于目录列表的缓存在受控文件路径、大小和修改时间不变时跳过重新哈希。
 
 `providers/deeplatform/gateway.py` 只是插件的门面：它实现 `TrainingProvider`，具体职责在
-`providers/deeplatform/provider/` 下按文件分开。`identity.py` 校验 provider 内容；`seeds.py` 初始化
-`<data_dir>/training/plugins/<provider_commit>/` 运行时、在修订号之间沿用上传组件，并在活动运行时
-就绪后清理既不是活动修订、也没有被 `validated_inputs.provider_commit` 引用、且不是上一活动修订的
-旧目录（活动修订永不删除，清理结果写进启动事实；`.batteryland-active-runtime` 仍是迁移依据）；
-`spec.py` 是 copied/imported/data 目录和本地 seed（来源、目标、覆盖对象、原因）的唯一声明表；
-`operations.py` 是 API 与独立校验桥共用的操作名；`control.py` 跑一次子进程控制请求；`catalog.py`
-管组件目录和上传；`validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py`
-用一次 `evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入校验和执行前把已退休的
-`BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
-`execution.py` 编排 prepare/spawn；`preflight.py` 核验权重、划分和文件身份，`federated_inputs.py`
-写出客户端划分和 `federated.json`；`workspace.py` 负责共享只读工作区的原子创建和
+`providers/deeplatform/runtime/`、`providers/deeplatform/validation/` 和
+`providers/deeplatform/execution/` 下按文件分开。`runtime/identity.py` 校验 provider 内容；
+`runtime/seeds.py` 初始化 `<data_dir>/training/plugins/<provider_commit>/` 运行时、在修订号之间沿用
+上传组件，并在活动运行时就绪后清理既不是活动修订、也没有被 `validated_inputs.provider_commit`
+引用、且不是上一活动修订的旧目录（活动修订永不删除，清理结果写进启动事实；
+`.batteryland-active-runtime` 仍是迁移依据）；`runtime/spec.py` 是 copied/imported/data 目录和本地
+seed（来源、目标、覆盖对象、原因）的唯一声明表；插件根目录的 `operations.py` 是 API 与独立校验桥
+共用的操作名；`validation/control.py` 跑一次子进程控制请求；`runtime/catalog.py` 管组件目录和上传；
+`validation/provider_validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；
+`validation/policy.py` 用一次 `evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入
+校验和执行前把已退休的 `BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的
+`BatteryLifeDatasetFactory`；`execution/coordinator.py` 编排 prepare/spawn；
+`execution/preflight.py` 核验权重、划分和文件身份，`execution/federated_inputs.py`
+写出客户端划分和 `federated.json`；`runtime/workspace.py` 负责共享只读工作区的原子创建和
 每次使用前的成员/标签核验。新运行目录由 bridge 在框架创建后立即改名为 `<时间戳>_<随机串>`，
 回执仍以 `directory_ref` 定位旧目录。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
-包运行，bridge 按路径加载 `provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
+包运行，bridge 按路径加载 `providers/deeplatform/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
 会被明确拒绝并提示迁移位置。`constants.py` 的 DeepPlatform 任务表、`runtime_seed/` 和
 `export/worker.py` 也只属于这个插件。
 
@@ -189,7 +192,7 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **联邦实验**：`experiments/training/federated.py` 按 provider 声明的 JSON Schema 校验策略参数和轮数。
   `providers/deeplatform/federated/` 中，`support.py` 提供任务与策略描述，`registry.py` 给校验桥和
   runner 注册同一个任务。`runner.py` 默认执行进程内轮循环，也可作为单个房间客户端运行。
-  启用房间模式后，`room_controller.py` 负责建房、监督这些客户端并归档结果。详见[联邦学习设计](federated-learning.md)。
+  启用房间模式后，`room/room_controller.py` 负责建房、监督这些客户端并归档结果。详见[联邦学习设计](federated-learning.md)。
 - **实验提交**：`experiments/routes.py` → `experiments/service.py`。提交后由
   `scheduler/core.py` 调度，`experiments/training/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/training/training_store.py` 管理。

@@ -21,7 +21,7 @@ from batteryland.experiments.training.resources import (
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 from batteryland.providers.deeplatform import constants
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
-from batteryland.providers.deeplatform.provider import policy
+from batteryland.providers.deeplatform.validation import policy
 from batteryland.providers.records import Decision
 from tests.app_support import open_database
 from tests.support import train_config

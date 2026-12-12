@@ -13,7 +13,7 @@ from queue import Empty, Queue
 from typing import Any
 
 from batteryland.common.errors import DomainError
-from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform import operations
 
 _EOF = object()
 _COLD_TIMEOUT = 120.0

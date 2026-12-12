@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.providers.deeplatform.provider.policy import (
+from batteryland.providers.deeplatform.validation.policy import (
     BUILTIN_BATTERY_FACTORY,
     EMPTY_TRAINING_PARTITION,
     MANAGED_SPLIT_FACTORIES,

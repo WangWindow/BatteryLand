@@ -12,8 +12,7 @@ from typing import Any
 
 import pytest
 
-from batteryland.providers.deeplatform import bridge
-from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform import bridge, operations
 
 
 class _Tensor:

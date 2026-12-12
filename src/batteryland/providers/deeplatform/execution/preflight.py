@@ -16,8 +16,8 @@ from batteryland.common.errors import DomainError
 from batteryland.common.types import Record
 from batteryland.providers.deeplatform.constants import requires_checkpoint
 from batteryland.providers.deeplatform.federated.registry import is_federated_config
-from batteryland.providers.deeplatform.provider import policy
-from batteryland.providers.deeplatform.provider.workspace import verify_workspace
+from batteryland.providers.deeplatform.runtime.workspace import verify_workspace
+from batteryland.providers.deeplatform.validation import policy
 from batteryland.storage.roots import StorageRoots
 
 

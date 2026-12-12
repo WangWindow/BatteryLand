@@ -19,7 +19,7 @@ from pathlib import Path
 
 from batteryland.common.errors import DomainError
 from batteryland.common.types import Record
-from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
+from batteryland.providers.deeplatform.runtime.spec import WORKSPACE_DATA_FOLDERS
 
 MANIFEST_NAME = ".batteryland-workspace.json"
 MANIFEST_SCHEMA = 1

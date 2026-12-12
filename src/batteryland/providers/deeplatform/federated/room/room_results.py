@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from batteryland.common.atomic import replace_bytes, replace_json
-from batteryland.providers.deeplatform.federated.operator import RoomResult, RoundResult
-from batteryland.providers.deeplatform.federated.room_contract import (
+from batteryland.providers.deeplatform.federated.room.operator import RoomResult, RoundResult
+from batteryland.providers.deeplatform.federated.room.room_contract import (
     BEST_RESULT_NAME,
     CLIENT_SUMMARY_NAME,
     FEDERATED_CLIENTS_NAME,

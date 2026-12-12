@@ -17,7 +17,7 @@ sibling modules and receive explicit inputs.  This module keeps the runtime
 state, signals, secrets, failure cleanup and publication order, and remains the
 CLI entry point.  The platform integration starts it explicitly with::
 
-    python room_controller.py --experiment-dir RUN_DIR \
+    python federated/room/room_controller.py --experiment-dir RUN_DIR \
         --provider-root PROVIDER_CHECKOUT --runtime-root RUNTIME_DIR
 
 and the two room-mode variables below.  The bridge exposes
@@ -35,7 +35,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_SOURCE_ROOT = Path(__file__).resolve().parents[4]
+_SOURCE_ROOT = Path(__file__).resolve().parents[5]
 if (_SOURCE_ROOT / "batteryland").is_dir():
     sys.path.insert(0, str(_SOURCE_ROOT))
 
@@ -58,11 +58,11 @@ from batteryland.common.environment import (
 )
 from batteryland.common.time import utc_now
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
-from batteryland.providers.deeplatform.federated.join_secret import (
+from batteryland.providers.deeplatform.federated.room.join_secret import (
     JoinSecretFile,
     create_join_secret_file,
 )
-from batteryland.providers.deeplatform.federated.operator import (
+from batteryland.providers.deeplatform.federated.room.operator import (
     AmbiguousCreateError,
     OperatorError,
     OperatorNotFoundError,
@@ -72,7 +72,7 @@ from batteryland.providers.deeplatform.federated.operator import (
     RoomSpec,
     StrategySpec,
 )
-from batteryland.providers.deeplatform.federated.room_contract import (
+from batteryland.providers.deeplatform.federated.room.room_contract import (
     BEST_RESULT_NAME,
     FEDERATED_CLIENTS_NAME,
     LAST_WEIGHTS,
@@ -87,17 +87,17 @@ from batteryland.providers.deeplatform.federated.room_contract import (
     RoomPreparationError,
     RoomRunError,
 )
-from batteryland.providers.deeplatform.federated.room_model import (
+from batteryland.providers.deeplatform.federated.room.room_model import (
     BridgeModelWriter,
     ModelWriter,
     validate_room_weights,
 )
-from batteryland.providers.deeplatform.federated.room_preparation import (
+from batteryland.providers.deeplatform.federated.room.room_preparation import (
     create_client_directories,
     prepare_plan,
     write_initial_model,
 )
-from batteryland.providers.deeplatform.federated.room_results import (
+from batteryland.providers.deeplatform.federated.room.room_results import (
     archive_room_result,
     client_round_detail,
     emit_rounds,
@@ -449,7 +449,7 @@ class RoomController:
         if self._client_root is None or self._room_id is None:
             raise RoomRunError("The room or client directory is unavailable")
         environment = self._scrubbed_environment()
-        runner = Path(__file__).resolve().with_name("runner.py")
+        runner = Path(__file__).resolve().parent.parent / "runner.py"
         for index, client in enumerate(plan.federated.clients, start=1):
             self._check_interrupted()
             directory = self._client_root / f"client-{index:04d}"
@@ -744,7 +744,7 @@ class RoomController:
 def _default_operator_factory(
     server_url: str, operator_token: str
 ) -> AbstractAsyncContextManager[Any]:
-    from batteryland.providers.deeplatform.federated.operator import OperatorClient
+    from batteryland.providers.deeplatform.federated.room.operator import OperatorClient
 
     return OperatorClient(server_url, operator_token)
 

@@ -12,7 +12,7 @@ from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform import operations
 
 
 class ControlChannel:

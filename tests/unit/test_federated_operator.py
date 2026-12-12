@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from batteryland.providers.deeplatform.federated.operator import (
+from batteryland.providers.deeplatform.federated.room.operator import (
     AmbiguousCreateError,
     OperatorAuthenticationError,
     OperatorClient,

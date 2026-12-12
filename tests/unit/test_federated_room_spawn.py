@@ -10,8 +10,8 @@ import pytest
 
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.providers.deeplatform.provider import execution
-from batteryland.providers.deeplatform.provider.execution import ExecutionCoordinator
+from batteryland.providers.deeplatform.execution import coordinator
+from batteryland.providers.deeplatform.execution.coordinator import ExecutionCoordinator
 
 COMMIT = "federated-test-commit"
 RUNTIME = {"executable": "/python", "prefix": "/", "python_version": "3"}
@@ -109,7 +109,7 @@ def _prepared(tmp_path: Path, *, federated: bool = True) -> dict[str, object]:
 
 
 def _entrypoint(name: str) -> str:
-    return str(Path(execution.__file__).resolve().parents[1] / "federated" / name)
+    return str(Path(coordinator.__file__).resolve().parents[1] / "federated" / name)
 
 
 def _same_federated_arguments(tmp_path: Path, entrypoint: str) -> list[str]:
@@ -169,7 +169,7 @@ def test_room_mode_controller_receives_the_url_and_token_only_via_environment(
     coordinator.spawn(_prepared(tmp_path))
 
     [start] = supervisor.calls
-    assert start.command == _same_federated_arguments(tmp_path, "room_controller.py")
+    assert start.command == _same_federated_arguments(tmp_path, "room/room_controller.py")
     assert all("room-operator-token" not in part for part in start.command)
     assert all("127.0.0.1:8317" not in part for part in start.command)
     assert start.environment[SERVER_URL] == "http://127.0.0.1:8317"

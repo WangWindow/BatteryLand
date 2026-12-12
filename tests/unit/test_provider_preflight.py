@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.common.errors import DomainError
-from batteryland.providers.deeplatform.provider.preflight import (
+from batteryland.providers.deeplatform.execution.preflight import (
     PreflightContext,
     verify_preflight,
 )

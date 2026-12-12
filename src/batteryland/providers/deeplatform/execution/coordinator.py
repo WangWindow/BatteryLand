@@ -23,22 +23,23 @@ from batteryland.common.storage import storage_key
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
 from batteryland.providers.data_formats import ProviderDataFormats
-from batteryland.providers.deeplatform.federated.config import TASK_TYPE
-from batteryland.providers.deeplatform.federated.registry import is_federated_config
-from batteryland.providers.deeplatform.provider import operations, policy
-from batteryland.providers.deeplatform.provider.federated_inputs import (
+from batteryland.providers.deeplatform import operations
+from batteryland.providers.deeplatform.execution.federated_inputs import (
     federated_parameters,
     write_federated_inputs,
 )
-from batteryland.providers.deeplatform.provider.preflight import (
+from batteryland.providers.deeplatform.execution.preflight import (
     PreflightContext,
     verify_preflight,
 )
-from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
-from batteryland.providers.deeplatform.provider.workspace import (
+from batteryland.providers.deeplatform.federated.config import TASK_TYPE
+from batteryland.providers.deeplatform.federated.registry import is_federated_config
+from batteryland.providers.deeplatform.runtime.spec import WORKSPACE_DATA_FOLDERS
+from batteryland.providers.deeplatform.runtime.workspace import (
     ensure_workspace,
     metadata_directories,
 )
+from batteryland.providers.deeplatform.validation import policy
 from batteryland.storage.roots import StorageRoots
 
 _ROOM_MODE = "BATTERYLAND_FEDERATED_ROOM_MODE"
@@ -394,9 +395,9 @@ class ExecutionCoordinator:
                 # token must never appear in argv.
                 environment[FEDERATED_SERVER_URL_ENV] = server_url
                 environment[FEDERATED_OPERATOR_TOKEN_ENV] = operator_token
-                entrypoint = "room_controller.py"
+                entrypoint = Path("room") / "room_controller.py"
             else:
-                entrypoint = "runner.py"
+                entrypoint = Path("runner.py")
             command = [
                 str(self.worker.python),
                 "-u",

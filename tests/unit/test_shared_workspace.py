@@ -8,7 +8,7 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.experiments.training.workspaces import workspace_fingerprint
-from batteryland.providers.deeplatform.provider.workspace import (
+from batteryland.providers.deeplatform.runtime.workspace import (
     MANIFEST_NAME,
     ensure_workspace,
     verify_workspace,

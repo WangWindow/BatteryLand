@@ -10,7 +10,7 @@ from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform import operations
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
 
 

@@ -88,4 +88,4 @@ _OVERLAID_SEEDS = frozenset(
     if seed.replaces == seed.destination.as_posix()
 )
 if _OVERLAID_SEEDS != LOCAL_SEED_OVERRIDES:
-    raise RuntimeError("Provider manifest seed overrides disagree with provider.spec")
+    raise RuntimeError("Provider manifest seed overrides disagree with runtime.spec")

@@ -28,11 +28,11 @@ import yaml
 
 from batteryland.app.config import DEFAULT_TRAINING_PYTHON
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
-from batteryland.providers.deeplatform.provider.identity import (
+from batteryland.providers.deeplatform.runtime.identity import (
     PROVIDER_COMMIT,
     verify_identity,
 )
-from batteryland.providers.deeplatform.provider.seeds import initialize_runtime
+from batteryland.providers.deeplatform.runtime.seeds import initialize_runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "src" / "deeplatform"

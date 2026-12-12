@@ -85,8 +85,8 @@ def test_doctor_training_probe_does_not_inherit_ambient_credentials(
 def test_bridge_writer_without_explicit_environment_scrubs_ambient_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from batteryland.providers.deeplatform.federated import room_controller
-    from batteryland.providers.deeplatform.federated.room_controller import (
+    from batteryland.providers.deeplatform.federated.room import room_controller
+    from batteryland.providers.deeplatform.federated.room.room_controller import (
         BridgeModelWriter,
         RoomPreparationError,
     )

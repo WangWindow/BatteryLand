@@ -25,11 +25,12 @@ import pytest
 import yaml
 from safetensors.numpy import save as save_safetensors
 
-from batteryland.providers.deeplatform.federated import room_controller
+from batteryland.providers.deeplatform import operations
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
-from batteryland.providers.deeplatform.federated.join_secret import JOIN_SECRET_FILENAME
-from batteryland.providers.deeplatform.federated.operator import (
+from batteryland.providers.deeplatform.federated.room import room_controller
+from batteryland.providers.deeplatform.federated.room.join_secret import JOIN_SECRET_FILENAME
+from batteryland.providers.deeplatform.federated.room.operator import (
     AmbiguousCreateError,
     FailureInfo,
     JoinedClient,
@@ -42,7 +43,7 @@ from batteryland.providers.deeplatform.federated.operator import (
     RoomSummary,
     RoundResult,
 )
-from batteryland.providers.deeplatform.federated.room_controller import (
+from batteryland.providers.deeplatform.federated.room.room_controller import (
     BEST_RESULT_NAME,
     FEDERATED_CLIENTS_NAME,
     LAST_WEIGHTS,
@@ -56,7 +57,6 @@ from batteryland.providers.deeplatform.federated.room_controller import (
     RoomPreparationError,
     RoomRunError,
 )
-from batteryland.providers.deeplatform.provider import operations
 
 TOKEN = "operator-token-room-controller-not-for-files"
 SECRET = "join-secret-room-controller-not-for-files"
@@ -1437,7 +1437,7 @@ def test_bridge_writer_uses_room_model_operation_and_verifies_the_file(
         runtime_root=tmp_path,
         environment={"A": "1"},
     )
-    expected_bridge = Path(room_controller.__file__).resolve().parents[1] / "bridge.py"
+    expected_bridge = Path(room_controller.__file__).resolve().parents[2] / "bridge.py"
     assert writer._bridge_path == expected_bridge
 
     result = writer(config={"task": "federated"}, target=target, source=source)
@@ -1458,7 +1458,7 @@ def test_default_bridge_writer_invokes_the_existing_adjacent_bridge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "model.safetensors"
-    expected = Path(room_controller.__file__).resolve().parents[1] / "bridge.py"
+    expected = Path(room_controller.__file__).resolve().parents[2] / "bridge.py"
     captured: dict[str, Any] = {}
 
     def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:

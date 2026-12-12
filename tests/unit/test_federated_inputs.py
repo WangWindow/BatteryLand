@@ -8,7 +8,7 @@ import pytest
 
 from batteryland.common.errors import DomainError
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
-from batteryland.providers.deeplatform.provider.federated_inputs import (
+from batteryland.providers.deeplatform.execution.federated_inputs import (
     write_federated_inputs,
 )
 

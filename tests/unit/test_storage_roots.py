@@ -11,7 +11,7 @@ from batteryland.app.config import Settings
 from batteryland.common.storage import ManagedArtifacts, experiment_directory
 from batteryland.experiments.checkpoints.files import CheckpointFiles
 from batteryland.experiments.training.materializer import ExecutionMaterializer
-from batteryland.providers.deeplatform.provider.seeds import runtime_directory
+from batteryland.providers.deeplatform.runtime.seeds import runtime_directory
 from batteryland.storage.roots import StorageRoots
 
 

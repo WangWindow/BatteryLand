@@ -17,7 +17,7 @@ CLIENT = SOURCE / "batteryland_federated"
 ALLOWED_CLIENT_IMPORTERS = {
     "providers/deeplatform/federated/base.py",
     "providers/deeplatform/federated/client.py",
-    "providers/deeplatform/federated/room_model.py",
+    "providers/deeplatform/federated/room/room_model.py",
     "providers/deeplatform/federated/support.py",
     "providers/deeplatform/federated/task.py",
 }

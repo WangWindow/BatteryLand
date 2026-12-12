@@ -22,12 +22,12 @@ from batteryland.providers.deeplatform.federated.config import (
     FederatedConfig,
 )
 from batteryland.providers.deeplatform.federated.config import load as load_federated_config
-from batteryland.providers.deeplatform.federated.room_contract import (
+from batteryland.providers.deeplatform.federated.room.room_contract import (
     RoomControllerError,
     RoomPlan,
     RoomPreparationError,
 )
-from batteryland.providers.deeplatform.federated.room_model import (
+from batteryland.providers.deeplatform.federated.room.room_model import (
     ModelWriter,
     verify_model_file,
 )

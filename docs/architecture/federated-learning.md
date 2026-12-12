@@ -404,15 +404,15 @@ Flower 用作设计参照和算法对照，不改变前述独立 HTTP 房间协�
 
 房间模式的执行流程（已实现，`4ae8f23`；显式启用时代替进程内 runner）：
 
-1. **准备运行目录和初始模型**：`room_preparation.py` 核对 `prepare` 写出的 `config.yaml`、
-   `federated.json`，为每个客户端建立独立运行目录。`room_model.py` 通过训练解释器调用桥接脚本，
+1. **准备运行目录和初始模型**：`room/room_preparation.py` 核对 `prepare` 写出的 `config.yaml`、
+   `federated.json`，为每个客户端建立独立运行目录。`room/room_model.py` 通过训练解释器调用桥接脚本，
    写出并校验初始 safetensors 模型。
-2. **建房间**：`room_controller.py` 通过操作员接口 `POST /api/v1/operator/rooms` 创建房间，
+2. **建房间**：`room/room_controller.py` 通过操作员接口 `POST /api/v1/operator/rooms` 创建房间，
    上传初始模型，指定轮数、本地轮数、客户端数量、超时和策略。加入密钥只在这次响应里出现一次。
 3. **启动客户端**：控制进程用训练解释器启动 `runner.py` 的客户端模式，加入密钥写进该客户端
    目录下权限为 `0600` 的文件，经 `--join-secret-file` 传入，不进入命令行或子进程环境；
    平台同时记录房间 id 和客户端名称。
-4. **收集结果**：控制进程等待客户端正常退出，拉取最后一轮权重并校验。`room_results.py`
+4. **收集结果**：控制进程等待客户端正常退出，拉取最后一轮权重并校验。`room/room_results.py`
    核对各客户端 `federated-client.json` 与服务端的最后一轮记录，写入权重、逐轮指标和结果摘要。
    进度按 `completed_rounds / rounds` 报告。
 5. **停止与超时**：停止实验时既中止房间（`POST .../abort`），也向客户端进程组发信号；客户端
@@ -527,16 +527,19 @@ src/batteryland/providers/deeplatform/federated/
   client.py                                # LocalWorker 和 FederatedClientTask
   connection.py                            # runner 与客户端任务之间的连接设置
   runner.py                                # 进程内模式 / 客户端模式
-  room_controller.py                       # 房间生命周期、信号、客户端监督与失败清理
-  room_contract.py                         # 房间计划、异常类型与产物名称
-  room_preparation.py                      # 核对配置、准备客户端目录与初始模型
-  room_model.py                            # 模型桥接、签名与权重校验
-  room_results.py                          # 逐轮指标、最终权重和客户端摘要归档
-  operator.py                              # 操作员 HTTP 协议
   registry.py                              # 两种任务的安装函数
-src/batteryland/providers/deeplatform/provider/
-  execution.py                             # 准备实验、选择进程内或房间入口并启动
-  federated_inputs.py                      # 客户端和共享划分、federated.json
+  room/
+    room_controller.py                     # 房间生命周期、信号、客户端监督与失败清理
+    room_contract.py                       # 房间计划、异常类型与产物名称
+    room_preparation.py                    # 核对配置、准备客户端目录与初始模型
+    room_model.py                          # 模型桥接、签名与权重校验
+    room_results.py                        # 逐轮指标、最终权重和客户端摘要归档
+    operator.py                            # 操作员 HTTP 协议
+src/batteryland/providers/deeplatform/
+  operations.py                            # API 与校验桥共用的操作名
+  execution/
+    coordinator.py                         # 准备实验、选择进程内或房间入口并启动
+    federated_inputs.py                    # 客户端和共享划分、federated.json
 tests/unit/test_federated_{signature,parameters,strategies,client_summary,client_mode}.py
 tests/integration/test_federated_client.py # MockTransport 脚本化假服务端
 tests/training/test_federated_client_real_run.py # 真实服务端 + 两个真实客户端
@@ -545,7 +548,7 @@ tests/architecture/test_federated_project.py
 ```
 
 - `batteryland_federated` 不导入 `batteryland`；平台只在 `providers/deeplatform/federated/`
-  的指定适配模块使用客户端库，具体边界由 `tests/architecture/test_federated_project.py` 检查。
+  （含 `room/`）的指定适配模块使用客户端库，具体边界由 `tests/architecture/test_federated_project.py` 检查。
 - 单元测试覆盖签名比较、编解码（NumPy，装 torch 时也测 torch 和 bfloat16）、策略数学、
   SCAFFOLD 上下文隔离和 `start`/`finish` 与旧 `client_update` 结果一致；客户端的单元测试还
   覆盖轮次历史、摘要文件、runner 参数与密钥来源、连接设置和任务注册，不需要 torch。

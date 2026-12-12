@@ -15,10 +15,10 @@ import pytest
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
+from batteryland.providers.deeplatform import operations
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT, DeeplatformGateway
-from batteryland.providers.deeplatform.provider import operations
-from batteryland.providers.deeplatform.provider.control import ControlChannel
-from batteryland.providers.deeplatform.provider.seeds import initialize_runtime, runtime_directory
+from batteryland.providers.deeplatform.runtime.seeds import initialize_runtime, runtime_directory
+from batteryland.providers.deeplatform.validation.control import ControlChannel
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = {

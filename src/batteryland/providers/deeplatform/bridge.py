@@ -163,7 +163,7 @@ def _operations_module() -> Any:
     name = "_batteryland_provider_operations"
     if name in sys.modules:
         return sys.modules[name]
-    path = Path(__file__).with_name("provider") / "operations.py"
+    path = Path(__file__).with_name("operations.py")
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Provider operation module is unavailable: {path}")

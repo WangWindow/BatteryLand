@@ -13,8 +13,8 @@ from typing import cast
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
 from batteryland.common.types import Record
-from batteryland.providers.deeplatform.provider import operations
-from batteryland.providers.deeplatform.provider.spec import (
+from batteryland.providers.deeplatform import operations
+from batteryland.providers.deeplatform.runtime.spec import (
     CATALOG_SOURCE_FOLDERS,
     UPLOADED_SOURCE_ROOT,
 )

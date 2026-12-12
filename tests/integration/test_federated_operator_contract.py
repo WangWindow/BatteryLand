@@ -18,7 +18,7 @@ import httpx
 import numpy as np
 import pytest
 
-from batteryland.providers.deeplatform.federated.operator import (
+from batteryland.providers.deeplatform.federated.room.operator import (
     OperatorAuthenticationError,
     OperatorClient,
     OperatorConflictError,
