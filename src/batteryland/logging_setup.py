@@ -135,11 +135,6 @@ def reset_logging() -> None:
     _ACTIVE_LOG_FILE = None
 
 
-def active_log_file() -> Path | None:
-    """Return the file currently receiving records, if it could be opened."""
-    return _ACTIVE_LOG_FILE
-
-
 def checkout_revision(root: Path | None = None) -> str:
     """Describe this checkout with git, or return ``unknown`` outside a repository."""
     directory = root or Path(__file__).resolve().parents[2]

@@ -1,10 +1,9 @@
-"""Identity and shared location for a split's read-only data workspace.
+"""Identity of a split's read-only data workspace.
 
 A workspace is shared by every experiment that uses the same split version and
 the same source roots.  The provider plugin owns the on-disk layout and the
 label folder names; this module only derives a stable fingerprint over the
-facts the platform controls and reports workspace usage to the doctor and the
-startup facts.
+facts the platform controls.
 """
 
 from __future__ import annotations
@@ -14,8 +13,6 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
-
-from batteryland.common.storage import managed_directory_statistics
 
 FINGERPRINT_VERSION = 1
 
@@ -80,8 +77,3 @@ def workspace_fingerprint(
         + b"\0"
     )
     return digest.hexdigest()
-
-
-def workspace_statistics(root: Path) -> tuple[int, int]:
-    """Return ``(workspace count, regular-file bytes)`` without following links."""
-    return managed_directory_statistics(root)

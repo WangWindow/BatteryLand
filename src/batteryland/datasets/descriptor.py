@@ -342,18 +342,6 @@ def _materialize(
     )
 
 
-def parse_descriptor(
-    alias: str,
-    root: Path,
-    payload: Any,
-    formats: ProviderDataFormats | None = None,
-) -> RootDescriptor:
-    """Validate a decoded descriptor; every problem is an issue, never an error."""
-    return _materialize(
-        _parse_payload(root, payload), alias, root, validate_splits=True, formats=formats
-    )
-
-
 def _read_parsed(root: Path) -> _ParsedDescriptor:
     """Read and parse one descriptor file without resolving referenced dirs."""
     path = root / DESCRIPTOR_FILENAME

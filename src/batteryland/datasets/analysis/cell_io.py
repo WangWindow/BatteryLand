@@ -1,4 +1,4 @@
-"""Read trusted BatteryLife cell files and identify their logical names."""
+"""Read trusted raw and compressed BatteryLife cell files."""
 
 from __future__ import annotations
 
@@ -19,37 +19,6 @@ STEPS = {
     "discharge_capacity_in_Ah": 0.000001,
     "temperature_in_C": 0.01,
 }
-
-
-def logical_name(path: Path) -> str:
-    """Keep the original .pkl identity for labels, links, and catalog keys."""
-    name = path.name
-    if name.endswith(SUFFIX):
-        return name[:-3]
-    if name.endswith(".pkl"):
-        return name
-    raise ValueError(f"Not a BatteryLife cell file: {name}")
-
-
-def cell_files(folder: Path):
-    """Yield one file per logical cell, preferring the original if both exist."""
-    paths = {logical_name(path): path for path in folder.glob(f"*{SUFFIX}")}
-    paths.update({path.name: path for path in folder.glob("*.pkl")})
-    for name in sorted(paths):
-        yield paths[name]
-
-
-def resolve_cell_path(root: Path, source: str, name: str) -> Path:
-    if Path(name).name != name or not name.endswith(".pkl"):
-        raise ValueError("Invalid logical cell name")
-    folder = root / source
-    original = folder / name
-    if original.is_file():
-        return original
-    compressed = folder / f"{name}.xz"
-    if compressed.is_file():
-        return compressed
-    raise FileNotFoundError(original)
 
 
 def _decode_series(value, step):
