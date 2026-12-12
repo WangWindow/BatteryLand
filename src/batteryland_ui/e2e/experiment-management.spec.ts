@@ -85,7 +85,7 @@ test("stops active experiments and deletes finished experiments from the row men
   await page.getByRole("button", { name: "实验操作：运行中的实验" }).click()
   await page.getByRole("menu").getByRole("menuitem", { name: "删除实验" }).click()
   await page.getByRole("dialog", { name: "删除实验" }).getByRole("button", { name: "删除实验" }).click()
-  await expect(page.getByText("没有匹配的实验")).toBeVisible()
+  await expect(page.getByText("还没有实验")).toBeVisible()
   expect(deleted).toEqual([completedId, activeId])
 })
 
@@ -130,7 +130,9 @@ test("polls run state without reloading experiment configuration", async ({ page
 
   await page.goto(`/experiments/${activeId}`)
   await expect(page.getByText("运行中", { exact: true })).toBeVisible()
-  await expect(page.getByRole("button", { name: "导出模型" })).toBeVisible()
+  await expect(page.getByText("已完成", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "以此为模板新建实验" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "导出模型" })).toHaveCount(0)
   expect(statusRequests).toBe(2)
   expect(detailResponses).toBe(1)
 })

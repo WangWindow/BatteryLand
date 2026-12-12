@@ -162,6 +162,7 @@ export function SplitWizard({
     onSuccess: (split) => {
       client.setQueryData(qk.split(split.id), split)
       invalidateQueries(client, qk.splitsPrefix())
+      invalidateQueries(client, qk.splitsSummary())
       invalidateQueries(client, qk.sources())
       if (!logicalDatasetId && !editSplitId) setSelection({})
       navigate(`/data?view=datasets&open=${split.id}`)
@@ -247,6 +248,9 @@ export function SplitWizard({
             逻辑数据集使用的物理数据源已更新。请返回电池视图重新保存逻辑数据集后再创建数据集。
           </AlertDescription>
         </Alert>
+      )}
+      {step === 0 && !sourcesQuery.isPending && !sources.length && (
+        <p className="text-sm text-muted-foreground">先配置数据目录，扫描到电池后即可继续。</p>
       )}
       {step === 0 && (
         <BatteryExplorer

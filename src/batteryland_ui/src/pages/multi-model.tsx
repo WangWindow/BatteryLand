@@ -201,19 +201,24 @@ export default function MultiModelPage() {
         title="选择可比实验"
         description="第一个实验作为基准；数据集、任务或训练配置不同的实验不能同时选择。"
         actions={
-          <Button variant="outline" asChild>
-            <Link to="/experiments">
-              <ExternalLink aria-hidden="true" />
-              前往实验页面
-            </Link>
-          </Button>
+          candidates.length ? (
+            <Button variant="outline" asChild>
+              <Link to="/experiments">
+                <ExternalLink aria-hidden="true" />
+                前往实验页面
+              </Link>
+            </Button>
+          ) : undefined
         }
       >
         {experiments.isPending || detailsPending ? (
           <Loading label="正在读取已完成实验配置" />
         ) : !candidates.length ? (
-          <Empty title="暂无已完成实验">
-            <p className="text-sm text-muted-foreground">请先在“实验”页面完成至少两个可比实验。</p>
+          <Empty title="还没有可对比的实验">
+            <p className="text-sm text-muted-foreground">先完成至少两个数据集、任务和划分相同的实验。</p>
+            <Button asChild>
+              <Link to="/experiments">前往实验</Link>
+            </Button>
           </Empty>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -274,14 +279,15 @@ export default function MultiModelPage() {
       </Section>
 
       {selectedIds.length < 2 ? (
-        candidates.length === 0 ? null : (
-          <Empty title={candidates.length < 2 ? "暂无可比实验" : "请选择至少两个可比实验"}>
-            {candidates.length < 2 && (
-              <p className="text-sm text-muted-foreground">
-                比较需要两个可比实验；当前只有 {candidates.length} 个。
-              </p>
-            )}
+        candidates.length === 0 ? null : candidates.length < 2 ? (
+          <Empty title="还没有可对比的实验">
+            <p className="text-sm text-muted-foreground">先完成至少两个数据集、任务和划分相同的实验。</p>
+            <Button asChild>
+              <Link to="/experiments">前往实验</Link>
+            </Button>
           </Empty>
+        ) : (
+          <Empty title="请选择至少两个可比实验" />
         )
       ) : resultsPending ? (
         <Loading label="正在读取多个实验的预测结果" />

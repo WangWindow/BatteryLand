@@ -90,8 +90,8 @@ export const qk = {
     ["domain-shift-distribution", config, feature, groupBy, bins, clip] as const,
 
   // Weights and components.
-  checkpoints: (componentId: string, search: string, page: number) =>
-    ["checkpoints", componentId, search, page] as const,
+  checkpoints: (componentId: string, sourceExperimentId: string, search: string, page: number) =>
+    ["checkpoints", componentId, sourceExperimentId, search, page] as const,
   checkpointsPrefix: () => ["checkpoints"] as const,
   checkpointPicker: () => ["checkpoints", "picker"] as const,
   checkpoint: (id: string | null | undefined) => ["checkpoint", id] as const,

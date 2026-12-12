@@ -10,6 +10,29 @@ export function categoryLabel(meta: OperationLogMeta | null | undefined, value: 
   return meta?.categories.find((category) => category.value === value)?.label ?? value
 }
 
+/**
+ * Destination for a logged object, or null when today's UI has no page for
+ * it. Log types without a detail route stay plain text — never a fake link.
+ */
+export function targetHref(entry: Pick<OperationLogEntry, "target_kind" | "target_id">): string | null {
+  if (!entry.target_id) return null
+  const id = encodeURIComponent(entry.target_id)
+  switch (entry.target_kind) {
+    case "experiment":
+      return `/experiments/${id}`
+    case "split":
+      return `/data?view=datasets&open=${id}`
+    case "analysis_run":
+      return `/analysis/runs/${id}`
+    case "component":
+      return `/components?open=${id}`
+    case "checkpoint":
+      return `/weights?open=${id}`
+    default:
+      return null
+  }
+}
+
 /** 对象 cell: prefer the target name, else a shortened id, else —. */
 export function targetDisplay(entry: Pick<OperationLogEntry, "target_name" | "target_id">): string {
   if (entry.target_name) return entry.target_name

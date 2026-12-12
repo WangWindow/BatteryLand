@@ -185,6 +185,12 @@ export type CartItem = {
   fileName: string
 }
 
+/** The trends route with one repeatable battery parameter per selected cell. */
+export function trendsCompareHref(cart: Pick<CartItem, "batteryId">[]): string {
+  const query = cart.map((item) => `battery=${encodeURIComponent(item.batteryId)}`).join("&")
+  return `/data/trends${query ? `?${query}` : ""}`
+}
+
 export type FilterChip = {
   id: FlowDimensionKey | "label" | "search"
   label: string

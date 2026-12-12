@@ -116,11 +116,27 @@ export default function ExperimentsPage() {
         error={query.error ?? stop.error}
         empty={
           !query.data?.items.length ? (
-            <Empty title="没有匹配的实验">
-              <Button asChild>
-                <Link to="/experiments/new">新建实验</Link>
-              </Button>
-            </Empty>
+            search || state ? (
+              <Empty title="没有匹配的实验">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("")
+                    setState("")
+                    setPage(1)
+                  }}
+                >
+                  清除搜索和筛选
+                </Button>
+              </Empty>
+            ) : (
+              <Empty title="还没有实验">
+                <p className="text-sm text-muted-foreground">创建一个实验，训练后会出现在这里。</p>
+                <Button asChild>
+                  <Link to="/experiments/new">新建实验</Link>
+                </Button>
+              </Empty>
+            )
           ) : undefined
         }
       >

@@ -171,6 +171,50 @@ describe("single model page", () => {
     expect(screen.queryByText("最佳轮次")).not.toBeInTheDocument()
   })
 
+  it("preselects the experiment from the URL instead of the newest one", async () => {
+    vi.mocked(api.experiments).mockResolvedValue({
+      items: [
+        {
+          id: "experiment-b",
+          name: "较新的实验",
+          state: "succeeded",
+          revision: 1,
+          created_at: "2026-12-01T00:00:00Z",
+          kind: "training",
+          requested_device: null,
+          effective_device: null,
+          actual_device: null,
+          actual_gpu_uuid: null,
+          execution: null,
+          collection: {},
+        },
+        {
+          id: "experiment-a",
+          name: "CPMLP 实验",
+          state: "succeeded",
+          revision: 1,
+          created_at: "2026-11-01T00:00:00Z",
+          kind: "training",
+          requested_device: null,
+          effective_device: null,
+          actual_device: null,
+          actual_gpu_uuid: null,
+          execution: null,
+          collection: {},
+        },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 100,
+    })
+    renderWithProviders(<SingleModelPage />, {
+      entry: "/analysis/single-model?experiment=experiment-a",
+    })
+
+    await waitFor(() => expect(api.experiment).toHaveBeenCalledWith("experiment-a", expect.anything()))
+    expect(api.experiment).not.toHaveBeenCalledWith("experiment-b", expect.anything())
+  })
+
   it("directs users to create an experiment when none has completed", async () => {
     vi.mocked(api.experiments).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100 })
     renderPage()

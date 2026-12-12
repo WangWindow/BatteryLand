@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Download, ExternalLink } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -72,10 +72,16 @@ function downloadCsv(name: string, rows: Prediction[]) {
 }
 
 export default function SingleModelPage() {
-  const [experimentId, setExperimentId] = useState("")
+  const [params] = useSearchParams()
+  const requestedExperiment = params.get("experiment") ?? ""
+  const [experimentId, setExperimentId] = useState(requestedExperiment)
   const [query, setQuery] = useState("")
   const [rowFilter, setRowFilter] = useState<RowFilter>("all")
   const [tablePage, setTablePage] = useState(1)
+
+  useEffect(() => {
+    if (requestedExperiment) setExperimentId(requestedExperiment)
+  }, [requestedExperiment])
 
   const experiments = useQuery({
     queryKey: qk.experimentsSucceeded("single-model"),

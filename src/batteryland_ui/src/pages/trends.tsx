@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { api } from "@/api/client"
 import { useTheme } from "@/app/theme"
 import { AnalysisIndexControl } from "@/components/analysis-index-control"
@@ -13,6 +14,7 @@ import {
   type CapacityUnit,
   type ChartSeries,
   type Classification,
+  classificationsForIds,
   displayName,
   type FailureEntry,
   MAX_SELECTED,
@@ -43,6 +45,12 @@ async function fetchClassifications(signal: AbortSignal): Promise<Classification
 export default function TrendsPage() {
   const palette = useChartPalette()
   const { resolvedMode } = useTheme()
+  const [searchParams] = useSearchParams()
+  const batteryParamKey = searchParams.getAll("battery").join("\u0000")
+  const initialBatteryIds = useMemo(
+    () => (batteryParamKey ? batteryParamKey.split("\u0000") : []),
+    [batteryParamKey],
+  )
   const candidates = useQuery({
     queryKey: qk.trendsClassifications(),
     queryFn: ({ signal }) => fetchClassifications(signal),
@@ -52,6 +60,17 @@ export default function TrendsPage() {
 
   const [selected, setSelected] = useState<Classification[]>([])
   const [colorIndex, setColorIndex] = useState<Record<string, number>>({})
+  const initialSelectionApplied = useRef(false)
+  useEffect(() => {
+    if (initialSelectionApplied.current) return
+    if (candidates.isPending) return
+    initialSelectionApplied.current = true
+    if (!initialBatteryIds.length) return
+    const rows = classificationsForIds(unique.rows, initialBatteryIds)
+    if (!rows.length) return
+    setSelected(rows)
+    setColorIndex(Object.fromEntries(rows.map((row, index) => [row.battery_id, index])))
+  }, [candidates.isPending, initialBatteryIds, unique.rows])
   const [unit, setUnit] = useState<CapacityUnit>("relative")
   const [maxCycle, setMaxCycle] = useState<number | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)

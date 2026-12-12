@@ -11,6 +11,7 @@ import {
   candidateRateOptions,
   capacityText,
   chartBounds,
+  classificationsForIds,
   EMPTY_FILTERS,
   filterCandidates,
   relativePoints,
@@ -208,6 +209,18 @@ describe("candidate filtering", () => {
       { value: "0.75", label: "0.75 C" },
       { value: "1", label: "1 C" },
     ])
+  })
+})
+
+describe("URL battery preselection", () => {
+  it("resolves IDs in order, skipping unknown and repeated IDs", () => {
+    const rows = [row("a"), row("b"), row("c")]
+    expect(classificationsForIds(rows, ["c", "missing", "a", "c"]).map((item) => item.battery_id)).toEqual([
+      "c",
+      "a",
+    ])
+    expect(classificationsForIds(rows, ["a", "b", "c"], 2).map((item) => item.battery_id)).toEqual(["a", "b"])
+    expect(classificationsForIds(rows, [])).toEqual([])
   })
 })
 

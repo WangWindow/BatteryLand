@@ -161,6 +161,7 @@ describe("scheduler page", () => {
     renderPage()
     const waiting = await screen.findByText("等待训练")
     expect(waiting).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "任务队列" })).toHaveAttribute("id", "jobs")
     const rows = screen.getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("等待训练")
     expect(rows[1]).toHaveTextContent("等待索引")

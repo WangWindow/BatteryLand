@@ -20,6 +20,7 @@ import {
   SORT_OPTIONS,
   type SortKey,
   sortCells,
+  trendsCompareHref,
 } from "./model"
 
 export function BatteryCatalog({
@@ -160,6 +161,14 @@ export function BatteryCatalog({
                     </button>
                   </span>
                 ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                <span className="text-xs text-muted-foreground">
+                  已选 {formatCount(cart.length)} 块电池，继续绘制对比曲线。
+                </span>
+                <Button size="sm" asChild>
+                  <Link to={trendsCompareHref(cart)}>去多曲线对比</Link>
+                </Button>
               </div>
             </div>
           )}

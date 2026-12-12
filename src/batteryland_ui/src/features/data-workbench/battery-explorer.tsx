@@ -260,7 +260,7 @@ export function BatteryExplorer({
   )
 
   return (
-    <div className="flex flex-col gap-4">
+    <div id="battery-catalog" className="flex scroll-mt-6 flex-col gap-4">
       <ErrorNotice error={sourceQuery.error ?? scanQuery.error ?? batteryQuery.error ?? logicalQuery.error} />
       {createdName && (
         <Alert className="border-success/30 bg-success/10 py-2 [&>svg]:text-success">

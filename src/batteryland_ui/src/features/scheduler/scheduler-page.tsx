@@ -170,6 +170,8 @@ export default function SchedulerPage() {
             </Alert>
           )}
           <Section
+            id="jobs"
+            className="scroll-mt-6"
             title="任务队列"
             description={autoRefresh ? "每 5 秒自动更新" : "无排队或运行任务 · 手动刷新"}
             actions={

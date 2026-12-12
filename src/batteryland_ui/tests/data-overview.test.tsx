@@ -14,6 +14,7 @@ import {
   setSearchFilter,
   sortCells,
   summarizeCells,
+  trendsCompareHref,
   uniqueCells,
 } from "../src/features/data-overview/model"
 import {
@@ -245,6 +246,15 @@ describe("catalog CSV", () => {
     expect(text).toContain('"是"')
     expect(text).toContain(`"'=SUM(A1)"`)
     expect(text.endsWith("\r\n")).toBe(true)
+  })
+})
+
+describe("compare basket", () => {
+  it("builds the trends route with one repeatable battery parameter per cell", () => {
+    expect(trendsCompareHref([])).toBe("/data/trends")
+    expect(trendsCompareHref([{ batteryId: "battery-1" }, { batteryId: "battery with space" }])).toBe(
+      "/data/trends?battery=battery-1&battery=battery%20with%20space",
+    )
   })
 })
 

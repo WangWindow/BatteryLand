@@ -165,6 +165,25 @@ export function uniqueClassifications(rows: Classification[]): {
   return { rows: unique, skipped }
 }
 
+/** Resolve URL battery IDs in order, skipping unknown and repeated IDs. */
+export function classificationsForIds(
+  rows: Classification[],
+  ids: readonly string[],
+  limit = MAX_SELECTED,
+): Classification[] {
+  const byId = new Map(rows.map((row) => [row.battery_id, row]))
+  const selected: Classification[] = []
+  const seen = new Set<string>()
+  for (const id of ids) {
+    if (selected.length >= limit) break
+    const row = byId.get(id)
+    if (!row || seen.has(id)) continue
+    seen.add(id)
+    selected.push(row)
+  }
+  return selected
+}
+
 /** [cycle, value] pairs; a null value breaks the line without inventing a slope. */
 export type SeriesPoint = [number, number | null]
 

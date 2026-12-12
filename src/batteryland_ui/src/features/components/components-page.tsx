@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileCode2, Plus } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { api } from "@/api/client"
 import type { Component } from "@/api/types"
 import { Empty } from "@/components/common"
@@ -27,6 +28,8 @@ export default function ComponentsPage() {
     queryFn: ({ signal }) => api.components(signal),
     staleTime: 300_000,
   })
+  const [params, setParams] = useSearchParams()
+  const openId = params.get("open") ?? ""
   const [selected, setSelected] = useState<Component | null>(null)
   const [activeScope, setActiveScope] = useState<string | null>(null)
   const [search, setSearch] = useState("")
@@ -36,6 +39,22 @@ export default function ComponentsPage() {
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const components = query.data ?? []
   const allScopes = orderScopes([...new Set(components.map((item) => item.scope))])
+  useEffect(() => {
+    if (!openId || !components.length) return
+    const target = components.find((item) => item.id === openId)
+    if (target) setSelected(target)
+  }, [components, openId])
+  function openUpload() {
+    setUploadScope(allScopes[0] ?? "model")
+    setUploading(true)
+  }
+  function closeDetails() {
+    setSelected(null)
+    if (!openId) return
+    const next = new URLSearchParams(params)
+    next.delete("open")
+    setParams(next, { replace: true })
+  }
   const term = search.trim().toLowerCase()
   const visible = components.filter((item) => {
     const state = componentState(item)
@@ -60,12 +79,7 @@ export default function ComponentsPage() {
         title="组件库"
         description="按用途浏览训练组件；可禁用、恢复或上传自定义组件。"
         actions={
-          <Button
-            onClick={() => {
-              setUploadScope(allScopes[0] ?? "model")
-              setUploading(true)
-            }}
-          >
+          <Button onClick={openUpload}>
             <Plus aria-hidden="true" />
             上传组件
           </Button>
@@ -90,7 +104,13 @@ export default function ComponentsPage() {
         error={query.error}
         empty={
           !components.length ? (
-            <Empty title="暂无可用组件" />
+            <Empty title="还没有组件">
+              <p className="text-sm text-muted-foreground">上传 Python 组件后，实验配置即可选择它。</p>
+              <Button onClick={openUpload}>
+                <Plus aria-hidden="true" />
+                上传组件
+              </Button>
+            </Empty>
           ) : !scopes.length ? (
             <Empty title={term ? "没有匹配的组件" : hiddenDeleted ? "组件都已删除" : "暂无可用组件"}>
               <p className="text-sm text-muted-foreground">
@@ -164,11 +184,7 @@ export default function ComponentsPage() {
         </Tabs>
       </QueryState>
       {selected && (
-        <ComponentDetails
-          item={selected}
-          onClose={() => setSelected(null)}
-          onChanged={(next) => setSelected(next)}
-        />
+        <ComponentDetails item={selected} onClose={closeDetails} onChanged={(next) => setSelected(next)} />
       )}
       {uploading && (
         <ComponentUploadDialog

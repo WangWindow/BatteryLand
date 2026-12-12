@@ -9,6 +9,7 @@ import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/comm
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
 import { LazyCodeEditor } from "../components/lazy-code-editor"
+import { NextStep, NextStepInline } from "../components/next-step"
 import { Alert, AlertDescription } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible"
@@ -288,6 +289,8 @@ export default function ExperimentDetailPage() {
   const runGroups = useMemo(() => groupArtifacts(artifacts.data ?? []), [artifacts.data])
   const receipt = (row?.receipt ?? {}) as Record<string, unknown>
   const executionSupported = receipt.execution_supported === true
+  const succeededNextSteps =
+    row?.state === "succeeded" && Boolean(row.checkpoint_id) && Boolean(result.data?.available)
   const metadata: Array<{ label: string; content: ReactNode }> = row
     ? [
         {
@@ -399,24 +402,10 @@ export default function ExperimentDetailPage() {
                 终止实验
               </Button>
             )}
-            {row?.state === "succeeded" && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" disabled={exportModel.isPending}>
-                    {exportModel.isPending ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download aria-hidden="true" />
-                    )}
-                    导出模型
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-36">
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp32")}>ONNX · FP32</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp16")}>ONNX · FP16</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("int8")}>ONNX · INT8</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {row && !["draft", "failed", "stopped"].includes(row.state) && (
+              <Button variant="outline" asChild>
+                <Link to={`/experiments/new?template=${encodeURIComponent(id)}`}>以此为模板新建实验</Link>
+              </Button>
             )}
           </>
         }
@@ -441,6 +430,33 @@ export default function ExperimentDetailPage() {
             当前配置暂不能提交运行，请重新校验并补齐权重或数据集。
           </AlertDescription>
         </Alert>
+      )}
+      {row?.state === "draft" && executionSupported && (
+        <NextStepInline>草稿已保存 · 下一步：点击页头「提交训练」</NextStepInline>
+      )}
+      {row?.state === "queued" && (
+        <NextStep
+          title="实验已排队"
+          actions={
+            <Button asChild size="sm">
+              <Link to="/scheduler#jobs">查看任务队列</Link>
+            </Button>
+          }
+        >
+          在「调度与资源」的「任务队列」查看位置和资源。
+        </NextStep>
+      )}
+      {(row?.state === "failed" || row?.state === "stopped") && (
+        <NextStep
+          title="实验未完成"
+          actions={
+            <Button asChild size="sm">
+              <Link to={`/experiments/new?template=${encodeURIComponent(id)}`}>编辑配置</Link>
+            </Button>
+          }
+        >
+          原实验配置保持不变，可复制后调整再运行。
+        </NextStep>
       )}
       {experiment.isPending ? (
         <Loading />
@@ -545,6 +561,62 @@ export default function ExperimentDetailPage() {
                   </span>
                 }
               >
+                {succeededNextSteps && (
+                  <NextStep
+                    title="训练权重已自动登记，可直接用于后续任务。"
+                    actions={
+                      <>
+                        <Button asChild size="sm">
+                          <Link to={`/weights?source_experiment_id=${encodeURIComponent(row.id)}`}>
+                            查看权重
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <Link
+                            to={`/experiments/new?task=finetune&checkpoint=${encodeURIComponent(row.checkpoint_id ?? "")}`}
+                          >
+                            新建微调
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <Link
+                            to={`/experiments/new?task=evaluate&checkpoint=${encodeURIComponent(row.checkpoint_id ?? "")}`}
+                          >
+                            新建评估
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <Link to={`/analysis/single-model?experiment=${encodeURIComponent(row.id)}`}>
+                            单模型预测
+                          </Link>
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="outline" size="sm" disabled={exportModel.isPending}>
+                              {exportModel.isPending ? (
+                                <Loader2 className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Download aria-hidden="true" />
+                              )}
+                              导出模型
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-36">
+                            <DropdownMenuItem onSelect={() => exportModel.mutate("fp32")}>
+                              ONNX · FP32
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => exportModel.mutate("fp16")}>
+                              ONNX · FP16
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => exportModel.mutate("int8")}>
+                              ONNX · INT8
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </>
+                    }
+                  />
+                )}
                 {result.isPending && row.state !== "draft" && !terminal.has(row.state) ? (
                   <p className="text-sm text-muted-foreground">训练进行中，结果将在任务结束后生成。</p>
                 ) : result.data?.available ? (

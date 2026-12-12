@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
   FileCode2,
   Loader2,
@@ -13,7 +15,7 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { api } from "@/api/client"
 import type { Component } from "@/api/types"
@@ -32,6 +34,32 @@ import { componentState } from "@/lib/task-support"
 import { originLabel } from "./model"
 import { StateBadge } from "./state-badge"
 
+/** Clipboard API with a synchronous fallback for non-secure contexts and jsdom. */
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch {
+      // Fall through to the selection-based copy.
+    }
+  }
+  const area = document.createElement("textarea")
+  area.value = text
+  area.setAttribute("readonly", "")
+  area.style.position = "fixed"
+  area.style.opacity = "0"
+  document.body.appendChild(area)
+  area.select()
+  try {
+    document.execCommand?.("copy")
+  } catch {
+    // The fallback is best-effort; the inline confirmation still reports the attempt.
+  } finally {
+    area.remove()
+  }
+}
+
 export function ComponentDetails({
   item,
   onClose,
@@ -46,6 +74,16 @@ export function ComponentDetails({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [updateFile, setUpdateFile] = useState<File | null>(null)
   const [newHash, setNewHash] = useState<string | null>(null)
+  const [copiedType, setCopiedType] = useState<string | null>(null)
+  const copied = copiedType === item.type
+  const copiedTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
+  async function copyName() {
+    await copyText(item.type)
+    setCopiedType(item.type)
+    window.clearTimeout(copiedTimer.current)
+    copiedTimer.current = window.setTimeout(() => setCopiedType(null), 2000)
+  }
   const state = componentState(item)
   const references = item.referenced_by ?? 0
   const restorable = item.origin !== "uploaded"
@@ -251,6 +289,10 @@ export function ComponentDetails({
             </Alert>
           ) : (
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => void copyName()}>
+                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                {copied ? "已复制组件名" : "复制组件名"}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setView("source")}>
                 <FileCode2 aria-hidden="true" />
                 查看源码

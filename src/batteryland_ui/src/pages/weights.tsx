@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { api, download } from "../api/client"
 import type { CheckpointBundle, Component, ExperimentSummary } from "../api/types"
-import { Empty, ErrorNotice, Modal, Pager, StateTag } from "../components/common"
+import { Empty, ErrorNotice, Loading, Modal, Pager, StateTag } from "../components/common"
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { FileField } from "../components/file-field"
 import { QueryState } from "../components/query-state"
@@ -43,12 +43,15 @@ export default function WeightsPage() {
   const [deleteTarget, setDeleteTarget] = useState<CheckpointBundle | null>(null)
   const search = params.get("q") ?? ""
   const componentId = params.get("component") ?? ""
+  const sourceExperimentId = params.get("source_experiment_id") ?? ""
+  const openId = params.get("open") ?? ""
   const query = useQuery({
-    queryKey: qk.checkpoints(componentId, search, page),
+    queryKey: qk.checkpoints(componentId, sourceExperimentId, search, page),
     queryFn: ({ signal }) =>
       api.checkpoints(
         {
           component_id: componentId || undefined,
+          source_experiment_id: sourceExperimentId || undefined,
           q: search || undefined,
           page,
           page_size: pageSize,
@@ -87,9 +90,9 @@ export default function WeightsPage() {
   )
   const rows = query.data?.items ?? []
   const missingScalers = rows.some((bundle) => missingScalerRoles(bundle).length > 0)
-  const filtered = Boolean(search || componentId)
+  const filtered = Boolean(search || componentId || sourceExperimentId)
 
-  function updateFilter(key: "q" | "component", value: string) {
+  function updateFilter(key: "q" | "component" | "source_experiment_id", value: string) {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
     else next.delete(key)
@@ -131,6 +134,22 @@ export default function WeightsPage() {
         </NativeSelect>
         <TotalCount total={query.data?.total} fallback="—" />
       </Toolbar>
+      {sourceExperimentId && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          仅显示来源实验：
+          <span className="font-medium text-foreground">
+            {sourceNames.get(sourceExperimentId) ?? sourceExperimentId}
+          </span>
+          <Button
+            variant="link"
+            size="xs"
+            className="h-auto p-0"
+            onClick={() => updateFilter("source_experiment_id", "")}
+          >
+            清除
+          </Button>
+        </p>
+      )}
       {missingScalers && (
         <p className="text-xs text-muted-foreground">缺 scaler 的权重可用于微调，不能用于评估。</p>
       )}
@@ -165,9 +184,9 @@ export default function WeightsPage() {
                 <TableHead>模型</TableHead>
                 <TableHead>来源</TableHead>
                 <TableHead numeric>大小</TableHead>
-                <TableHead>创建时间</TableHead>
+                <TableHead className="hidden xl:table-cell">创建时间</TableHead>
                 <TableHead numeric>使用</TableHead>
-                <TableHead className="w-10">
+                <TableHead className="w-[210px]">
                   <span className="sr-only">操作</span>
                 </TableHead>
               </TableRow>
@@ -178,13 +197,22 @@ export default function WeightsPage() {
                   ? sourceNames.get(bundle.source_experiment_id)
                   : undefined
                 const used = bundle.experiments.length
+                const missing = missingScalerRoles(bundle)
+                const evaluateReason = missing.length
+                  ? `评估需要 label_scaler 和 life_class_scaler；此权重缺少：${missing.join("、")}。`
+                  : undefined
                 return (
                   <TableRow key={bundle.id}>
-                    <TableCell className="max-w-[320px]">
+                    <TableCell className="max-w-[240px]">
                       <span className="block truncate font-medium">{bundle.name}</span>
                       {bundle.description && (
                         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                           {bundle.description}
+                        </span>
+                      )}
+                      {missing.length > 0 && (
+                        <span className="mt-0.5 block text-[11px] leading-tight text-warning">
+                          评估缺少：{missing.join("、")}
                         </span>
                       )}
                     </TableCell>
@@ -205,7 +233,7 @@ export default function WeightsPage() {
                       <span className="block tabular-nums">{bytes(bundle.size)}</span>
                       <span className="text-xs text-muted-foreground">{bundle.files.length} 个文件</span>
                     </TableCell>
-                    <TableCell>{date(bundle.created_at)}</TableCell>
+                    <TableCell className="hidden xl:table-cell">{date(bundle.created_at)}</TableCell>
                     <TableCell numeric>
                       <span
                         title={used ? bundle.experiments.map((item) => item.name).join("、") : "没有实验引用"}
@@ -214,17 +242,30 @@ export default function WeightsPage() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex flex-nowrap items-center justify-end gap-1">
                         <Button
                           variant="outline"
                           size="sm"
+                          onClick={() =>
+                            navigate(
+                              `/experiments/new?task=finetune&checkpoint=${encodeURIComponent(bundle.id)}`,
+                            )
+                          }
+                        >
+                          新建微调
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={Boolean(evaluateReason)}
+                          title={evaluateReason}
                           onClick={() =>
                             navigate(
                               `/experiments/new?task=evaluate&checkpoint=${encodeURIComponent(bundle.id)}`,
                             )
                           }
                         >
-                          用于新实验
+                          新建评估
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -313,7 +354,97 @@ export default function WeightsPage() {
           }}
         />
       )}
+      {openId && (
+        <WeightDetails
+          id={openId}
+          onClose={() => {
+            const next = new URLSearchParams(params)
+            next.delete("open")
+            setParams(next, { replace: true })
+          }}
+        />
+      )}
     </PageShell>
+  )
+}
+
+function WeightDetails({ id, onClose }: { id: string; onClose: () => void }) {
+  const query = useQuery({
+    queryKey: qk.checkpoint(id),
+    queryFn: ({ signal }) => api.checkpoint(id, signal),
+  })
+  return (
+    <Modal title="权重详情" onClose={onClose} footer={<Button onClick={onClose}>关闭</Button>}>
+      {query.isPending ? (
+        <Loading label="正在读取权重" />
+      ) : query.error ? (
+        <ErrorNotice error={query.error} />
+      ) : query.data ? (
+        <>
+          <div className="flex flex-col gap-0.5">
+            <p className="text-sm font-medium">{query.data.name}</p>
+            {query.data.description && (
+              <p className="text-sm text-muted-foreground">{query.data.description}</p>
+            )}
+          </div>
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-muted-foreground">模型</dt>
+              <dd className="mt-0.5 text-[13px]">{modelName(query.data)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">来源</dt>
+              <dd className="mt-0.5 text-[13px]">
+                {query.data.source_experiment_id ? (
+                  <Link
+                    to={`/experiments/${query.data.source_experiment_id}`}
+                    className="text-primary hover:underline"
+                  >
+                    来源实验
+                  </Link>
+                ) : (
+                  "上传"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">创建时间</dt>
+              <dd className="mt-0.5 text-[13px]">{date(query.data.created_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">大小</dt>
+              <dd className="mt-0.5 text-[13px] tabular-nums">
+                {bytes(query.data.size)} · {query.data.files.length} 个文件
+              </dd>
+            </div>
+          </dl>
+          <div className="overflow-hidden rounded-lg border border-border">
+            <ul className="divide-y divide-border">
+              {query.data.files.map((file) => (
+                <li key={file.role} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
+                  <code className="min-w-0 flex-1 font-mono text-xs break-all">{file.name}</code>
+                  <span className="text-xs text-muted-foreground">{file.role}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {query.data.experiments.length > 0 && (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-sm font-semibold">引用的实验</h3>
+              <ul className="flex flex-col gap-1 text-sm">
+                {query.data.experiments.map((item) => (
+                  <li key={item.id}>
+                    <Link to={`/experiments/${item.id}`} className="text-primary hover:underline">
+                      {item.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      ) : null}
+    </Modal>
   )
 }
 

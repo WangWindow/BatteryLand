@@ -124,6 +124,16 @@ describe("multi model page", () => {
     })
   })
 
+  it("shows the nothing-yet empty state with 前往实验 when nothing is comparable", async () => {
+    vi.mocked(api.experiments).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100 })
+    renderPage()
+
+    expect(await screen.findByText("还没有可对比的实验")).toBeInTheDocument()
+    expect(screen.getByText("先完成至少两个数据集、任务和划分相同的实验。")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "前往实验" })).toHaveAttribute("href", "/experiments")
+    expect(screen.queryByText("没有匹配")).not.toBeInTheDocument()
+  })
+
   it("automatically compares the first compatible pair on their common batteries", async () => {
     renderPage()
 

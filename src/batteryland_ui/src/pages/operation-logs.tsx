@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import { Link } from "react-router-dom"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
 import { SearchField, TotalCount } from "@/components/list-toolbar"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -8,7 +9,7 @@ import { api } from "../api/client"
 import { Empty, Pager } from "../components/common"
 import { QueryState } from "../components/query-state"
 import { date } from "../lib/format"
-import { categoryLabel, categoryOptions, entrySummary, targetDisplay } from "../lib/operation-log"
+import { categoryLabel, categoryOptions, entrySummary, targetDisplay, targetHref } from "../lib/operation-log"
 import { qk } from "../lib/query-keys"
 import { useDebouncedValue } from "../lib/use-debounced-value"
 
@@ -90,29 +91,42 @@ export default function OperationLogsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell className="whitespace-nowrap">{date(entry.created_at)}</TableCell>
-                  <TableCell>
-                    <span className="text-xs text-muted-foreground">
-                      {categoryLabel(meta.data, entry.category)}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="font-medium">{entry.action}</div>
-                    {entrySummary(entry) && (
-                      <div className="mt-0.5 max-w-[360px] text-xs text-muted-foreground">
-                        {entrySummary(entry)}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="max-w-[280px] whitespace-normal">
-                    <span className="break-all" title={entry.target_id ?? undefined}>
-                      {targetDisplay(entry)}
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {entries.map((entry) => {
+                const href = targetHref(entry)
+                return (
+                  <TableRow key={entry.id}>
+                    <TableCell className="whitespace-nowrap">{date(entry.created_at)}</TableCell>
+                    <TableCell>
+                      <span className="text-xs text-muted-foreground">
+                        {categoryLabel(meta.data, entry.category)}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="font-medium">{entry.action}</div>
+                      {entrySummary(entry) && (
+                        <div className="mt-0.5 max-w-[360px] text-xs text-muted-foreground">
+                          {entrySummary(entry)}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[280px] whitespace-normal">
+                      {href ? (
+                        <Link
+                          to={href}
+                          className="break-all text-primary hover:underline"
+                          title={entry.target_id ?? undefined}
+                        >
+                          {targetDisplay(entry)}
+                        </Link>
+                      ) : (
+                        <span className="break-all" title={entry.target_id ?? undefined}>
+                          {targetDisplay(entry)}
+                        </span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </div>

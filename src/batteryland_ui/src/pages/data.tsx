@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
-import { Database, Workflow } from "lucide-react"
+import { Database, Plus, Workflow } from "lucide-react"
 import { useMemo } from "react"
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { NextStepJourney } from "@/components/next-step"
 import { Button } from "@/components/ui/button"
 import { BatteryExplorer } from "@/features/data-workbench/battery-explorer"
 import { cn } from "@/lib/utils"
@@ -67,7 +68,7 @@ export default function DataPage() {
   })
   const splitsQuery = useQuery({
     queryKey: qk.splitsSummary(),
-    queryFn: ({ signal }) => api.splits({ page: 1, page_size: 1 }, signal),
+    queryFn: ({ signal }) => api.splits({ page: 1, page_size: 200 }, signal),
   })
   const rootsQuery = useQuery({
     queryKey: qk.datasetRoots(),
@@ -79,6 +80,13 @@ export default function DataPage() {
   const sources = sourcesQuery.data?.items ?? []
   const batteryTotal = sources.reduce((total, source) => total + source.available_battery_count, 0)
   const selectedCount = countSelection(selection, sources)
+  const roots = rootsQuery.data ?? []
+  const rootsUsable = roots.some((root) => root.availability === "available")
+  // The shipped provider splits are read-only baselines; the first-run journey
+  // ends when the user saves a dataset of their own (created or imported).
+  const savedDatasets = (splitsQuery.data?.items ?? []).filter((item) => item.origin !== "builtin")
+  const noSavedDataset = splitsQuery.isSuccess && !splitsQuery.isFetching && savedDatasets.length === 0
+  const showJourney = noSavedDataset && !rootsQuery.isPending
 
   if (wizardActive)
     return (
@@ -97,7 +105,18 @@ export default function DataPage() {
 
   return (
     <PageShell>
-      <PageHeader title="电池与数据集" description="浏览电池文件，管理带训练/验证/测试分组的版本化数据集。" />
+      <PageHeader
+        title="电池与数据集"
+        description="浏览电池文件，管理带训练/验证/测试分组的版本化数据集。"
+        actions={
+          <Button asChild>
+            <Link to="/data?view=datasets&create=1">
+              <Plus aria-hidden="true" />
+              新建数据集
+            </Link>
+          </Button>
+        }
+      />
       <Toolbar className="justify-between">
         <ViewSwitch
           value={datasetView ? "datasets" : "batteries"}
@@ -128,6 +147,50 @@ export default function DataPage() {
         </div>
       </Toolbar>
       <ErrorNotice error={datasetView ? (sourcesQuery.error ?? splitsQuery.error) : splitsQuery.error} />
+      {showJourney &&
+        (rootsUsable ? (
+          <NextStepJourney
+            title="开始使用"
+            caption="按顺序完成，即可开始训练"
+            steps={[
+              { label: "数据目录已配置", detail: "已找到可用电池文件", status: "done" },
+              { label: "选择电池并创建数据集", detail: "分配训练、验证和测试数据", status: "current" },
+              { label: "新建实验", detail: "保存数据集后即可继续", status: "upcoming" },
+            ]}
+            reason="选择电池并设置训练、验证和测试分组。"
+            actions={
+              <>
+                <Button asChild size="sm">
+                  <a href="#battery-catalog">选择电池</a>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/data?view=datasets&create=1">新建数据集</Link>
+                </Button>
+              </>
+            }
+          />
+        ) : (
+          <NextStepJourney
+            title="开始使用"
+            caption="按顺序完成，即可开始训练"
+            steps={[
+              { label: "配置数据目录", status: "current" },
+              { label: "选择电池并创建数据集", status: "upcoming" },
+              { label: "新建实验", status: "upcoming" },
+            ]}
+            reason={
+              <>
+                <strong className="font-medium text-foreground">数据目录暂不可用</strong> ·
+                数据目录由服务器管理员配置；配置完成后平台会自动扫描。
+              </>
+            }
+            actions={
+              <Button asChild size="sm">
+                <Link to="/guide/start">查看配置说明</Link>
+              </Button>
+            }
+          />
+        ))}
       <DatasetRootsSection query={rootsQuery} />
       {datasetView && selectedCount > 0 && (
         <div

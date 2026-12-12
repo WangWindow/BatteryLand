@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus } from "lucide-react"
 import { useState } from "react"
-import { useSearchParams } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { api } from "@/api/client"
 import type { Split } from "@/api/types"
 import { Empty, Pager } from "@/components/common"
@@ -36,6 +35,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
     mutationFn: (id: string) => api.deleteSplit(id),
     onSuccess: () => {
       void invalidateQueries(client, qk.splitsPrefix())
+      void invalidateQueries(client, qk.splitsSummary())
       void invalidateQueries(client, qk.sources())
       if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
       setDeleteTarget(null)
@@ -70,10 +70,6 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
         <div className="split-actions ml-auto flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             导入 JSON
-          </Button>
-          <Button onClick={() => setParams({ view: "datasets", create: "1" })}>
-            <Plus aria-hidden="true" />
-            新建数据集
           </Button>
         </div>
       </Toolbar>
@@ -114,6 +110,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
                 <TableHead>版本</TableHead>
                 <TableHead title="训练 / 验证 / 测试">训练 / 验证 / 测试</TableHead>
                 {hasCustomDatasets && <TableHead>类型</TableHead>}
+                <TableHead className="text-right">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -160,6 +157,22 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
                         {split.origin === "builtin" ? "内置" : "自建"}
                       </TableCell>
                     )}
+                    <TableCell className="text-right">
+                      {split.execution_ready ? (
+                        <Button variant="outline" size="sm" asChild>
+                          <Link to={`/experiments/new?split=${encodeURIComponent(split.id)}`}>新建实验</Link>
+                        </Button>
+                      ) : (
+                        <span className="flex flex-col items-end gap-0.5">
+                          <Button variant="outline" size="sm" disabled title="数据集未就绪，不能用于训练。">
+                            新建实验
+                          </Button>
+                          <span className="text-[11px] leading-tight text-muted-foreground">
+                            数据集未就绪，不能用于训练。
+                          </span>
+                        </span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 )
               })}

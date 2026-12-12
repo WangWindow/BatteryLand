@@ -77,7 +77,7 @@ export function DatasetRootsSection({ query }: { query: UseQueryResult<DatasetRo
   return (
     <section
       aria-labelledby="dataset-roots-title"
-      className="mt-4 overflow-hidden rounded-lg border border-border"
+      className="overflow-hidden rounded-lg border border-border"
     >
       <h2
         id="dataset-roots-title"

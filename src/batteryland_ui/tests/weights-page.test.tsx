@@ -12,6 +12,7 @@ vi.mock("../src/api/client", () => ({
     checkpoints: vi.fn(),
     components: vi.fn(),
     experiments: vi.fn(),
+    checkpoint: vi.fn(),
     uploadCheckpoint: vi.fn(),
     updateCheckpoint: vi.fn(),
     deleteCheckpoint: vi.fn(),
@@ -39,6 +40,7 @@ const bundle: CheckpointBundle = {
   files: [
     { role: "weights", name: "model.safetensors", sha256: "weights", size: 20 * 1024 },
     { role: "label_scaler", name: "label_scaler", sha256: "label", size: 1024 },
+    { role: "life_class_scaler", name: "life_class_scaler", sha256: "life", size: 512 },
   ],
   experiments: [
     { id: "experiment-a", name: "已有评估", state: "running" },
@@ -61,6 +63,18 @@ const uploaded: CheckpointBundle = {
   size: 2048,
 }
 
+const partial: CheckpointBundle = {
+  ...bundle,
+  id: "checkpoint-c",
+  name: "缺少 scaler 的权重",
+  description: "",
+  source_experiment_id: null,
+  files: [{ role: "weights", name: "model.safetensors", sha256: "partial", size: 4096 }],
+  experiments: [],
+  weights_sha256: "partial",
+  size: 4096,
+}
+
 function LocationDisplay() {
   const location = useLocation()
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>
@@ -79,8 +93,8 @@ function renderPage(entry = "/weights") {
 describe("weights page", () => {
   beforeEach(() => {
     vi.mocked(api.checkpoints).mockResolvedValue({
-      items: [bundle, uploaded],
-      total: 2,
+      items: [bundle, uploaded, partial],
+      total: 3,
       page: 1,
       page_size: 30,
     })
@@ -117,6 +131,7 @@ describe("weights page", () => {
       page: 1,
       page_size: 200,
     })
+    vi.mocked(api.checkpoint).mockResolvedValue(bundle)
     vi.mocked(api.uploadCheckpoint).mockResolvedValue(uploaded)
     vi.mocked(api.updateCheckpoint).mockResolvedValue(bundle)
     vi.mocked(api.deleteCheckpoint).mockResolvedValue({ deleted: true })
@@ -137,16 +152,58 @@ describe("weights page", () => {
     expect(screen.getByText("缺 scaler 的权重可用于微调，不能用于评估。")).toBeInTheDocument()
   })
 
-  it("opens 用于新实验 on the evaluate flow with the bundle preselected", async () => {
+  it("starts fine-tuning with the bundle preselected", async () => {
     renderPage()
     await screen.findByText("CALCE CPMLP 权重")
 
     const row = screen.getByRole("row", { name: /CALCE CPMLP 权重/ })
-    fireEvent.click(within(row).getByRole("button", { name: "用于新实验" }))
+    fireEvent.click(within(row).getByRole("button", { name: "新建微调" }))
+    expect(await screen.findByTestId("location")).toHaveTextContent(
+      "/experiments/new?task=finetune&checkpoint=checkpoint-a",
+    )
+  })
 
+  it("starts evaluation with the bundle preselected when both scalers exist", async () => {
+    renderPage()
+    await screen.findByText("CALCE CPMLP 权重")
+
+    const row = screen.getByRole("row", { name: /CALCE CPMLP 权重/ })
+    fireEvent.click(within(row).getByRole("button", { name: "新建评估" }))
     expect(await screen.findByTestId("location")).toHaveTextContent(
       "/experiments/new?task=evaluate&checkpoint=checkpoint-a",
     )
+  })
+
+  it("disables evaluation with the concrete missing scaler names", async () => {
+    renderPage()
+    await screen.findByText("缺少 scaler 的权重")
+
+    const row = screen.getByRole("row", { name: /缺少 scaler 的权重/ })
+    const evaluate = within(row).getByRole("button", { name: "新建评估" })
+    expect(evaluate).toBeDisabled()
+    expect(evaluate).toHaveAttribute(
+      "title",
+      "评估需要 label_scaler 和 life_class_scaler；此权重缺少：label_scaler、life_class_scaler。",
+    )
+    expect(within(row).getByText("评估缺少：label_scaler、life_class_scaler")).toBeInTheDocument()
+  })
+
+  it("filters by the source experiment query parameter", async () => {
+    renderPage("/weights?source_experiment_id=experiment-source")
+    await screen.findByText("CALCE CPMLP 权重")
+
+    expect(api.checkpoints).toHaveBeenCalledWith(
+      expect.objectContaining({ source_experiment_id: "experiment-source" }),
+      expect.anything(),
+    )
+    expect(screen.getByText(/仅显示来源实验/)).toBeInTheDocument()
+  })
+
+  it("opens one checkpoint directly with ?open", async () => {
+    renderPage("/weights?open=checkpoint-a")
+    const dialog = await screen.findByRole("dialog", { name: "权重详情" })
+    expect(await within(dialog).findByText("CALCE CPMLP 权重")).toBeInTheDocument()
+    expect(api.checkpoint).toHaveBeenCalledWith("checkpoint-a", expect.anything())
   })
 
   it("uploads a weights file with a model component and shows the evaluation requirement", async () => {

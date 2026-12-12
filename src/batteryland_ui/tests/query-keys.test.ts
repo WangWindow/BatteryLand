@@ -73,7 +73,7 @@ describe("query keys", () => {
         true,
       ),
 
-      checkpoints: qk.checkpoints("component-1", "cpmlp", 2),
+      checkpoints: qk.checkpoints("component-1", "experiment-1", "cpmlp", 2),
       checkpointsPrefix: qk.checkpointsPrefix(),
       checkpointPicker: qk.checkpointPicker(),
       checkpoint: qk.checkpoint("checkpoint-1"),
@@ -191,6 +191,7 @@ describe("query keys", () => {
         "checkpoints": [
           "checkpoints",
           "component-1",
+          "experiment-1",
           "cpmlp",
           2,
         ],

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { OperationLogEntry, OperationLogMeta } from "../src/api/types"
-import { categoryLabel, categoryOptions, entrySummary, targetDisplay } from "../src/lib/operation-log"
+import {
+  categoryLabel,
+  categoryOptions,
+  entrySummary,
+  targetDisplay,
+  targetHref,
+} from "../src/lib/operation-log"
 
 const meta: OperationLogMeta = {
   categories: [
@@ -52,6 +58,29 @@ describe("targetDisplay", () => {
     expect(targetDisplay(entry({ target_name: null, target_id: "abc" }))).toBe("abc")
     expect(targetDisplay(entry({ target_name: null, target_id: null }))).toBe("—")
     expect(targetDisplay(entry({ target_name: "", target_id: null }))).toBe("—")
+  })
+})
+
+describe("targetHref", () => {
+  it("links object kinds that have a destination page", () => {
+    expect(targetHref(entry({ target_kind: "experiment", target_id: "exp-1" }))).toBe("/experiments/exp-1")
+    expect(targetHref(entry({ target_kind: "split", target_id: "split-1" }))).toBe(
+      "/data?view=datasets&open=split-1",
+    )
+    expect(targetHref(entry({ target_kind: "analysis_run", target_id: "run-1" }))).toBe(
+      "/analysis/runs/run-1",
+    )
+    expect(targetHref(entry({ target_kind: "component", target_id: "model/CPMLP" }))).toBe(
+      "/components?open=model%2FCPMLP",
+    )
+    expect(targetHref(entry({ target_kind: "checkpoint", target_id: "cp-1" }))).toBe("/weights?open=cp-1")
+  })
+
+  it("stays plain for object kinds without a destination or without an id", () => {
+    expect(targetHref(entry({ target_kind: "federated_split", target_id: "fed-1" }))).toBeNull()
+    expect(targetHref(entry({ target_kind: "analysis_index", target_id: "job-1" }))).toBeNull()
+    expect(targetHref(entry({ target_kind: "scheduler_jobs", target_id: "job-1" }))).toBeNull()
+    expect(targetHref(entry({ target_kind: "experiment", target_id: null }))).toBeNull()
   })
 })
 

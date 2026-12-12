@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "../src/api/client"
@@ -142,6 +142,43 @@ describe("data page dataset roots", () => {
     })
   })
 
+  it("shows the first-run journey while no dataset exists and keeps 新建数据集 in the header", async () => {
+    vi.mocked(api.splits).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 1 })
+    renderPage()
+
+    expect(await screen.findByRole("region", { name: "开始使用" })).toBeInTheDocument()
+    expect(screen.getByText("数据目录已配置")).toBeInTheDocument()
+    expect(screen.getByText("选择电池并创建数据集")).toBeInTheDocument()
+    expect(screen.getByText("选择电池并设置训练、验证和测试分组。")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "选择电池" })).toHaveAttribute("href", "#battery-catalog")
+    const createLinks = screen.getAllByRole("link", { name: "新建数据集" })
+    expect(createLinks[0]).toHaveAttribute("href", "/data?view=datasets&create=1")
+    expect(createLinks).toHaveLength(2)
+  })
+
+  it("shows the configuration guide when no usable dataset root exists", async () => {
+    vi.mocked(api.splits).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 1 })
+    vi.mocked(api.datasetRoots).mockResolvedValue([{ ...roots[2], availability: "missing" }])
+    renderPage()
+
+    expect(await screen.findByText("数据目录暂不可用")).toBeInTheDocument()
+    expect(screen.getByText(/数据目录由服务器管理员配置；配置完成后平台会自动扫描。/)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "查看配置说明" })).toHaveAttribute("href", "/guide/start")
+  })
+
+  it("hides the first-run journey once a dataset has been saved", async () => {
+    vi.mocked(api.splits).mockResolvedValue({
+      items: [{ ...calceSplit, origin: "created" }],
+      total: 1,
+      page: 1,
+      page_size: 200,
+    })
+    renderPage()
+
+    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("region", { name: "开始使用" })).not.toBeInTheDocument())
+  })
+
   it("shows every root and attaches descriptor text to its dataset", async () => {
     renderPage()
 
@@ -173,6 +210,35 @@ describe("data page dataset roots", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument())
     expect(await screen.findByRole("button", { name: "CALCE" })).toBeInTheDocument()
     expect(screen.getByText("CALCE 主数据集。")).toBeInTheDocument()
+  })
+
+  it("offers 新建实验 on every dataset row and names the reason when unready", async () => {
+    const unready: Split = {
+      ...calceSplit,
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "待补齐分组数据",
+      execution_ready: false,
+    }
+    vi.mocked(api.splits).mockResolvedValue({
+      items: [calceSplit, unready],
+      total: 2,
+      page: 1,
+      page_size: 30,
+    })
+    renderPage()
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole("button", { name: "数据集" }))
+    const readyRow = await screen.findByRole("row", { name: /CALCE/ })
+    expect(within(readyRow).getByRole("link", { name: "新建实验" })).toHaveAttribute(
+      "href",
+      `/experiments/new?split=${calceSplit.id}`,
+    )
+
+    const unreadyRow = screen.getByRole("row", { name: /待补齐分组数据/ })
+    const unreadyAction = within(unreadyRow).getByRole("button", { name: "新建实验" })
+    expect(unreadyAction).toBeDisabled()
+    expect(unreadyAction).toHaveAttribute("title", "数据集未就绪，不能用于训练。")
   })
 
   it("keeps the datasets visible when the roots request fails and retries it", async () => {

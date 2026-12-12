@@ -467,7 +467,7 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.goto("/splits")
   const splitActions = page.locator(".split-actions")
   await expect(splitActions.getByRole("button", { name: "导入 JSON" })).toBeVisible()
-  await expect(splitActions.getByRole("button", { name: "新建数据集" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "新建数据集" }).first()).toBeVisible()
 
   await page.goto("/components")
   await expect(page.getByRole("tab")).toHaveCount(9)

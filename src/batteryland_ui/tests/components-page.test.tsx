@@ -57,8 +57,8 @@ const uploadedHook = component({
 
 let catalog: Component[]
 
-function renderPage() {
-  return renderWithProviders(<ComponentsPage />)
+function renderPage(entry = "/components") {
+  return renderWithProviders(<ComponentsPage />, { entry })
 }
 
 async function openComponent(type: string, tab?: string) {
@@ -154,6 +154,39 @@ describe("components page", () => {
     expect(await screen.findByText("没有匹配的组件")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "清除搜索" }))
     expect(await screen.findByText("CPMLP")).toBeInTheDocument()
+  })
+
+  it("shows the true-empty state with an upload action", async () => {
+    catalog = []
+    renderPage()
+
+    expect(await screen.findByText("还没有组件")).toBeInTheDocument()
+    expect(screen.getByText("上传 Python 组件后，实验配置即可选择它。")).toBeInTheDocument()
+    const uploadButtons = screen.getAllByRole("button", { name: "上传组件" })
+    expect(uploadButtons).toHaveLength(2)
+    fireEvent.click(uploadButtons[uploadButtons.length - 1])
+    expect(await screen.findByRole("dialog", { name: "上传组件" })).toBeInTheDocument()
+  })
+
+  it("opens a component directly from ?open", async () => {
+    renderPage("/components?open=model-cpmlp")
+
+    expect(await screen.findByRole("dialog", { name: "CPMLP" })).toBeInTheDocument()
+  })
+
+  it("copies the component name and confirms on the button", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    renderPage()
+    const dialog = await openComponent("CPMLP")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "复制组件名" }))
+
+    expect(await within(dialog).findByRole("button", { name: "已复制组件名" })).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith("CPMLP")
   })
 
   it("disables and re-enables a component from its detail panel", async () => {
