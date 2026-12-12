@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { Artifact } from "../api/types"
+import type { BundleDownloadAction } from "../features/bundles/runtime"
 import {
   type ArtifactRunGroup,
   type ArtifactTreeNode,
@@ -32,6 +33,8 @@ export function ExperimentArtifactTree({
   onDownload,
   downloadingId,
   onExport,
+  exportActions,
+  onExportAction,
   exportEnabled = false,
   exportPending = false,
 }: {
@@ -40,9 +43,12 @@ export function ExperimentArtifactTree({
   onDownload: (artifact: Artifact) => void
   downloadingId?: string
   onExport?: (precision: "fp32" | "fp16" | "int8") => void
+  exportActions?: BundleDownloadAction[]
+  onExportAction?: (action: BundleDownloadAction) => void
   exportEnabled?: boolean
   exportPending?: boolean
 }) {
+  const actions = exportActions ?? []
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const defaultOpen = runs.filter((run, index) => run.runId === null || index === 0).map((run) => run.key)
     return new Set(defaultOpen)
@@ -101,7 +107,7 @@ export function ExperimentArtifactTree({
                     </span>
                   </span>
                 </button>
-                {run.hasWeights && exportEnabled && onExport && (
+                {run.hasWeights && exportEnabled && (actions.length ? onExportAction : onExport) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -118,16 +124,30 @@ export function ExperimentArtifactTree({
                         )}
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40">
-                      <DropdownMenuItem disabled={exportPending} onSelect={() => onExport("fp32")}>
-                        ONNX · FP32
-                      </DropdownMenuItem>
-                      <DropdownMenuItem disabled={exportPending} onSelect={() => onExport("fp16")}>
-                        ONNX · FP16
-                      </DropdownMenuItem>
-                      <DropdownMenuItem disabled={exportPending} onSelect={() => onExport("int8")}>
-                        ONNX · INT8
-                      </DropdownMenuItem>
+                    <DropdownMenuContent align="end" className={actions.length ? "w-52" : "w-40"}>
+                      {actions.length ? (
+                        actions.map((action) => (
+                          <DropdownMenuItem
+                            key={`${action.bundleId}:${action.action}`}
+                            disabled={exportPending}
+                            onSelect={() => onExportAction?.(action)}
+                          >
+                            {action.label}
+                          </DropdownMenuItem>
+                        ))
+                      ) : (
+                        <>
+                          <DropdownMenuItem disabled={exportPending} onSelect={() => onExport?.("fp32")}>
+                            ONNX · FP32
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={exportPending} onSelect={() => onExport?.("fp16")}>
+                            ONNX · FP16
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={exportPending} onSelect={() => onExport?.("int8")}>
+                            ONNX · INT8
+                          </DropdownMenuItem>
+                        </>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}

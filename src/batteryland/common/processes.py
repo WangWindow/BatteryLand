@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from batteryland.common.capabilities import require_process_groups
+from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
 from batteryland.common.types import Record
@@ -58,7 +59,13 @@ class ProcessSupervisor:
         require_process_groups()
         boot_id = self._ensure_boot_id()
         directory.mkdir(parents=True, exist_ok=True)
-        env = os.environ | (environment or {}) | {"BATTERYLAND_EXECUTION_ID": experiment_id}
+        # Filter the ambient environment first; explicit overrides are trusted
+        # call-site values and may deliberately re-add one room credential.
+        env = (
+            scrub_environment(os.environ)
+            | (environment or {})
+            | {"BATTERYLAND_EXECUTION_ID": experiment_id}
+        )
         with (directory / "console.log").open("ab") as output:
             process = subprocess.Popen(
                 command,

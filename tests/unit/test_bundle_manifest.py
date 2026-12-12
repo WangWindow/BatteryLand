@@ -131,3 +131,64 @@ def test_pydantic_rejects_unknown_top_level_fields() -> None:
     payload = manifest_payload() | {"extra": 1}
     with pytest.raises(ValidationError):
         BundleManifest.model_validate(payload)
+
+
+def test_slots_accept_label_kind_and_download_path() -> None:
+    payload = manifest_payload()
+    payload["permissions"]["ui_slots"] = ["experiment.detail.actions"]
+    payload["ui"]["slots"] = [
+        {
+            "slot": "experiment.detail.actions",
+            "action": "export-onnx",
+            "label": "导出 ONNX 模型",
+            "kind": "download",
+            "path": "/experiments/{experiment_id}/export?precision=fp32",
+        }
+    ]
+
+    manifest = BundleManifest.model_validate(payload)
+
+    slot = manifest.ui.slots[0]
+    assert slot.label == "导出 ONNX 模型"
+    assert slot.kind == "download"
+    assert slot.path is not None
+    assert slot.path.startswith("/experiments/")
+
+
+@pytest.mark.parametrize(
+    ("slot", "message"),
+    [
+        (
+            {
+                "slot": "experiment.detail.actions",
+                "action": "export-onnx",
+                "kind": "download",
+            },
+            "path",
+        ),
+        (
+            {
+                "slot": "experiment.detail.actions",
+                "action": "export-onnx",
+                "kind": "download",
+                "path": "experiments/export",
+            },
+            "/ 开头",
+        ),
+        (
+            {
+                "slot": "experiment.detail.actions",
+                "action": "export-onnx",
+                "path": "/experiments/export",
+            },
+            "只有下载插槽",
+        ),
+    ],
+)
+def test_download_slots_require_a_host_absolute_path(slot: dict, message: str) -> None:
+    payload = manifest_payload()
+    payload["permissions"]["ui_slots"] = ["experiment.detail.actions"]
+    payload["ui"]["slots"] = [slot]
+
+    with pytest.raises(ValidationError, match=message):
+        BundleManifest.model_validate(payload)

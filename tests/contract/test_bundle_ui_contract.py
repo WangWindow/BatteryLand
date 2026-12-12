@@ -43,7 +43,13 @@ def test_openapi_adds_typed_bundle_ui_routes(settings: Settings) -> None:
         "styles",
     }
     assert set(components["BundleUiNav"]["properties"]) == {"group", "path"}
-    assert set(components["BundleUiSlot"]["properties"]) == {"slot", "action"}
+    assert set(components["BundleUiSlot"]["properties"]) == {
+        "slot",
+        "action",
+        "label",
+        "kind",
+        "path",
+    }
 
 
 def test_openapi_output_is_present_without_a_temporary_data_directory(

@@ -137,6 +137,11 @@ def _check_ui(manifest: BundleManifest, findings: _Findings) -> None:
     for slot in ui.slots:
         if slot.slot not in declared:
             findings.error(f"使用了未在 permissions.ui_slots 中声明的插槽：{slot.slot}")
+        if slot.kind == "download":
+            if slot.path is None or not slot.path.startswith("/"):
+                findings.error(f"下载插槽的 path 必须以 / 开头：{slot.slot}")
+            elif any(character.isspace() for character in slot.path):
+                findings.error(f"下载插槽的 path 不能包含空白字符：{slot.slot}")
     if ui.mode == "none" and (ui.pages or ui.nav or ui.slots or ui.assets):
         findings.error("ui.mode 为 none 时不能声明页面、导航、插槽或资源。")
     if ui.mode != "none":

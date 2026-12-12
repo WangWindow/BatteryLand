@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "batteryland.onnx-export",
+  "name": "ONNX 模型导出",
+  "version": "1.0.0",
+  "description": "把已完成的实验导出为自包含的 ONNX 部署包。",
+  "author": "BatteryLand",
+  "license": "MIT",
+  "host": { "api": ">=1.0 <2.0", "python": ">=3.14", "ui": "declarative-1" },
+  "kind": "capability",
+  "permissions": {
+    "data_roots": ["read"],
+    "network": [],
+    "gpu": false,
+    "subprocess": true,
+    "storage_mb": 0,
+    "ui_slots": ["experiment.detail.actions"]
+  },
+  "backend": {
+    "runtime": "host",
+    "entry": "backend/entry.py:create_service",
+    "requirements": [],
+    "routes": [],
+    "jobs": [],
+    "analysis_kinds": []
+  },
+  "ui": {
+    "mode": "declarative",
+    "pages": [],
+    "nav": [],
+    "slots": [
+      {
+        "slot": "experiment.detail.actions",
+        "action": "export-onnx-fp32",
+        "label": "导出 ONNX（FP32）",
+        "kind": "download",
+        "path": "/experiments/{experiment_id}/export?precision=fp32"
+      },
+      {
+        "slot": "experiment.detail.actions",
+        "action": "export-onnx-fp16",
+        "label": "导出 ONNX（FP16）",
+        "kind": "download",
+        "path": "/experiments/{experiment_id}/export?precision=fp16"
+      },
+      {
+        "slot": "experiment.detail.actions",
+        "action": "export-onnx-int8",
+        "label": "导出 ONNX（INT8）",
+        "kind": "download",
+        "path": "/experiments/{experiment_id}/export?precision=int8"
+      }
+    ],
+    "assets": []
+  },
+  "activation": "reload",
+  "checksums": "checksums.json"
+}

@@ -5,10 +5,10 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { retryQuery } from "./api/client"
 import { SelectionProvider } from "./app/context"
-import { NotFound } from "./app/not-found"
 import { RouteError } from "./app/route-error"
 import { Shell } from "./app/shell"
 import { AppThemeProvider, initializeTheme } from "./app/theme"
+import { BundlePageRoute } from "./features/bundles/runtime"
 import "./index.css"
 
 const queryClient = new QueryClient({
@@ -97,7 +97,7 @@ const router = createBrowserRouter([
         path: "analysis/single-model",
         lazy: async () => ({ Component: (await import("./pages/single-model")).default }),
       },
-      { path: "*", Component: NotFound },
+      { path: "*", Component: BundlePageRoute },
     ],
   },
 ])

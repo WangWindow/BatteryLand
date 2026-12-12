@@ -6,6 +6,7 @@ import subprocess
 import threading
 from pathlib import Path
 
+from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 
 _PROBE = (
@@ -25,8 +26,7 @@ class TrainingRuntime:
         """Probe lazily so a missing training environment never blocks API startup."""
         with self._lock:
             if self._identity is None:
-                environment = os.environ.copy()
-                environment.pop("PYTHONHOME", None)
+                environment = scrub_environment(os.environ)
                 environment.pop("VIRTUAL_ENV", None)
                 try:
                     result = subprocess.run(
@@ -59,8 +59,10 @@ class TrainingRuntime:
             return self._identity.copy()
 
     def environment(self, overrides: dict[str, str]) -> dict[str, str]:
-        environment = os.environ | overrides
-        environment.pop("PYTHONHOME", None)
+        # Scrub after merging so an accidental override cannot bypass the
+        # boundary.  Federated room mode re-adds only the two values its
+        # controller needs after calling this method.
+        environment = scrub_environment(os.environ | overrides)
         environment["VIRTUAL_ENV"] = self.identity()["prefix"]
         environment["PATH"] = str(self.python.parent) + os.pathsep + environment.get("PATH", "")
         return environment

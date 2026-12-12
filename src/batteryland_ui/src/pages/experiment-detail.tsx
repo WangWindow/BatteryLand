@@ -19,6 +19,13 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table"
+import {
+  actionDownloadName,
+  type BundleDownloadAction,
+  downloadActionsForSlot,
+  EXPERIMENT_DETAIL_ACTIONS,
+  useBundleUiCatalog,
+} from "../features/bundles/runtime"
 import { groupArtifacts, isTextPreviewable, previewLanguage } from "../lib/artifact-tree"
 import {
   type FederatedClientsFile,
@@ -128,6 +135,10 @@ export default function ExperimentDetailPage() {
     enabled: activeStates.has(experiment.data?.state ?? ""),
     refetchInterval: (query) => (terminal.has(query.state.data?.state ?? "") ? false : 2000),
   })
+  const bundleCatalog = useBundleUiCatalog()
+  const experimentExportActions = downloadActionsForSlot(bundleCatalog.data, EXPERIMENT_DETAIL_ACTIONS, {
+    experiment_id: id,
+  })
   const row =
     experiment.data && status.data && status.data.revision >= experiment.data.revision
       ? { ...experiment.data, ...status.data }
@@ -228,6 +239,11 @@ export default function ExperimentDetailPage() {
         `${experiment.data?.name ?? "model"}-${precision}.zip`,
       ),
   })
+  const bundleExport = useMutation({
+    mutationFn: (action: BundleDownloadAction) =>
+      download(action.path, actionDownloadName(experiment.data?.name, action)),
+  })
+  const exportPending = exportModel.isPending || bundleExport.isPending
   const runGroups = useMemo(() => groupArtifacts(artifacts.data ?? []), [artifacts.data])
   const receipt = (row?.receipt ?? {}) as Record<string, unknown>
   const executionSupported = receipt.execution_supported === true
@@ -345,8 +361,8 @@ export default function ExperimentDetailPage() {
             {row?.state === "succeeded" && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" disabled={exportModel.isPending}>
-                    {exportModel.isPending ? (
+                  <Button variant="outline" disabled={exportPending}>
+                    {exportPending ? (
                       <Loader2 className="animate-spin" aria-hidden="true" />
                     ) : (
                       <Download aria-hidden="true" />
@@ -354,10 +370,30 @@ export default function ExperimentDetailPage() {
                     导出模型
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-36">
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp32")}>ONNX · FP32</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("fp16")}>ONNX · FP16</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => exportModel.mutate("int8")}>ONNX · INT8</DropdownMenuItem>
+                <DropdownMenuContent align="end" className={experimentExportActions.length ? "w-52" : "w-36"}>
+                  {experimentExportActions.length ? (
+                    experimentExportActions.map((action) => (
+                      <DropdownMenuItem
+                        key={`${action.bundleId}:${action.action}`}
+                        disabled={exportPending}
+                        onSelect={() => bundleExport.mutate(action)}
+                      >
+                        {action.label}
+                      </DropdownMenuItem>
+                    ))
+                  ) : (
+                    <>
+                      <DropdownMenuItem onSelect={() => exportModel.mutate("fp32")}>
+                        ONNX · FP32
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => exportModel.mutate("fp16")}>
+                        ONNX · FP16
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => exportModel.mutate("int8")}>
+                        ONNX · INT8
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -374,7 +410,8 @@ export default function ExperimentDetailPage() {
           submit.error ??
           stop.error ??
           artifactDownload.error ??
-          exportModel.error
+          exportModel.error ??
+          bundleExport.error
         }
       />
       {row?.state === "draft" && !executionSupported && (
@@ -592,8 +629,10 @@ export default function ExperimentDetailPage() {
                   onDownload={(artifact) => artifactDownload.mutate(artifact)}
                   downloadingId={artifactDownload.isPending ? artifactDownload.variables?.id : undefined}
                   onExport={(precision) => exportModel.mutate(precision)}
+                  exportActions={experimentExportActions}
+                  onExportAction={(action) => bundleExport.mutate(action)}
                   exportEnabled={row.state === "succeeded"}
-                  exportPending={exportModel.isPending}
+                  exportPending={exportPending}
                 />
               ) : (
                 <Empty title="暂无运行产物">

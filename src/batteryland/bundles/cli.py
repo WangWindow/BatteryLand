@@ -104,3 +104,89 @@ def list_bundles(
             f"{summary['id']} {summary['version']}  {summary['kind']}  "
             f"{summary['origin']}  {summary['status']}  校验{state}"
         )
+
+
+def _with_registry(
+    data_dir: Path | None,
+    first_party_root: Path | None,
+    action: str,
+    identity: str,
+    version: str | None = None,
+) -> None:
+    """Open the registry, sync packaged bundles and run one operator action."""
+    from batteryland.bundles.registry import FirstPartyRegistry
+    from batteryland.common.errors import DomainError
+    from batteryland.config import Settings
+    from batteryland.db.database import Database
+    from batteryland.storage.roots import StorageRoots
+
+    settings = Settings.from_env(data_dir)
+    roots = StorageRoots(settings.data_dir)
+    database = Database(roots.database)
+    database.initialize()
+    try:
+        registry = FirstPartyRegistry(database.unit_of_work, first_party_root)
+        registry.sync()
+        if action == "enable":
+            result = registry.enable(identity)
+            typer.echo(f"已启用 {identity} {result['version']}")
+        elif action == "disable":
+            registry.disable(identity)
+            typer.echo(f"已停用 {identity}")
+        else:
+            result = registry.activate(identity, version or "")
+            typer.echo(f"已激活 {identity} {result['version']}")
+    except DomainError as exc:
+        typer.echo(exc.message, err=True)
+        raise typer.Exit(code=1) from exc
+    finally:
+        database.engine.dispose()
+
+
+@app.command("enable")
+def enable_bundle(
+    identity: Annotated[str, typer.Argument(help="Bundle id to enable and activate.")],
+    data_dir: Annotated[
+        Path | None,
+        typer.Option("--data-dir", help="Data directory containing platform.sqlite."),
+    ] = None,
+    first_party_root: Annotated[
+        Path | None,
+        typer.Option("--first-party-root", help="Override the packaged first-party root."),
+    ] = None,
+) -> None:
+    """Enable one bundle and make its active/newest version active."""
+    _with_registry(data_dir, first_party_root, "enable", identity)
+
+
+@app.command("disable")
+def disable_bundle(
+    identity: Annotated[str, typer.Argument(help="Bundle id to disable.")],
+    data_dir: Annotated[
+        Path | None,
+        typer.Option("--data-dir", help="Data directory containing platform.sqlite."),
+    ] = None,
+    first_party_root: Annotated[
+        Path | None,
+        typer.Option("--first-party-root", help="Override the packaged first-party root."),
+    ] = None,
+) -> None:
+    """Disable every version of one bundle and clear its active row."""
+    _with_registry(data_dir, first_party_root, "disable", identity)
+
+
+@app.command("activate")
+def activate_bundle(
+    identity: Annotated[str, typer.Argument(help="Bundle id to activate.")],
+    version: Annotated[str, typer.Argument(help="Installed version to activate.")],
+    data_dir: Annotated[
+        Path | None,
+        typer.Option("--data-dir", help="Data directory containing platform.sqlite."),
+    ] = None,
+    first_party_root: Annotated[
+        Path | None,
+        typer.Option("--first-party-root", help="Override the packaged first-party root."),
+    ] = None,
+) -> None:
+    """Verify one version, then make it the single active row for its id."""
+    _with_registry(data_dir, first_party_root, "activate", identity, version)

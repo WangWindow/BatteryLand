@@ -220,3 +220,30 @@ def test_known_slots_are_the_single_source() -> None:
             "analysis.page",
         }
     )
+
+
+def test_download_slots_are_verified_and_checked_for_a_host_path(tmp_path: Path) -> None:
+    def valid(value: dict) -> None:
+        value["permissions"]["ui_slots"] = ["experiment.detail.actions"]
+        value["ui"]["slots"] = [
+            {
+                "slot": "experiment.detail.actions",
+                "action": "export-onnx",
+                "label": "导出 ONNX 模型",
+                "kind": "download",
+                "path": "/experiments/{experiment_id}/export?precision=fp32",
+            }
+        ]
+
+    root = bundle(tmp_path, valid)
+    assert verify_bundle(root).ok is True
+
+    def invalid(value: dict) -> None:
+        valid(value)
+        value["ui"]["slots"][0]["path"] = "experiments/export"
+
+    root = bundle(tmp_path / "invalid", invalid)
+    result = verify_bundle(root)
+
+    assert result.ok is False
+    assert any("/ 开头" in message for message in messages(result))

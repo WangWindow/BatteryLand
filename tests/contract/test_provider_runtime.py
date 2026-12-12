@@ -1,18 +1,23 @@
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from batteryland.common.errors import DomainError
+from batteryland.config import Settings
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT, DeeplatformGateway
+from batteryland.providers.deeplatform.provider import operations
+from batteryland.providers.deeplatform.provider.control import ControlChannel
 from batteryland.providers.deeplatform.provider.seeds import initialize_runtime, runtime_directory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -176,7 +181,7 @@ class MemoryUnits:
 def test_warm_component_listing_avoids_database_and_worker_work(catalog_gateway):
     gateway, calls = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None)
+    service = ArtifactService(units, gateway, cast(Any, None))
 
     first = service.components()
     assert units.opened == 1 and units.sync_calls == 1
@@ -189,7 +194,7 @@ def test_warm_component_listing_avoids_database_and_worker_work(catalog_gateway)
 def test_warm_schema_avoids_database_and_worker_work(catalog_gateway):
     gateway, calls = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None)
+    service = ArtifactService(units, gateway, cast(Any, None))
 
     first = service.schema("model", "cpmlp")
     assert units.opened == 1 and units.sync_calls == 1
@@ -202,7 +207,7 @@ def test_warm_schema_avoids_database_and_worker_work(catalog_gateway):
 def test_arbitrary_scope_filters_do_not_add_cache_entries(catalog_gateway):
     gateway, _ = catalog_gateway
     units = MemoryUnits()
-    service = ArtifactService(units, gateway, None)
+    service = ArtifactService(units, gateway, cast(Any, None))
 
     assert service.components("model")[0]["type"] == "cpmlp"
     opened = units.opened
@@ -498,3 +503,47 @@ def test_runtime_manifest_records_carried_uploads(tmp_path, settings):
         if item["path"] == str(active / "components/uploaded/model/custom.py")
     )
     assert entry["status"] == "migrated"
+
+
+def test_static_control_operations_scrub_ambient_federated_credentials(
+    tmp_path, monkeypatch
+) -> None:
+    credentials = (
+        "BATTERYLAND_FEDERATED_SERVER_URL",
+        "BATTERYLAND_FEDERATED_OPERATOR_TOKEN",
+        "BATTERYLAND_FEDERATED_JOIN_SECRET",
+    )
+    for name in credentials:
+        monkeypatch.setenv(name, "ambient-sentinel")
+    monkeypatch.setenv("PYTHONHOME", "/ambient-python-home")
+    expected_runtime = {
+        "executable": sys.executable,
+        "prefix": sys.prefix,
+        "python_version": sys.version.split()[0],
+    }
+    captured: dict[str, dict[str, str]] = {}
+
+    def fake_run(command, **arguments):
+        captured["env"] = arguments["env"]
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=json.dumps({"ok": True, "runtime": expected_runtime, "data": []}),
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    channel = ControlChannel(
+        Settings(data_dir=tmp_path),
+        runtime_root=tmp_path / "runtime",
+        bridge_path=tmp_path / "bridge.py",
+        worker=cast(Any, object()),
+        environment=lambda: {"EXPLICIT": "1"},
+        ensure_runtime=lambda: None,
+        identity=lambda: "unused",
+    )
+
+    assert channel.run(operations.INSPECT, {}, verify=False) == []
+    child = captured["env"]
+    assert set(credentials).isdisjoint(child)
+    assert child["EXPLICIT"] == "1"
+    assert "PYTHONHOME" not in child
