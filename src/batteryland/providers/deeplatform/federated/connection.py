@@ -12,7 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-JOIN_SECRET_ENV = "BATTERYLAND_FEDERATED_JOIN_SECRET"
+from batteryland.common.environment import FEDERATED_JOIN_SECRET_ENV
+
+JOIN_SECRET_ENV = FEDERATED_JOIN_SECRET_ENV
 
 
 @dataclass(frozen=True, slots=True)

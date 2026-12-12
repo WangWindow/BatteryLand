@@ -1,6 +1,6 @@
 """Shared setup and the local training loop for federated DeepPlatform tasks.
 
-The transitional in-process task and the real client task both run the same
+The in-process task and the room client task both run the same
 framework components and the same local loop.  This module is the one place
 that reads the task type, builds a data factory for one split document and
 executes local epochs, so the two tasks cannot drift apart.

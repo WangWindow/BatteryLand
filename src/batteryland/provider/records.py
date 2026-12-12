@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 
 # Origin stored on artifacts produced by a provider run.  It is deliberately
 # framework-neutral: the core database must not name the training backend.

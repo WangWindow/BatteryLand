@@ -1,9 +1,7 @@
 """Preflight materialised inputs, prepare one experiment and control its process."""
 
-import hashlib
 import json
 import os
-import re
 import shutil
 from collections.abc import Callable
 from copy import deepcopy
@@ -13,29 +11,37 @@ from typing import cast
 import yaml
 
 from batteryland.common.atomic import publish_file
+from batteryland.common.environment import (
+    FEDERATED_CREDENTIAL_VARIABLES,
+    FEDERATED_OPERATOR_TOKEN_ENV,
+    FEDERATED_SERVER_URL_ENV,
+)
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
+from batteryland.common.training_runtime import TrainingRuntime
+from batteryland.common.types import Record
 from batteryland.config import Settings
-from batteryland.db.contracts import Record
-from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.data_formats import ProviderDataFormats
-from batteryland.providers.deeplatform.constants import requires_checkpoint
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.registry import is_federated_config
 from batteryland.providers.deeplatform.provider import operations, policy
+from batteryland.providers.deeplatform.provider.federated_inputs import (
+    federated_parameters,
+    write_federated_inputs,
+)
+from batteryland.providers.deeplatform.provider.preflight import (
+    PreflightContext,
+    verify_preflight,
+)
 from batteryland.providers.deeplatform.provider.spec import WORKSPACE_DATA_FOLDERS
 from batteryland.providers.deeplatform.provider.workspace import (
     ensure_workspace,
     metadata_directories,
-    verify_workspace,
 )
 from batteryland.storage.roots import StorageRoots
 
 _ROOM_MODE = "BATTERYLAND_FEDERATED_ROOM_MODE"
-_ROOM_SERVER_URL = "BATTERYLAND_FEDERATED_SERVER_URL"
-_ROOM_OPERATOR_TOKEN = "BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
-_ROOM_JOIN_SECRET = "BATTERYLAND_FEDERATED_JOIN_SECRET"
 
 
 def _room_setting(environment: dict[str, str], name: str) -> str:
@@ -89,266 +95,20 @@ class ExecutionCoordinator:
         expected_split_path: Path | None = None,
         expected_experiment_id: str | None = None,
     ) -> None:
-        mate = config.get("mate")
-        device = mate.get("device") if isinstance(mate, dict) else None
-        if not isinstance(device, str) or not re.fullmatch(r"cpu|cuda:\d+", device):
-            raise DomainError("unsupported_device", "An explicit cpu or cuda:N device is required")
-        if resources.get("kind", "train") != "train":
-            raise DomainError(
-                "unsupported_capability",
-                "Dedicated evaluation and transfer tasks are not yet declared by this provider",
-            )
-        self._preflight_checkpoint(config, resources, expected_experiment_id)
-
-        factory = policy.battery_factory(config)
-        selected = resources.get("splits", {}).get("split")
-        if factory is None:
-            if not selected:
-                return
-            reference = selected.get("provider_split")
-            if not isinstance(reference, dict) or not policy.is_builtin_split(
-                self.runtime, reference
-            ):
-                raise DomainError(
-                    "unsupported_capability",
-                    "Custom BatteryLife splits require a BatteryLife data factory",
-                )
-            return
-        if not selected:
-            raise DomainError(
-                "integration_precondition_failed",
-                "Register and bind a dataset split before execution",
-            )
-        reference = selected.get("provider_split")
-        if not isinstance(reference, dict):
-            raise DomainError("invalid_input", "Split resource has no provider split")
-
-        decision = policy.evaluate(
-            config,
-            reference,
-            policy.SplitFacts(
-                builtin=policy.is_builtin_split(self.runtime, reference),
-                managed_split_path=expected_split_path,
+        verify_preflight(
+            PreflightContext(
+                roots=self.roots,
+                runtime=self.runtime,
+                provider_data_root=self._provider_data_root(),
+                expected_split_path=expected_split_path,
+                expected_experiment_id=expected_experiment_id,
             ),
+            config,
+            resources,
         )
-        if not decision.supported:
-            raise decision.rejection()
-        if decision.platform_managed_split and expected_split_path is not None:
-            self._verify_managed_split(
-                config, reference, expected_split_path, expected_experiment_id
-            )
-
-        self._verify_data_pool(selected, expected_experiment_id)
-        self._verify_members(selected)
-
-    def _preflight_checkpoint(
-        self, config: Record, resources: Record, expected_experiment_id: str | None
-    ) -> None:
-        checkpoint = resources.get("checkpoint")
-        federated = is_federated_config(config)
-        if not requires_checkpoint(config):
-            if checkpoint is None:
-                return
-            if not federated:
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "A checkpoint was staged for a task that does not read one",
-                )
-        if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("bundle_id"), str):
-            raise DomainError(
-                "integration_precondition_failed", "Checkpoint inputs were not materialized"
-            )
-        if expected_experiment_id is None:
-            raise DomainError(
-                "integration_precondition_failed", "Checkpoint inputs have no experiment"
-            )
-        expected = self.roots.pretrain(expected_experiment_id)
-        declared = config.get("mate", {}).get("pretrain_path")
-        if requires_checkpoint(config) and declared != str(expected):
-            raise DomainError(
-                "integration_precondition_failed",
-                "Execution config does not reference its managed checkpoint directory",
-            )
-        if expected.is_symlink() or not expected.is_dir():
-            raise DomainError(
-                "integration_precondition_failed",
-                "Execution config does not reference its managed checkpoint directory",
-            )
-        files = checkpoint.get("files")
-        if not isinstance(files, list) or not files:
-            raise DomainError(
-                "integration_precondition_failed", "Checkpoint file identities are missing"
-            )
-        roles = set()
-        for item in files:
-            if not isinstance(item, dict):
-                raise DomainError(
-                    "integration_precondition_failed", "Checkpoint file identities are invalid"
-                )
-            role, name, checksum, size = (
-                item.get("role"),
-                item.get("name"),
-                item.get("sha256"),
-                item.get("size"),
-            )
-            if (
-                not isinstance(role, str)
-                or not isinstance(name, str)
-                or Path(name).name != name
-                or not isinstance(checksum, str)
-                or type(size) is not int
-                or size < 0
-            ):
-                raise DomainError(
-                    "integration_precondition_failed", "Checkpoint file identities are invalid"
-                )
-            path = expected / name
-            if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
-                raise DomainError(
-                    "integration_precondition_failed", "A staged checkpoint file is missing"
-                )
-            with path.open("rb") as content:
-                if hashlib.file_digest(content, "sha256").hexdigest() != checksum:
-                    raise DomainError(
-                        "integration_precondition_failed",
-                        "A staged checkpoint file differs from its identity",
-                    )
-            roles.add(role)
-        if "weights" not in roles or not (expected / "model.safetensors").is_file():
-            raise DomainError(
-                "integration_precondition_failed", "Checkpoint weights are not usable by the task"
-            )
-
-    def _verify_managed_split(
-        self,
-        config: Record,
-        reference: Record,
-        expected_split_path: Path,
-        expected_experiment_id: str | None,
-    ) -> None:
-        factory = policy.battery_factory(config)
-        parameters = factory.get("params", {}) if factory is not None else {}
-        split_file = parameters.get("split_file") if isinstance(parameters, dict) else None
-        expected = expected_split_path
-        managed_experiment = (
-            self.roots.experiment(expected_experiment_id) if expected_experiment_id else None
-        )
-        managed_split = (
-            self.roots.input_file(expected_experiment_id, "split.json")
-            if expected_experiment_id
-            else None
-        )
-        if (
-            split_file != str(expected)
-            or expected.is_symlink()
-            or managed_experiment is None
-            or expected != managed_split
-            or not expected.resolve().is_relative_to(managed_experiment)
-        ):
-            raise DomainError(
-                "integration_precondition_failed",
-                "Execution config does not reference its managed split file",
-            )
-        try:
-            readable = (
-                expected.is_file()
-                and not (expected.stat().st_mode & 0o222)
-                and json.loads(expected.read_text(encoding="utf-8")) == reference
-            )
-        except OSError, ValueError:
-            readable = False
-        if not readable:
-            raise DomainError(
-                "integration_precondition_failed",
-                "Managed split file is missing, writable or differs from the validated split",
-            )
 
     def _provider_data_root(self) -> Path:
         return self.runtime / "datasets/batteryLife"
-
-    def _verify_data_pool(self, selected: Record, expected_experiment_id: str | None) -> None:
-        shared = selected.get("workspace")
-        if shared is not None:
-            root_value = selected.get("workspace_root")
-            fingerprint = selected.get("workspace_fingerprint")
-            if (
-                not isinstance(shared, str)
-                or not isinstance(root_value, str)
-                or not isinstance(fingerprint, str)
-            ):
-                raise DomainError(
-                    "integration_precondition_failed", "Shared workspace identity is missing"
-                )
-            root = Path(root_value).resolve()
-            workspace = Path(shared)
-            expected = (root / fingerprint).resolve()
-            if (
-                workspace != expected
-                or workspace.is_symlink()
-                or not workspace.is_dir()
-                or workspace.parent != root
-            ):
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "Shared data workspace is outside its managed root",
-                )
-            verify_workspace(workspace, selected, self._provider_data_root())
-            return
-        # Experiments prepared before shared workspaces keep their own pool.
-        expected_pool = (
-            self.roots.data_pool(expected_experiment_id) if expected_experiment_id else None
-        )
-        try:
-            data_pool = Path(selected["data_pool"]).resolve(strict=True)
-        except (KeyError, OSError, TypeError) as exc:
-            raise DomainError(
-                "integration_precondition_failed",
-                "The per-experiment training data pool is unavailable",
-            ) from exc
-        if (
-            expected_pool is None
-            or data_pool != expected_pool
-            or Path(selected["data_pool"]).is_symlink()
-            or not data_pool.is_dir()
-        ):
-            raise DomainError(
-                "integration_precondition_failed", "Training data pool is outside its managed root"
-            )
-
-    def _verify_members(self, selected: Record) -> None:
-        members = selected.get("batteries")
-        if not isinstance(members, list) or not members:
-            raise DomainError("integration_precondition_failed", "Training split has no file map")
-        shared = selected.get("workspace")
-        pool = (
-            Path(shared) / "data"
-            if isinstance(shared, str)
-            else Path(str(selected.get("data_pool")))
-        )
-        if pool.is_symlink():
-            raise DomainError("integration_precondition_failed", "Training data pool is unsafe")
-        seen_names: set[str] = set()
-        for member in members:
-            name = member.get("file_name")
-            source_path = member.get("source_path")
-            if not isinstance(name, str) or name in seen_names or not isinstance(source_path, str):
-                raise DomainError(
-                    "integration_precondition_failed", "Training split file map is invalid"
-                )
-            seen_names.add(name)
-            link = pool / name
-            try:
-                target = link.resolve(strict=True)
-                expected_source = Path(source_path).resolve(strict=True)
-            except OSError as exc:
-                raise DomainError(
-                    "integration_precondition_failed", "A staged battery file is missing"
-                ) from exc
-            if not link.is_symlink() or target != expected_source or not target.is_file():
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "A staged battery file differs from its source",
-                )
 
     def _materialize_xq_raw(self, identity: str, selected: Record) -> Path:
         """Stage the selected split as the two-level pool BatteryLifeXQDateset globs."""
@@ -469,19 +229,19 @@ class ExecutionCoordinator:
         checkpoint_info = resources.get("checkpoint") if isinstance(resources, dict) else None
         federated = is_federated_config(config)
         federated_info = resources.get("federated") if isinstance(resources, dict) else None
-        federated_parameters: Record | None = None
+        federated_parameters_value: Record | None = None
         if federated:
             if not isinstance(federated_info, dict):
                 raise DomainError(
                     "integration_precondition_failed",
                     "Federated split inputs were not materialized",
                 )
-            federated_parameters = self._federated_parameters(config)
+            federated_parameters_value = federated_parameters(config)
             # The framework builds the one-cycle scheduler with mate.epochs; a
             # federated run needs exactly one local epoch set per round, so the
             # platform owns this value instead of asking the user to keep two
             # numbers equal.
-            config["mate"]["epochs"] = federated_parameters["local_epochs"]
+            config["mate"]["epochs"] = federated_parameters_value["local_epochs"]
             config["task"]["type"] = TASK_TYPE
         xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
@@ -527,12 +287,13 @@ class ExecutionCoordinator:
                 "needs_reconciliation", "Provider output directory is outside the managed root"
             )
         if federated:
-            assert federated_parameters is not None and isinstance(federated_info, dict)
-            self._write_federated_inputs(
+            assert federated_parameters_value is not None and isinstance(federated_info, dict)
+            write_federated_inputs(
                 directory,
                 federated_info,
-                federated_parameters,
+                federated_parameters_value,
                 checkpoint_info,
+                data_formats=self.data_formats,
             )
         source_aliases = selected.get("source_roots")
         if not isinstance(source_aliases, list) or not source_aliases:
@@ -566,141 +327,6 @@ class ExecutionCoordinator:
             "federated": federated,
         }
 
-    @staticmethod
-    def _federated_parameters(config: Record) -> Record:
-        task = config.get("task")
-        params = task.get("params") if isinstance(task, dict) else None
-        if not isinstance(params, dict):
-            raise DomainError("invalid_input", "Federated training requires task.params")
-        strategy = params.get("strategy")
-        if (
-            not isinstance(strategy, dict)
-            or not isinstance(strategy.get("name"), str)
-            or not strategy["name"].strip()
-            or not isinstance(strategy.get("parameters", {}), dict)
-        ):
-            raise DomainError("invalid_input", "Federated strategy parameters are invalid")
-        rounds = params.get("rounds")
-        local_epochs = params.get("local_epochs")
-        if type(rounds) is not int or rounds <= 0:
-            raise DomainError("invalid_input", "Federated rounds must be a positive integer")
-        if type(local_epochs) is not int or local_epochs <= 0:
-            raise DomainError("invalid_input", "Federated local_epochs must be a positive integer")
-        return {
-            "strategy": {
-                "name": strategy["name"],
-                "parameters": strategy.get("parameters", {}),
-            },
-            "rounds": rounds,
-            "local_epochs": local_epochs,
-        }
-
-    def _split_document(self, document: Record) -> bytes:
-        content = json.dumps(document, ensure_ascii=False, allow_nan=False).encode()
-        manifest = self.data_formats.read_split(content)
-        return json.dumps(manifest.document(), ensure_ascii=False, allow_nan=False).encode()
-
-    def _write_federated_inputs(
-        self,
-        directory: Path,
-        info: Record,
-        parameters: Record,
-        checkpoint_info: Record | None,
-    ) -> None:
-        """Write the client/shared split documents and ``federated.json`` v1."""
-        payload = info.get("payload")
-        clients = info.get("clients")
-        if (
-            not isinstance(payload, dict)
-            or not isinstance(clients, list)
-            or not clients
-            or not isinstance(payload.get("val"), list)
-            or not isinstance(payload.get("test"), list)
-        ):
-            raise DomainError(
-                "integration_precondition_failed", "Federated split payload is invalid"
-            )
-        folder = directory / "federated"
-        folder.mkdir(parents=True, exist_ok=True)
-        if folder.is_symlink():
-            raise DomainError("integration_precondition_failed", "Federated split folder is unsafe")
-        dataset = payload.get("dataset")
-        if not isinstance(dataset, str) or not dataset:
-            raise DomainError(
-                "integration_precondition_failed", "Federated split dataset is invalid"
-            )
-        val = payload["val"]
-        test = payload["test"]
-        clients_config = []
-        for index, client in enumerate(clients, start=1):
-            if not isinstance(client, dict) or not isinstance(client.get("name"), str):
-                raise DomainError("integration_precondition_failed", "Federated client is invalid")
-            document = {
-                "dataset": dataset,
-                "train": client.get("files"),
-                "val": val,
-                "test": test,
-            }
-            path = folder / f"client-{index:04d}.json"
-            publish_file(path, self._split_document(document))
-            clients_config.append({"name": client["name"], "split_file": str(path)})
-        val_path = folder / "val.json"
-        publish_file(
-            val_path,
-            self._split_document({"dataset": dataset, "train": [], "val": val, "test": []}),
-        )
-        test_path = folder / "test.json"
-        publish_file(
-            test_path,
-            self._split_document({"dataset": dataset, "train": [], "val": [], "test": test}),
-        )
-        initial_weights: str | None = None
-        if checkpoint_info is not None:
-            files = checkpoint_info.get("files")
-            weights = (
-                next(
-                    (
-                        item
-                        for item in files
-                        if isinstance(item, dict) and item.get("role") == "weights"
-                    ),
-                    None,
-                )
-                if isinstance(files, list)
-                else None
-            )
-            if weights is None or not isinstance(weights.get("name"), str):
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "The bound checkpoint has no weights file",
-                )
-            target = (Path(str(checkpoint_info["directory"])) / weights["name"]).resolve()
-            if target.is_symlink() or not target.is_file():
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "The bound checkpoint weights are unavailable",
-                )
-            initial_weights = str(target)
-        document = {
-            "version": 1,
-            "strategy": parameters["strategy"],
-            "rounds": parameters["rounds"],
-            "local_epochs": parameters["local_epochs"],
-            "clients": clients_config,
-            "val": str(val_path),
-            "test": str(test_path),
-            "initial_weights": initial_weights,
-            "selection": {
-                "stage": "validation",
-                "metric": "mape",
-                "direction": "lowest",
-            },
-        }
-        publish_file(
-            directory / "federated.json",
-            json.dumps(document, ensure_ascii=False, allow_nan=False, indent=2).encode() + b"\n",
-        )
-
     def spawn(self, prepared: Record) -> Record:
         if self.identity() != prepared["provider_commit"]:
             raise DomainError(
@@ -713,13 +339,13 @@ class ExecutionCoordinator:
             )
         directory = Path(prepared["directory"])
         environment = self.worker.environment(self.environment())
-        server_url = _room_setting(environment, _ROOM_SERVER_URL)
-        operator_token = _room_setting(environment, _ROOM_OPERATOR_TOKEN)
+        server_url = _room_setting(environment, FEDERATED_SERVER_URL_ENV)
+        operator_token = _room_setting(environment, FEDERATED_OPERATOR_TOKEN_ENV)
         # The training interpreter merges the API's environment, so the room
         # credentials are still present here.  Never hand them to an ordinary
         # training process; room mode below adds back only what the controller
         # explicitly needs.
-        for name in (_ROOM_SERVER_URL, _ROOM_OPERATOR_TOKEN, _ROOM_JOIN_SECRET):
+        for name in FEDERATED_CREDENTIAL_VARIABLES:
             environment.pop(name, None)
         environment.pop("BATTERYLAND_ALLOWED_SOURCE_ROOTS", None)
         if prepared.get("data_source_root"):
@@ -754,8 +380,8 @@ class ExecutionCoordinator:
                 missing = [
                     name
                     for name, value in (
-                        (_ROOM_SERVER_URL, server_url),
-                        (_ROOM_OPERATOR_TOKEN, operator_token),
+                        (FEDERATED_SERVER_URL_ENV, server_url),
+                        (FEDERATED_OPERATOR_TOKEN_ENV, operator_token),
                     )
                     if not value
                 ]
@@ -766,8 +392,8 @@ class ExecutionCoordinator:
                     )
                 # The controller reads both values from its environment; the
                 # token must never appear in argv.
-                environment[_ROOM_SERVER_URL] = server_url
-                environment[_ROOM_OPERATOR_TOKEN] = operator_token
+                environment[FEDERATED_SERVER_URL_ENV] = server_url
+                environment[FEDERATED_OPERATOR_TOKEN_ENV] = operator_token
                 entrypoint = "room_controller.py"
             else:
                 entrypoint = "runner.py"

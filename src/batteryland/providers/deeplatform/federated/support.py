@@ -2,9 +2,8 @@
 
 This module is imported by the backend's provider capability call, so it must
 stay free of torch and of the training framework.  The strategy definitions
-come from the standalone ``batteryland_federated`` client project; the legacy
-in-process runner still composes both strategy halves until the separate
-federated server project replaces it.
+come from the standalone ``batteryland_federated`` client project. The default
+in-process runner uses both strategy halves; room clients use the client half.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ def task_parameters() -> Record:
     """
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": "BatteryLifeFederated parameters",
+        "title": f"{TASK_TYPE} parameters",
         "type": "object",
         "properties": {
             "strategy": {

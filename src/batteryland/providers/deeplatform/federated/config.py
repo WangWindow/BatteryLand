@@ -1,7 +1,7 @@
 """Read and validate the ``federated.json`` written into a run directory.
 
-The next lane's ``prepare`` owns producing this file; the engine owns rejecting
-a malformed one before any training starts.  The schema is deliberately small
+DeepPlatform's ``prepare`` writes this file; the runner checks it before
+any training starts. The schema is deliberately small
 and explicit: the platform resolves a federated split into per-client split
 files plus shared validation and test documents, so the runner never needs the
 database record or the split payload.

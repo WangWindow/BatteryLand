@@ -12,7 +12,7 @@ from typing import cast
 
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 from batteryland.providers.deeplatform.provider import operations
 from batteryland.providers.deeplatform.provider.spec import (
     CATALOG_SOURCE_FOLDERS,

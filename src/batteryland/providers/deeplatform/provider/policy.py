@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from batteryland.common.errors import DomainError
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 
 BUILTIN_BATTERY_FACTORY = "batterylifedatasetfactory"
 XQ_BATTERY_FACTORY = "batterylifexqdateset"

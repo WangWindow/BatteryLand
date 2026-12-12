@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from batteryland.common.errors import DomainError
-from batteryland.db.contracts import Record
-from batteryland.experiments.training.runtime import TrainingRuntime
+from batteryland.common.training_runtime import TrainingRuntime
+from batteryland.common.types import Record
 
 
 class DeeplatformFeatureRunner:

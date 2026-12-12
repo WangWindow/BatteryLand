@@ -18,10 +18,10 @@ import yaml
 from batteryland.api.app import create_app
 from batteryland.api.deps import get_model_exports
 from batteryland.common.errors import DomainError
+from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.config import Settings
 from batteryland.experiments.artifacts.export import routes as export_routes
 from batteryland.experiments.artifacts.export.service import ModelExportService
-from batteryland.experiments.training.runtime import TrainingRuntime
 from tests.app_support import api_client
 
 

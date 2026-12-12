@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 from batteryland.provider.data_formats import ProviderDataFormats
 from batteryland.provider.features import ModelFeatures
 from batteryland.provider.federated import FederatedSupport

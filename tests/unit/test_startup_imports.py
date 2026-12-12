@@ -1,9 +1,28 @@
-"""CLI startup must not import the application it only needs for init/serve."""
+"""Entry points and shared contracts must not pull in unrelated runtimes."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
+
+
+def test_provider_contract_imports_without_backend_dependencies() -> None:
+    # The training interpreter does not install SQLAlchemy or FastAPI. Disable
+    # site packages so the backend's dev environment cannot mask a new import.
+    source = Path(__file__).resolve().parents[2] / "src"
+    code = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "from batteryland.provider.interface import TrainingProvider\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", code, str(source)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_importing_main_does_not_import_the_container_or_analysis_stack() -> None:

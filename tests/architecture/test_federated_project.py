@@ -1,71 +1,47 @@
 """The federated client project stays independent of the platform backend.
 
-The new distribution must not import ``batteryland``.  Only the federated
-provider/plugin modules may import the client project; platform core stays
+The client distribution must not import ``batteryland``. Only the federated
+provider adapters may import the client project; platform core stays
 independent of its protocol and model codec.
 """
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
+from tests.architecture.imports import BACKEND, SOURCE, imports, modules, within
 
-ROOT = Path(__file__).resolve().parents[2]
-CLIENT = ROOT / "src" / "batteryland_federated"
-BACKEND = ROOT / "src" / "batteryland"
+CLIENT = SOURCE / "batteryland_federated"
 
 # The in-process runner composes the strategy interfaces, while the real client
-# task and room controller use the client protocol and safetensors codec.  Keep
+# task and room model adapter use the client protocol and safetensors codec. Keep
 # those imports at the provider boundary, not in platform core.
 ALLOWED_CLIENT_IMPORTERS = {
     "providers/deeplatform/federated/base.py",
     "providers/deeplatform/federated/client.py",
-    "providers/deeplatform/federated/room_controller.py",
+    "providers/deeplatform/federated/room_model.py",
     "providers/deeplatform/federated/support.py",
     "providers/deeplatform/federated/task.py",
 }
 
 
-def _modules(root: Path) -> list[Path]:
-    return sorted(
-        path for path in root.rglob("*.py") if "__pycache__" not in path.parts and path.is_file()
-    )
-
-
-def _imports(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    found: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            found.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            found.append(node.module)
-    return found
-
-
-def _within(module: str, root: str) -> bool:
-    return module == root or module.startswith(f"{root}.")
-
-
 def test_client_project_does_not_import_the_platform() -> None:
     offenders = [
         f"{path.relative_to(CLIENT)} imports {module}"
-        for path in _modules(CLIENT)
-        for module in _imports(path)
-        if _within(module, "batteryland")
+        for path in modules(CLIENT)
+        for module in imports(path)
+        if within(module, "batteryland")
     ]
     assert not offenders, "Federated client must stay platform-independent:\n" + "\n".join(
         offenders
     )
 
 
-def test_platform_imports_the_client_only_from_the_transitional_modules() -> None:
+def test_only_federated_provider_adapters_import_the_client() -> None:
     observed: set[str] = set()
     offenders: list[str] = []
-    for path in _modules(BACKEND):
+    for path in modules(BACKEND):
         relative = path.relative_to(BACKEND).as_posix()
-        for module in _imports(path):
-            if not _within(module, "batteryland_federated"):
+        for module in imports(path):
+            if not within(module, "batteryland_federated"):
                 continue
             if relative in ALLOWED_CLIENT_IMPORTERS:
                 observed.add(relative)

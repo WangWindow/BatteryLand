@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from batteryland.provider.records import TaskDescriptor
+from batteryland.providers.deeplatform.federated.config import TASK_TYPE as FEDERATED_TASK_TYPE
 
 # Provider components may reference ``@pretrain_path`` while their constructor
 # signature is validated.  The real path is injected at execution time, so
@@ -34,7 +35,7 @@ TASK_KINDS: dict[str, TaskKind] = {
     "batteryliferun": TRAIN,
     "batterylifefinetune": FINETUNE,
     "batterylifeevaluate": EVALUATE,
-    "batterylifefederated": FEDERATED,
+    FEDERATED_TASK_TYPE.casefold(): FEDERATED,
     "lpft": FINETUNE,
 }
 DEFAULT_TASK_KIND = TRAIN

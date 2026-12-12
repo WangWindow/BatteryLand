@@ -5,12 +5,11 @@ for a federated experiment.  The script only bootstraps import paths and signal
 handling; :class:`frame.frame.Frame` still parses the ordinary config, builds
 the model/optimizer/loss/scheduler/data factory, runs hooks and writes
 ``status.json``/``train.log``.  The federated task is registered in-process
-under :data:`TASK_TYPE` because this lane deliberately does not add it to the
-provider's task table.
+under :data:`TASK_TYPE` without changing the upstream provider's task table.
 
 Two modes share the same run directory:
 
-* in-process rounds (the transitional platform path)::
+* in-process rounds (the default)::
 
     python runner.py --experiment-dir RUN_DIR \
         --provider-root PROVIDER_CHECKOUT --runtime-root RUNTIME_DIR

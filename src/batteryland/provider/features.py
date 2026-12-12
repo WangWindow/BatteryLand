@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from batteryland.db.contracts import Record
+from batteryland.common.types import Record
 
 
 @dataclass(frozen=True, slots=True)

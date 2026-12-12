@@ -18,12 +18,12 @@ import yaml
 from batteryland.common.atomic import atomic_replace
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config
+from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.config import Settings
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.document import split_document
-from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.provider.interface import TrainingProvider
 from batteryland.provider.records import is_process_origin
 from batteryland.storage.pruning import configured_export_cache, execute
