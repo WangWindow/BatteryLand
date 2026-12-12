@@ -63,10 +63,11 @@ export function isTextPreviewable(name: string): boolean {
   return textExtensions.has(suffix)
 }
 
-export function previewLanguage(name: string): "json" | "text" | "yaml" {
+export function previewLanguage(name: string): "json" | "python" | "text" | "yaml" {
   const suffix = name.split(".").at(-1)?.toLowerCase()
   if (suffix === "yaml" || suffix === "yml") return "yaml"
   if (suffix === "json" || suffix === "jsonl") return "json"
+  if (suffix === "py") return "python"
   return "text"
 }
 

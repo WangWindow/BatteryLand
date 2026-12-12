@@ -211,7 +211,7 @@ export function ComponentDetails({
                 ariaLabel="组件源码只读预览"
                 fallbackHeight="min(55vh, 560px)"
                 height="min(55vh, 560px)"
-                language="text"
+                language="python"
                 readOnly
                 value={source.data.source}
               />

@@ -129,9 +129,9 @@ export default function AnalysisRunsPage() {
               {filtered ? (
                 <p className="text-sm text-muted-foreground">换个关键词、类型或状态再试。</p>
               ) : (
-                <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+                <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
                   <p>分析记录来自「数据概览」的分析索引和「域差异分析」的完整结果。</p>
-                  <p className="flex flex-wrap gap-3">
+                  <p className="flex flex-wrap justify-center gap-3">
                     <Link className="text-primary hover:underline" to="/data/overview">
                       前往数据概览
                     </Link>

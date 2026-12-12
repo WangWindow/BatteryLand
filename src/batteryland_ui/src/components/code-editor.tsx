@@ -1,4 +1,5 @@
 import { json } from "@codemirror/lang-json"
+import { python } from "@codemirror/lang-python"
 import { yaml } from "@codemirror/lang-yaml"
 import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
 import type { Extension } from "@uiw/react-codemirror"
@@ -6,7 +7,7 @@ import CodeMirror from "@uiw/react-codemirror"
 import { useMemo } from "react"
 import { useTheme } from "../app/theme"
 
-export type CodeLanguage = "json" | "text" | "yaml"
+export type CodeLanguage = "json" | "python" | "text" | "yaml"
 
 export type CodeEditorProps = {
   value: string
@@ -37,6 +38,7 @@ export function CodeEditor({
   const baseExtensions = useMemo(() => {
     if (language === "yaml") return [yaml(), ...extensions]
     if (language === "json") return [json()]
+    if (language === "python") return [python()]
     return []
   }, [language, extensions])
   const displayValue = useMemo(() => {
