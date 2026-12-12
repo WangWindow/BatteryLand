@@ -3,8 +3,9 @@
 The API process may hold operator credentials for federated rooms and a
 ``PYTHONHOME`` that belongs to the API interpreter.  Neither should reach a
 training or control child by inheritance.  Ambient environments are filtered
-before an explicit override mapping is applied: the federated room controller
-deliberately re-adds the two values its own child needs after this boundary.
+before an explicit override mapping is applied: the federated execution path
+deliberately passes the server URL and operator token to the room controller
+through an explicit mapping after this boundary.
 """
 
 from __future__ import annotations

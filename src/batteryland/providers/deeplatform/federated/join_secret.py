@@ -1,10 +1,9 @@
 """Short-lived join-secret files for federated client processes.
 
-The F3 controller will create one file per client inside that client's private
-run directory, pass its path as ``--join-secret-file`` and delete it once the
+The F3 room controller creates one file per client inside that client's private
+run directory, passes its path as ``--join-secret-file`` and deletes it once the
 client joined or the room was aborted.  The runner only reads the file, so the
-controller owns the whole lifetime.  This module is intentionally not wired
-into the runner yet.
+controller owns the whole lifetime.
 
 The file name is fixed and contains no credential.  Creation is an atomic
 exclusive ``os.open`` with mode ``0600``; an existing file, a symlink at the

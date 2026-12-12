@@ -55,6 +55,7 @@ from typing import Any, Protocol, cast
 import yaml
 
 from batteryland.common.atomic import replace_bytes, replace_json
+from batteryland.common.environment import scrub_environment
 from batteryland.common.time import utc_now
 from batteryland.providers.deeplatform.federated.config import (
     TASK_TYPE,
@@ -188,7 +189,11 @@ class BridgeModelWriter:
         self._runtime_root = runtime_root
         self._bridge_path = bridge_path or Path(__file__).resolve().parents[1] / "bridge.py"
         self._python = str(python or sys.executable)
-        self._environment = dict(os.environ if environment is None else environment)
+        # The bridge runs in the training interpreter: without an explicit
+        # environment it gets the scrubbed ambient one, never raw credentials.
+        self._environment = dict(
+            scrub_environment(os.environ) if environment is None else environment
+        )
         self._timeout = timeout
 
     def __call__(
