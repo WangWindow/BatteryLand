@@ -8,18 +8,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.document import (
-    check_envelope,
-    parse_document,
-    requires_external_checkpoint,
+from batteryland.experiments.bindings import (
+    SplitReference,
+    ensure_checkpoint_supported,
+    federated_binding,
+    parse_bound_document,
+    parse_split_text,
 )
 from batteryland.experiments.receipt import issue_receipt
 from batteryland.experiments.training import federated as federated_rules
+from batteryland.experiments.training.resources import DuplicateMemberFileName
 from batteryland.experiments.training.workspaces import workspace_fingerprint
-from batteryland.experiments.validated import parse_split_text
 
 if TYPE_CHECKING:
+    from batteryland.experiments.checkpoints.service import CheckpointService
     from batteryland.experiments.training.runs import TrainingRunService
+    from batteryland.provider.interface import TrainingProvider
+    from batteryland.provider.records import TaskDescriptor
 
 
 def validate(
@@ -30,25 +35,15 @@ def validate(
     checkpoint_id: str | None = None,
     federated_split_id: str | None = None,
 ) -> dict[str, Any]:
-    ordinary = split_id is not None or split_version is not None
-    federated = federated_split_id is not None
-    if ordinary == federated or (ordinary and (split_id is None or split_version is None)):
-        raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
-    config, envelope = parse_document(config_text)
-    check_envelope(
-        envelope,
-        name=None,
-        split_id=split_id,
-        split_version=split_version,
-        federated_split_id=federated_split_id,
-        checkpoint_id=checkpoint_id,
-    )
+    reference = SplitReference(split_id, split_version, federated_split_id)
+    federated = reference.federated
+    config, envelope = parse_bound_document(config_text, reference, checkpoint_id=checkpoint_id)
     details: list[dict[str, Any]] = []
     if federated:
         assert federated_split_id is not None
         binding: dict[str, Any] | None
         try:
-            binding = service._federated_binding(federated_split_id)
+            binding = federated_binding(service.federated_splits, federated_split_id)
         except DomainError as error:
             binding = None
             details.append(
@@ -63,21 +58,14 @@ def validate(
             )
         split = binding["payload"] if binding is not None else {}
         split_text = json.dumps(split, ensure_ascii=False)
-        split_ref = {"federated_id": federated_split_id}
     else:
         assert split_id is not None and split_version is not None
         binding = service.splits.execution_binding(split_id, split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         split = parse_split_text(split_text)
-        split_ref = {"id": split_id, "version": split_version}
     config = service.gateway.normalize_config(config)
     task = service.gateway.task_for(config)
-    if (
-        envelope is not None
-        and checkpoint_id is not None
-        and not requires_external_checkpoint(task)
-    ):
-        raise DomainError("invalid_input", "Checkpoint binding is not supported for this task")
+    ensure_checkpoint_supported(envelope, checkpoint_id, task)
     support = service.gateway.federated_support() if federated or task.kind == "federated" else None
     federated_supported = True
     if federated:
@@ -158,14 +146,14 @@ def validate(
             else:
                 code = (
                     "ambiguous_member_file_names"
-                    if "disambiguate identical file names" in error.message
+                    if isinstance(error, DuplicateMemberFileName)
                     else "source_files_missing_or_unreadable"
                 )
                 limitations.append(code)
     else:
         supported = False
     checkpoint_supported, checkpoint_ref, checkpoint_detail, checkpoint_codes = (
-        service._checkpoint_validation(task, config, checkpoint_id)
+        checkpoint_validation(service.checkpoints, service.gateway, task, config, checkpoint_id)
     )
     supported = supported and checkpoint_supported
     limitations.extend(checkpoint_codes)
@@ -182,7 +170,7 @@ def validate(
         versions,
         service.settings.validation_secret,
         execution_supported=supported,
-        split_ref=split_ref,
+        split_ref=reference.receipt_ref,
         checkpoint_ref=checkpoint_ref,
     )
     return {
@@ -201,15 +189,10 @@ def validate(
     }
 
 
-def federated_binding(service: TrainingRunService, federated_split_id: str) -> dict[str, Any]:
-    if service.federated_splits is None:
-        raise DomainError("unsupported_capability", "Federated split binding is not configured")
-    return service.federated_splits.execution_binding(federated_split_id)
-
-
 def checkpoint_validation(
-    service: TrainingRunService,
-    task: Any,
+    checkpoints: CheckpointService | None,
+    gateway: TrainingProvider,
+    task: TaskDescriptor,
     config: dict[str, Any],
     checkpoint_id: str | None,
 ) -> tuple[bool, dict[str, Any] | None, dict[str, Any] | None, list[str]]:
@@ -220,7 +203,7 @@ def checkpoint_validation(
         return True, None, None, []
     if checkpoint_id is None:
         return False, None, None, ["checkpoint_required"]
-    if service.checkpoints is None:
+    if checkpoints is None:
         return False, None, None, ["checkpoint_missing"]
     limitations: list[str] = []
     detail: dict[str, Any] = {
@@ -229,26 +212,22 @@ def checkpoint_validation(
         "differences": [],
         "missing_scalers": [],
     }
-    reference = service.checkpoints.receipt_ref(checkpoint_id, strict=False)
+    reference = checkpoints.receipt_ref(checkpoint_id, strict=False)
     try:
-        bundle = service.checkpoints.get(checkpoint_id)
+        bundle = checkpoints.get(checkpoint_id)
     except DomainError:
         bundle = None
     if bundle is None:
         return False, reference, detail, ["checkpoint_missing"]
     weights = next((item for item in bundle["files"] if item["role"] == "weights"), None)
-    missing_scalers = (
-        service.checkpoints.missing_scalers(checkpoint_id) if task.evaluation_only else []
-    )
+    missing_scalers = checkpoints.missing_scalers(checkpoint_id) if task.evaluation_only else []
     if missing_scalers:
         limitations.append("checkpoint_missing_scalers")
     if weights is None:
         limitations.append("checkpoint_missing")
         return False, reference, detail, limitations
     try:
-        outcome = service.gateway.check_checkpoint(
-            config, service.checkpoints.weights_path(checkpoint_id)
-        )
+        outcome = gateway.check_checkpoint(config, checkpoints.weights_path(checkpoint_id))
     except DomainError as error:
         if error.symbol == "provider_unavailable":
             raise

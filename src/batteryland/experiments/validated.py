@@ -4,66 +4,27 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Sequence
-from pathlib import PurePosixPath
 from uuid import uuid4
 
 from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
-from batteryland.common.serialization import load_json
 from batteryland.common.time import utc_now
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
+from batteryland.experiments.bindings import (
+    SplitReference,
+    ensure_checkpoint_supported,
+    federated_binding,
+    parse_bound_document,
+    parse_split_text,
+)
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.references import component_references
 from batteryland.experiments.components.repository import state_name
-from batteryland.experiments.document import (
-    check_envelope,
-    parse_document,
-    requires_external_checkpoint,
-)
 from batteryland.experiments.receipt import verify_receipt
 from batteryland.experiments.states import ACTIVE_STATES
 from batteryland.provider.interface import TrainingProvider
-
-
-def parse_config_text(config_text: str) -> Record:
-    """Parse the experiment config text and its execution device."""
-    return parse_document(config_text)[0]
-
-
-def parse_split_text(split_text: str) -> Record:
-    if len(split_text.encode("utf-8")) > 8 * 1024 * 1024:
-        raise DomainError("invalid_input", "Split exceeds 8 MiB")
-    split = load_json(split_text.encode("utf-8"))
-    if set(split) != {"dataset", "train", "val", "test"}:
-        raise DomainError("invalid_input", "Split must contain only dataset, train, val and test")
-    if not isinstance(split.get("dataset"), str) or not split["dataset"].strip():
-        raise DomainError("invalid_input", "Split requires dataset, train, val and test")
-    groups: list[list[str]] = []
-    for name in ("train", "val", "test"):
-        value = split.get(name)
-        if not isinstance(value, list) or any(
-            not isinstance(item, str)
-            or not item.strip()
-            or item != item.strip()
-            or "\x00" in item
-            or "\\" in item
-            or PurePosixPath(item).name != item
-            or item in {".", ".."}
-            for item in value
-        ):
-            raise DomainError("invalid_input", "Split requires dataset, train, val and test")
-        groups.append(value)
-    members = [item for group in groups for item in group]
-    if len(members) != len(set(members)):
-        raise DomainError("invalid_input", "Split members overlap or repeat")
-    return split
-
-
-def parse_inputs(config_text: str, split_text: str) -> tuple[Record, Record]:
-    config = parse_config_text(config_text)
-    return config, parse_split_text(split_text)
 
 
 class ValidatedExperimentService:
@@ -193,37 +154,19 @@ class ValidatedExperimentService:
         checkpoint_id: str | None,
         federated_split_id: str | None = None,
     ) -> tuple[Record, Record, Record, Record]:
-        ordinary = split_id is not None or split_version is not None
-        if ordinary == (federated_split_id is not None) or (
-            ordinary and (split_id is None or split_version is None)
-        ):
-            raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
-        config, envelope = parse_document(config_text)
-        check_envelope(
-            envelope,
-            name=name,
-            split_id=split_id,
-            split_version=split_version,
-            federated_split_id=federated_split_id,
-            checkpoint_id=checkpoint_id,
+        reference = SplitReference(split_id, split_version, federated_split_id)
+        config, envelope = parse_bound_document(
+            config_text, reference, name=name, checkpoint_id=checkpoint_id
         )
         expected_ref = None
         if checkpoint_id is not None:
-            if envelope is not None and not requires_external_checkpoint(
-                self.provider.task_for(config)
-            ):
-                raise DomainError(
-                    "invalid_input", "Checkpoint binding is not supported for this task"
-                )
+            if envelope is not None:
+                ensure_checkpoint_supported(envelope, checkpoint_id, self.provider.task_for(config))
             if self.checkpoints is None:
                 raise DomainError("unsupported_capability", "Checkpoint binding is not configured")
             expected_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
         if federated_split_id is not None:
-            if self.federated_splits is None:
-                raise DomainError(
-                    "unsupported_capability", "Federated split binding is not configured"
-                )
-            binding = self.federated_splits.execution_binding(federated_split_id)
+            binding = federated_binding(self.federated_splits, federated_split_id)
             split = binding["payload"]
             expected_text = json.dumps(split, ensure_ascii=False)
             if split_text != expected_text:
@@ -235,7 +178,7 @@ class ValidatedExperimentService:
                 config_text,
                 split_text,
                 self.secret,
-                split_ref={"federated_id": federated_split_id},
+                split_ref=reference.receipt_ref,
                 checkpoint_ref=expected_ref,
             )
         else:
@@ -247,7 +190,7 @@ class ValidatedExperimentService:
                 config_text,
                 split_text,
                 self.secret,
-                split_ref={"id": split_id, "version": split_version},
+                split_ref=reference.receipt_ref,
                 checkpoint_ref=expected_ref,
             )
             if split != binding["provider_split"]:

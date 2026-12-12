@@ -133,18 +133,6 @@ class TrainingRunService:
             federated_split_id,
         )
 
-    def _federated_binding(self, federated_split_id: str) -> dict[str, Any]:
-        return validation.federated_binding(self, federated_split_id)
-
-    def _checkpoint_validation(
-        self,
-        task: Any,
-        config: dict[str, Any],
-        checkpoint_id: str | None,
-    ) -> tuple[bool, dict[str, Any] | None, dict[str, Any] | None, list[str]]:
-        """Check an optional federated initial model or a required task checkpoint."""
-        return validation.checkpoint_validation(self, task, config, checkpoint_id)
-
     def _resources(
         self,
         binding: dict[str, Any],

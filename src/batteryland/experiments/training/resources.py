@@ -8,6 +8,17 @@ from batteryland.common.errors import DomainError
 from batteryland.common.storage import require_within
 
 
+class DuplicateMemberFileName(DomainError):
+    """A split selects the same file name from more than one source."""
+
+    def __init__(self, file_name: str) -> None:
+        super().__init__(
+            "invalid_input",
+            "BatteryLife training cannot disambiguate identical file names across sources",
+            details={"file_name": file_name},
+        )
+
+
 class BatteryFileResolver:
     def __init__(self, roots: dict[str, Path]) -> None:
         self.roots = roots
@@ -73,11 +84,7 @@ class BatteryFileResolver:
                     "integration_precondition_failed", "A selected battery source is unavailable"
                 )
             if name in names:
-                raise DomainError(
-                    "invalid_input",
-                    "BatteryLife training cannot disambiguate identical file names across sources",
-                    details={"file_name": name},
-                )
+                raise DuplicateMemberFileName(name)
             names.add(name)
             root = root.resolve()
             path = (root / relative_key).resolve(strict=False)

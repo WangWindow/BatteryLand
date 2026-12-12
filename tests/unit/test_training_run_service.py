@@ -1,6 +1,7 @@
 import hashlib
 import json
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,10 @@ from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore
 from batteryland.experiments.receipt import issue_receipt
+from batteryland.experiments.training.resources import (
+    BatteryFileResolver,
+    DuplicateMemberFileName,
+)
 from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 from batteryland.provider.records import Decision
 from batteryland.providers.deeplatform import constants
@@ -583,3 +588,122 @@ def test_envelope_configuration_rejects_a_checkpoint_for_plain_training(tmp_path
 
     assert error.value.symbol == "invalid_input"
     assert "not supported" in error.value.message
+
+
+def test_duplicate_member_file_name_is_typed_with_the_existing_contract(tmp_path: Path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "a.pkl").write_bytes(b"a")
+    (second / "a.pkl").write_bytes(b"a")
+    resolver = BatteryFileResolver({"first": first, "second": second})
+
+    with pytest.raises(DuplicateMemberFileName) as error:
+        resolver.resolve_members(
+            [
+                {
+                    "id": "one",
+                    "source_id": "first-source",
+                    "root_alias": "first",
+                    "file_name": "a.pkl",
+                    "relative_key": "a.pkl",
+                },
+                {
+                    "id": "two",
+                    "source_id": "second-source",
+                    "root_alias": "second",
+                    "file_name": "a.pkl",
+                    "relative_key": "a.pkl",
+                },
+            ]
+        )
+
+    assert error.value.symbol == "invalid_input"
+    assert (
+        error.value.message
+        == "BatteryLife training cannot disambiguate identical file names across sources"
+    )
+    assert error.value.details == {"file_name": "a.pkl"}
+
+
+def test_validation_classifies_a_typed_duplicate_name_limitation(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+
+    def duplicate_resources(
+        binding: dict,
+        experiment_id: str | None = None,
+        config: dict | None = None,
+    ) -> dict:
+        raise DuplicateMemberFileName("a.pkl")
+
+    service._resources = duplicate_resources
+
+    result = service.validate(CONFIG, split["id"], split["version"])
+
+    assert result["execution_supported"] is False
+    assert result["limitations"] == ["ambiguous_member_file_names"]
+
+
+def test_validation_without_a_federated_service_still_signs_a_limitation(tmp_path: Path):
+    service, gateway, _ = create_service(tmp_path)
+    gateway.federated_support = lambda: None
+
+    result = service.validate(CONFIG, federated_split_id="missing")
+
+    assert result["execution_supported"] is False
+    assert "federated_split_unusable" in result["limitations"]
+    assert result["receipt"]["split_ref"] == {"federated_id": "missing"}
+    assert result["receipt"]["execution_supported"] is False
+
+
+def test_start_checks_split_text_only_after_the_receipt_is_verified(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+    validation = service.validate(CONFIG, split["id"], split["version"])
+
+    with pytest.raises(DomainError) as error:
+        service.start(
+            StartCommand(
+                experiment_id="experiment-1",
+                intent_id="intent-1",
+                resolved_device="cuda:0",
+                config_text=CONFIG,
+                split_text=validation["split_text"] + "\n",
+                split_id=split["id"],
+                split_version=split["version"],
+                receipt=validation["receipt"],
+            )
+        )
+
+    assert error.value.symbol == "invalid_input"
+    assert error.value.message == "Validation receipt does not match the input"
+
+
+def test_start_accepts_a_receipt_older_than_the_save_ttl(tmp_path: Path):
+    service, _, split = create_service(tmp_path)
+    validation = service.validate(CONFIG, split["id"], split["version"])
+    receipt = issue_receipt(
+        CONFIG,
+        validation["split_text"],
+        PROVIDER_COMMIT,
+        validation["receipt"]["component_versions"],
+        SECRET,
+        issued_at=datetime.now(UTC) - timedelta(hours=2),
+        execution_supported=True,
+        split_ref={"id": split["id"], "version": split["version"]},
+    )
+
+    result = service.start(
+        StartCommand(
+            experiment_id="experiment-1",
+            intent_id="intent-1",
+            resolved_device="cuda:0",
+            config_text=CONFIG,
+            split_text=validation["split_text"],
+            split_id=split["id"],
+            split_version=split["version"],
+            receipt=receipt,
+        )
+    )
+
+    assert result == {"experiment_id": "experiment-1", "intent_id": "intent-1"}

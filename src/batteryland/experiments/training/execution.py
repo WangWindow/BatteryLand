@@ -9,45 +9,34 @@ from typing import TYPE_CHECKING, Any
 
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
-from batteryland.experiments.document import (
-    check_envelope,
-    parse_document,
-    requires_external_checkpoint,
+from batteryland.experiments.bindings import (
+    SplitReference,
+    ensure_checkpoint_supported,
+    federated_binding,
+    parse_bound_document,
+    parse_split_text,
 )
 from batteryland.experiments.receipt import verify_receipt
-from batteryland.experiments.validated import parse_split_text
 
 if TYPE_CHECKING:
     from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 
 
 def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
-    ordinary = body.split_id is not None or body.split_version is not None
-    federated = body.federated_split_id is not None
-    if ordinary == federated or (
-        ordinary and (body.split_id is None or body.split_version is None)
-    ):
-        raise DomainError("invalid_input", "Bind exactly one ordinary or federated split")
-    config, envelope = parse_document(body.config_text)
-    check_envelope(
-        envelope,
-        name=None,
-        split_id=body.split_id,
-        split_version=body.split_version,
-        federated_split_id=body.federated_split_id,
-        checkpoint_id=body.checkpoint_id,
+    reference = SplitReference(body.split_id, body.split_version, body.federated_split_id)
+    federated = reference.federated
+    config, envelope = parse_bound_document(
+        body.config_text, reference, checkpoint_id=body.checkpoint_id
     )
     if federated:
         assert body.federated_split_id is not None
-        binding = service._federated_binding(body.federated_split_id)
+        binding = federated_binding(service.federated_splits, body.federated_split_id)
         split = binding["payload"]
-        split_ref = {"federated_id": body.federated_split_id}
         expected_split_text = json.dumps(split, ensure_ascii=False)
     else:
         assert body.split_id is not None and body.split_version is not None
         split = parse_split_text(body.split_text)
         binding = service.splits.execution_binding(body.split_id, body.split_version)
-        split_ref = {"id": body.split_id, "version": body.split_version}
         expected_split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
     config = service.gateway.normalize_config(config)
     if service.components is not None:
@@ -64,12 +53,7 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
             )
     checkpoint_ref: dict[str, Any] | None = None
     task = service.gateway.task_for(config)
-    if (
-        envelope is not None
-        and body.checkpoint_id is not None
-        and not requires_external_checkpoint(task)
-    ):
-        raise DomainError("invalid_input", "Checkpoint binding is not supported for this task")
+    ensure_checkpoint_supported(envelope, body.checkpoint_id, task)
     if task.requires_checkpoint or (task.kind == "federated" and body.checkpoint_id):
         if body.checkpoint_id is None or service.checkpoints is None:
             raise DomainError("unsupported_capability", "This task requires a bound checkpoint")
@@ -85,7 +69,7 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
         body.split_text,
         service.settings.validation_secret,
         max_age_seconds=None,
-        split_ref=split_ref,
+        split_ref=reference.receipt_ref,
         checkpoint_ref=checkpoint_ref,
     )
     if expected_split_text != body.split_text:
