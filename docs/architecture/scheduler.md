@@ -1,7 +1,7 @@
 # 任务调度器
 
 调度器只管理当前这一台机器，运行在后端进程内。核心只认识资源请求、分配、作业记录和执行器；
-持久化由 `store.py` 和业务适配器完成。HTTP 路由位于 `api/scheduler_routes.py`，
+持久化由 `scheduler/store.py` 和业务适配器完成。HTTP 路由位于 `api/scheduler_routes.py`，
 是调度器唯一的传输适配层。
 
 ## 模块划分
@@ -31,7 +31,7 @@ src/batteryland/
 
 ## 资源请求与分配记录
 
-`contract.py` 使用普通不可变 dataclass，不依赖 Pydantic 或 ORM：
+`scheduler/contract.py` 使用普通不可变 dataclass，不依赖 Pydantic 或 ORM：
 
 - `ResourceRequest`：`kind`、`requested_device`（`auto`、`cpu` 或 `cuda:N`）、`slots`、
   `min_free_bytes`、`priority`、`queue_order`。它是队列中的资源需求，不携带数据库标识。
@@ -42,7 +42,7 @@ src/batteryland/
 - `JobRecord`：核心看到的作业视图，含状态、请求、分配设备、时间、进度、错误、修订号和认领令牌；
   `payload` 留给各作业类型存放自己的数据。
 - `JobProgressRecord`、`JobEvent`、`JobObservation`：进度、执行器产生的事件和一次观察结果。
-- 状态集合在 `states.py`：`LIVE_JOB_STATES`、`ACTIVE_JOB_STATES`、`TERMINAL_JOB_STATES`、`JOB_STATES`。
+- 状态集合在 `scheduler/states.py`：`LIVE_JOB_STATES`、`ACTIVE_JOB_STATES`、`TERMINAL_JOB_STATES`、`JOB_STATES`。
 
 ## 协议
 
@@ -110,7 +110,7 @@ queued -> starting -> running -> succeeded / failed
 
 ## 新增一种作业
 
-1. 在 `contract.py` 之外实现一个 `JobBackend`：定义自己的表/事务、`queued`、`occupancy`、
+1. 在 `scheduler/contract.py` 之外实现一个 `JobBackend`：定义自己的表/事务、`queued`、`occupancy`、
    `claim`、`active`、`apply_event`、`job/jobs/sweep`。
 2. 实现一个 `JobExecutor`：`kind` 与后端一致；`launch` 返回 `started`/`failed` 等事件，
    `observe` 返回事件或诊断信息，`stop` 执行停止。

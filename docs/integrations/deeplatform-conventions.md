@@ -2,7 +2,7 @@
 
 状态：草案，供 BatteryLand 与 DeepPlatform 作者讨论。每条规范写明它解决的问题、建议的做法和一个例子。标「平台侧」的段落说明 BatteryLand 这边已经做到或准备怎么做。
 
-背景：BatteryLand 通过一个适配层使用 DeepPlatform。后端只调用固定的接口，DeepPlatform 的变化只影响 `batteryland/providers/deeplatform/` 这一个插件。下面这些规范的目标是让 DeepPlatform 的新功能可以按约定直接接入，不必每次在平台里另写适配。
+背景：BatteryLand 通过一个适配层使用 DeepPlatform。后端只调用固定的接口，DeepPlatform 的变化只影响 `src/batteryland/providers/deeplatform/` 这一个插件。下面这些规范的目标是让 DeepPlatform 的新功能可以按约定直接接入，不必每次在平台里另写适配。
 
 ## 一、通用规范
 
