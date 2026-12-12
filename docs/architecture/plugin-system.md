@@ -156,8 +156,8 @@ def register(api: BundleAPI) -> None:
 提供校验清单，资源必须是清单声明的 JS/CSS，目录须位于受信任的第一方根目录内。
 浏览器已消费该接口：受信任的无后端样例模块（`batteryland.sample-page`，默认停用）经
 `import()` 动态加载、手写 CSS 注入、刷新页面即出现；带后端的第一方捆绑包只下发插槽动作，
-不进入脚本加载。安装仍限首方启动同步；启停与回滚入口是 `bundle enable/disable/activate`，
-管理页暂无按钮。
+不进入脚本加载。安装仍限首方启动同步；启停与回滚入口是 `bundle enable/disable/activate`
+（带后端的第一方捆绑包在后端重启后按活动行装载，装载失败则对应能力失败关闭），管理页暂无按钮。
 
 **阶段 1 的路由例外**：`GET /api/v1/experiments/{experiment_id}/export` 保持原路径、查询、
 响应头、文件名、缓存键与错误语义不变，实现改由 `batteryland.onnx-export` 提供；3.1 节的

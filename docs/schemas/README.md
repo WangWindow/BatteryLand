@@ -112,8 +112,11 @@ batteryland bundle list [--data-dir <dir>] [--json]
 同步登记（幂等，不覆盖操作者的启用状态）。`batteryland.onnx-export` 默认启用，
 `batteryland.sample-page` 默认停用。阶段 1 的启停与回滚入口是命令行：
 `batteryland bundle enable/disable <id>` 与 `batteryland bundle activate <id> <version>`
-（激活前重新校验，同一 `id` 只有一个活动版本）。注意阶段 1 的 `activate` 只改登记与
-目录元数据：宿主运行时仍固定加载随仓库发布的版本，真正按活动行装载后端属于阶段 2。
+（激活前重新校验，同一 `id` 只有一个活动版本）。对后端在进程内登记（`runtime: host`）的
+第一方捆绑包，`activate` 先要求它满足运行时条件（声明校验清单且校验通过），并把清单摘要与权限
+写回登记行；后端重启后按活动行装载对应版本，回滚即 `activate` 旧版本再重启。装载失败不影响
+后端启动，对应能力返回 `provider_unavailable`。`--first-party-root` 只供命令行与测试使用：它
+登记的目录不会被默认后端装载。
 
 ## 待定
 
