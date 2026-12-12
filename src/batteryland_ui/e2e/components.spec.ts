@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { defaultConfigSchema, envelope } from "./fixtures"
+import { editorLines, expectHoverText, hoverLine, setYaml } from "./monaco"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const timestamp = "2026-12-05T10:00:00Z"
@@ -137,7 +138,7 @@ test("manages component state, source, update and deletion from the detail panel
   await expect(dialog.getByRole("heading", { name: "CPMLP" })).toBeVisible()
   await dialog.getByRole("button", { name: "查看源码" }).click()
   await expect(dialog.getByText("CPMLP.py · CPMLP-hash")).toBeVisible()
-  await expect(dialog.locator(".cm-content")).toContainText("class CPMLP")
+  await expect(dialog.locator(".code-editor .monaco-editor .view-lines")).toContainText("class CPMLP")
   await dialog.getByRole("button", { name: "下载源码" }).click()
   await dialog.getByRole("button", { name: "返回组件详情" }).click()
 
@@ -292,7 +293,8 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await page.goto(`/experiments/new?split=${splitId}`)
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
-  await yaml.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -316,14 +318,11 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await expect(page.getByRole("button", { name: "优化器" })).toHaveCount(0)
   await expect(page.getByText("未通过校验")).toBeVisible()
   await expect(page.getByRole("link", { name: /前往组件库/ })).toHaveCount(0)
-  const modelLine = await yaml
-    .locator(".cm-line")
-    .filter({ hasText: /^model:/ })
+  const modelLine = editorLines(page)
+    .filter({ hasText: /^\s*model:/ })
     .first()
-    .boundingBox()
-  if (!modelLine) throw new Error("model line is not laid out")
-  await page.mouse.move(0, 0)
-  await page.mouse.move(modelLine.x + 20, modelLine.y + modelLine.height / 2)
-  await expect(page.getByText("组件 模型 CPMLP 已禁用。")).toBeVisible()
+  await expect(modelLine).toBeVisible()
+  await hoverLine(page, modelLine, 20)
+  await expectHoverText(page, "组件 模型 CPMLP 已禁用。")
   await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
 })

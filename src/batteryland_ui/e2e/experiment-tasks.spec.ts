@@ -1,5 +1,16 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import { mockEditor } from "./fixtures"
+import {
+  applyCodeAction,
+  editorContent,
+  editorLines,
+  expectHoverText,
+  hoverRange,
+  pickSuggestion,
+  setYaml,
+  suggestions,
+  yamlEditor,
+} from "./monaco"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const fedSplitId = "44444444-4444-4444-8444-444444444444"
@@ -75,16 +86,13 @@ const tasks = [
   },
 ]
 
-function yamlEditor(page: Page) {
-  return page.getByRole("textbox", { name: "YAML 配置编辑器" })
-}
-
 test("choosing a task writes task.type only and leaves the document structure alone", async ({ page }) => {
   await mockEditor(page, { tasks, components: [], split, splitId })
   await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
   await yaml.waitFor()
-  await yaml.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -104,24 +112,18 @@ test("choosing a task writes task.type only and leaves the document structure al
       "",
     ].join("\n"),
   )
-  await yaml
-    .locator(".cm-line")
+  await editorLines(page)
     .filter({ hasText: /^\s*type:\s*$/ })
     .last()
     .click()
-  await yaml.press("Control+Space")
-  const candidate = page
-    .locator(".cm-tooltip-autocomplete li")
-    .filter({ hasText: "BatteryLifeFinetune" })
-    .first()
-  await expect(candidate).toBeVisible()
-  await candidate.click()
+  await page.keyboard.press("Control+Space")
+  await pickSuggestion(page, "BatteryLifeFinetune")
 
-  await expect(yaml).toContainText("type: BatteryLifeFinetune")
-  await expect(yaml).not.toContainText("lp_epochs")
-  await expect(yaml).not.toContainText("params:\n    strategy")
-  await expect(yaml).toContainText("datafactory:\n  type: BatteryLifeDatasetFactory")
-  await expect(yaml).toContainText("mate:\n  seed: 7")
+  await expect(editorContent(page)).toContainText("type: BatteryLifeFinetune")
+  await expect(editorContent(page)).not.toContainText("lp_epochs")
+  await expect(editorContent(page)).not.toContainText("strategy")
+  await expect(editorLines(page).filter({ hasText: /^\s*type:\s+BatteryLifeDatasetFactory/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*seed:\s+7/ })).toHaveCount(1)
 })
 
 test("missing task parameters become a diagnostic with an insert fix", async ({ page }) => {
@@ -129,7 +131,8 @@ test("missing task parameters become a diagnostic with an insert fix", async ({ 
   await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
   await yaml.waitFor()
-  await yaml.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: 联邦实验",
@@ -144,14 +147,19 @@ test("missing task parameters become a diagnostic with an insert fix", async ({ 
     ].join("\n"),
   )
   await page.keyboard.press("Escape")
-  const marker = page.locator(".cm-lintRange-error").first()
-  await marker.hover()
-  await expect(page.getByText("BatteryLifeFederated 缺少 2 项必填参数")).toBeVisible()
-  await expect(page.getByText("来自任务声明：strategy、rounds。只补键名，不猜参数值。")).toBeVisible()
-  await page.locator(".cm-diagnosticAction").filter({ hasText: "插入 2 个必填项" }).click()
-  await expect(yaml).toContainText(
-    "task:\n  type: BatteryLifeFederated\n  params:\n    strategy:\n    rounds:",
-  )
+  const marker = page.locator(".squiggly-error").first()
+  await expect(marker).toBeVisible()
+  await hoverRange(page, marker)
+  await expectHoverText(page, "BatteryLifeFederated 缺少 2 项必填参数")
+  await expectHoverText(page, "来自任务声明：strategy、rounds。只补键名，不猜参数值。")
+  await editorLines(page)
+    .filter({ hasText: /^\s*type:\s+BatteryLifeFederated/ })
+    .first()
+    .click()
+  await applyCodeAction(page, "插入 2 个必填项")
+  await expect(editorContent(page)).toContainText("task:")
+  await expect(editorLines(page).filter({ hasText: /^\s*strategy:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*rounds:\s*$/ })).toHaveCount(1)
 })
 
 test("unknown task types stay editable and are only warned about", async ({ page }) => {
@@ -159,7 +167,8 @@ test("unknown task types stay editable and are only warned about", async ({ page
   await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
   await yaml.waitFor()
-  await yaml.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -175,10 +184,10 @@ test("unknown task types stay editable and are only warned about", async ({ page
       "",
     ].join("\n"),
   )
-  await expect(yaml).toContainText("type: GhostTask")
-  await expect(page.locator(".cm-lintRange-warning")).toHaveCount(1)
-  await yaml.locator(".cm-lintRange-warning").hover()
-  await expect(page.getByText(/未注册的任务类型 GhostTask/)).toBeVisible()
+  await expect(editorContent(page)).toContainText("type: GhostTask")
+  await expect(page.locator(".squiggly-warning")).toHaveCount(1)
+  await hoverRange(page, page.locator(".squiggly-warning").first())
+  await expectHoverText(page, /未注册的任务类型 GhostTask/)
 })
 
 test("declaration failures offer a retry line and never inject a local task list", async ({ page }) => {
@@ -192,5 +201,5 @@ test("declaration failures offer a retry line and never inject a local task list
   failures.tasks = false
   await page.getByRole("button", { name: "重试", exact: true }).click()
   await expect(yamlEditor(page)).toBeEditable()
-  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
+  await expect(suggestions(page)).toContainText("BatteryLifeRun")
 })

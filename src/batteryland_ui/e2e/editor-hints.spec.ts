@@ -1,5 +1,14 @@
 import { expect, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
+import {
+  editorContent,
+  editorLines,
+  expectHoverText,
+  hoverRange,
+  setYaml,
+  suggestionRows,
+  suggestions,
+} from "./monaco"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const checkpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -44,8 +53,6 @@ const checkpoint = {
   size: 1,
 }
 
-const editorFrame = (page: Parameters<typeof mockEditor>[0]) =>
-  page.getByRole("region", { name: "YAML 实验配置" })
 const yaml = (page: Parameters<typeof mockEditor>[0]) =>
   page.getByRole("textbox", { name: "YAML 配置编辑器" })
 
@@ -62,13 +69,18 @@ test("waits for the three declarations and opens the task completion on the skel
   release()
 
   await expect(yaml(page)).toBeEditable()
-  await expect(editorFrame(page)).toContainText('batteryland:\n  name: ""')
-  await expect(editorFrame(page)).toContainText("split:\n    id:\n    version:")
-  await expect(editorFrame(page)).toContainText("mate:\n  seed:\n  experiment:\n  device: auto")
-  await expect(editorFrame(page)).toContainText("task:\n  type:")
-  await expect(editorFrame(page)).not.toContainText("model:")
-  await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible()
-  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
+  await expect(editorContent(page)).toContainText("batteryland:")
+  await expect(editorContent(page)).toContainText('name: ""')
+  await expect(editorLines(page).filter({ hasText: /^\s*split:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*id:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*version:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*mate:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*experiment:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /device:\s+auto/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*type:\s*$/ })).toHaveCount(1)
+  await expect(editorContent(page)).not.toContainText("model:")
+  await expect(suggestions(page)).toBeVisible()
+  await expect(suggestions(page)).toContainText("BatteryLifeRun")
   await expect(page.getByText("保存不可用：请先选择任务类型")).toBeVisible()
 })
 
@@ -84,7 +96,7 @@ test("shows one retry line and no editable document when a declaration request f
   failures.tasks = false
   await page.getByRole("button", { name: "重试", exact: true }).click()
   await expect(yaml(page)).toBeEditable()
-  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
+  await expect(suggestions(page)).toContainText("BatteryLifeRun")
 })
 
 test("binds a split from completion without renaming the experiment or creating datafactory", async ({
@@ -94,7 +106,8 @@ test("binds a split from completion without renaming the experiment or creating 
   await page.goto("/experiments/new?split=")
   const content = yaml(page)
   await content.waitFor()
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       '  name: "CALCE 基线"',
@@ -115,21 +128,20 @@ test("binds a split from completion without renaming the experiment or creating 
       "",
     ].join("\n"),
   )
-  await content
-    .locator(".cm-line")
+  await editorLines(page)
     .filter({ hasText: /^\s*split:\s*$/ })
     .first()
     .click()
-  await content.press("Control+Space")
-  const candidate = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: "CALCE" }).first()
+  await page.keyboard.press("Control+Space")
+  const candidate = suggestionRows(page).filter({ hasText: "CALCE" }).first()
   await expect(candidate).toBeVisible()
   await expect(candidate).toContainText("id/version + dataset")
   await candidate.click()
 
-  await expect(content).toContainText(`id: ${splitId}`)
-  await expect(content).toContainText("version: 3")
-  await expect(content).toContainText("dataset: CALCE # keep")
-  await expect(content).toContainText('name: "CALCE 基线"')
+  await expect(editorContent(page)).toContainText(`id: ${splitId}`)
+  await expect(editorContent(page)).toContainText("version: 3")
+  await expect(editorContent(page)).toContainText("dataset: CALCE # keep")
+  await expect(editorContent(page)).toContainText('name: "CALCE 基线"')
 })
 
 test("offers auto and resource GPUs for mate.device and rejects cpu locally", async ({ page }) => {
@@ -155,7 +167,8 @@ test("offers auto and resource GPUs for mate.device and rejects cpu locally", as
   await page.goto("/experiments/new")
   const content = yaml(page)
   await content.waitFor()
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       '  name: ""',
@@ -169,19 +182,19 @@ test("offers auto and resource GPUs for mate.device and rejects cpu locally", as
     ].join("\n"),
   )
   await page.keyboard.press("Escape")
-  await content
-    .locator(".cm-line")
+  await editorLines(page)
     .filter({ hasText: /device:/ })
     .first()
     .click()
-  await page.waitForTimeout(200)
-  await content.press("Control+Space")
-  const options = page.locator(".cm-tooltip-autocomplete li")
+  await page.keyboard.press("End")
+  await page.keyboard.press("Control+Space")
+  const options = suggestionRows(page)
   await expect(options.filter({ hasText: "auto" })).toBeVisible()
   await expect(options.filter({ hasText: "cuda:0" })).toBeVisible()
   await expect(options.filter({ hasText: "cpu" })).toHaveCount(0)
 
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -198,12 +211,10 @@ test("offers auto and resource GPUs for mate.device and rejects cpu locally", as
     ].join("\n"),
   )
   await page.keyboard.press("Escape")
-  const marker = page.locator(".cm-lintRange-error").first()
+  const marker = page.locator(".squiggly-error").first()
   await expect(marker).toBeVisible()
-  const markerBox = await marker.boundingBox()
-  if (!markerBox) throw new Error("device diagnostic is not laid out")
-  await page.mouse.move(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2)
-  await expect(page.getByText(/mate.device 不能填 cpu/)).toBeVisible()
+  await hoverRange(page, marker)
+  await expectHoverText(page, /mate.device 不能填 cpu/)
 })
 
 test("writing a checkpoint leaves the model section untouched", async ({ page }) => {
@@ -223,7 +234,8 @@ test("writing a checkpoint leaves the model section untouched", async ({ page })
   await page.goto("/experiments/new")
   const content = yaml(page)
   await content.waitFor()
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -245,18 +257,19 @@ test("writing a checkpoint leaves the model section untouched", async ({ page })
       "",
     ].join("\n"),
   )
-  await content
-    .locator(".cm-line")
+  await editorLines(page)
     .filter({ hasText: /checkpoint:/ })
     .first()
     .click()
-  await page.waitForTimeout(500)
-  await content.press("Control+Space")
-  const candidate = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: checkpointId }).first()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Control+Space")
+  const candidate = suggestionRows(page).filter({ hasText: checkpointId }).first()
   await expect(candidate).toBeVisible()
   await expect(candidate).toContainText("只写 checkpoint")
   await candidate.click()
 
-  await expect(content).toContainText(`checkpoint: ${checkpointId}`)
-  await expect(content).toContainText("model:\n  type: CPMLP\n  name: model\n  params:\n    d_ff: 256")
+  await expect(editorContent(page)).toContainText(`checkpoint: ${checkpointId}`)
+  await expect(editorLines(page).filter({ hasText: /^\s*type:\s+CPMLP/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*name:\s+model/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*d_ff:\s+256/ })).toHaveCount(1)
 })

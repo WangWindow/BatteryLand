@@ -1,5 +1,6 @@
 import { expect, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
+import { editorContent, setYaml } from "./monaco"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const checkpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -121,7 +122,7 @@ test("guards unsaved edits before leaving the page", async ({ page }) => {
   await page.goto("/experiments/new")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
-  await yaml.fill(draft())
+  await setYaml(page, draft())
   await expect(page.getByText("未保存修改")).toBeVisible()
 
   await page.getByRole("link", { name: "实验", exact: true }).first().click()
@@ -142,7 +143,7 @@ test("imports a YAML file only after an explicit whole-document confirmation", a
   await page.goto("/experiments/new")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
-  await expect(yaml).toContainText('name: ""')
+  await expect(editorContent(page)).toContainText('name: ""')
 
   const imported = [
     "mate:",
@@ -162,7 +163,7 @@ test("imports a YAML file only after an explicit whole-document confirmation", a
   await expect(page.getByText("将整份替换当前 YAML")).toBeVisible()
   await expect(page.getByText(/名称：未填写/)).toBeVisible()
   await page.getByRole("button", { name: "取消", exact: true }).click()
-  await expect(yaml).toContainText('name: ""')
+  await expect(editorContent(page)).toContainText('name: ""')
 
   await fileInput.setInputFiles({
     name: "provider-only.yaml",
@@ -170,8 +171,8 @@ test("imports a YAML file only after an explicit whole-document confirmation", a
     buffer: Buffer.from(imported, "utf-8"),
   })
   await page.getByRole("button", { name: "替换 YAML", exact: true }).click()
-  await expect(yaml).toContainText("seed: 9")
-  await expect(yaml).not.toContainText("batteryland:")
+  await expect(editorContent(page)).toContainText("seed: 9")
+  await expect(editorContent(page)).not.toContainText("batteryland:")
 })
 
 test("debounces automatic validation and saves only the exact validated text", async ({ page }) => {
@@ -179,7 +180,7 @@ test("debounces automatic validation and saves only the exact validated text", a
   await page.goto("/experiments/new")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
-  await yaml.fill(draft())
+  await setYaml(page, draft())
   await expect.poll(() => state.validateBodies.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
   await expect(page.getByText("服务端校验通过")).toBeVisible()
   const validateBody = state.validateBodies.at(-1)
@@ -199,12 +200,12 @@ test("applies split, task and checkpoint deep links as insertions into the untou
   await page.goto(`/experiments/new?split=${splitId}&task=finetune&checkpoint=${checkpointId}`)
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
-  await expect(yaml).toContainText(`id: ${splitId}`)
-  await expect(yaml).toContainText("version: 3")
-  await expect(yaml).toContainText("type: BatteryLifeFinetune")
-  await expect(yaml).toContainText(`checkpoint: ${checkpointId}`)
-  await expect(yaml).toContainText('name: ""')
-  await expect(yaml).not.toContainText("model:")
+  await expect(editorContent(page)).toContainText(`id: ${splitId}`)
+  await expect(editorContent(page)).toContainText("version: 3")
+  await expect(editorContent(page)).toContainText("type: BatteryLifeFinetune")
+  await expect(editorContent(page)).toContainText(`checkpoint: ${checkpointId}`)
+  await expect(editorContent(page)).toContainText('name: ""')
+  await expect(editorContent(page)).not.toContainText("model:")
 })
 
 test("shows one retry line when the template experiment is missing", async ({ page }) => {
@@ -313,11 +314,11 @@ test("loads a new experiment from ?template and never edits the original", async
   await expect(page.getByRole("link", { name: "返回实验列表" })).toHaveAttribute("href", "/experiments")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
-  await expect(yaml).toContainText('name: "模板实验"')
-  await expect(yaml).toContainText("federated_split: fed-legacy")
-  await expect(yaml).toContainText("type: BatteryLifeFederated")
-  await expect(yaml).not.toContainText(`id: ${splitId}`)
-  await expect(yaml).not.toContainText("checkpoint:")
+  await expect(editorContent(page)).toContainText('name: "模板实验"')
+  await expect(editorContent(page)).toContainText("federated_split: fed-legacy")
+  await expect(editorContent(page)).toContainText("type: BatteryLifeFederated")
+  await expect(editorContent(page)).not.toContainText(`id: ${splitId}`)
+  await expect(editorContent(page)).not.toContainText("checkpoint:")
   await expect(page.getByText("服务端校验通过", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "保存草稿", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/experiments/${copyId}$`))

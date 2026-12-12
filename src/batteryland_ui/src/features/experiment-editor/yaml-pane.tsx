@@ -1,24 +1,22 @@
-import { autocompletion, startCompletion } from "@codemirror/autocomplete"
-import { yaml } from "@codemirror/lang-yaml"
-import { linter } from "@codemirror/lint"
-import { EditorView, keymap } from "@codemirror/view"
-import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
-import CodeMirror from "@uiw/react-codemirror"
-import { useCallback, useEffect, useMemo, useRef } from "react"
-import { useTheme } from "../../app/theme"
+import type * as MonacoApi from "monaco-editor/editor/editor.api"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { MonacoEditor, type MonacoHandle } from "../../components/monaco/monaco-editor"
 import type { CompletionCatalog } from "./completion"
 import type { EditorDiagnostic } from "./diagnostics"
-import type { HoverCatalog } from "./hover"
 import {
-  applyEdits,
-  insertFederatedSettings,
-  insertRequiredParams,
-  setScalarAtPath,
-  type TextEdit,
-} from "./transactions"
-import { configCompletion } from "./yaml-completion"
+  type AdapterCodeAction,
+  type AdapterCompletionItem,
+  type AdapterMarker,
+  completionItemsAt,
+  createTextDocument,
+  type DocPosition,
+  hoverContentAt,
+  markersForDiagnostics,
+  quickFixesAt,
+} from "./editor-adapters"
+import type { HoverCatalog } from "./hover"
+import type { TextEdit } from "./transactions"
 import { cursorContext, findPathEntry } from "./yaml-context"
-import { configHover } from "./yaml-hover"
 
 export type RevealRequest = {
   nonce: number
@@ -35,6 +33,17 @@ export type PendingEdit = {
   complete?: boolean
 }
 
+const completionKinds: Record<AdapterCompletionItem["kind"], MonacoApi.languages.CompletionItemKind> = {
+  scope: 8, // Module
+  type: 5, // Class
+  task: 5, // Class
+  param: 9, // Property
+  key: 9, // Property
+  value: 13, // Value
+}
+
+let commandSequence = 0
+
 function positionForReveal(text: string, reveal: RevealRequest): number | null {
   if (typeof reveal.position === "number") return Math.max(0, Math.min(text.length, reveal.position))
   if (reveal.path) {
@@ -44,6 +53,72 @@ function positionForReveal(text: string, reveal: RevealRequest): number | null {
   return null
 }
 
+function requestSuggest(handle: MonacoHandle): void {
+  if (!handle.editor.getModel() || !handle.editor.hasTextFocus()) return
+  handle.editor.trigger("experiment-editor", "editor.action.triggerSuggest", {})
+}
+
+function focusOffset(handle: MonacoHandle, offset: number, complete: boolean): void {
+  const model = handle.editor.getModel()
+  if (!model) return
+  const position = model.getPositionAt(Math.max(0, Math.min(model.getValueLength(), offset)))
+  handle.editor.setPosition(position)
+  handle.editor.revealPositionInCenter(position)
+  handle.editor.focus()
+  if (complete) requestSuggest(handle)
+}
+
+function focusPath(handle: MonacoHandle, path: Array<string | number>, complete: boolean): void {
+  const model = handle.editor.getModel()
+  if (!model) return
+  const entry = findPathEntry(model.getValue(), path)
+  if (!entry) return
+  focusOffset(handle, entry.token.valueStart, complete)
+}
+
+function applyTextEdits(handle: MonacoHandle, edits: TextEdit[]): void {
+  if (edits.length === 0) return
+  const model = handle.editor.getModel()
+  if (!model) return
+  const operations = edits.map((edit) => {
+    const start = model.getPositionAt(Math.max(0, Math.min(model.getValueLength(), edit.from)))
+    const end = model.getPositionAt(Math.max(0, Math.min(model.getValueLength(), edit.to)))
+    return {
+      range: new handle.monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column),
+      text: edit.insert,
+    }
+  })
+  handle.editor.pushUndoStop()
+  handle.editor.executeEdits("experiment-editor", operations)
+  handle.editor.pushUndoStop()
+}
+
+type EditorCommandPayload =
+  | { kind: "completion"; item: AdapterCompletionItem }
+  | { kind: "fix"; action: AdapterCodeAction }
+
+function markerRange(marker: AdapterMarker): {
+  startLineNumber: number
+  startColumn: number
+  endLineNumber: number
+  endColumn: number
+} {
+  return {
+    startLineNumber: marker.range.start.lineNumber,
+    startColumn: marker.range.start.column,
+    endLineNumber: marker.range.end.lineNumber,
+    endColumn: marker.range.end.column,
+  }
+}
+
+function monacoPosition(position: DocPosition): { lineNumber: number; column: number } {
+  return { lineNumber: position.lineNumber, column: position.column }
+}
+
+/**
+ * The experiment YAML editor: Monaco providers delegate to the pure adapters,
+ * so parsing, candidates, diagnostics and edits stay in the existing modules.
+ */
 export function YamlPane({
   value,
   onChange,
@@ -57,13 +132,11 @@ export function YamlPane({
   reveal,
   pendingEdit,
   onEditApplied,
-  onCursorChange,
   onContextChange,
   onAction,
   onAssetNeeded,
   onJumpRequest,
   onLineJumpRequest,
-  onViewReady,
 }: {
   value: string
   onChange: (value: string) => void
@@ -77,238 +150,339 @@ export function YamlPane({
   reveal: RevealRequest | null
   pendingEdit: PendingEdit | null
   onEditApplied: (nonce: number) => void
-  onCursorChange?: (position: number) => void
   onContextChange?: (context: { path: Array<string | number>; atValue: boolean }) => void
   onAction: (action: NonNullable<import("./completion").CompletionOption["action"]>) => void
   onAssetNeeded: (kind: "checkpoint") => void
   onJumpRequest: () => void
   onLineJumpRequest: () => void
-  onViewReady?: (view: EditorView) => void
 }) {
-  const { colorMode } = useTheme()
-  const viewRef = useRef<EditorView | null>(null)
-  const initialApplied = useRef(false)
-  const applyInitial = useCallback(
-    (view: EditorView) => {
-      if (!initialComplete || initialApplied.current) return
-      const entry = findPathEntry(view.state.doc.toString(), initialFocusPath ?? [])
-      if (!entry) return
-      initialApplied.current = true
-      view.dispatch({
-        selection: { anchor: entry.token.valueStart },
-        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
-      })
-      view.focus()
-      startCompletion(view)
-      onCursorChange?.(entry.token.valueStart)
-    },
-    [initialComplete, initialFocusPath, onCursorChange],
-  )
+  const [runtime, setRuntime] = useState<MonacoHandle | null>(null)
+  const providersRef = useRef<Array<{ dispose(): void }>>([])
+  const initialAppliedRef = useRef(false)
+  const appliedEditRef = useRef<number | null>(null)
+  const pendingSuggestRef = useRef(false)
 
-  useEffect(() => {
-    const view = viewRef.current
-    if (view && value) applyInitial(view)
-  }, [applyInitial, value])
-  const basicSetup = useMemo(
-    () => ({
-      lineNumbers: true,
-      highlightActiveLine: true,
-      highlightActiveLineGutter: true,
-      bracketMatching: true,
-      closeBrackets: true,
-      autocompletion: false,
-      foldGutter: false,
-      indentOnInput: true,
-    }),
-    [],
-  )
-
-  const extensions = useMemo(() => {
-    const lintExtension = linter(() => {
-      return diagnostics.map((diagnostic) => ({
-        from: diagnostic.from,
-        to: diagnostic.to,
-        severity: diagnostic.severity,
-        message: diagnostic.message,
-        source: "配置检查",
-        renderMessage: diagnostic.detail
-          ? () => {
-              const dom = document.createElement("div")
-              dom.className = "cm-diagnostic-rich"
-              const title = document.createElement("div")
-              title.className = "cm-diagnostic-title"
-              title.textContent = diagnostic.message
-              const copy = document.createElement("p")
-              copy.className = "cm-diagnostic-copy"
-              copy.textContent = diagnostic.detail ?? ""
-              dom.append(title, copy)
-              return dom
-            }
-          : undefined,
-        actions: diagnostic.fix
-          ? [
-              {
-                name:
-                  diagnostic.fix.kind === "insertParams"
-                    ? `插入 ${diagnostic.fix.names.length} 个必填项`
-                    : diagnostic.fix.kind === "insertFederated"
-                      ? `插入 ${diagnostic.fix.names.length} 个设置项`
-                      : diagnostic.fix.kind === "taskType"
-                        ? "选择任务类型"
-                        : diagnostic.fix.kind === "checkpoint"
-                          ? "选择源权重"
-                          : "选择数据划分",
-                apply: (target: EditorView) => {
-                  const current = target.state.doc.toString()
-                  if (diagnostic.fix?.kind === "insertParams") {
-                    target.dispatch({ changes: insertRequiredParams(current, diagnostic.fix) })
-                    return
-                  }
-                  if (diagnostic.fix?.kind === "insertFederated") {
-                    const changes = insertFederatedSettings(current, diagnostic.fix.names)
-                    const next = applyEdits(current, changes)
-                    const entry = findPathEntry(next, ["batteryland", "federated", diagnostic.fix.names[0]])
-                    target.dispatch({ changes })
-                    if (entry) {
-                      target.dispatch({
-                        selection: { anchor: entry.token.valueStart },
-                        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
-                      })
-                    }
-                    target.focus()
-                    startCompletion(target)
-                    return
-                  }
-                  if (diagnostic.fix?.kind === "taskType") {
-                    const entry = findPathEntry(current, ["task", "type"])
-                    target.dispatch({
-                      selection: { anchor: entry?.token.valueStart ?? 0 },
-                      effects: EditorView.scrollIntoView(entry?.token.valueStart ?? 0, { y: "center" }),
-                    })
-                    target.focus()
-                    startCompletion(target)
-                    return
-                  }
-                  const path =
-                    diagnostic.fix?.kind === "checkpoint"
-                      ? ["batteryland", "checkpoint"]
-                      : ["batteryland", "split"]
-                  if (diagnostic.fix?.kind === "checkpoint") onAssetNeeded("checkpoint")
-                  const edits = setScalarAtPath(current, path, null)
-                  const next = applyEdits(current, edits)
-                  const entry = findPathEntry(next, path)
-                  target.dispatch({ changes: edits })
-                  if (entry) {
-                    target.dispatch({
-                      selection: { anchor: entry.token.valueStart },
-                      effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
-                    })
-                  }
-                  target.focus()
-                  startCompletion(target)
-                },
-              },
-            ]
-          : undefined,
-      }))
-    })
-    return [
-      EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
-      EditorView.editable.of(!readOnly),
-      autocompletion({ activateOnTyping: true }),
-      configCompletion(catalog, onAction),
-      lintExtension,
-      configHover(hoverCatalog),
-      keymap.of([
-        {
-          key: "Mod-Shift-o",
-          run: () => {
-            onJumpRequest()
-            return true
-          },
-        },
-        {
-          key: "Mod-g",
-          run: () => {
-            onLineJumpRequest()
-            return true
-          },
-        },
-      ]),
-      EditorView.updateListener.of((update) => {
-        if (update.selectionSet || update.docChanged) {
-          const head = update.state.selection.main.head
-          onCursorChange?.(head)
-          const text = update.state.doc.toString()
-          onContextChange?.(cursorContext(text, head))
-        }
-      }),
-    ]
-  }, [
-    ariaLabel,
-    catalog,
-    diagnostics,
-    hoverCatalog,
+  const catalogRef = useRef(catalog)
+  const hoverCatalogRef = useRef(hoverCatalog)
+  const diagnosticsRef = useRef(diagnostics)
+  const handlersRef = useRef({
+    onChange,
+    onEditApplied,
+    onContextChange,
     onAction,
     onAssetNeeded,
-    onContextChange,
-    onCursorChange,
     onJumpRequest,
     onLineJumpRequest,
-    readOnly,
-  ])
+  })
+  catalogRef.current = catalog
+  hoverCatalogRef.current = hoverCatalog
+  diagnosticsRef.current = diagnostics
+  handlersRef.current = {
+    onChange,
+    onEditApplied,
+    onContextChange,
+    onAction,
+    onAssetNeeded,
+    onJumpRequest,
+    onLineJumpRequest,
+  }
 
-  const codeMirrorExtensions = useMemo(() => [yaml(), ...extensions], [extensions])
+  const disposeProviders = useCallback(() => {
+    for (const provider of providersRef.current) provider.dispose()
+    providersRef.current = []
+  }, [])
 
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view || !reveal) return
-    const text = view.state.doc.toString()
-    const position = positionForReveal(text, reveal)
-    if (position === null) return
-    view.dispatch({
-      selection: { anchor: position },
-      effects: EditorView.scrollIntoView(position, { y: "center" }),
-    })
-    view.focus()
-    if (reveal.completion) startCompletion(view)
-  }, [reveal])
+  const handleReady = useCallback(
+    (handle: MonacoHandle) => {
+      disposeProviders()
+      initialAppliedRef.current = false
+      const { monaco, editor } = handle
+      const model = editor.getModel()
+      if (!model) return
+      const commandId = `batteryland.experimentEditor.${commandSequence}`
+      commandSequence += 1
+      const providers = providersRef.current
 
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view || !pendingEdit) return
-    const current = view.state.doc.toString()
-    view.dispatch({ changes: pendingEdit.edits })
-    const next = applyEdits(current, pendingEdit.edits)
-    const entry = pendingEdit.focusPath ? findPathEntry(next, pendingEdit.focusPath) : null
-    if (entry) {
-      view.dispatch({
-        selection: { anchor: entry.token.valueStart },
-        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
+      providers.push(
+        monaco.editor.addCommand({
+          id: commandId,
+          run: (_accessor: unknown, ...args: unknown[]) => {
+            const payload = args[0] as EditorCommandPayload | undefined
+            if (!payload) return
+            if (payload.kind === "completion") {
+              const { item } = payload
+              if (item.action) {
+                handlersRef.current.onAction(item.action)
+                return
+              }
+              if (item.secondaryEdits) applyTextEdits(handle, item.secondaryEdits)
+              return
+            }
+            const { action } = payload
+            if (action.requestAsset) handlersRef.current.onAssetNeeded(action.requestAsset)
+            applyTextEdits(handle, action.edits)
+            if (action.focusPath) focusPath(handle, action.focusPath, Boolean(action.complete))
+            if (action.complete && action.requestAsset && catalogRef.current.checkpoints.length === 0) {
+              pendingSuggestRef.current = true
+            }
+          },
+        }),
+      )
+
+      providers.push(
+        monaco.languages.registerCompletionItemProvider("yaml", {
+          provideCompletionItems: (providerModel, position) => {
+            if (providerModel !== editor.getModel()) return { suggestions: [] }
+            const document = createTextDocument(providerModel.getValue())
+            const list = completionItemsAt(document, document.positionToOffset(position), catalogRef.current)
+            if (!list) return { suggestions: [] }
+            return {
+              suggestions: list.items.map((item): MonacoApi.languages.CompletionItem => {
+                const start = document.offsetToPosition(item.range.from)
+                const end = document.offsetToPosition(item.range.to)
+                const followUp = Boolean(item.action ?? item.secondaryEdits?.length)
+                return {
+                  label: item.label,
+                  kind: completionKinds[item.kind],
+                  detail: item.detail,
+                  documentation: item.documentation ? { value: item.documentation } : undefined,
+                  insertText: item.insertText,
+                  range: {
+                    startLineNumber: start.lineNumber,
+                    startColumn: start.column,
+                    endLineNumber: end.lineNumber,
+                    endColumn: end.column,
+                  },
+                  filterText: item.label,
+                  sortText: item.sortText,
+                  command: followUp
+                    ? {
+                        id: commandId,
+                        title: item.label,
+                        arguments: [{ kind: "completion", item }],
+                      }
+                    : undefined,
+                }
+              }),
+            }
+          },
+        }),
+      )
+
+      providers.push(
+        monaco.languages.registerHoverProvider("yaml", {
+          provideHover: (providerModel, position) => {
+            if (providerModel !== editor.getModel()) return null
+            const document = createTextDocument(providerModel.getValue())
+            const hover = hoverContentAt(
+              document,
+              document.positionToOffset(position),
+              hoverCatalogRef.current,
+            )
+            if (!hover) return null
+            const start = monacoPosition(hover.range.start)
+            const end = monacoPosition(hover.range.end)
+            return {
+              contents: [{ value: hover.contents }],
+              range: {
+                startLineNumber: start.lineNumber,
+                startColumn: start.column,
+                endLineNumber: end.lineNumber,
+                endColumn: end.column,
+              },
+            }
+          },
+        }),
+      )
+
+      providers.push(
+        monaco.languages.registerCodeActionProvider("yaml", {
+          provideCodeActions: (providerModel, range) => {
+            if (providerModel !== editor.getModel()) return { actions: [], dispose: () => {} }
+            const document = createTextDocument(providerModel.getValue())
+            const offset = document.positionToOffset(range.getStartPosition())
+            const actions = quickFixesAt(document, offset, diagnosticsRef.current)
+            return {
+              actions: actions.map(
+                (action): MonacoApi.languages.CodeAction => ({
+                  title: action.title,
+                  kind: "quickfix",
+                  isPreferred: true,
+                  command: {
+                    id: commandId,
+                    title: action.title,
+                    arguments: [{ kind: "fix", action }],
+                  },
+                }),
+              ),
+              dispose: () => {},
+            }
+          },
+        }),
+      )
+
+      const reportCursor = () => {
+        const current = editor.getModel()
+        const position = editor.getPosition()
+        if (!current || !position) return
+        handlersRef.current.onContextChange?.(
+          cursorContext(current.getValue(), current.getOffsetAt(position)),
+        )
+      }
+      providers.push(editor.onDidChangeCursorPosition(reportCursor))
+      providers.push(editor.onDidChangeModelContent(reportCursor))
+
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyO, () =>
+        handlersRef.current.onJumpRequest(),
+      )
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyG, () =>
+        handlersRef.current.onLineJumpRequest(),
+      )
+
+      // Monaco keeps the documentation pane collapsed until the user toggles
+      // it.  The previous editor always showed the selected candidate's
+      // information, so expand it once per editor session; the preference then
+      // persists for later suggestion widgets.
+      let docsExpanded = false
+      let docsTimer: number | null = null
+      const maybeExpandDocs = () => {
+        if (docsExpanded) return
+        const widget = editor.getDomNode()?.querySelector(".suggest-widget")
+        if (!widget?.classList.contains("visible")) return
+        if (widget.classList.contains("shows-details")) {
+          docsExpanded = true
+          return
+        }
+        if (!widget.querySelector(".monaco-list-row.focused")) return
+        docsExpanded = true
+        editor.trigger("experiment-editor", "toggleSuggestionDetails", {})
+      }
+      const docsObserver = new MutationObserver(() => {
+        if (docsExpanded) {
+          docsObserver.disconnect()
+          return
+        }
+        if (docsTimer !== null) window.clearTimeout(docsTimer)
+        docsTimer = window.setTimeout(maybeExpandDocs, 40)
       })
+      const editorNode = editor.getDomNode()
+      if (editorNode) {
+        docsObserver.observe(editorNode, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["class"],
+        })
+      }
+      providers.push({
+        dispose: () => {
+          docsObserver.disconnect()
+          if (docsTimer !== null) window.clearTimeout(docsTimer)
+        },
+      })
+
+      setRuntime(handle)
+    },
+    [disposeProviders],
+  )
+
+  const handleDispose = useCallback(() => {
+    disposeProviders()
+    setRuntime(null)
+  }, [disposeProviders])
+
+  useEffect(() => () => disposeProviders(), [disposeProviders])
+
+  useEffect(() => {
+    if (!runtime || !initialComplete || initialAppliedRef.current) return
+    const handle = runtime
+    const text = handle.editor.getValue()
+    if (!text.trim()) return
+    const path = initialFocusPath ?? ["task", "type"]
+    if (!findPathEntry(text, path)) return
+    initialAppliedRef.current = true
+    focusPath(handle, path, true)
+  }, [runtime, initialComplete, initialFocusPath])
+
+  useEffect(() => {
+    if (!reveal || !runtime) return
+    const position = positionForReveal(runtime.editor.getValue(), reveal)
+    if (position === null) return
+    focusOffset(runtime, position, Boolean(reveal.completion))
+  }, [reveal, runtime])
+
+  useEffect(() => {
+    if (!pendingEdit || !runtime || appliedEditRef.current === pendingEdit.nonce) return
+    appliedEditRef.current = pendingEdit.nonce
+    applyTextEdits(runtime, pendingEdit.edits)
+    if (pendingEdit.focusPath) {
+      focusPath(runtime, pendingEdit.focusPath, Boolean(pendingEdit.complete))
+    } else if (pendingEdit.complete) {
+      runtime.editor.focus()
+      requestSuggest(runtime)
     }
-    view.focus()
-    if (pendingEdit.complete) startCompletion(view)
-    onEditApplied(pendingEdit.nonce)
-  }, [pendingEdit, onEditApplied])
+    handlersRef.current.onEditApplied(pendingEdit.nonce)
+  }, [pendingEdit, runtime])
+
+  useEffect(() => {
+    if (!pendingSuggestRef.current) return
+    if (catalog.checkpoints.length === 0) return
+    pendingSuggestRef.current = false
+    if (runtime) {
+      runtime.editor.focus()
+      requestSuggest(runtime)
+    }
+  }, [catalog, runtime])
+
+  useEffect(() => {
+    if (!runtime) return
+    const model = runtime.editor.getModel()
+    if (!model) return
+    const document = createTextDocument(model.getValue())
+    const markers = markersForDiagnostics(document, diagnostics)
+    runtime.monaco.editor.setModelMarkers(
+      model,
+      "batteryland",
+      markers.map((marker) => ({
+        ...markerRange(marker),
+        severity:
+          marker.severity === "error"
+            ? runtime.monaco.MarkerSeverity.Error
+            : runtime.monaco.MarkerSeverity.Warning,
+        message: marker.message,
+        source: marker.source,
+      })),
+    )
+  }, [diagnostics, runtime])
 
   return (
     <div className="code-editor">
-      <CodeMirror
-        aria-label={ariaLabel}
-        basicSetup={basicSetup}
-        extensions={codeMirrorExtensions}
+      <MonacoEditor
+        ariaLabel={ariaLabel}
+        className="border-none"
         height="min(66vh, 640px)"
-        maxHeight="min(66vh, 640px)"
+        language="yaml"
         minHeight="490px"
-        editable={!readOnly}
         onChange={onChange}
-        onCreateEditor={(view) => {
-          viewRef.current = view
-          onViewReady?.(view)
-          applyInitial(view)
+        onDispose={handleDispose}
+        onReady={handleReady}
+        options={{
+          lineNumbers: "on",
+          glyphMargin: false,
+          folding: false,
+          renderLineHighlight: readOnly ? "none" : "line",
+          suggest: {
+            showWords: false,
+            showStatusBar: true,
+            preview: true,
+            insertMode: "insert",
+          },
+          quickSuggestions: { other: true, comments: false, strings: false },
+          suggestOnTriggerCharacters: false,
+          lightbulb: { enabled: "onCode" as MonacoApi.editor.ShowLightbulbIconMode },
+          hover: { delay: 250, sticky: true, above: false },
         }}
-        theme={colorMode === "night" ? githubDark : githubLight}
+        readOnly={readOnly}
         value={value}
       />
     </div>

@@ -1,5 +1,16 @@
 import { expect, type Page, test } from "@playwright/test"
 import { mockEditor } from "./fixtures"
+import {
+  editorContent,
+  editorLines,
+  expectHoverText,
+  hoverRange,
+  pickSuggestion,
+  setYaml,
+  suggestionRows,
+  suggestions,
+  yamlEditor,
+} from "./monaco"
 
 // One YAML source, schema-backed completion, local diagnostics and a single
 // column at every viewport width.
@@ -29,20 +40,21 @@ const tasks = [
   { type: "BatteryLifeRun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
 ]
 
-const editor = (page: Page) => page.getByRole("textbox", { name: "YAML 配置编辑器" })
+const editor = (page: Page) => yamlEditor(page)
 
 test("starts with one YAML source and no form, tabs or permanent inspector", async ({ page }) => {
   await mockEditor(page, { tasks, components: [], split, splitId })
   await page.goto("/experiments/new")
   await expect(editor(page)).toBeEditable()
-  await expect(editor(page)).toContainText("batteryland:")
-  await expect(editor(page)).toContainText("task:\n  type:")
+  await expect(editorContent(page)).toContainText("batteryland:")
+  await expect(editorContent(page)).toContainText("task:")
+  await expect(editorLines(page).filter({ hasText: /^\s*type:\s*$/ })).toHaveCount(1)
   await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toHaveCount(0)
   await expect(page.getByRole("combobox")).toHaveCount(0)
   await expect(page.getByLabel("实验名称")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "结构化" })).toHaveCount(0)
   await expect(page.getByText("配置大纲")).toHaveCount(0)
-  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
+  await expect(suggestions(page)).toContainText("BatteryLifeRun")
 })
 
 test("expands scopes, component types and parameters from the declarations", async ({ page }) => {
@@ -50,25 +62,25 @@ test("expands scopes, component types and parameters from the declarations", asy
   await page.goto("/experiments/new")
   const content = editor(page)
   await content.waitFor()
-  await content.fill("batteryland:\n  name: CALCE\nmate:\n  seed: 1\ntask:\n  type: BatteryLifeRun\nmodel")
-  await content.locator(".cm-line").last().click()
-  await content.press("Control+Space")
-  const scope = page
-    .locator(".cm-tooltip-autocomplete li")
+  await setYaml(page, "batteryland:\n  name: CALCE\nmate:\n  seed: 1\ntask:\n  type: BatteryLifeRun\nmodel")
+  await editorLines(page).last().click()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Control+Space")
+  const scope = suggestionRows(page)
     .filter({ hasText: /^model/ })
     .first()
   await expect(scope).toBeVisible()
   await scope.click()
-  await expect(content).toContainText("model:\n  type:")
+  await expect(editorContent(page)).toContainText("model:")
+  await expect(editorLines(page).filter({ hasText: /^\s*type:\s*$/ })).toHaveCount(1)
   await page.waitForTimeout(300)
 
-  await content.press("Control+Space")
-  const type = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: "CPMLP" }).first()
-  await expect(type).toBeVisible()
-  await type.click()
-  await expect(content).toContainText("type: CPMLP")
+  await page.keyboard.press("Control+Space")
+  await pickSuggestion(page, "CPMLP")
+  await expect(editorContent(page)).toContainText("type: CPMLP")
 
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -84,11 +96,10 @@ test("expands scopes, component types and parameters from the declarations", asy
     ].join("\n"),
   )
   await page.keyboard.press("Escape")
-  await content.locator(".cm-line").filter({ hasText: /d_/ }).first().click()
-  await page.waitForTimeout(1000)
-  await content.press("Control+Space")
-  const parameter = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: "d_model" }).first()
-  await expect(parameter).toBeVisible()
+  await editorLines(page).filter({ hasText: /d_/ }).first().click()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Control+Space")
+  await expect(suggestionRows(page).filter({ hasText: "d_model" }).first()).toBeVisible()
 })
 
 test("local lint marks unknown types, unresolved references and missing parameters", async ({ page }) => {
@@ -96,7 +107,8 @@ test("local lint marks unknown types, unresolved references and missing paramete
   await page.goto("/experiments/new")
   const content = editor(page)
   await content.waitFor()
-  await content.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: CALCE",
@@ -118,14 +130,14 @@ test("local lint marks unknown types, unresolved references and missing paramete
       "",
     ].join("\n"),
   )
-  await expect(page.locator(".cm-lintRange-warning")).toHaveCount(1)
-  await expect(page.locator(".cm-lintRange-error")).not.toHaveCount(0)
-  await content.locator(".cm-lintRange-warning").hover()
-  await expect(page.getByText(/未注册的组件类型 GhostY/)).toBeVisible()
+  await expect(page.locator(".squiggly-warning")).toHaveCount(1)
+  await expect(page.locator(".squiggly-error")).not.toHaveCount(0)
+  await hoverRange(page, page.locator(".squiggly-warning").first())
+  await expectHoverText(page, /未注册的组件类型 GhostY/)
   await page.mouse.move(2, 2)
-  await page.waitForTimeout(500)
-  await content.locator(".cm-lintRange-error").first().hover()
-  await expect(page.getByText(/CPMLP 缺少/)).toBeVisible()
+  await page.waitForTimeout(300)
+  await hoverRange(page, page.locator(".squiggly-error").first())
+  await expectHoverText(page, /CPMLP 缺少/)
 })
 
 test("keeps one column and no permanent outline at narrow widths", async ({ page }) => {
@@ -133,7 +145,7 @@ test("keeps one column and no permanent outline at narrow widths", async ({ page
   await page.setViewportSize({ width: 700, height: 900 })
   await page.goto("/experiments/new?split=")
   await expect(editor(page)).toBeEditable()
-  const box = await editor(page).boundingBox()
+  const box = await page.locator(".code-editor").boundingBox()
   expect(box?.width ?? 0).toBeGreaterThan(400)
   await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toHaveCount(0)
   await expect(page.getByText("配置大纲")).toHaveCount(0)

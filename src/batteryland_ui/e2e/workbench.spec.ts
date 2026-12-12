@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { defaultConfigSchema, successFor } from "./fixtures"
+import { editorContent, setYaml } from "./monaco"
 
 const sourceId = "11111111-1111-4111-8111-111111111111"
 const splitId = "22222222-2222-4222-8222-222222222222"
@@ -443,9 +444,10 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
   await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toHaveCount(0)
-  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(editorContent(page)).toContainText(`id: ${splitId}`)
   await expect(page.getByRole("combobox")).toHaveCount(0)
-  await yaml.fill(
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: 实验数据集 实验",
@@ -618,7 +620,7 @@ test("imports YAML only after an explicit whole-document confirmation", async ({
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
-  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(editorContent(page)).toContainText(`id: ${splitId}`)
   await expect(page.getByRole("combobox")).toHaveCount(0)
 
   await page.getByLabel("导入 YAML 配置").setInputFiles({
@@ -642,8 +644,8 @@ test("imports YAML only after an explicit whole-document confirmation", async ({
   await expect(page.getByText(/导入 evaluate.yaml/)).toBeVisible()
   await expect(page.getByText("将整份替换当前 YAML")).toBeVisible()
   await page.getByRole("button", { name: "替换 YAML", exact: true }).click()
-  await expect(yaml).toContainText("BatteryLifeFinetune")
-  await expect(yaml).toContainText("seed: 9")
-  await expect(yaml).not.toContainText("batteryland:")
+  await expect(editorContent(page)).toContainText("BatteryLifeFinetune")
+  await expect(editorContent(page)).toContainText("seed: 9")
+  await expect(editorContent(page)).not.toContainText("batteryland:")
   await expect(page.getByRole("combobox")).toHaveCount(0)
 })

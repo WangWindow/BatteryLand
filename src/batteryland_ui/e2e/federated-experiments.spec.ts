@@ -1,5 +1,15 @@
 import { expect, type Page, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
+import {
+  applyCodeAction,
+  editorContent,
+  editorLines,
+  expectHoverText,
+  hoverLine,
+  hoverRange,
+  setYaml,
+  yamlEditor,
+} from "./monaco"
 
 const now = "2026-12-06T10:00:00Z"
 const splitId = "33333333-3333-4333-8333-333333333333"
@@ -385,15 +395,14 @@ async function mockFederatedEditor(page: Page): Promise<State> {
   return state
 }
 
-const yamlEditor = (page: Page) => page.getByRole("textbox", { name: "YAML 配置编辑器" })
-
 test("a computed federated experiment is validated, saved and summarised", async ({ page }) => {
   const state = await mockFederatedEditor(page)
   await page.goto(`/experiments/new?task=federated&split=${splitId}`)
   const yaml = yamlEditor(page)
   await yaml.waitFor()
-  await expect(yaml).toContainText("type: BatteryLifeFederated")
-  await yaml.fill(
+  await expect(editorContent(page)).toContainText("type: BatteryLifeFederated")
+  await setYaml(
+    page,
     [
       "batteryland:",
       "  name: 联邦演示 实验",
@@ -419,13 +428,20 @@ test("a computed federated experiment is validated, saved and summarised", async
   // The task envelope turns the absent block into an error whose fix inserts
   // only empty keys.
   await page.keyboard.press("Escape")
-  const marker = page.locator(".cm-lintRange-error").first()
-  await marker.hover()
-  await page.locator(".cm-diagnosticAction").filter({ hasText: "插入 2 个设置项" }).click()
-  await expect(yaml).toContainText("federated:\n    method:\n    seed:")
-  await expect(yaml).not.toContainText("method: random")
+  const marker = page.locator(".squiggly-error").first()
+  await expect(marker).toBeVisible()
+  await hoverRange(page, marker)
+  await editorLines(page)
+    .filter({ hasText: /^batteryland:/ })
+    .first()
+    .click()
+  await applyCodeAction(page, "插入 2 个设置项")
+  await expect(editorContent(page)).toContainText("federated:")
+  await expect(editorLines(page).filter({ hasText: /^\s*method:\s*$/ })).toHaveCount(1)
+  await expect(editorLines(page).filter({ hasText: /^\s*seed:\s*$/ })).toHaveCount(1)
+  await expect(editorContent(page)).not.toContainText("method: random")
 
-  await yaml.fill(configText)
+  await setYaml(page, configText)
   await expect.poll(() => state.validations.at(-1)?.config_text, { timeout: 10_000 }).toBe(configText)
   const validation = state.validations.at(-1) ?? {}
   expect(validation).toMatchObject({
@@ -442,15 +458,12 @@ test("a computed federated experiment is validated, saved and summarised", async
   expect(preview).toMatchObject({ base_split_id: splitId, method: "random", seed: 42 })
 
   // Hovering the federated block shows the computed per-client member counts.
-  const federatedLine = yaml
-    .locator(".cm-line")
+  const federatedLine = editorLines(page)
     .filter({ hasText: /^\s*federated:/ })
     .first()
-  const box = await federatedLine.boundingBox()
-  if (!box) throw new Error("federated line is not laid out")
-  await page.mouse.move(0, 0)
-  await page.mouse.move(box.x + 24, box.y + box.height / 2)
-  await expect(page.getByText(/client-1 2 个成员/)).toBeVisible()
+  await expect(federatedLine).toBeVisible()
+  await hoverLine(page, federatedLine, 24)
+  await expectHoverText(page, /client-1 2 个成员/)
 
   await page.getByRole("button", { name: "保存草稿" }).click()
   await expect.poll(() => state.creations.length).toBe(1)
@@ -466,7 +479,7 @@ test("a computed federated experiment is validated, saved and summarised", async
   await expect(partitionCell.getByText(/随机等分 · 2 个客户端/)).toBeVisible()
   await expect(partitionCell.getByText(/种子 42/)).toBeVisible()
   await page.getByRole("button", { name: /client-1/ }).click()
-  await expect(page.getByText("cell-a.csv")).toBeVisible()
+  await expect(page.getByRole("listitem", { name: "cell-a.csv" })).toBeVisible()
 
   // A finished federated experiment adds the per-round metric chart at the top
   // of the results section.
@@ -521,8 +534,8 @@ test("a legacy draft keeps its stored YAML and federated_split_id request", asyn
   await page.goto(`/experiments/new?edit=${legacyId}`)
   const yaml = yamlEditor(page)
   await yaml.waitFor()
-  await expect(yaml).toContainText("federated_split: fed-legacy")
-  await expect(yaml).not.toContainText("federated:")
+  await expect(editorContent(page)).toContainText("federated_split: fed-legacy")
+  await expect(editorLines(page).filter({ hasText: /^\s*federated:/ })).toHaveCount(0)
   await expect.poll(() => validations.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
   const body = validations.at(-1) ?? {}
   expect(body).toMatchObject({

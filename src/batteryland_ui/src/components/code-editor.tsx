@@ -1,11 +1,5 @@
-import { json } from "@codemirror/lang-json"
-import { python } from "@codemirror/lang-python"
-import { yaml } from "@codemirror/lang-yaml"
-import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
-import type { Extension } from "@uiw/react-codemirror"
-import CodeMirror from "@uiw/react-codemirror"
 import { useMemo } from "react"
-import { useTheme } from "../app/theme"
+import { MonacoEditor } from "./monaco/monaco-editor"
 
 export type CodeLanguage = "json" | "python" | "text" | "yaml"
 
@@ -17,10 +11,16 @@ export type CodeEditorProps = {
   minHeight?: string
   height?: string
   ariaLabel: string
-  /** Extra CodeMirror extensions, e.g. completion and lint for YAML configs. */
-  extensions?: Extension[]
 }
 
+const languageIds: Record<CodeLanguage, string> = {
+  json: "json",
+  python: "python",
+  text: "plaintext",
+  yaml: "yaml",
+}
+
+/** Read-only code viewer used by component sources, artifacts and summaries. */
 export function CodeEditor({
   value,
   language = "text",
@@ -29,18 +29,7 @@ export function CodeEditor({
   minHeight,
   height,
   ariaLabel,
-  extensions = [],
 }: CodeEditorProps) {
-  const { colorMode } = useTheme()
-  // Inline object identities would reconfigure CodeMirror on every parent
-  // re-render and dismiss popups/tooltips, so keep them referentially stable.
-  const basicSetup = useMemo(() => ({ lineNumbers: true, highlightActiveLine: !readOnly }), [readOnly])
-  const baseExtensions = useMemo(() => {
-    if (language === "yaml") return [yaml(), ...extensions]
-    if (language === "json") return [json()]
-    if (language === "python") return [python()]
-    return []
-  }, [language, extensions])
   const displayValue = useMemo(() => {
     if (language !== "json") return value
     try {
@@ -52,17 +41,13 @@ export function CodeEditor({
 
   return (
     <div className={`code-editor ${readOnly ? "is-readonly" : ""}`}>
-      <CodeMirror
-        aria-label={ariaLabel}
-        basicSetup={basicSetup}
-        editable={!readOnly}
-        extensions={baseExtensions}
-        height={height}
-        maxHeight={height}
+      <MonacoEditor
+        ariaLabel={ariaLabel}
+        height={height ?? minHeight ?? "320px"}
+        language={languageIds[language]}
         minHeight={minHeight}
         onChange={onChange}
         readOnly={readOnly}
-        theme={colorMode === "night" ? githubDark : githubLight}
         value={displayValue}
       />
     </div>
