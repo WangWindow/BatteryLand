@@ -2181,6 +2181,12 @@ export interface components {
             slot: string;
             /** Action */
             action: string;
+            /** Label */
+            label?: string | null;
+            /** Kind */
+            kind?: "download" | null;
+            /** Path */
+            path?: string | null;
         };
         /** BundleSummary */
         BundleSummary: {
@@ -2228,14 +2234,14 @@ export interface components {
             version: string;
             /**
              * Mode
-             * @constant
+             * @enum {string}
              */
-            mode: "module";
+            mode: "declarative" | "module" | "none";
             /**
              * Activation
-             * @constant
+             * @enum {string}
              */
-            activation: "hot";
+            activation: "hot" | "reload" | "build";
             /** Pages */
             pages: components["schemas"]["BundleUiPage"][];
             /** Nav */
@@ -2274,6 +2280,12 @@ export interface components {
             slot: string;
             /** Action */
             action: string;
+            /** Label */
+            label?: string | null;
+            /** Kind */
+            kind?: "download" | null;
+            /** Path */
+            path?: string | null;
         };
         /** BundleVerification */
         BundleVerification: {

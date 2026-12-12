@@ -239,6 +239,9 @@ class BundleNav(_ManifestModel):
 class BundleSlot(_ManifestModel):
     slot: str
     action: str
+    label: str | None = None
+    kind: Literal["download"] | None = None
+    path: str | None = None
 
     @field_validator("action")
     @classmethod
@@ -246,6 +249,24 @@ class BundleSlot(_ManifestModel):
         if not ACTION_PATTERN.fullmatch(value):
             raise ValueError("插槽 action 必须是小写动作名")
         return value
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("插槽 label 不能为空")
+        return value
+
+    @model_validator(mode="after")
+    def _download_path(self) -> BundleSlot:
+        if self.kind == "download":
+            if self.path is None:
+                raise ValueError("下载插槽必须声明以 / 开头的 path")
+            if not self.path.startswith("/") or any(character.isspace() for character in self.path):
+                raise ValueError("下载插槽的 path 必须以 / 开头且不能包含空白字符")
+        elif self.path is not None:
+            raise ValueError("只有下载插槽可以声明 path")
+        return self
 
 
 class BundleUi(_ManifestModel):

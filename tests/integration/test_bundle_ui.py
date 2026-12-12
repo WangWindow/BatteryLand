@@ -181,7 +181,9 @@ def test_var_bundles_is_not_trusted_without_an_explicit_first_party_root(
         # The container default is the packaged first-party root, not var/bundles.
         register(client, directory)
 
-        assert ui_bundles(client) == []
+        # The packaged ONNX bundle is registered by startup sync, but the
+        # side-loaded sample under var/bundles must not be trusted.
+        assert [item["id"] for item in ui_bundles(client) if item["id"] == IDENTITY] == []
         assert client.get(PAGE_URL).status_code == 404
 
 

@@ -20,6 +20,7 @@ export const qk = {
   bundlesPrefix: () => ["bundles"] as const,
   bundle: (id: string | null | undefined, version: string | null | undefined) =>
     ["bundle", id, version] as const,
+  bundleUi: () => ["bundle-ui"] as const,
 
   // Experiments.
   experiments: (search: string, state: string, page: number) => ["experiments", search, state, page] as const,

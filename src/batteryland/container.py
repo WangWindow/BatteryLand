@@ -12,6 +12,7 @@ from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
+from batteryland.bundles.registry import FirstPartyRegistry
 from batteryland.bundles.service import BundleService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
@@ -27,7 +28,7 @@ from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
-from batteryland.experiments.artifacts.export.service import ModelExportService
+from batteryland.experiments.artifacts.export.service import create_model_export_service
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
@@ -106,6 +107,13 @@ class Container:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
         self.bundles = BundleService(self.database.unit_of_work, self.roots.bundles)
+        self.bundle_registry = FirstPartyRegistry(self.database.unit_of_work)
+        try:
+            self.bundle_registry.sync()
+        except Exception:
+            # Bundle sync is maintenance; a broken packaged tree must not stop
+            # the rest of the application from starting.
+            logging.getLogger(__name__).exception("First-party bundle sync failed")
 
     def _compose_data(self, settings: Settings) -> tuple[Settings, Path, ProviderDataFormats]:
         training_settings = replace(settings, data_dir=self.roots.training)
@@ -197,8 +205,9 @@ class Container:
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
         )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
-        self.model_exports = ModelExportService(
+        self.model_exports = create_model_export_service(
             settings,
+            self.roots,
             self.database.unit_of_work,
             self.artifacts,
             self.checkpoints,

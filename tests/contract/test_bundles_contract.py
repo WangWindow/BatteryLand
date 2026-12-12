@@ -39,7 +39,9 @@ def register(client: TestClient, *, active: bool = True, status: str = "enabled"
 def test_bundles_api_lists_and_opens_an_on_disk_bundle(settings: Settings) -> None:
     install(settings.data_dir)
     with api_client(settings) as client:
-        listing = client.get("/api/v1/bundles")
+        # Startup sync also registers the packaged first-party bundles; filter
+        # the on-disk fixture by its unique name.
+        listing = client.get("/api/v1/bundles", params={"q": "hello"})
         assert listing.status_code == 200
         body = listing.json()
         assert body["code"] == 0
@@ -78,9 +80,10 @@ def test_registered_rows_keep_registry_origin_and_status(settings: Settings) -> 
         register(client)
 
         listing = client.get("/api/v1/bundles").json()["data"]["items"]
-        assert len(listing) == 1
-        assert listing[0]["origin"] == "registered"
-        assert listing[0]["status"] == "enabled"
+        hello = [item for item in listing if item["id"] == "batteryland.hello"]
+        assert len(hello) == 1
+        assert hello[0]["origin"] == "registered"
+        assert hello[0]["status"] == "enabled"
 
 
 def test_unknown_bundle_uses_the_not_found_symbol(settings: Settings) -> None:

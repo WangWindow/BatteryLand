@@ -56,13 +56,16 @@ class BundleUiNav(RequestModel):
 class BundleUiSlot(RequestModel):
     slot: str
     action: str
+    label: str | None = None
+    kind: Literal["download"] | None = None
+    path: str | None = None
 
 
 class BundleUiBundle(RequestModel):
     id: str
     version: str
-    mode: Literal["module"]
-    activation: Literal["hot"]
+    mode: Literal["declarative", "module", "none"]
+    activation: Literal["hot", "reload", "build"]
     pages: list[BundleUiPage]
     nav: list[BundleUiNav]
     slots: list[BundleUiSlot]

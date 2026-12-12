@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import Record
@@ -64,7 +65,7 @@ class ControlChannel:
                 capture_output=True,
                 timeout=120,
                 env=(
-                    os.environ | self.environment()
+                    scrub_environment(os.environ) | self.environment()
                     if static
                     else self.worker.environment(self.environment())
                 ),

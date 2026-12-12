@@ -165,7 +165,8 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   `jobs` 并在读取时映射状态/进度、终态时写回结果摘要；域差异记录在
   `domain_shift/routes.py` 的 `POST /analysis` 经由同一服务保存完整结果。列表/详情/重跑/归档都
   在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
-- **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
+- **模型导出和特征提取**：导出服务实现已迁入第一方捆绑包 `bundles/first_party/onnx_export/`，
+  `experiments/artifacts/export/service.py` 是一个版本的兼容 shim；DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
   其 worker 仍与调用方放在一起（next-lane 清单）。特征缓存构建不写入分析历史。
 - **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过

@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from batteryland.bundles.api_version import compare, parse_version
+from batteryland.bundles.host import PACKAGED_FIRST_PARTY_ROOT
 from batteryland.bundles.manifest import (
     MANIFEST_FILENAME,
     BundleManifest,
@@ -21,6 +22,7 @@ from batteryland.bundles.manifest import (
     load_manifest,
     manifest_sha256,
 )
+from batteryland.bundles.registry import first_party_directory
 from batteryland.bundles.verify import (
     BundleFinding,
     BundleVerification,
@@ -31,11 +33,12 @@ from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 ORIGIN_REGISTERED = "registered"
 ORIGIN_ON_DISK = "on_disk"
+SOURCE_FIRST_PARTY = "first_party"
 
 # Only a packaged first-party root is trusted to provide runtime interface
 # modules.  Installed bundles under ``var/bundles`` stay untrusted no matter
 # what their manifest says; stage 1 deliberately has no general script loader.
-PACKAGED_TRUSTED_UI_ROOT = Path(__file__).resolve().parent / "first_party"
+PACKAGED_TRUSTED_UI_ROOT = PACKAGED_FIRST_PARTY_ROOT
 BUNDLE_ASSET_PREFIX = "/api/v1/bundles"
 _UI_MODULE_MEDIA_TYPES = {".js": "text/javascript", ".mjs": "text/javascript"}
 _UI_STYLE_MEDIA_TYPES = {".css": "text/css"}
@@ -54,6 +57,13 @@ class _TrustedUi:
     manifest: BundleManifest
     files: dict[str, tuple[Path, str]]
     styles: list[str]
+
+
+@dataclass
+class _TrustedBundle:
+    manifest: BundleManifest
+    directory: Path
+    trusted_root: Path
 
 
 @dataclass
@@ -116,28 +126,62 @@ class BundleService:
         )
 
     def ui_contributions(self) -> Record:
-        """Return interface contributions of active, trusted module bundles.
+        """Return interface contributions of active, trusted first-party bundles.
 
         Only registered rows that are both active and enabled can contribute,
         and only when their verified directory lives under the packaged
         first-party root (or the test-injected root), carries a matching
-        manifest digest and a declared checksum list.  Declarative pages and
-        bundles with backend code are not part of this stage.
+        manifest digest and a declared checksum list.  Backend-less module
+        bundles contribute pages, navigation and styles; backend-bearing
+        bundles contribute their declared action slots only and never become a
+        runtime script loader.
         """
         bundles: builtins.list[Record] = []
         for row in self._registered_rows():
             if not row.get("active") or not row.get("enabled"):
                 continue
-            trusted = self._trusted_ui(row)
+            trusted = self._trusted_bundle(row)
             if trusted is None:
                 continue
+            manifest = trusted.manifest
             identity = str(row["id"])
             version = str(row["version"])
+            if manifest.backend is not None:
+                slots = [
+                    {
+                        "slot": slot.slot,
+                        "action": slot.action,
+                        "label": slot.label or slot.action,
+                        "kind": slot.kind,
+                        "path": slot.path,
+                    }
+                    for slot in manifest.ui.slots
+                ]
+                if not slots:
+                    continue
+                bundles.append(
+                    {
+                        "id": identity,
+                        "version": version,
+                        # Slot-only entries report the manifest's own ui mode and
+                        # activation: a host-runtime bundle takes effect after a
+                        # backend restart even though it carries no page module.
+                        "mode": manifest.ui.mode,
+                        "activation": manifest.activation,
+                        "pages": [],
+                        "nav": [],
+                        "slots": slots,
+                    }
+                )
+                continue
+            ui = self._module_ui(trusted)
+            if ui is None:
+                continue
             base = f"{BUNDLE_ASSET_PREFIX}/{quote(identity, safe='')}/assets/"
             suffix = f"?version={quote(version, safe='')}"
-            styles = [f"{base}{quote(asset, safe='/')}{suffix}" for asset in trusted.styles]
+            styles = [f"{base}{quote(asset, safe='/')}{suffix}" for asset in ui.styles]
             pages: builtins.list[Record] = []
-            for page in trusted.manifest.ui.pages:
+            for page in manifest.ui.pages:
                 assert page.file is not None
                 pages.append(
                     {
@@ -155,11 +199,8 @@ class BundleService:
                     "mode": "module",
                     "activation": "hot",
                     "pages": pages,
-                    "nav": [
-                        {"group": item.group, "path": item.path} for item in trusted.manifest.ui.nav
-                    ],
-                    # Slot actions are not advertised until the host can invoke
-                    # them; the response keeps the field for the UI lane.
+                    "nav": [{"group": item.group, "path": item.path} for item in manifest.ui.nav],
+                    # Module bundles do not advertise host action slots.
                     "slots": [],
                 }
             )
@@ -189,7 +230,7 @@ class BundleService:
             return BundleAsset(content=content, media_type=media_type)
         return None
 
-    def _trusted_ui(self, row: Record) -> _TrustedUi | None:
+    def _trusted_bundle(self, row: Record) -> _TrustedBundle | None:
         identity = str(row.get("id") or "")
         version = str(row.get("version") or "")
         directory = self._registered_directory(row)
@@ -224,19 +265,38 @@ class BundleService:
         # checksum manifest before advertising or serving any interface file.
         if manifest.checksums is None:
             return None
-        # Stage 1 is the backend-less, hot, module-mode sample only.  A bundle
-        # with backend code must never become a runtime script loader here.
-        if manifest.backend is not None:
-            return None
-        if manifest.ui.mode != "module" or manifest.activation != "hot":
-            return None
         try:
             verification = verify_bundle(bundle_root)
         except OSError:
             return None
         if not verification.ok:
             return None
+        return _TrustedBundle(
+            manifest=manifest,
+            directory=bundle_root,
+            trusted_root=trusted_root,
+        )
 
+    def _trusted_ui(self, row: Record) -> _TrustedUi | None:
+        trusted = self._trusted_bundle(row)
+        if trusted is None:
+            return None
+        # Stage 1 pages stay backend-less, hot, module-mode only.  A bundle with
+        # backend code must never become a runtime script loader here.
+        if trusted.manifest.backend is not None:
+            return None
+        if trusted.manifest.ui.mode != "module" or trusted.manifest.activation != "hot":
+            return None
+        return self._module_ui(trusted)
+
+    def _module_ui(self, trusted: _TrustedBundle) -> _TrustedUi | None:
+        manifest = trusted.manifest
+        if manifest.backend is not None:
+            return None
+        if manifest.ui.mode != "module" or manifest.activation != "hot":
+            return None
+        bundle_root = trusted.directory
+        trusted_root = trusted.trusted_root
         files: dict[str, tuple[Path, str]] = {}
         styles: builtins.list[str] = []
         for page in manifest.ui.pages:
@@ -347,10 +407,21 @@ class BundleService:
             return unit.bundles.list()
 
     def _registered_directory(self, row: Record) -> Path | None:
+        source_ref = row.get("source_ref")
+        if row.get("source") == SOURCE_FIRST_PARTY:
+            # A first-party row is package data; a same-named directory under
+            # the data directory must never shadow the verified packaged tree
+            # and silently drop its catalog contributions.
+            reference = str(source_ref) if isinstance(source_ref, str) else None
+            return first_party_directory(
+                self.trusted_ui_root,
+                str(row.get("id") or ""),
+                str(row.get("version") or ""),
+                reference,
+            )
         standard = self.root / row["id"] / row["version"]
         if standard.is_dir():
             return standard
-        source_ref = row.get("source_ref")
         if row.get("source") == "directory" and source_ref:
             path = Path(str(source_ref))
             if not path.is_absolute():

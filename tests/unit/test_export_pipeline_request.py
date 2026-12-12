@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
+from batteryland.bundles.host import BundleReadsAdapter
 from batteryland.config import Settings
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.storage.roots import StorageRoots
@@ -40,7 +41,7 @@ def build_service(tmp_path: Path, execution: dict) -> ModelExportService:
     service.settings = Settings(data_dir=tmp_path / "var", source_roots={"demo": tmp_path})
     service.roots = StorageRoots(service.settings.data_dir)
     service.provider = Provider()
-    service.units = Units(execution)
+    service.reads = BundleReadsAdapter(Units(execution))  # type: ignore[arg-type]
     return service
 
 

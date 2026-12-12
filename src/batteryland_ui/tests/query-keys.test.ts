@@ -13,6 +13,7 @@ describe("query keys", () => {
       bundles: qk.bundles("hello", 2),
       bundlesPrefix: qk.bundlesPrefix(),
       bundle: qk.bundle("batteryland.hello", "1.0.0"),
+      bundleUi: qk.bundleUi(),
 
       experiments: qk.experiments("calce", "succeeded", 2),
       experimentsPrefix: qk.experimentsPrefix(),
@@ -184,6 +185,9 @@ describe("query keys", () => {
           "bundle",
           "batteryland.hello",
           "1.0.0",
+        ],
+        "bundleUi": [
+          "bundle-ui",
         ],
         "bundles": [
           "bundles",

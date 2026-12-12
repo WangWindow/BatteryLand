@@ -16,6 +16,8 @@ def test_export_digest_is_stable_for_identical_content() -> None:
 
 
 def test_export_digest_keeps_legacy_material_unchanged() -> None:
+    # Pinned so moving the exporter into a bundle cannot silently change cache
+    # names already present in users' export directories.
     assert export_digest(base_source()) == "6b211da533"
 
 

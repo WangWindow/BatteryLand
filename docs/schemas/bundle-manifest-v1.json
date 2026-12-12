@@ -378,6 +378,20 @@
         "action": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "动作在界面上的显示文案。"
+        },
+        "kind": {
+          "enum": ["download"],
+          "description": "宿主可调用的动作类型；目前只有下载。"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[^\\s]*$",
+          "description": "下载动作的宿主路径模板，以 / 开头，可包含 {experiment_id} 占位符。"
         }
       }
     }

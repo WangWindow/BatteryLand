@@ -66,7 +66,9 @@ OR，单个比较符为 `>=`、`>`、`<=`、`<`、`==`、`!=`、`=`、`~`、`^`�
 - `pages`：每项有 `path`、`title`，可选 `icon`（宿主允许的 lucide 组件名）和 `file`。
   `module` 模式下每个页面必须有 `file`；`declarative` 页面不得有 `file`。
 - `nav`：每项有 `group` 与 `path`，由宿主与核心导航合并。
-- `slots`：每项有 `slot` 与 `action`；动作名使用小写下划线/点/连字符。
+- `slots`：每项有 `slot` 与 `action`；动作名使用小写下划线/点/连字符。下载类动作另带可选
+  `label`、`kind`（当前只有 `"download"`）和 `path`（以 `/` 开头，可含 `{experiment_id}`
+  占位符）；能力接口把它们原样下发。
 - `assets`：界面资源的相对路径数组，阶段 0 检查文件存在。
 
 `ui.mode` 为 `none` 时不能声明页面、导航、插槽、资源或 `host.ui`。
@@ -102,6 +104,14 @@ batteryland bundle list [--data-dir <dir>] [--json]
 `installed_bundles` 登记行与 `<data dir>/bundles/<id>/<version>/` 目录，未登记目录的 `origin`
 为 `on_disk`，状态为 `unregistered`。HTTP 对应 `GET /api/v1/bundles` 与
 `GET /api/v1/bundles/{id}?version=`。
+
+仓库自带的第一方捆绑包位于 `src/batteryland/bundles/first_party/<目录名>/<version>/`
+（目录名是 id 的短Slug，如 `onnx_export`、`sample_ui`，以清单 `id` 为准）；后端启动时
+同步登记（幂等，不覆盖操作者的启用状态）。`batteryland.onnx-export` 默认启用，
+`batteryland.sample-page` 默认停用。阶段 1 的启停与回滚入口是命令行：
+`batteryland bundle enable/disable <id>` 与 `batteryland bundle activate <id> <version>`
+（激活前重新校验，同一 `id` 只有一个活动版本）。注意阶段 1 的 `activate` 只改登记与
+目录元数据：宿主运行时仍固定加载随仓库发布的版本，真正按活动行装载后端属于阶段 2。
 
 ## 待定
 
