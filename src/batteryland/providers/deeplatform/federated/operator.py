@@ -12,11 +12,15 @@ reads it from the environment) and is attached only to each request's
 ``Authorization`` header.  It is never placed in a URL, written to disk, logged
 or included in :func:`repr` or in an exception raised here.
 
-Room creation is not idempotent.  A timed-out ``POST /operator/rooms`` may have
-created the room, so :meth:`OperatorClient.create_room` raises
-:class:`AmbiguousCreateError` instead of retrying; the controller must inspect
-the room list before trying again.  The join secret is returned exactly once,
-hidden from reprs, and never placed in an exception.
+Room creation is not idempotent.  A ``POST /operator/rooms`` whose outcome
+cannot be confirmed may have created the room, so
+:meth:`OperatorClient.create_room` raises :class:`AmbiguousCreateError` instead
+of retrying: this includes transport and response-decoding failures, 3xx/5xx
+responses, proxy-generated 408/429 timeouts or rate limits, and unusable 2xx
+success payloads (including a missing join secret).  The server's definitive
+4xx rejections keep their structured error subclasses.  The controller must
+inspect the room list before trying again.  The join secret is returned exactly
+once, hidden from reprs, and never placed in an exception.
 """
 
 from __future__ import annotations
@@ -33,6 +37,10 @@ type FailureReason = Literal["join_timeout", "too_few_updates", "aborted", "erro
 _Model = TypeVar("_Model", bound=BaseModel)
 
 _OPERATOR_URL_ERROR = "operator server URL must be a clean http(s) origin"
+_AMBIGUOUS_CREATE_MESSAGE = "创建房间请求的结果未知；房间可能已经创建，重试前请先查询房间列表"
+# A reverse proxy can synthesize these after forwarding the create, even when
+# the origin completed the request, so they are not definitive rejections.
+_AMBIGUOUS_CREATE_STATUSES = frozenset({408, 429})
 
 # Server error text is untrusted and may echo credentials.  These fixed
 # messages are the only error text this client exposes.
@@ -264,7 +272,7 @@ class OperatorError(Exception):
 
 
 class AmbiguousCreateError(OperatorError):
-    """A room-creation attempt timed out and may have created a room.
+    """A room-creation attempt's outcome is unknown; it may have created a room.
 
     The request was not retried.  The controller must query the operator room
     list before deciding whether another create is safe.
@@ -344,8 +352,13 @@ class OperatorClient:
         """Create one room from ``spec`` and the initial safetensors model.
 
         ``model`` may be raw bytes or an already-opened binary file.  The file
-        is read by the HTTP client and is not closed here.  A timeout is
-        reported as :class:`AmbiguousCreateError`; this POST is never retried.
+        is read by the HTTP client and is not closed here.  Any outcome that
+        cannot be confirmed may have created the room: transport or response
+        decoding failures, 3xx/5xx responses, proxy-generated 408/429 responses,
+        and unusable 2xx success payloads (including a missing join secret)
+        raise :class:`AmbiguousCreateError`.  The server's definitive 4xx
+        rejections keep their structured error subclasses.  This POST is never
+        retried.
         """
         response: httpx.Response | None = None
         try:
@@ -361,13 +374,14 @@ class OperatorClient:
                 },
                 headers=self._authorization(),
             )
-        except httpx.TimeoutException:
+        except httpx.TransportError, httpx.DecodingError:
             pass
         if response is None:
-            raise AmbiguousCreateError(
-                "创建房间请求超时；房间可能已经创建，重试前请先查询房间列表",
-            ) from None
-        return self._validated(response, RoomCreated)
+            # Raised outside the handler so the underlying exception (whose
+            # text may include request details or a server error body) is not
+            # retained as __context__ either.
+            raise AmbiguousCreateError(_AMBIGUOUS_CREATE_MESSAGE) from None
+        return self._validated_create(response)
 
     async def list_rooms(self) -> list[RoomSummary]:
         """Return every room's compact operator summary."""
@@ -400,11 +414,19 @@ class OperatorClient:
     # ---- HTTP plumbing ----
 
     async def _request(self, method: str, path: str) -> httpx.Response:
+        response: httpx.Response | None = None
         try:
-            return await self._http.request(method, path, headers=self._authorization())
-        except httpx.TimeoutException:
+            response = await self._http.request(method, path, headers=self._authorization())
+        except httpx.TransportError, httpx.DecodingError:
             pass
-        raise OperatorError("operator request timed out") from None
+        if response is None:
+            # Only create_room can lose a one-time secret, so every other
+            # request may report a transport failure as a plain OperatorError.
+            # The original exception is dropped outside the handler: it can
+            # contain the URL, headers or a server error body, and must not
+            # become this error's cause or context.
+            raise OperatorError("operator request failed due to a transport error") from None
+        return response
 
     async def _weights(self, room_id: str, kind: Literal["best", "last"]) -> bytes:
         response = await self._request("GET", _room_path(room_id, f"/weights/{kind}"))
@@ -415,6 +437,29 @@ class OperatorClient:
     def _authorization(self) -> dict[str, str]:
         # Scoped to one request; the token is never a client-wide default header.
         return {"Authorization": f"Bearer {self._token}"}
+
+    def _validated_create(self, response: httpx.Response) -> RoomCreated:
+        """Validate a room-creation response without losing a created room.
+
+        A 3xx/5xx response may come from a proxy after the origin already
+        committed the room, and a proxy-generated 408/429 can likewise arrive
+        after forwarding.  An unusable 2xx success payload (including one
+        missing the one-time join secret) leaves the room unrecoverable.  All
+        of those are ambiguous; only the server's definitive 4xx rejections
+        are structured.
+        """
+        status = response.status_code
+        if status in _AMBIGUOUS_CREATE_STATUSES or 300 <= status < 400 or status >= 500:
+            raise AmbiguousCreateError(_AMBIGUOUS_CREATE_MESSAGE) from None
+        if status >= 400:
+            self._raise_error(response)
+        try:
+            return self._validated(response, RoomCreated)
+        except OperatorProtocolError:
+            pass
+        # Raised outside the handler so _validated's protocol exception (and
+        # its sanitized details) is not retained as __context__ either.
+        raise AmbiguousCreateError(_AMBIGUOUS_CREATE_MESSAGE) from None
 
     def _validated(self, response: httpx.Response, expected: type[_Model]) -> _Model:
         if response.status_code >= 400:

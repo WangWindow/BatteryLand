@@ -11,6 +11,13 @@ from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
 from batteryland.common.types import Record
 
+# Deployment credentials for the federated room path belong to one explicit
+# controller process.  Everything else must inherit neither of them.
+_FEDERATED_SECRETS = (
+    "BATTERYLAND_FEDERATED_OPERATOR_TOKEN",
+    "BATTERYLAND_FEDERATED_JOIN_SECRET",
+)
+
 
 def process_identity(pid: int) -> Record | None:
     try:
@@ -58,7 +65,12 @@ class ProcessSupervisor:
         require_process_groups()
         boot_id = self._ensure_boot_id()
         directory.mkdir(parents=True, exist_ok=True)
-        env = os.environ | (environment or {}) | {"BATTERYLAND_EXECUTION_ID": experiment_id}
+        # Strip ambient federated secrets before applying the caller's explicit
+        # environment.  A room controller still receives the operator token,
+        # but it must be passed deliberately through ``environment``.
+        env = {key: value for key, value in os.environ.items() if key not in _FEDERATED_SECRETS}
+        env.update(environment or {})
+        env["BATTERYLAND_EXECUTION_ID"] = experiment_id
         with (directory / "console.log").open("ab") as output:
             process = subprocess.Popen(
                 command,

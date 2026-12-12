@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -30,6 +31,19 @@ from batteryland.providers.deeplatform.provider.workspace import (
     verify_workspace,
 )
 from batteryland.storage.roots import StorageRoots
+
+_ROOM_MODE = "BATTERYLAND_FEDERATED_ROOM_MODE"
+_ROOM_SERVER_URL = "BATTERYLAND_FEDERATED_SERVER_URL"
+_ROOM_OPERATOR_TOKEN = "BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
+_ROOM_JOIN_SECRET = "BATTERYLAND_FEDERATED_JOIN_SECRET"
+
+
+def _room_setting(environment: dict[str, str], name: str) -> str:
+    """Read one room-mode setting without letting an empty value mask the host's."""
+    value = environment.get(name)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return os.environ.get(name, "").strip()
 
 
 class ExecutionCoordinator:
@@ -699,6 +713,14 @@ class ExecutionCoordinator:
             )
         directory = Path(prepared["directory"])
         environment = self.worker.environment(self.environment())
+        server_url = _room_setting(environment, _ROOM_SERVER_URL)
+        operator_token = _room_setting(environment, _ROOM_OPERATOR_TOKEN)
+        # The training interpreter merges the API's environment, so the room
+        # credentials are still present here.  Never hand them to an ordinary
+        # training process; room mode below adds back only what the controller
+        # explicitly needs.
+        for name in (_ROOM_SERVER_URL, _ROOM_OPERATOR_TOKEN, _ROOM_JOIN_SECRET):
+            environment.pop(name, None)
         environment.pop("BATTERYLAND_ALLOWED_SOURCE_ROOTS", None)
         if prepared.get("data_source_root"):
             environment["BATTERYLAND_DATA_ROOT"] = prepared["data_source_root"]
@@ -727,11 +749,32 @@ class ExecutionCoordinator:
                 )
             environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
         if prepared.get("federated"):
-            runner = Path(__file__).resolve().parents[1] / "federated" / "runner.py"
+            room_mode = os.environ.get(_ROOM_MODE) == "1"
+            if room_mode:
+                missing = [
+                    name
+                    for name, value in (
+                        (_ROOM_SERVER_URL, server_url),
+                        (_ROOM_OPERATOR_TOKEN, operator_token),
+                    )
+                    if not value
+                ]
+                if missing:
+                    raise DomainError(
+                        "provider_unavailable",
+                        "Federated room mode requires non-empty " + ", ".join(missing),
+                    )
+                # The controller reads both values from its environment; the
+                # token must never appear in argv.
+                environment[_ROOM_SERVER_URL] = server_url
+                environment[_ROOM_OPERATOR_TOKEN] = operator_token
+                entrypoint = "room_controller.py"
+            else:
+                entrypoint = "runner.py"
             command = [
                 str(self.worker.python),
                 "-u",
-                str(runner),
+                str(Path(__file__).resolve().parents[1] / "federated" / entrypoint),
                 "--experiment-dir",
                 str(directory),
                 "--provider-root",

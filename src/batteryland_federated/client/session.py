@@ -180,6 +180,7 @@ class FederatedSession:
             transport=self.transport,
             timeout=self.timeout,
             headers={"accept": "application/json"},
+            trust_env=False,
         ) as http:
             join = await self._join(http)
             client_strategy = self._client_strategy(join)

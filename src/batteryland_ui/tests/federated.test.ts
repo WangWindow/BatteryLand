@@ -214,6 +214,34 @@ describe("federated_clients.json", () => {
     })
   })
 
+  it("shows room clients without inventing validation-best metrics", () => {
+    const parsed = parseFederatedClients(
+      JSON.stringify({
+        selection_rule: "last_round",
+        best_round: null,
+        last_round: 2,
+        rounds: {
+          best: null,
+          last: {
+            round: 2,
+            clients: [
+              { name: "client-1", samples: 10, train: { loss: 0.4 }, evaluation: {} },
+              { name: "client-2", samples: 7, train: { loss: 0.6 }, evaluation: {} },
+            ],
+          },
+        },
+      }),
+    )
+
+    expect(parsed?.selectionRule).toBe("last_round")
+    expect(parsed?.best).toBeNull()
+    expect(parsed?.last?.round).toBe(2)
+    expect(parsed?.last?.clients).toEqual([
+      { name: "client-1", samples: 10, loss: 0.4, mape: null, acc15: null, rmse: null },
+      { name: "client-2", samples: 7, loss: 0.6, mape: null, acc15: null, rmse: null },
+    ])
+  })
+
   it("treats missing or unexpected files as absent", () => {
     expect(parseFederatedClients(null)).toBeNull()
     expect(parseFederatedClients("not json")).toBeNull()
