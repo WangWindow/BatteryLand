@@ -8,8 +8,8 @@ from batteryland.common.file_contracts import ResultFiles
 from batteryland.common.serialization import load_json
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
+from batteryland.experiments.records.states import ACTIVE_STATES, TERMINAL_STATES
 from batteryland.experiments.results.metrics import normalize_metrics, number
-from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.providers.records import PROCESS_ORIGIN
 

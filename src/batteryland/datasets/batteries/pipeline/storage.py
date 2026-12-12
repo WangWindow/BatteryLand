@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from batteryland.datasets.analysis.contract import SCHEMA_VERSION
-from batteryland.datasets.analysis.preparation import AnalysisPreparation
-from batteryland.datasets.analysis.quality import valid_discharge_points
-from batteryland.datasets.analysis.queue import AnalysisJobs
-from batteryland.datasets.analysis.tasks import AnalysisTask, file_stamp
-from batteryland.datasets.analysis.worker_runner import WorkerFailure
+from batteryland.datasets.batteries.audit.quality import valid_discharge_points
+from batteryland.datasets.batteries.contract import SCHEMA_VERSION
+from batteryland.datasets.batteries.pipeline.preparation import AnalysisPreparation
+from batteryland.datasets.batteries.pipeline.queue import AnalysisJobs
+from batteryland.datasets.batteries.pipeline.tasks import AnalysisTask, file_stamp
+from batteryland.datasets.batteries.pipeline.worker_runner import WorkerFailure
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 # Keep the pre-split logger name so moved log records stay byte-identical.

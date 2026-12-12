@@ -129,7 +129,7 @@ SCAFFOLD 没有 Flower 对应物；FedProx 的差异在客户端近端项，服�
 | GET | `/{split_id}/members` | `client`（必填）、`q`、`page`、`page_size` | 该客户端的电池分页 |
 | DELETE | `/{split_id}` | — | `{"deleted": true}` |
 
-`client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览统计使用现有标签解析器（`datasets/analysis/labels.py`），同时读取数据源描述符和 provider 自带的标签。
+`client_count` 对 `random` 和 `dirichlet` 必填；`ratio` 对 `by_dataset_ratio` 必填；`alpha` 对 `dirichlet` 必填。预览统计使用现有标签解析器（`datasets/batteries/reading/labels.py`），同时读取数据源描述符和 provider 自带的标签。
 
 ## 两个插件接口
 

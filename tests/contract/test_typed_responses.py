@@ -15,8 +15,8 @@ from batteryland.analysis.domain_shift.schemas import (
 from batteryland.analysis.single_model.schemas import SohCurvesResult
 from batteryland.api.app import create_app
 from batteryland.api.schemas import Envelope, SchedulerNode
-from batteryland.datasets.analysis.schemas import CycleSample, IncrementalCapacity
 from batteryland.datasets.assets.schemas import BatteryFacets
+from batteryland.datasets.batteries.schemas import CycleSample, IncrementalCapacity
 
 PAYLOADS: dict[str, dict[str, Any]] = {
     "cache": {

@@ -6,7 +6,7 @@ import pytest
 
 from batteryland.app.config import Settings
 from batteryland.app.container import Container
-from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.datasets.batteries.service import AnalysisService
 from batteryland.scheduler.core import RuntimeLease
 from tests.app_support import open_database
 from tests.providers.fake_provider import FakeProvider

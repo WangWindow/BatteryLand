@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from batteryland.datasets.analysis import contract
-from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.datasets.batteries import contract
+from batteryland.datasets.batteries.service import AnalysisService
 from batteryland.db.database import Database
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from tests.app_support import open_database

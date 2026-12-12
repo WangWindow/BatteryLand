@@ -11,9 +11,9 @@ from typing import Any
 
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
-from batteryland.datasets.analysis import classification, manifest, quality
-from batteryland.datasets.analysis import integrity as integrity_rules
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
+from batteryland.datasets.batteries.audit import classification, manifest, quality
+from batteryland.datasets.batteries.audit import integrity as integrity_rules
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 

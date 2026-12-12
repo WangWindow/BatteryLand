@@ -1,6 +1,6 @@
 """Standalone worker that turns one trusted BatteryLife pickle into JSON results.
 
-The API invokes this module as ``python -m batteryland.datasets.analysis.worker
+The API invokes this module as ``python -m batteryland.datasets.batteries.pipeline.worker
 <request.json>``. The worker unpickles in this short-lived process only, writes a
 result JSON next to the request, and exits non-zero with a JSON error on failure.
 """
@@ -20,7 +20,9 @@ except ImportError:  # pragma: no cover - non-POSIX hosts
 
 from batteryland.common.atomic import replace_json
 from batteryland.common.storage import require_within
-from batteryland.datasets.analysis import cell_io, contract, incremental, quality, rules
+from batteryland.datasets.batteries import contract
+from batteryland.datasets.batteries.audit import quality
+from batteryland.datasets.batteries.reading import cell_io, incremental, rules
 
 DEFAULT_MEMORY_LIMIT = 8 * 1024**3
 NICE_INCREMENT = 10

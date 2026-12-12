@@ -92,7 +92,12 @@ class WorkerRunner:
         # The worker runs project code in a child process: it must not inherit
         # federated credentials or a foreign PYTHONHOME from the backend.
         process = subprocess.Popen(
-            [self.python, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
+            [
+                self.python,
+                "-m",
+                "batteryland.datasets.batteries.pipeline.worker",
+                str(request_path),
+            ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

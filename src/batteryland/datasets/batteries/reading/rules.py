@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import math
 
-from batteryland.datasets.analysis import cell_io, contract, normalize, trajectory
+from batteryland.datasets.batteries import contract
+from batteryland.datasets.batteries.reading import cell_io, normalize, trajectory
 
 META_FIELDS = (
     "form_factor",

@@ -28,7 +28,7 @@ def run_worker(tmp_path: Path, request: dict) -> dict:
     request_path.write_text(json.dumps(request), encoding="utf-8")
     result_path = request_path.with_suffix(".result.json")
     subprocess.run(
-        [sys.executable, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
+        [sys.executable, "-m", "batteryland.datasets.batteries.pipeline.worker", str(request_path)],
         check=True,
         capture_output=True,
         text=True,

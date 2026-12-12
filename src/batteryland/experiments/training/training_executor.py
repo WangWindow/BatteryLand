@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 from batteryland.common.errors import DomainError
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.results.service import ResultService
-from batteryland.experiments.scheduler.training_store import TrainingJobStore
 from batteryland.experiments.training.runs import StartCommand
+from batteryland.experiments.training.training_store import TrainingJobStore
 from batteryland.scheduler.contract import (
     FINISHED_EVENT,
     STARTED_EVENT,

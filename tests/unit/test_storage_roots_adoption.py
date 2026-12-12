@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from batteryland.analysis.domain_shift.model_features import ModelFeatureExtractor
 from batteryland.analysis.domain_shift.service import DomainShiftService
-from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.datasets.batteries.service import AnalysisService
 from batteryland.providers.deeplatform.data_formats import DeeplatformDataFormats
 from batteryland.storage.roots import StorageRoots
 

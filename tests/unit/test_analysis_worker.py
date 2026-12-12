@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from batteryland.datasets.analysis import cell_io, incremental, rules
+from batteryland.datasets.batteries.reading import cell_io, incremental, rules
 from tests.analysis_support import write_compressed_cell
 from tests.support import example_cycle, write_battery_cell
 
@@ -19,7 +19,7 @@ def run_worker(tmp_path: Path, request: dict) -> tuple[int, dict | None]:
     request_path.write_text(json.dumps(request), encoding="utf-8")
     result_path = request_path.with_suffix(".result.json")
     completed = subprocess.run(
-        [sys.executable, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
+        [sys.executable, "-m", "batteryland.datasets.batteries.pipeline.worker", str(request_path)],
         capture_output=True,
         text=True,
         timeout=120,
@@ -170,7 +170,7 @@ def test_load_cell_with_digest_hashes_the_same_bytes(tmp_path: Path) -> None:
 
 def test_worker_reports_missing_resource_limits_clearly(tmp_path: Path) -> None:
     script = (
-        "import batteryland.datasets.analysis.worker as worker\n"
+        "import batteryland.datasets.batteries.pipeline.worker as worker\n"
         "worker.resource = None\n"
         "try:\n"
         "    worker._restrict_resources({})\n"

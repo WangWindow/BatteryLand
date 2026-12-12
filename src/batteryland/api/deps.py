@@ -18,9 +18,9 @@ from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.app.config import Settings
 from batteryland.app.container import Container
 from batteryland.audit.service import OperationLogService
-from batteryland.datasets.analysis.audit_service import AnalysisAuditService
-from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.batteries.audit.service import AnalysisAuditService
+from batteryland.datasets.batteries.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.service import CatalogStatusService
 from batteryland.datasets.federated.service import FederatedSplitService
@@ -30,8 +30,8 @@ from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
+from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
-from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.scheduler.core import SchedulerCore
 
 __all__ = [

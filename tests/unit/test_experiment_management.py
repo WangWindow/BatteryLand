@@ -7,8 +7,8 @@ from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.db.database import Database
 from batteryland.db.models import DocumentRow, ExperimentRow
-from batteryland.experiments.validated import ValidatedExperimentService
-from batteryland.experiments.validated_routes import delete as delete_experiment_route
+from batteryland.experiments.routes import delete as delete_experiment_route
+from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.providers.registry import load_provider
 from tests.app_support import open_database
 

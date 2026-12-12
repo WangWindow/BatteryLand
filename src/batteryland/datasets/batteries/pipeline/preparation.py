@@ -9,10 +9,10 @@ from pathlib import Path, PurePosixPath
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
 from batteryland.common.storage import require_within
-from batteryland.datasets.analysis.contract import SCHEMA_VERSION
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
-from batteryland.datasets.analysis.queue import AnalysisQueue
-from batteryland.datasets.analysis.tasks import ON_DEMAND, file_stamp
+from batteryland.datasets.batteries.contract import SCHEMA_VERSION
+from batteryland.datasets.batteries.pipeline.queue import AnalysisQueue
+from batteryland.datasets.batteries.pipeline.tasks import ON_DEMAND, file_stamp
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 

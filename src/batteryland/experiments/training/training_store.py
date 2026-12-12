@@ -26,9 +26,9 @@ from batteryland.db.models import (
     QueueSequenceRow,
     WorkerNodeRow,
 )
-from batteryland.experiments.input_repository import SqlValidatedInputRepository
-from batteryland.experiments.repository import SqlExperimentRepository, experiment_header
-from batteryland.experiments.states import ACTIVE_STATES
+from batteryland.experiments.records.experiments import SqlExperimentRepository, experiment_header
+from batteryland.experiments.records.inputs import SqlValidatedInputRepository
+from batteryland.experiments.records.states import ACTIVE_STATES
 from batteryland.scheduler.contract import (
     Allocation,
     Claim,

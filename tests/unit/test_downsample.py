@@ -4,7 +4,10 @@ import math
 
 import pytest
 
-from batteryland.datasets.analysis.downsample import downsample_positions, downsample_series
+from batteryland.datasets.batteries.reading.downsample import (
+    downsample_positions,
+    downsample_series,
+)
 
 
 def wave(length: int, *, offset: float = 0.0) -> list[float]:

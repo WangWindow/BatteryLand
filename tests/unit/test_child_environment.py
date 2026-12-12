@@ -13,8 +13,8 @@ import pytest
 from batteryland.app import doctor
 from batteryland.app.config import Settings
 from batteryland.common.environment import FEDERATED_CREDENTIAL_VARIABLES
-from batteryland.datasets.analysis import worker_runner
-from batteryland.datasets.analysis.worker_runner import WorkerRunner
+from batteryland.datasets.batteries.pipeline import worker_runner
+from batteryland.datasets.batteries.pipeline.worker_runner import WorkerRunner
 
 AMBIENT = {
     "BATTERYLAND_FEDERATED_SERVER_URL": "http://127.0.0.1:1",

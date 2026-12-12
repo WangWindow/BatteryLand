@@ -12,7 +12,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis import contract
+from batteryland.datasets.batteries import contract
 from batteryland.db.models import SchedulerJobRow
 from tests.app_support import api_client
 from tests.support import example_cycle, write_battery_cell

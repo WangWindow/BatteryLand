@@ -13,7 +13,7 @@ from batteryland.db.models import (
     ExperimentRow,
     ValidatedInputRow,
 )
-from batteryland.experiments.states import ACTIVE_STATES
+from batteryland.experiments.records.states import ACTIVE_STATES
 
 
 def file_value(row: CheckpointBundleFileRow) -> Record:

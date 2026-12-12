@@ -6,8 +6,8 @@ from pathlib import Path
 
 from batteryland.app.config import Settings
 from batteryland.common.storage import LocalSourceFiles
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
 from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.descriptor import DESCRIPTOR_FILENAME, DatasetDescriptors
 from batteryland.datasets.splits.service import SplitService

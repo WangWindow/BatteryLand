@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from uuid import uuid4
 
-from batteryland.datasets.analysis.tasks import AnalysisTask
+from batteryland.datasets.batteries.pipeline.tasks import AnalysisTask
 from batteryland.db.contracts import Record
 
 STORAGE_RETRIES = 3

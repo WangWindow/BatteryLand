@@ -17,7 +17,7 @@ from batteryland.api.schemas import Envelope, RequestModel, SchedulerNode
 from batteryland.audit.record import OperationLogEntry
 from batteryland.audit.service import OperationLogService
 from batteryland.experiments.schemas import ExperimentSummary
-from batteryland.experiments.validated import ValidatedExperimentService
+from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.scheduler.core import SchedulerCore
 from batteryland.scheduler.states import ACTIVE_JOB_VIEW_STATES, JobState
 

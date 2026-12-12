@@ -16,7 +16,7 @@ from batteryland.db.models import (
     ResultRow,
     ValidatedInputRow,
 )
-from batteryland.experiments.states import ACTIVE_STATES, ensure_transition
+from batteryland.experiments.records.states import ACTIVE_STATES, ensure_transition
 
 REFERENCE_FIELDS = (
     "split_document_id",

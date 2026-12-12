@@ -13,7 +13,7 @@ from batteryland.common.storage import LocalSourceFiles
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.documents.store import SQLiteDocumentStore
-from batteryland.experiments.receipt import issue_receipt
+from batteryland.experiments.document.receipt import issue_receipt
 from batteryland.experiments.training.resources import (
     BatteryFileResolver,
     DuplicateMemberFileName,

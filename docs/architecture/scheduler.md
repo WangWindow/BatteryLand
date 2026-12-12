@@ -17,11 +17,11 @@ src/batteryland/
     processes.py             单后端运行时文件锁
     store.py                 节点心跳 + 按作业类型分派的 JobStore
     core.py                  tick 循环；也向组合根导出具体实现
-  experiments/scheduler/
+  experiments/training/
     training_store.py        executions 表的 JobBackend（认领令牌、回执、状态）
     training_executor.py     训练进程启动、观察、停止和结果收集
   app/composition.py         生产和测试共用的调度器装配
-  datasets/analysis/jobs.py  分析索引的 JobBackend 和 JobExecutor
+  datasets/batteries/pipeline/jobs.py  分析索引的 JobBackend 和 JobExecutor
   api/scheduler_routes.py    /scheduler/* 与 /jobs/analysis-index* HTTP 适配
 ```
 
@@ -72,7 +72,7 @@ src/batteryland/
 
 ## 状态机
 
-训练作业（`experiments` 表和 `executions` 表，状态规则在 `experiments/states.py`）：
+训练作业（`experiments` 表和 `executions` 表，状态规则在 `experiments/records/states.py`）：
 
 ```text
 draft -> queued -> starting -> running -> succeeded / failed

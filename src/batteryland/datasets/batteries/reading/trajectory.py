@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from batteryland.datasets.analysis.contract import MAX_TRAJECTORY_POINTS
+from batteryland.datasets.batteries.contract import MAX_TRAJECTORY_POINTS
 
 
 def _thin_segment(segment, budget):

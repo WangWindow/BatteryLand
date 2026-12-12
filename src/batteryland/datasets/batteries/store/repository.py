@@ -7,10 +7,12 @@ status, job state, classification read models) lives in its own module while
 
 from sqlalchemy.orm import Session
 
-from batteryland.datasets.analysis.classification_rows import AnalysisClassificationRepository
-from batteryland.datasets.analysis.content import AnalysisContentRepository
-from batteryland.datasets.analysis.job_state import AnalysisJobStateRepository
-from batteryland.datasets.analysis.status import AnalysisStatusRepository
+from batteryland.datasets.batteries.audit.classification_rows import (
+    AnalysisClassificationRepository,
+)
+from batteryland.datasets.batteries.pipeline.job_state import AnalysisJobStateRepository
+from batteryland.datasets.batteries.store.content import AnalysisContentRepository
+from batteryland.datasets.batteries.store.status import AnalysisStatusRepository
 
 
 class SqlAnalysisRepository(

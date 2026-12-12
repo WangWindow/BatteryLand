@@ -6,8 +6,8 @@ from collections.abc import Sequence
 
 from sqlalchemy import select
 
-from batteryland.datasets.analysis.contract import SCHEMA_VERSION
-from batteryland.datasets.analysis.values import SessionRepository
+from batteryland.datasets.batteries.contract import SCHEMA_VERSION
+from batteryland.datasets.batteries.store.values import SessionRepository
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
     BatteryAnalysisRow,

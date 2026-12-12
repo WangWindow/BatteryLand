@@ -8,14 +8,14 @@ from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
-from batteryland.datasets.analysis.queue import (
+from batteryland.datasets.batteries.pipeline.queue import (
     STORAGE_RETRIES,
     STORAGE_RETRY_SECONDS,
     AnalysisJobs,
     AnalysisQueue,
 )
-from batteryland.datasets.analysis.tasks import BULK, file_stamp
+from batteryland.datasets.batteries.pipeline.tasks import BULK, file_stamp
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 # Keep the pre-split logger name so moved log records stay byte-identical.

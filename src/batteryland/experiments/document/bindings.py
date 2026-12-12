@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
 from batteryland.common.types import Record
-from batteryland.experiments.document import (
+from batteryland.experiments.document.yaml import (
     check_envelope,
     parse_document,
     requires_external_checkpoint,

@@ -5,11 +5,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from batteryland.datasets.analysis.classification import (
+from batteryland.datasets.batteries.audit.classification import (
     PROTOCOL_CONTROL_FIELDS,
     finite_number,
 )
-from batteryland.datasets.analysis.integrity import cycle_number, integrity_audit
+from batteryland.datasets.batteries.audit.integrity import cycle_number, integrity_audit
 
 FLAG_LABELS = {
     "label_missing": "无数值寿命标签",

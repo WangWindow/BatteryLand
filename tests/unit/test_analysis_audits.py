@@ -3,7 +3,7 @@
 import csv
 import io
 
-from batteryland.datasets.analysis import classification, integrity, manifest, quality
+from batteryland.datasets.batteries.audit import classification, integrity, manifest, quality
 
 
 def metadata(**overrides):

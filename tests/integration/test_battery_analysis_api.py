@@ -16,17 +16,13 @@ from fastapi.testclient import TestClient
 
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis import (
-    cell_io,
-    contract,
-    incremental,
-    manifest,
-    rules,
-)
-from batteryland.datasets.analysis import integrity as integrity_rules
-from batteryland.datasets.analysis import quality as quality_rules
-from batteryland.datasets.analysis import service as analysis_service
-from batteryland.datasets.analysis.repository import SqlAnalysisRepository
+from batteryland.datasets.batteries import contract
+from batteryland.datasets.batteries import service as analysis_service
+from batteryland.datasets.batteries.audit import integrity as integrity_rules
+from batteryland.datasets.batteries.audit import manifest
+from batteryland.datasets.batteries.audit import quality as quality_rules
+from batteryland.datasets.batteries.reading import cell_io, incremental, rules
+from batteryland.datasets.batteries.store.repository import SqlAnalysisRepository
 from tests.app_support import api_client
 from tests.support import example_cycle, write_battery_cell
 
@@ -402,10 +398,10 @@ def test_identical_copies_share_one_analysis_and_changes_invalidate(
 
 
 def test_api_process_never_imports_the_worker_module(analysis_settings) -> None:
-    assert "batteryland.datasets.analysis.worker" not in sys.modules
+    assert "batteryland.datasets.batteries.pipeline.worker" not in sys.modules
     with api_client(analysis_settings) as client:
         assert client.get("/api/v1/batteries/analysis").status_code == 200
-    assert "batteryland.datasets.analysis.worker" not in sys.modules
+    assert "batteryland.datasets.batteries.pipeline.worker" not in sys.modules
 
 
 def test_classifications_quality_and_integrity_routes(analysis_client, settings) -> None:

@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from batteryland.datasets.analysis import cell_io
+from batteryland.datasets.batteries.reading import cell_io
 
 
 def _encode_series(values, step):

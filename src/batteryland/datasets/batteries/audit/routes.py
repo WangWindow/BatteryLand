@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, Response
 
 from batteryland.api.deps import get_battery_audits
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.datasets.analysis.audit_service import AnalysisAuditService
+from batteryland.datasets.batteries.audit.service import AnalysisAuditService
 
 router = APIRouter(tags=["battery-audits"])
 

@@ -9,8 +9,8 @@ from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from batteryland.common.time import utc_now
-from batteryland.datasets.analysis.contract import SCHEMA_VERSION
-from batteryland.datasets.analysis.values import SessionRepository, status_value
+from batteryland.datasets.batteries.contract import SCHEMA_VERSION
+from batteryland.datasets.batteries.store.values import SessionRepository, status_value
 from batteryland.db.contracts import Record
 from batteryland.db.models import (
     BatteryAnalysisRow,

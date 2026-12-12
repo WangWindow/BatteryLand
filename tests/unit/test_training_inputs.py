@@ -4,8 +4,8 @@ import pytest
 
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.experiments.bindings import SplitReference, parse_split_text
-from batteryland.experiments.document import parse_document
+from batteryland.experiments.document.bindings import SplitReference, parse_split_text
+from batteryland.experiments.document.yaml import parse_document
 from batteryland.providers.deeplatform.gateway import DeeplatformGateway
 from tests.support import train_config
 

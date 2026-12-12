@@ -12,18 +12,18 @@ from batteryland.common.time import utc_now
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
-from batteryland.experiments.bindings import (
+from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.components.references import component_references
+from batteryland.experiments.components.repository import state_name
+from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
     federated_binding,
     parse_bound_document,
     parse_split_text,
 )
-from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.experiments.components.references import component_references
-from batteryland.experiments.components.repository import state_name
-from batteryland.experiments.receipt import verify_receipt
-from batteryland.experiments.states import ACTIVE_STATES
+from batteryland.experiments.document.receipt import verify_receipt
+from batteryland.experiments.records.states import ACTIVE_STATES
 from batteryland.providers.interface import TrainingProvider
 
 

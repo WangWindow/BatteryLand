@@ -1,6 +1,6 @@
 from typing import Any
 
-from batteryland.experiments.scheduler.training_executor import TrainingJobExecutor
+from batteryland.experiments.training.training_executor import TrainingJobExecutor
 from batteryland.scheduler.contract import JobRecord, NodeResources, ResourceRequest
 
 

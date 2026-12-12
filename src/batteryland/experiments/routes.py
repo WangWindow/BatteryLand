@@ -10,7 +10,7 @@ from pydantic import Field
 from batteryland.api.deps import get_validated_experiments
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.experiments.schemas import ExperimentStatus, ExperimentSummary
-from batteryland.experiments.validated import ValidatedExperimentService
+from batteryland.experiments.service import ValidatedExperimentService
 
 router = APIRouter(prefix="/validated-experiments", tags=["validated experiments"])
 

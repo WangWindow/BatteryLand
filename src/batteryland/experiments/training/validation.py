@@ -8,14 +8,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.bindings import (
+from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
     federated_binding,
     parse_bound_document,
     parse_split_text,
 )
-from batteryland.experiments.receipt import issue_receipt
+from batteryland.experiments.document.receipt import issue_receipt
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.resources import DuplicateMemberFileName
 from batteryland.experiments.training.workspaces import workspace_fingerprint

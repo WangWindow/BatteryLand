@@ -2,7 +2,7 @@ import pytest
 import yaml
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.document import (
+from batteryland.experiments.document.yaml import (
     check_envelope,
     parse_document,
     split_document,

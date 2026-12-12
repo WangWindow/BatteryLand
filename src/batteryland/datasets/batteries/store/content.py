@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from batteryland.datasets.analysis.values import (
+from batteryland.datasets.batteries.store.values import (
     SessionRepository,
     analysis_value,
     cache_value,

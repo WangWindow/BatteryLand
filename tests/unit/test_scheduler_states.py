@@ -1,7 +1,7 @@
 """The shared state module carries exactly the values and labels the maps had."""
 
-from batteryland.experiments.scheduler.training_store import TRAIN_JOB_STATES
-from batteryland.experiments.states import ACTIVE_STATES, TERMINAL_STATES
+from batteryland.experiments.records.states import ACTIVE_STATES, TERMINAL_STATES
+from batteryland.experiments.training.training_store import TRAIN_JOB_STATES
 from batteryland.scheduler import states
 
 

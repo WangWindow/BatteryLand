@@ -2,8 +2,8 @@ from sqlalchemy.orm import Session
 
 from batteryland.analysis.runs.repository import SqlAnalysisRunRepository
 from batteryland.audit.repository import SqlOperationLogRepository
-from batteryland.datasets.analysis.repository import SqlAnalysisRepository
 from batteryland.datasets.assets.repository import SqlResourceRepository
+from batteryland.datasets.batteries.store.repository import SqlAnalysisRepository
 from batteryland.datasets.catalog.repository import (
     SqlCatalogRepository,
     SqlLogicalDatasetRepository,
@@ -14,8 +14,8 @@ from batteryland.db.documents.repository import SqlDocumentRepository
 from batteryland.experiments.artifacts.repository import SqlArtifactRepository
 from batteryland.experiments.checkpoints.repository import SqlCheckpointRepository
 from batteryland.experiments.components.repository import SqlComponentRepository
-from batteryland.experiments.input_repository import SqlValidatedInputRepository
-from batteryland.experiments.repository import SqlExperimentRepository
+from batteryland.experiments.records.experiments import SqlExperimentRepository
+from batteryland.experiments.records.inputs import SqlValidatedInputRepository
 from batteryland.experiments.results.repository import SqlResultRepository
 
 

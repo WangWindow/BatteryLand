@@ -9,9 +9,9 @@ from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_route
 from batteryland.api.scheduler_routes import router as scheduler_router
 from batteryland.api.service_routes import router as service_router
 from batteryland.audit.routes import router as operation_logs_router
-from batteryland.datasets.analysis.audit_routes import router as battery_audit_router
-from batteryland.datasets.analysis.routes import router as battery_analysis_router
 from batteryland.datasets.assets.routes import router as resources_router
+from batteryland.datasets.batteries.audit.routes import router as battery_audit_router
+from batteryland.datasets.batteries.routes import router as battery_analysis_router
 from batteryland.datasets.catalog.logical_routes import router as logical_datasets_router
 from batteryland.datasets.catalog.selection_routes import router as selections_router
 from batteryland.datasets.catalog.status_routes import router as catalog_status_router
@@ -22,8 +22,8 @@ from batteryland.experiments.artifacts.routes import router as artifacts_router
 from batteryland.experiments.checkpoints.routes import router as checkpoints_router
 from batteryland.experiments.components.routes import router as components_router
 from batteryland.experiments.results.routes import router as results_router
+from batteryland.experiments.routes import router as validated_experiments_router
 from batteryland.experiments.training.routes import router as training_router
-from batteryland.experiments.validated_routes import router as validated_experiments_router
 
 API_PREFIX = "/api/v1"
 

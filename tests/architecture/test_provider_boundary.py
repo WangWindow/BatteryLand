@@ -88,14 +88,25 @@ def test_contract_package_is_framework_agnostic() -> None:
 
 def test_training_implementation_stays_inside_experiments() -> None:
     public = ("batteryland.experiments.training.runs", "batteryland.experiments.training.routes")
-    offenders = [
-        f"{path.relative_to(BACKEND)} imports {name}"
-        for path in modules(BACKEND)
-        if not path.is_relative_to(BACKEND / "experiments")
-        for name in imports(path)
-        if within(name, "batteryland.experiments.training")
-        and not any(within(name, root) for root in public)
-    ]
+    # Only the composition root pairs the scheduler adapters with their store.
+    wiring = "app/composition.py"
+    wiring_only = (
+        "batteryland.experiments.training.training_executor",
+        "batteryland.experiments.training.training_store",
+    )
+    offenders: list[str] = []
+    for path in modules(BACKEND):
+        relative = path.relative_to(BACKEND).as_posix()
+        if path.is_relative_to(BACKEND / "experiments"):
+            continue
+        for name in imports(path):
+            if not within(name, "batteryland.experiments.training"):
+                continue
+            if any(within(name, root) for root in public):
+                continue
+            if relative == wiring and any(within(name, root) for root in wiring_only):
+                continue
+            offenders.append(f"{relative} imports {name}")
     assert not offenders, "\n".join(offenders)
 
 

@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
-from batteryland.experiments.bindings import (
+from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
     federated_binding,
     parse_bound_document,
     parse_split_text,
 )
-from batteryland.experiments.receipt import verify_receipt
+from batteryland.experiments.document.receipt import verify_receipt
 
 if TYPE_CHECKING:
     from batteryland.experiments.training.runs import StartCommand, TrainingRunService

@@ -9,8 +9,8 @@ from pydantic import Field
 
 from batteryland.api.deps import get_battery_analysis
 from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.datasets.analysis.schemas import CycleSample, IncrementalCapacity
-from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.datasets.batteries.schemas import CycleSample, IncrementalCapacity
+from batteryland.datasets.batteries.service import AnalysisService
 
 router = APIRouter(tags=["battery-analysis"])
 

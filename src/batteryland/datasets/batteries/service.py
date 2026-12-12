@@ -14,19 +14,19 @@ from pathlib import Path
 from batteryland.app.config import DEFAULT_ANALYSIS_WORKERS, clamp_analysis_workers
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
-from batteryland.datasets.analysis.indexing import AnalysisIndexing
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
-from batteryland.datasets.analysis.preparation import AnalysisPreparation
-from batteryland.datasets.analysis.queries import AnalysisQueries
-from batteryland.datasets.analysis.queue import (
+from batteryland.datasets.batteries.pipeline.indexing import AnalysisIndexing
+from batteryland.datasets.batteries.pipeline.preparation import AnalysisPreparation
+from batteryland.datasets.batteries.pipeline.queue import (
     STORAGE_RETRIES,
     STORAGE_RETRY_SECONDS,
     AnalysisJobs,
     AnalysisQueue,
 )
-from batteryland.datasets.analysis.storage import AnalysisStorage
-from batteryland.datasets.analysis.tasks import AnalysisTask
-from batteryland.datasets.analysis.worker_runner import WorkerRunner
+from batteryland.datasets.batteries.pipeline.storage import AnalysisStorage
+from batteryland.datasets.batteries.pipeline.tasks import AnalysisTask
+from batteryland.datasets.batteries.pipeline.worker_runner import WorkerRunner
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
+from batteryland.datasets.batteries.store.queries import AnalysisQueries
 from batteryland.datasets.descriptor import DatasetDescriptors
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.providers.data_formats import ProviderDataFormats

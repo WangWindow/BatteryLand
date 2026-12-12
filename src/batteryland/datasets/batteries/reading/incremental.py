@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from statistics import median
 
-from batteryland.datasets.analysis.normalize import finite_number, json_value
+from batteryland.datasets.batteries.reading.normalize import finite_number, json_value
 
 BIN_V = 0.005
 SMOOTH_BINS = 5

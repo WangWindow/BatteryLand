@@ -17,9 +17,9 @@ from batteryland.app.composition import build_scheduler
 from batteryland.app.config import Settings
 from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
-from batteryland.datasets.analysis.audit_service import AnalysisAuditService
-from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
+from batteryland.datasets.batteries.audit.service import AnalysisAuditService
+from batteryland.datasets.batteries.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.service import CatalogStatusService
@@ -34,8 +34,8 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
+from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
-from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.registry import load_provider
 from batteryland.scheduler.core import RuntimeLease

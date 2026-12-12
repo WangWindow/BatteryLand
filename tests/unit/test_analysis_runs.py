@@ -12,7 +12,7 @@ from sqlalchemy import event
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
-from batteryland.datasets.analysis import contract
+from batteryland.datasets.batteries import contract
 from batteryland.db.database import Database
 from batteryland.db.models import (
     AnalysisRunRow,

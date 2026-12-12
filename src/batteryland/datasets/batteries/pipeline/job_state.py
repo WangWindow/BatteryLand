@@ -6,7 +6,7 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from batteryland.common.time import utc_now
-from batteryland.datasets.analysis.values import SessionRepository
+from batteryland.datasets.batteries.store.values import SessionRepository
 from batteryland.db.contracts import Record
 from batteryland.db.models import AnalysisJobScopeRow, BatteryAnalysisStatusRow
 

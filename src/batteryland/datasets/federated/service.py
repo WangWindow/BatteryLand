@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis.labels import DatasetLabelResolver
+from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.datasets.federated.generation import FederatedMember, generate_clients
 from batteryland.datasets.federated.validation import content_hash, validate_payload
 from batteryland.datasets.splits.service import SplitService

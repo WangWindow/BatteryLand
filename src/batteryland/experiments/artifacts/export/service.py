@@ -23,7 +23,7 @@ from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.experiments.document import split_document
+from batteryland.experiments.document.yaml import split_document
 from batteryland.providers.interface import TrainingProvider
 from batteryland.providers.records import is_process_origin
 from batteryland.storage.pruning import configured_export_cache, execute

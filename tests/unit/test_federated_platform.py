@@ -13,7 +13,7 @@ from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.db.models import ArtifactRow, DocumentRow, ExperimentRow, ValidatedInputRow
 from batteryland.experiments.checkpoints.service import CheckpointService
-from batteryland.experiments.receipt import issue_receipt, verify_receipt
+from batteryland.experiments.document.receipt import issue_receipt, verify_receipt
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.providers.deeplatform.federated.support import federated_support

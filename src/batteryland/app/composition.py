@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from batteryland.datasets.analysis.jobs import AnalysisIndexExecutor, AnalysisIndexStore
-from batteryland.experiments.scheduler.training_executor import TrainingJobExecutor
-from batteryland.experiments.scheduler.training_store import TrainingJobStore
+from batteryland.datasets.batteries.pipeline.jobs import AnalysisIndexExecutor, AnalysisIndexStore
+from batteryland.experiments.training.training_executor import TrainingJobExecutor
+from batteryland.experiments.training.training_store import TrainingJobStore
 from batteryland.scheduler.contract import JobBackend, JobExecutor, ResourceProbe
 from batteryland.scheduler.core import (
     LocalJobStore,
@@ -24,7 +24,7 @@ from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
     from batteryland.app.container import Container
-    from batteryland.datasets.analysis.service import AnalysisService
+    from batteryland.datasets.batteries.service import AnalysisService
     from batteryland.experiments.training.runs import TrainingRunService
 
 

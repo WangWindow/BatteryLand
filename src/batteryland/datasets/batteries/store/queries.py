@@ -11,11 +11,11 @@ from collections.abc import Sequence
 from uuid import uuid4
 
 from batteryland.common.errors import DomainError
-from batteryland.datasets.analysis.contract import MAX_SAMPLE_POINTS
-from batteryland.datasets.analysis.downsample import downsample_series
-from batteryland.datasets.analysis.preparation import AnalysisPreparation
-from batteryland.datasets.analysis.queue import AnalysisQueue
-from batteryland.datasets.analysis.tasks import ON_DEMAND
+from batteryland.datasets.batteries.contract import MAX_SAMPLE_POINTS
+from batteryland.datasets.batteries.pipeline.preparation import AnalysisPreparation
+from batteryland.datasets.batteries.pipeline.queue import AnalysisQueue
+from batteryland.datasets.batteries.pipeline.tasks import ON_DEMAND
+from batteryland.datasets.batteries.reading.downsample import downsample_series
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
 TRAJECTORY_REQUEST_LIMIT = 64
