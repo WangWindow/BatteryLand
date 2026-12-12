@@ -147,3 +147,104 @@ def test_envelope_name_is_checked_only_when_supplied() -> None:
             federated_split_id=None,
             checkpoint_id=None,
         )
+
+
+def test_federated_settings_compose_with_the_base_split() -> None:
+    payload = document(
+        {
+            "name": "partitioned",
+            "split": {"id": "split-1", "version": 3},
+            "federated": {"method": "dirichlet", "client_count": 4, "alpha": 0.5, "seed": 9},
+        }
+    )
+
+    config, envelope = split_document(payload)
+
+    assert config == NATIVE
+    assert envelope == {
+        "name": "partitioned",
+        "split": {"id": "split-1", "version": 3},
+        "federated": {
+            "method": "dirichlet",
+            "client_count": 4,
+            "ratio": None,
+            "alpha": 0.5,
+            "seed": 9,
+        },
+    }
+
+    check_envelope(
+        envelope,
+        name=None,
+        split_id="split-1",
+        split_version=3,
+        federated_split_id=None,
+        checkpoint_id=None,
+        task_kind="federated",
+    )
+    check_envelope(
+        envelope,
+        name=None,
+        split_id=None,
+        split_version=None,
+        federated_split_id=None,
+        checkpoint_id=None,
+        task_kind="federated",
+        federated_base_split={"id": "split-1", "version": 3},
+    )
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        {"name": "x", "federated": {"method": "random", "client_count": 2, "seed": 1}},
+        {
+            "name": "x",
+            "federated_split": "federated-1",
+            "federated": {"method": "random", "client_count": 2, "seed": 1},
+        },
+        {
+            "name": "x",
+            "split": {"id": "s", "version": 1},
+            "federated_split": "federated-1",
+            "federated": {"method": "random", "client_count": 2, "seed": 1},
+        },
+    ],
+)
+def test_federated_settings_require_their_own_split_form(envelope: dict) -> None:
+    with pytest.raises(DomainError) as error:
+        split_document(document(envelope))
+
+    assert error.value.symbol == "invalid_input"
+
+
+def test_federated_envelope_is_legal_only_on_a_federated_task() -> None:
+    envelope = {
+        "name": "partitioned",
+        "split": {"id": "split-1", "version": 3},
+        "federated": {"method": "random", "client_count": 2, "seed": 1},
+    }
+
+    with pytest.raises(DomainError) as wrong_task:
+        check_envelope(
+            envelope,
+            name=None,
+            split_id="split-1",
+            split_version=3,
+            federated_split_id=None,
+            checkpoint_id=None,
+            task_kind="train",
+        )
+    assert wrong_task.value.symbol == "unsupported_capability"
+
+    with pytest.raises(DomainError, match="federated base split"):
+        check_envelope(
+            envelope,
+            name=None,
+            split_id=None,
+            split_version=None,
+            federated_split_id=None,
+            checkpoint_id=None,
+            task_kind="federated",
+            federated_base_split={"id": "split-2", "version": 3},
+        )

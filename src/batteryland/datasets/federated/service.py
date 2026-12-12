@@ -11,8 +11,9 @@ from uuid import uuid4
 from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
+from batteryland.datasets.federated import declaration
 from batteryland.datasets.federated.generation import FederatedMember, generate_clients
-from batteryland.datasets.federated.validation import content_hash, validate_payload
+from batteryland.datasets.federated.validation import validate_payload
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 
@@ -31,12 +32,9 @@ class FederatedSplitService:
         self.labels = labels
 
     def create(self, body: Record) -> Record:
-        prepared = self._prepare(body)
+        prepared = self._prepare_legacy(body, require_name=True)
         with self.units() as unit:
-            existing = unit.federated_splits.find_by_content_hash(prepared["content_hash"])
-            if existing is not None:
-                return existing
-            record = unit.federated_splits.add(
+            record, inserted = unit.federated_splits.find_or_add(
                 str(uuid4()),
                 name=prepared["name"],
                 dataset=prepared["dataset"],
@@ -50,6 +48,8 @@ class FederatedSplitService:
                 ratio=prepared["ratio"],
                 alpha=prepared["alpha"],
             )
+            if not inserted:
+                return record
             record_operation(
                 unit,
                 OperationLogEntry(
@@ -69,24 +69,7 @@ class FederatedSplitService:
             return record
 
     def preview(self, body: Record) -> Record:
-        prepared = self._prepare(body, require_name=False)
-        records: dict[str, Record] = prepared["records"]
-        aliases: dict[str, str] = prepared["root_aliases"]
-        clients = [
-            self._client_statistics(client, records, aliases)
-            for client in prepared["payload"]["clients"]
-        ]
-        return {
-            "dataset": prepared["dataset"],
-            "method": prepared["method"],
-            "seed": prepared["seed"],
-            "client_count": prepared["client_count"],
-            "ratio": prepared["ratio"],
-            "alpha": prepared["alpha"],
-            "clients": clients,
-            "val_count": len(prepared["payload"]["val"]),
-            "test_count": len(prepared["payload"]["test"]),
-        }
+        return self._prepare_legacy(body, require_name=False)["summary"]
 
     def get(self, identity: str) -> Record:
         with self.units() as unit:
@@ -134,6 +117,111 @@ class FederatedSplitService:
             )
         return {"deleted": True}
 
+    def prepare(self, base: Record, settings: Record) -> Record:
+        """Compute one partition from a resolved base split and settings.
+
+        This is read-only: validation and saving both use it, and saving binds
+        the result to an ``auto:`` row in its own transaction.  The seed comes
+        from ``settings``; this method never invents one.
+        """
+        if not base.get("execution_ready"):
+            raise DomainError("conflict", "基础划分暂不可用")
+        base_payload = base["payload"]
+        sources = {source["id"]: source for source in base["sources"]}
+        member_ids = [
+            member for partition in ("train", "val", "test") for member in base_payload[partition]
+        ]
+        with self.units() as unit:
+            records = unit.resources.get_batteries(member_ids)
+        if len(records) != len(member_ids):
+            raise DomainError("storage_corrupt", "基础划分引用了不存在的电池记录")
+        by_id = {record["id"]: record for record in records}
+
+        try:
+            train = [
+                FederatedMember(
+                    file_name=by_id[member]["file_name"],
+                    source=sources[by_id[member]["source_id"]]["name"],
+                )
+                for member in base_payload["train"]
+            ]
+            val = [by_id[member]["file_name"] for member in base_payload["val"]]
+            test = [by_id[member]["file_name"] for member in base_payload["test"]]
+        except KeyError as exc:
+            raise DomainError("storage_corrupt", "基础划分含有未标注版本的数据源") from exc
+
+        clients = generate_clients(
+            train,
+            method=settings["method"],
+            client_count=settings["client_count"],
+            ratio=settings["ratio"],
+            alpha=settings["alpha"],
+            seed=settings["seed"],
+        )
+        payload: Record = {
+            "dataset": base_payload["dataset_name"],
+            "clients": clients,
+            "val": val,
+            "test": test,
+        }
+        known_files = {record["file_name"] for record in records}
+        validate_payload(payload, known_files)
+        by_file = {record["file_name"]: record for record in records}
+        if len(by_file) != len(records):
+            raise DomainError(
+                "conflict", "This federated split repeats a battery file across partitions"
+            )
+        aliases = {source["id"]: source["root_alias"] for source in sources.values()}
+        client_statistics = [
+            self._client_statistics(client, by_file, aliases) for client in payload["clients"]
+        ]
+        base_ref = {"id": base["id"], "version": base["version"]}
+        settings_hash = declaration.settings_sha256(settings)
+        digest = declaration.content_hash(base_ref, settings, payload)
+        documents = self._documents(payload, by_file, sources)
+        summary: Record = {
+            "dataset": payload["dataset"],
+            "base_split_id": base_ref["id"],
+            "base_split_version": base_ref["version"],
+            "content_hash": digest,
+            "settings_sha256": settings_hash,
+            "method": settings["method"],
+            "seed": settings["seed"],
+            "client_count": len(clients),
+            "ratio": settings["ratio"],
+            "alpha": settings["alpha"],
+            "clients": client_statistics,
+            "val_count": len(payload["val"]),
+            "test_count": len(payload["test"]),
+        }
+        return {
+            "dataset": payload["dataset"],
+            "base_split_id": base_ref["id"],
+            "base_split_version": base_ref["version"],
+            "base_split": base_ref,
+            "method": settings["method"],
+            "seed": settings["seed"],
+            "client_count": len(clients),
+            "ratio": settings["ratio"],
+            "alpha": settings["alpha"],
+            "settings": settings,
+            "settings_sha256": settings_hash,
+            "content_hash": digest,
+            "payload": payload,
+            "summary": summary,
+            "binding": {
+                "ref": declaration.receipt_ref(base_ref, settings, payload),
+                "federated_split_id": None,
+                "content_hash": digest,
+                "base_split": base_ref,
+                "payload": payload,
+                "provider_split": documents["provider_split"],
+                "sources": list(sources.values()),
+                "members": documents["members"],
+                "clients": documents["clients"],
+            },
+        }
+
     def execution_binding(self, identity: str) -> Record:
         """Resolve one immutable federated split into execution documents.
 
@@ -146,10 +234,11 @@ class FederatedSplitService:
         """
         split = self.get(identity)
         payload = split["payload"]
-        clients = payload["clients"]
-        val = payload["val"]
-        test = payload["test"]
-        names = [name for client in clients for name in client["files"]] + list(val) + list(test)
+        names = (
+            [name for client in payload["clients"] for name in client["files"]]
+            + list(payload["val"])
+            + list(payload["test"])
+        )
         if len(names) != len(set(names)):
             raise DomainError(
                 "conflict", "This federated split repeats a battery file across partitions"
@@ -178,20 +267,87 @@ class FederatedSplitService:
                 "Federated split file names span multiple data sources",
                 details={"file_names": duplicated},
             )
-        members = [by_name[name][0] for name in names]
-        dataset = payload["dataset"]
-        provider_split = {
-            "dataset": dataset,
-            "train": [name for client in clients for name in client["files"]],
-            "val": list(val),
-            "test": list(test),
-        }
+        by_file = {name: by_name[name][0] for name in names}
+        documents = self._documents(payload, by_file, sources)
+        base_split = None
+        if split["base_split_id"] and split["base_split_version"] is not None:
+            base_split = {
+                "id": split["base_split_id"],
+                "version": split["base_split_version"],
+            }
         return {
             "ref": {"federated_id": identity},
             "federated_split_id": identity,
+            "content_hash": split["content_hash"],
+            "base_split": base_split,
             "payload": payload,
-            "provider_split": provider_split,
+            "provider_split": documents["provider_split"],
             "sources": list(sources.values()),
+            "members": documents["members"],
+            "clients": documents["clients"],
+        }
+
+    def _base_source_ids(self, split: Record) -> Sequence[str] | None:
+        if not split["base_split_id"] or split["base_split_version"] is None:
+            return None
+        try:
+            base = self.splits.get(split["base_split_id"], split["base_split_version"])
+        except DomainError as exc:
+            if exc.symbol != "not_found":
+                raise
+            return None
+        return [source["id"] for source in base["sources"]]
+
+    def _prepare_legacy(self, body: Record, *, require_name: bool) -> Record:
+        # A preview is tried before the split is named, so only a create needs one.
+        name = str(body.get("name", "")).strip()
+        if require_name and not name:
+            raise DomainError("invalid_input", "请填写联邦划分名称")
+        raw_settings = {
+            "method": body["method"],
+            "client_count": body.get("client_count"),
+            "ratio": body.get("ratio"),
+            "alpha": body.get("alpha"),
+            "seed": body.get("seed"),
+        }
+        if raw_settings["seed"] is None:
+            # The old create/preview endpoints still generate a seed when the
+            # caller omits it.  The YAML declaration never does.
+            raw_settings["seed"] = secrets.randbits(32)
+        settings = declaration.parse_settings(raw_settings)
+        base = self.splits.get(str(body["base_split_id"]), body["base_split_version"])
+        prepared = self.prepare(base, settings)
+        prepared["name"] = name
+        return prepared
+
+    @staticmethod
+    def _documents(
+        payload: Record,
+        by_file: dict[str, Record],
+        sources: dict[str, Record],
+    ) -> Record:
+        """Build the execution documents shared by prepared and stored partitions."""
+        dataset = payload["dataset"]
+        clients = payload["clients"]
+        val = list(payload["val"])
+        test = list(payload["test"])
+        names = [name for client in clients for name in client["files"]] + val + test
+        try:
+            members = [
+                by_file[name] | {"root_alias": sources[by_file[name]["source_id"]]["root_alias"]}
+                for name in names
+            ]
+        except KeyError as exc:
+            raise DomainError(
+                "storage_corrupt", "Federated split references a missing data source"
+            ) from exc
+        return {
+            "provider_split": {
+                "dataset": dataset,
+                "train": [name for client in clients for name in client["files"]],
+                "val": val,
+                "test": test,
+            },
             "members": [
                 {
                     "id": member["id"],
@@ -209,93 +365,12 @@ class FederatedSplitService:
                     "provider_split": {
                         "dataset": dataset,
                         "train": list(client["files"]),
-                        "val": list(val),
-                        "test": list(test),
+                        "val": val,
+                        "test": test,
                     },
                 }
                 for client in clients
             ],
-        }
-
-    def _base_source_ids(self, split: Record) -> Sequence[str] | None:
-        if not split["base_split_id"] or split["base_split_version"] is None:
-            return None
-        try:
-            base = self.splits.get(split["base_split_id"], split["base_split_version"])
-        except DomainError as exc:
-            if exc.symbol != "not_found":
-                raise
-            return None
-        return [source["id"] for source in base["sources"]]
-
-    def _prepare(self, body: Record, *, require_name: bool = True) -> Record:
-        # A preview is tried before the split is named, so only a create needs one.
-        name = str(body.get("name", "")).strip()
-        if require_name and not name:
-            raise DomainError("invalid_input", "请填写联邦划分名称")
-        base = self.splits.get(str(body["base_split_id"]), body["base_split_version"])
-        if not base.get("execution_ready"):
-            raise DomainError("conflict", "基础划分暂不可用")
-        base_payload = base["payload"]
-        sources = {source["id"]: source for source in base["sources"]}
-        member_ids = [
-            member for partition in ("train", "val", "test") for member in base_payload[partition]
-        ]
-        with self.units() as unit:
-            records = unit.resources.get_batteries(member_ids)
-        if len(records) != len(member_ids):
-            raise DomainError("storage_corrupt", "基础划分引用了不存在的电池记录")
-        by_id = {record["id"]: record for record in records}
-
-        try:
-            train = [
-                FederatedMember(
-                    file_name=by_id[member]["file_name"],
-                    source=sources[by_id[member]["source_id"]]["name"],
-                )
-                for member in base_payload["train"]
-            ]
-            val = [by_id[member]["file_name"] for member in base_payload["val"]]
-            test = [by_id[member]["file_name"] for member in base_payload["test"]]
-        except KeyError as exc:
-            raise DomainError("storage_corrupt", "基础划分含有未标注版本的数据源") from exc
-
-        seed = body.get("seed")
-        if seed is None:
-            seed = secrets.randbits(32)
-        if type(seed) is not int or not 0 <= seed < MAX_SEED:
-            raise DomainError("invalid_input", "随机种子需在 0 到 2**32-1 之间")
-
-        clients = generate_clients(
-            train,
-            method=body["method"],
-            client_count=body.get("client_count"),
-            ratio=body.get("ratio"),
-            alpha=body.get("alpha"),
-            seed=seed,
-        )
-        payload: Record = {
-            "dataset": base_payload["dataset_name"],
-            "clients": clients,
-            "val": val,
-            "test": test,
-        }
-        known_files = {record["file_name"] for record in records}
-        validate_payload(payload, known_files)
-        return {
-            "name": name,
-            "dataset": payload["dataset"],
-            "base_split_id": base["id"],
-            "base_split_version": base["version"],
-            "method": body["method"],
-            "seed": seed,
-            "client_count": len(clients),
-            "ratio": body.get("ratio"),
-            "alpha": body.get("alpha"),
-            "payload": payload,
-            "content_hash": content_hash(payload),
-            "records": {record["file_name"]: record for record in records},
-            "root_aliases": {source["id"]: source["root_alias"] for source in sources.values()},
         }
 
     def _client_statistics(

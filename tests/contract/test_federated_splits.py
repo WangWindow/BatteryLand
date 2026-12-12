@@ -67,6 +67,10 @@ def test_federated_split_routes_and_shapes_are_declared(settings) -> None:
     preview = schema["components"]["schemas"]["FederatedSplitPreview"]["properties"]
     assert {
         "dataset",
+        "base_split_id",
+        "base_split_version",
+        "content_hash",
+        "settings_sha256",
         "method",
         "seed",
         "client_count",

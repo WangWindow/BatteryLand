@@ -58,6 +58,27 @@ def _valid_split_ref(value: Any) -> bool:
         return isinstance(value.get("id"), str) and isinstance(value.get("version"), int)
     if set(value) == {"federated_id"}:
         return isinstance(value.get("federated_id"), str) and bool(value["federated_id"])
+    if set(value) == {"federated"}:
+        federated = value["federated"]
+        if not isinstance(federated, dict) or set(federated) != {
+            "base_split",
+            "settings_sha256",
+            "content_hash",
+        }:
+            return False
+        base_split = federated["base_split"]
+        if not isinstance(base_split, dict) or set(base_split) != {"id", "version"}:
+            return False
+        if not isinstance(base_split.get("id"), str) or not base_split["id"]:
+            return False
+        version = base_split.get("version")
+        if type(version) is not int or version < 1:
+            return False
+        for key in ("settings_sha256", "content_hash"):
+            digest = federated[key]
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                return False
+        return True
     return False
 
 

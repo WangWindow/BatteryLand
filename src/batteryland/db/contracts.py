@@ -322,6 +322,22 @@ class FederatedSplitRepository(Protocol):
         ratio: float | None,
         alpha: float | None,
     ) -> Record: ...
+    def find_or_add(
+        self,
+        identity: str,
+        *,
+        name: str,
+        dataset: str,
+        base_split_id: str | None,
+        base_split_version: int | None,
+        content_hash: str,
+        payload: Record,
+        method: str,
+        seed: int,
+        client_count: int,
+        ratio: float | None,
+        alpha: float | None,
+    ) -> tuple[Record, bool]: ...
     def get(self, identity: str) -> Record: ...
     def find_by_content_hash(self, digest: str) -> Record | None: ...
     def list(self, query: str | None, page: int, page_size: int) -> Record: ...

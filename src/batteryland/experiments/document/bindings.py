@@ -88,6 +88,8 @@ def parse_bound_document(
     *,
     name: str | None = None,
     checkpoint_id: str | None = None,
+    task_kind: str | None = None,
+    federated_base_split: Record | None = None,
 ) -> tuple[Record, Record | None]:
     """Parse the config and check its optional envelope against the bindings."""
     config, envelope = parse_document(config_text)
@@ -98,6 +100,8 @@ def parse_bound_document(
         split_version=reference.split_version,
         federated_split_id=reference.federated_split_id,
         checkpoint_id=checkpoint_id,
+        task_kind=task_kind,
+        federated_base_split=federated_base_split,
     )
     return config, envelope
 

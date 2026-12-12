@@ -13,6 +13,7 @@ from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
+from batteryland.experiments.document.envelope import envelope_schema
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.training import execution, validation
 from batteryland.experiments.training.materializer import ExecutionMaterializer
@@ -84,6 +85,7 @@ class TrainingRunService:
                     "requires_checkpoint": kind.requires_checkpoint,
                     "evaluation_only": kind.evaluation_only,
                     "schema": schema,
+                    "envelope": envelope_schema() if kind.kind == "federated" else None,
                 }
             )
         support = self.gateway.federated_support()
@@ -98,6 +100,7 @@ class TrainingRunService:
                     "requires_checkpoint": False,
                     "evaluation_only": False,
                     "schema": support.parameters,
+                    "envelope": envelope_schema(),
                     "federated": {
                         "runner": support.runner,
                         "strategies": [

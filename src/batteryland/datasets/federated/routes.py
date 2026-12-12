@@ -1,6 +1,6 @@
 """HTTP routes for federated client partitions."""
 
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -9,11 +9,14 @@ from pydantic import Field, model_validator
 from batteryland.api.deps import get_federated_splits
 from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.datasets.assets.schemas import Battery
+from batteryland.datasets.federated.schemas import (
+    METHODS,
+    FederatedSplit,
+    FederatedSplitPreview,
+)
 from batteryland.datasets.federated.service import FederatedSplitService
 
 router = APIRouter(prefix="/federated-splits", tags=["federated-splits"])
-
-METHODS = Literal["random", "by_dataset", "by_dataset_ratio", "dirichlet"]
 
 
 class FederatedSplitGenerate(RequestModel):
@@ -53,69 +56,6 @@ class FederatedSplitGenerate(RequestModel):
 
 class FederatedSplitWrite(FederatedSplitGenerate):
     name: str = Field(min_length=1, max_length=200)
-
-
-class FederatedClient(RequestModel):
-    name: str
-    files: list[str]
-
-
-class FederatedPayload(RequestModel):
-    dataset: str
-    clients: list[FederatedClient]
-    val: list[str]
-    test: list[str]
-
-
-class FederatedSplitCounts(RequestModel):
-    clients: int = Field(ge=0)
-    members: int = Field(ge=0)
-    val: int = Field(ge=0)
-    test: int = Field(ge=0)
-
-
-class FederatedSplit(RequestModel):
-    id: str
-    name: str
-    dataset: str
-    base_split_id: str | None
-    base_split_version: int | None
-    content_hash: str
-    method: METHODS
-    seed: int
-    client_count: int
-    ratio: float | None
-    alpha: float | None
-    revision: int
-    counts: FederatedSplitCounts
-    payload: FederatedPayload | None = None
-    created_at: str
-    updated_at: str
-
-
-class LifeLabelRange(RequestModel):
-    minimum: float | None
-    median: float | None
-    maximum: float | None
-
-
-class FederatedPreviewClient(RequestModel):
-    name: str
-    member_count: int = Field(ge=0)
-    labelled_count: int = Field(ge=0)
-    labels: LifeLabelRange
-
-
-class FederatedSplitPreview(RequestModel):
-    dataset: str
-    method: METHODS
-    seed: int
-    client_count: int
-    ratio: float | None
-    alpha: float | None
-    clients: list[FederatedPreviewClient]
-    val_count: int
-    test_count: int
 
 
 @router.get("", response_model=Envelope[Page[FederatedSplit]])

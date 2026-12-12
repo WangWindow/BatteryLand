@@ -56,3 +56,52 @@ def test_expired_receipt_is_rejected():
     receipt = issue_receipt("{}", "{}", "commit", [], "secret", issued_at=issued)
     with pytest.raises(DomainError, match="expired"):
         verify_receipt(receipt, "{}", "{}", "secret")
+
+
+def test_receipt_accepts_the_federated_identity_split_ref():
+    config = "mate:\n  device: auto\n"
+    split = '{"dataset":"demo","clients":[],"val":[],"test":[]}'
+    split_ref = {
+        "federated": {
+            "base_split": {"id": "split-1", "version": 2},
+            "settings_sha256": "a" * 64,
+            "content_hash": "b" * 64,
+        }
+    }
+    receipt = issue_receipt(config, split, "commit", [], "secret", split_ref=split_ref)
+
+    verified = verify_receipt(
+        receipt, config, split, "secret", max_age_seconds=None, split_ref=split_ref
+    )
+
+    assert verified["split_ref"] == split_ref
+    with pytest.raises(DomainError, match="Validation receipt"):
+        verify_receipt(
+            receipt,
+            config,
+            split,
+            "secret",
+            split_ref={"federated": split_ref["federated"] | {"content_hash": "c" * 64}},
+        )
+
+
+def test_receipt_still_accepts_the_two_legacy_split_refs():
+    config = "mate:\n  device: auto\n"
+    split = "{}"
+
+    for split_ref in (
+        {"id": "split-1", "version": 3},
+        {"federated_id": "federated-1"},
+    ):
+        receipt = issue_receipt(config, split, "commit", [], "secret", split_ref=split_ref)
+        verified = verify_receipt(receipt, config, split, "secret", split_ref=split_ref)
+        assert verified["split_ref"] == split_ref
+
+    with pytest.raises(DomainError, match="Validation receipt"):
+        verify_receipt(
+            issue_receipt(config, split, "commit", [], "secret", split_ref={"federated_id": "a"}),
+            config,
+            split,
+            "secret",
+            split_ref={"federated_id": "b"},
+        )

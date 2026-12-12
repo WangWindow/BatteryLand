@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from uuid import uuid4
 
 from batteryland.audit.record import OperationLogEntry, record_operation
@@ -19,12 +20,24 @@ from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
     federated_binding,
-    parse_bound_document,
     parse_split_text,
 )
 from batteryland.experiments.document.receipt import verify_receipt
+from batteryland.experiments.document.yaml import check_envelope, parse_document
 from batteryland.experiments.records.states import ACTIVE_STATES
 from batteryland.providers.interface import TrainingProvider
+
+
+@dataclass(frozen=True)
+class _Validated:
+    claims: Record
+    config: Record
+    split: Record
+    binding: Record
+    split_id: str | None
+    split_version: int | None
+    federated_split_id: str | None
+    prepared: Record | None
 
 
 class ValidatedExperimentService:
@@ -56,7 +69,7 @@ class ValidatedExperimentService:
         checkpoint_id: str | None = None,
         federated_split_id: str | None = None,
     ) -> Record:
-        claims, config, split, binding = self._validated(
+        validated = self._validated(
             name,
             config_text,
             split_text,
@@ -67,20 +80,22 @@ class ValidatedExperimentService:
             federated_split_id,
         )
         identity = str(uuid4())
-        query = self._query(config, split_id)
         with self.units() as unit:
+            bound_federated_id = validated.federated_split_id
+            if validated.prepared is not None:
+                bound_federated_id = self._bind_federated(unit, validated.prepared)
             document = unit.documents.publish(
                 "experiment_draft",
                 identity,
                 1,
-                {"native_config": config, "bindings": {}},
+                {"native_config": validated.config, "bindings": {}},
             )
             unit.experiments.add(
                 identity,
                 {"name": name, "kind": "train"},
                 document.id,
-                self._references(binding.get("split_document_id"), federated_split_id),
-                query,
+                self._references(validated.binding.get("split_document_id"), bound_federated_id),
+                self._query(validated.config, validated.split_id),
             )
             unit.validated_inputs.add(
                 identity,
@@ -88,13 +103,13 @@ class ValidatedExperimentService:
                 self._input_value(
                     config_text,
                     split_text,
-                    split_id,
-                    split_version,
-                    federated_split_id,
-                    config,
-                    split,
+                    validated.split_id,
+                    validated.split_version,
+                    bound_federated_id,
+                    validated.config,
+                    validated.split,
                     receipt,
-                    claims,
+                    validated.claims,
                     checkpoint_id,
                 ),
             )
@@ -109,9 +124,9 @@ class ValidatedExperimentService:
                     summary=f"创建实验「{name}」",
                     detail={
                         "revision": 1,
-                        "device": config["mate"]["device"],
-                        "split_id": split_id,
-                        "federated_split_id": federated_split_id,
+                        "device": validated.config["mate"]["device"],
+                        "split_id": validated.split_id,
+                        "federated_split_id": bound_federated_id,
                     },
                 ),
             )
@@ -153,19 +168,38 @@ class ValidatedExperimentService:
         receipt: Record,
         checkpoint_id: str | None,
         federated_split_id: str | None = None,
-    ) -> tuple[Record, Record, Record, Record]:
+    ) -> _Validated:
         reference = SplitReference(split_id, split_version, federated_split_id)
-        config, envelope = parse_bound_document(
-            config_text, reference, name=name, checkpoint_id=checkpoint_id
+        config, envelope = parse_document(config_text)
+        config = self.provider.normalize_config(config)
+        task = self.provider.task_for(config)
+        check_envelope(
+            envelope,
+            name=name,
+            split_id=split_id,
+            split_version=split_version,
+            federated_split_id=federated_split_id,
+            checkpoint_id=checkpoint_id,
+            task_kind=task.kind,
+        )
+        computed = (
+            not reference.federated
+            and task.kind == "federated"
+            and envelope is not None
+            and "federated" in envelope
         )
         expected_ref = None
         if checkpoint_id is not None:
-            if envelope is not None:
-                ensure_checkpoint_supported(envelope, checkpoint_id, self.provider.task_for(config))
+            ensure_checkpoint_supported(envelope, checkpoint_id, task)
             if self.checkpoints is None:
                 raise DomainError("unsupported_capability", "Checkpoint binding is not configured")
             expected_ref = self.checkpoints.receipt_ref(checkpoint_id, strict=False)
-        if federated_split_id is not None:
+        stored_split_id = split_id
+        stored_split_version = split_version
+        stored_federated_id = federated_split_id
+        prepared: Record | None = None
+        if reference.federated:
+            assert federated_split_id is not None
             binding = federated_binding(self.federated_splits, federated_split_id)
             split = binding["payload"]
             expected_text = json.dumps(split, ensure_ascii=False)
@@ -173,34 +207,79 @@ class ValidatedExperimentService:
                 raise DomainError(
                     "invalid_input", "Experiment split differs from its saved version"
                 )
-            claims = verify_receipt(
-                receipt,
-                config_text,
-                split_text,
-                self.secret,
-                split_ref=reference.receipt_ref,
-                checkpoint_ref=expected_ref,
-            )
+            receipt_ref = reference.receipt_ref
+        elif computed:
+            assert split_id is not None and split_version is not None and envelope is not None
+            if self.federated_splits is None:
+                raise DomainError(
+                    "unsupported_capability", "Federated partition generation is not configured"
+                )
+            base = self.splits.get(split_id, split_version)
+            prepared = self.federated_splits.prepare(base, envelope["federated"])
+            binding = prepared["binding"]
+            split = prepared["payload"]
+            expected_text = json.dumps(split, ensure_ascii=False)
+            if split_text != expected_text:
+                raise DomainError(
+                    "invalid_input", "Experiment split differs from its saved version"
+                )
+            receipt_ref = binding["ref"]
+            # The stored draft binds the generated row, never the base split and
+            # the federated record together (SplitReference refuses that pair).
+            stored_split_id = None
+            stored_split_version = None
+            stored_federated_id = None
         else:
             assert split_id is not None and split_version is not None
             binding = self.splits.execution_binding(split_id, split_version)
             split = parse_split_text(split_text)
-            claims = verify_receipt(
-                receipt,
-                config_text,
-                split_text,
-                self.secret,
-                split_ref=reference.receipt_ref,
-                checkpoint_ref=expected_ref,
-            )
-            if split != binding["provider_split"]:
-                raise DomainError(
-                    "invalid_input", "Experiment split differs from its saved version"
-                )
+            receipt_ref = reference.receipt_ref
+        claims = verify_receipt(
+            receipt,
+            config_text,
+            split_text,
+            self.secret,
+            split_ref=receipt_ref,
+            checkpoint_ref=expected_ref,
+        )
+        if not reference.federated and not computed and split != binding["provider_split"]:
+            raise DomainError("invalid_input", "Experiment split differs from its saved version")
         if claims["provider_commit"] != self.provider.revision():
             raise DomainError("integration_precondition_failed", "Provider revision has changed")
-        config = self.provider.normalize_config(config)
-        return claims, config, split, binding
+        return _Validated(
+            claims=claims,
+            config=config,
+            split=split,
+            binding=binding,
+            split_id=stored_split_id,
+            split_version=stored_split_version,
+            federated_split_id=stored_federated_id,
+            prepared=prepared,
+        )
+
+    @staticmethod
+    def _bind_federated(unit: UnitOfWork, prepared: Record) -> str:
+        """Return the auto-created row id for one computed partition.
+
+        The row is written in the experiment's transaction so a failed save
+        leaves no orphan.  ``find_or_add`` serializes concurrent creators on the
+        unique content hash and returns the winner's row to the loser.
+        """
+        record, _ = unit.federated_splits.find_or_add(
+            str(uuid4()),
+            name=f"auto:{prepared['content_hash'][:16]}",
+            dataset=prepared["dataset"],
+            base_split_id=prepared["base_split_id"],
+            base_split_version=prepared["base_split_version"],
+            content_hash=prepared["content_hash"],
+            payload=prepared["payload"],
+            method=prepared["method"],
+            seed=prepared["seed"],
+            client_count=prepared["client_count"],
+            ratio=prepared["ratio"],
+            alpha=prepared["alpha"],
+        )
+        return record["id"]
 
     @staticmethod
     def _input_value(
@@ -243,7 +322,7 @@ class ValidatedExperimentService:
         checkpoint_id: str | None = None,
         federated_split_id: str | None = None,
     ) -> Record:
-        claims, config, split, binding = self._validated(
+        validated = self._validated(
             name,
             config_text,
             split_text,
@@ -258,19 +337,22 @@ class ValidatedExperimentService:
             unit.validated_inputs.get(identity)
             if header["state"] != "draft" or header["revision"] != expected_revision:
                 raise DomainError("conflict", "Validated draft changed or was submitted")
+            bound_federated_id = validated.federated_split_id
+            if validated.prepared is not None:
+                bound_federated_id = self._bind_federated(unit, validated.prepared)
             document = unit.documents.publish(
                 "experiment_draft",
                 identity,
                 expected_revision + 1,
-                {"native_config": config, "bindings": {}},
+                {"native_config": validated.config, "bindings": {}},
             )
             unit.experiments.update(
                 identity,
                 expected_revision,
                 {"name": name, "kind": "train"},
                 document.id,
-                self._references(binding.get("split_document_id"), federated_split_id),
-                self._query(config, split_id),
+                self._references(validated.binding.get("split_document_id"), bound_federated_id),
+                self._query(validated.config, validated.split_id),
             )
             unit.validated_inputs.add(
                 identity,
@@ -278,13 +360,13 @@ class ValidatedExperimentService:
                 self._input_value(
                     config_text,
                     split_text,
-                    split_id,
-                    split_version,
-                    federated_split_id,
-                    config,
-                    split,
+                    validated.split_id,
+                    validated.split_version,
+                    bound_federated_id,
+                    validated.config,
+                    validated.split,
                     receipt,
-                    claims,
+                    validated.claims,
                     checkpoint_id,
                 ),
             )
@@ -299,9 +381,9 @@ class ValidatedExperimentService:
                     summary=f"编辑实验「{name}」",
                     detail={
                         "revision": expected_revision + 1,
-                        "device": config["mate"]["device"],
-                        "split_id": split_id,
-                        "federated_split_id": federated_split_id,
+                        "device": validated.config["mate"]["device"],
+                        "split_id": validated.split_id,
+                        "federated_split_id": bound_federated_id,
                     },
                 ),
             )

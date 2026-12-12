@@ -21,6 +21,7 @@ def test_training_task_and_config_schema_routes_are_declared(settings):
         "evaluation_only",
         "schema",
         "federated",
+        "envelope",
     } <= set(task)
     assert task["kind"]["enum"] == ["train", "finetune", "evaluate", "federated"]
 
@@ -45,6 +46,7 @@ def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
                 "evaluation_only": False,
                 "schema": empty,
                 "federated": None,
+                "envelope": None,
             },
             {
                 "type": "LPFT",
@@ -53,6 +55,7 @@ def test_task_rows_merge_constructor_schema_with_platform_semantics(settings):
                 "evaluation_only": False,
                 "schema": constructor,
                 "federated": None,
+                "envelope": None,
             },
         ]
 
@@ -63,6 +66,7 @@ def test_federated_reference_and_round_progress_are_part_of_the_contract(setting
 
     request = schemas["ValidationRequest"]["properties"]
     assert {"federated_split_id", "split_id", "split_version"} <= set(request)
+    assert "federated" in schemas["ValidationResult"]["properties"]
     assert "federated_split_id" in schemas["ValidatedExperimentWrite"]["properties"]
     assert "federated_split_id" in schemas["ValidatedExperiment"]["properties"]
     assert "federated_split_id" in schemas["ExperimentSummary"]["properties"]
@@ -86,6 +90,14 @@ def test_federated_task_describes_its_strategies_and_parameter_schema(settings):
         assert task["evaluation_only"] is False
         assert task["schema"]["required"] == ["strategy", "rounds", "local_epochs"]
         assert task["schema"]["properties"]["rounds"]["minimum"] == 1
+        assert task["envelope"]["properties"]["federated"]["required"] == ["method", "seed"]
+        assert set(task["envelope"]["properties"]) == {
+            "name",
+            "split",
+            "federated",
+            "federated_split",
+            "checkpoint",
+        }
         assert task["federated"]["runner"] == "deeplatform/federated-runner/v1"
         strategies = {item["name"]: item for item in task["federated"]["strategies"]}
         assert set(strategies) == {"fedavg", "fedprox", "fedopt", "scaffold"}

@@ -8,6 +8,7 @@ from pydantic import ConfigDict, Field
 
 from batteryland.api.deps import get_training_runs
 from batteryland.api.schemas import Envelope, RequestModel
+from batteryland.datasets.federated.schemas import FederatedSplitPreview
 from batteryland.experiments.training.runs import TrainingRunService
 
 router = APIRouter(prefix="/training", tags=["training"])
@@ -32,6 +33,7 @@ class TaskDescriptor(RequestModel):
     evaluation_only: bool
     constructor_schema: dict[str, Any] = Field(alias="schema")
     federated: FederatedTaskSupport | None = None
+    envelope: dict[str, Any] | None = None
 
 
 class ValidationRequest(RequestModel):
@@ -57,6 +59,7 @@ class ValidationResult(RequestModel):
     split_id: str | None
     split_version: int | None
     federated_split_id: str | None = None
+    federated: FederatedSplitPreview | None = None
     receipt: dict[str, Any]
     execution_supported: bool
     limitations: list[str]

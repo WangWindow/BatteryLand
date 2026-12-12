@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from sqlalchemy import delete, or_, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
@@ -65,8 +66,58 @@ class SqlFederatedSplitRepository:
         ratio: float | None,
         alpha: float | None,
     ) -> Record:
-        row = FederatedSplitRow(
-            id=identity,
+        """Store one partition unless its content identity already exists.
+
+        The first write is an ``INSERT ... ON CONFLICT DO NOTHING`` on the
+        unique ``content_hash``, so concurrent creators serialize on SQLite's
+        writer instead of racing a read-then-insert.  The loser re-reads the
+        winner's row; this method always returns the row that owns the hash.
+        """
+        self.session.execute(
+            sqlite_insert(FederatedSplitRow)
+            .values(
+                id=identity,
+                name=name,
+                dataset=dataset,
+                base_split_id=base_split_id,
+                base_split_version=base_split_version,
+                content_hash=content_hash,
+                payload=payload,
+                method=method,
+                seed=seed,
+                client_count=client_count,
+                ratio=ratio,
+                alpha=alpha,
+            )
+            .on_conflict_do_nothing(index_elements=[FederatedSplitRow.content_hash])
+        )
+        self.session.flush()
+        row = self.session.scalar(
+            select(FederatedSplitRow).where(FederatedSplitRow.content_hash == content_hash)
+        )
+        if row is None:
+            raise DomainError("storage_corrupt", "Federated split identity was not stored")
+        return federated_split_value(row)
+
+    def find_or_add(
+        self,
+        identity: str,
+        *,
+        name: str,
+        dataset: str,
+        base_split_id: str | None,
+        base_split_version: int | None,
+        content_hash: str,
+        payload: Record,
+        method: str,
+        seed: int,
+        client_count: int,
+        ratio: float | None,
+        alpha: float | None,
+    ) -> tuple[Record, bool]:
+        """Return the row for ``content_hash`` and whether this call inserted it."""
+        record = self.add(
+            identity,
             name=name,
             dataset=dataset,
             base_split_id=base_split_id,
@@ -79,9 +130,7 @@ class SqlFederatedSplitRepository:
             ratio=ratio,
             alpha=alpha,
         )
-        self.session.add(row)
-        self.session.flush()
-        return federated_split_value(row)
+        return record, record["id"] == identity
 
     def get(self, identity: str) -> Record:
         row = self.session.get(FederatedSplitRow, identity)

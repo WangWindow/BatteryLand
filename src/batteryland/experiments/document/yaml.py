@@ -11,10 +11,11 @@ import re
 
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_config
+from batteryland.datasets.federated.declaration import parse_settings
 from batteryland.db.contracts import Record
 
 ENVELOPE_KEY = "batteryland"
-_ENVELOPE_KEYS = frozenset({"name", "split", "federated_split", "checkpoint"})
+_ENVELOPE_KEYS = frozenset({"name", "split", "federated", "federated_split", "checkpoint"})
 _NAME_LIMIT = 200
 
 
@@ -35,8 +36,15 @@ def split_document(document: Record) -> tuple[Record, Record | None]:
             "batteryland.name must be a non-empty string of at most 200 characters",
         )
     has_split = "split" in raw
-    has_federated = "federated_split" in raw
-    if has_split == has_federated:
+    has_federated_split = "federated_split" in raw
+    has_federated = "federated" in raw
+    if not has_split and not has_federated_split:
+        if has_federated:
+            raise DomainError("invalid_input", "batteryland.federated requires batteryland.split")
+        raise DomainError(
+            "invalid_input", "batteryland requires exactly one of split or federated_split"
+        )
+    if has_split and has_federated_split:
         raise DomainError(
             "invalid_input", "batteryland requires exactly one of split or federated_split"
         )
@@ -61,6 +69,10 @@ def split_document(document: Record) -> tuple[Record, Record | None]:
                 "invalid_input", "batteryland.federated_split must be a non-empty string"
             )
         envelope["federated_split"] = federated_split
+    if has_federated:
+        if not has_split:
+            raise DomainError("invalid_input", "batteryland.federated requires batteryland.split")
+        envelope["federated"] = parse_settings(raw["federated"])
     if "checkpoint" in raw:
         checkpoint = raw["checkpoint"]
         if not isinstance(checkpoint, str) or not checkpoint.strip():
@@ -91,28 +103,81 @@ def check_envelope(
     split_version: int | None,
     federated_split_id: str | None,
     checkpoint_id: str | None,
+    task_kind: str | None = None,
+    federated_base_split: Record | None = None,
 ) -> None:
-    """Reject an envelope whose metadata differs from the submitted fields."""
+    """Reject an envelope whose metadata differs from the submitted fields.
+
+    ``federated_base_split`` is the resolved base split when the caller already
+    holds a stored federated row (execution); otherwise the submitted ordinary
+    split reference is the base.
+    """
     if envelope is None:
         return
     if name is not None and envelope["name"] != name:
         raise DomainError("invalid_input", "batteryland.name must match the experiment name")
-    split = envelope.get("split")
-    if split is not None:
-        if (
-            federated_split_id is not None
-            or split_id != split["id"]
-            or split_version != split["version"]
+    if "federated" in envelope:
+        _check_federated_envelope(
+            envelope,
+            task_kind=task_kind,
+            split_id=split_id,
+            split_version=split_version,
+            federated_split_id=federated_split_id,
+            federated_base_split=federated_base_split,
+        )
+    else:
+        split = envelope.get("split")
+        if split is not None:
+            if (
+                federated_split_id is not None
+                or split_id != split["id"]
+                or split_version != split["version"]
+            ):
+                raise DomainError("invalid_input", "batteryland.split must match the bound split")
+        elif (
+            split_id is not None
+            or split_version is not None
+            or federated_split_id != envelope["federated_split"]
         ):
-            raise DomainError("invalid_input", "batteryland.split must match the bound split")
-    elif (
-        split_id is not None
-        or split_version is not None
-        or federated_split_id != envelope["federated_split"]
-    ):
-        raise DomainError("invalid_input", "batteryland.federated_split must match the bound split")
+            raise DomainError(
+                "invalid_input", "batteryland.federated_split must match the bound split"
+            )
     if envelope.get("checkpoint") != checkpoint_id:
         raise DomainError("invalid_input", "batteryland.checkpoint must match the bound checkpoint")
+
+
+def _check_federated_envelope(
+    envelope: Record,
+    *,
+    task_kind: str | None,
+    split_id: str | None,
+    split_version: int | None,
+    federated_split_id: str | None,
+    federated_base_split: Record | None,
+) -> None:
+    if task_kind != "federated":
+        raise DomainError(
+            "unsupported_capability",
+            "Federated partition settings require the federated training task",
+        )
+    if "split" not in envelope:
+        raise DomainError("invalid_input", "batteryland.federated requires batteryland.split")
+    if federated_split_id is not None:
+        raise DomainError(
+            "invalid_input",
+            "batteryland.federated cannot be combined with batteryland.federated_split",
+        )
+    if federated_base_split is not None:
+        expected = {
+            "id": federated_base_split.get("id"),
+            "version": federated_base_split.get("version"),
+        }
+    elif split_id is not None and split_version is not None:
+        expected = {"id": split_id, "version": split_version}
+    else:
+        raise DomainError("invalid_input", "batteryland.split must match the federated base split")
+    if envelope["split"] != expected:
+        raise DomainError("invalid_input", "batteryland.split must match the federated base split")
 
 
 def requires_external_checkpoint(task: object) -> bool:
