@@ -14,6 +14,7 @@ from typing import IO
 from uuid import uuid4
 
 from batteryland.common.capabilities import require_process_groups, require_resource_limits
+from batteryland.common.environment import scrub_environment
 from batteryland.db.contracts import Record
 
 OUTPUT_TAIL_BYTES = 16 * 1024
@@ -88,12 +89,15 @@ class WorkerRunner:
         }
         request_path.write_text(json.dumps(payload, ensure_ascii=False), "utf-8")
         output = bytearray()
+        # The worker runs project code in a child process: it must not inherit
+        # federated credentials or a foreign PYTHONHOME from the backend.
         process = subprocess.Popen(
             [self.python, "-m", "batteryland.datasets.analysis.worker", str(request_path)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            env=scrub_environment(os.environ),
         )
         reader = threading.Thread(target=_drain, args=(process.stdout, output), daemon=True)
         reader.start()

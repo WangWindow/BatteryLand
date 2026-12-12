@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from batteryland.common.environment import scrub_environment
 from batteryland.common.errors import DomainError
 from batteryland.common.storage import managed_directory_statistics
 from batteryland.config import Settings
@@ -150,7 +151,7 @@ def _training_check(settings: Settings) -> Check:
             capture_output=True,
             text=True,
             timeout=20,
-            env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"},
+            env=scrub_environment(os.environ) | {"PYTHONDONTWRITEBYTECODE": "1"},
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return Check(WARNING, "training interpreter", f"{python}: {exc}")
