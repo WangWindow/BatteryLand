@@ -1,0 +1,117 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: CodeMirror injects its theme after this stylesheet. */
+
+/* Only the transient editor surfaces are styled here; page tokens stay global. */
+.cm-tooltip.cm-tooltip-lint {
+  max-width: 380px !important;
+}
+
+.cm-diagnostic-rich {
+  padding: 1px 0;
+}
+
+.cm-diagnostic-title {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cm-diagnostic-copy {
+  max-width: 350px;
+  margin: 4px 0 2px;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal !important;
+}
+
+.cm-config-hover {
+  max-width: 360px;
+  padding: 8px 10px;
+  font-family: var(--font-sans);
+}
+
+.cm-config-hover-title {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cm-config-hover-body {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.cm-tooltip.cm-completionInfo {
+  max-width: 280px !important;
+  pointer-events: none;
+  white-space: normal !important;
+}
+
+.code-editor .cm-tooltip.cm-tooltip-lint {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  box-shadow:
+    0 12px 30px #1f232826,
+    0 2px 6px #1f23280f;
+  color: var(--foreground);
+  padding: 8px 10px;
+}
+
+.cm-tooltip-lint .cm-diagnostic {
+  border-left: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+}
+
+.cm-tooltip-lint .cm-diagnosticAction {
+  margin: 7px 0 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--primary);
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.cm-tooltip-lint .cm-diagnosticAction:hover {
+  background: var(--info-muted);
+}
+
+.cm-tooltip-lint .cm-diagnosticSource {
+  display: none;
+}
+
+.code-editor .cm-tooltip {
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  background: var(--popover) !important;
+  color: var(--foreground) !important;
+  box-shadow:
+    0 12px 30px #1f232826,
+    0 2px 6px #1f23280f;
+}
+
+.code-editor .cm-tooltip-autocomplete {
+  max-width: 430px !important;
+}
+
+.code-editor .cm-tooltip-autocomplete .cm-completionLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-editor .cm-tooltip-autocomplete .cm-completionDetail {
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

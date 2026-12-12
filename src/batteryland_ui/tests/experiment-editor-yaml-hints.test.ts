@@ -1,120 +1,291 @@
 import { describe, expect, it } from "vitest"
-import type { Component, TrainingTask } from "../src/api/types"
+import type { CheckpointBundle, FederatedSplit, Split, TrainingTask } from "../src/api/types"
+import { annotationInfo, parameterDetail } from "../src/features/experiment-editor/annotations"
+import { type CompletionCatalog, completionAt } from "../src/features/experiment-editor/completion"
+import { localDiagnostics } from "../src/features/experiment-editor/diagnostics"
+import { hoverAt } from "../src/features/experiment-editor/hover"
 import {
-  annotationInfo,
-  annotationLiterals,
-  defaultHint,
-  parameterDetail,
-} from "../src/features/experiment-editor/annotations"
+  type ComponentDescriptor,
+  componentKey,
+  type JsonSchema,
+  readEnvelope,
+  skeletonFromSchema,
+} from "../src/features/experiment-editor/schema-model"
 import {
-  matchCompletion,
-  parameterInfoAt,
-  referenceCandidates,
-} from "../src/features/experiment-editor/completion-items"
-import { configDiagnostics } from "../src/features/experiment-editor/config-lint"
+  applyEdits,
+  bindCheckpoint,
+  bindFederatedSplit,
+  bindSplit,
+  insertRequiredParams,
+  setScalarAtPath,
+  setTaskType,
+} from "../src/features/experiment-editor/transactions"
 
-function component(scope: string, type: string, params: Component["schema"]): Component {
+const configSchema: JsonSchema = {
+  $schema: "http://json-schema.org/draft-07/schema#",
+  title: "Deeplatform 实验配置",
+  type: "object",
+  properties: {
+    mate: {
+      type: "object",
+      properties: {
+        seed: { type: "integer", description: "随机种子" },
+        experiment: { type: "string", description: "运行标识" },
+      },
+      required: ["seed", "experiment"],
+      additionalProperties: true,
+    },
+    task: { $ref: "#/definitions/component:task" },
+    model: { $ref: "#/definitions/scope:model" },
+    datafactory: { $ref: "#/definitions/scope:datafactory" },
+    loss: { $ref: "#/definitions/scope:loss" },
+    optimizers: { $ref: "#/definitions/scope:optimizers" },
+  },
+  patternProperties: {
+    "^[mM][oO][dD][eE][lL]$(?![\\s\\S])": { $ref: "#/definitions/scope:model" },
+  },
+  required: ["mate", "task"],
+  additionalProperties: false,
+  definitions: {
+    "component:task": {
+      oneOf: [
+        taskSchema("BatteryLifeRun", {}, []),
+        taskSchema("BatteryLifeFederated", { strategy: { description: "聚合算法" }, rounds: {} }, [
+          "strategy",
+          "rounds",
+        ]),
+        taskSchema("BatteryLifeFinetune", {}, []),
+      ],
+    },
+    "component:model": {
+      oneOf: [
+        {
+          title: "CPMLP",
+          type: "object",
+          properties: {
+            type: { type: "string", default: "CPMLP", description: "已注册的组件类型" },
+            name: { type: "string" },
+            params: {
+              type: "object",
+              description: "构造参数；支持 @名称 引用。",
+              properties: {
+                d_ff: { description: "前馈维度。必填构造参数，无默认值。" },
+                d_model: { description: "模型维度。" },
+                dropout: { description: "随机失活。默认值：0。" },
+              },
+              required: ["d_ff", "d_model"],
+            },
+          },
+          required: ["type", "params"],
+        },
+        {
+          title: "CPTransformer",
+          type: "object",
+          properties: {
+            type: { type: "string", default: "CPTransformer" },
+            name: { type: "string" },
+            params: { type: "object", properties: {}, required: [] },
+          },
+          required: ["type", "params"],
+        },
+      ],
+    },
+    "scope:model": {
+      anyOf: [
+        { $ref: "#/definitions/component:model" },
+        { type: "array", items: { $ref: "#/definitions/component:model" } },
+      ],
+    },
+    "component:datafactory": {
+      oneOf: [
+        {
+          title: "BatteryLifeDatasetFactory",
+          type: "object",
+          properties: {
+            type: { type: "string", default: "BatteryLifeDatasetFactory" },
+            name: { type: "string" },
+            params: {
+              type: "object",
+              properties: {
+                dataset: { description: "数据集名称。" },
+                batch_size: { description: "批大小。默认值：16。" },
+              },
+              required: ["dataset"],
+            },
+          },
+          required: ["type", "params"],
+        },
+      ],
+    },
+    "scope:datafactory": {
+      anyOf: [
+        { $ref: "#/definitions/component:datafactory" },
+        { type: "array", items: { $ref: "#/definitions/component:datafactory" } },
+      ],
+    },
+    "component:loss": {
+      oneOf: [
+        {
+          title: "mse",
+          type: "object",
+          properties: {
+            type: { type: "string", default: "mse" },
+            name: { type: "string" },
+            params: {
+              type: "object",
+              properties: { reduction: { description: "归约方式。" } },
+              required: [],
+            },
+          },
+          required: ["type"],
+        },
+      ],
+    },
+    "scope:loss": {
+      anyOf: [
+        { $ref: "#/definitions/component:loss" },
+        { type: "array", items: { $ref: "#/definitions/component:loss" } },
+      ],
+    },
+    "component:optimizers": {
+      oneOf: [
+        {
+          title: "adamBuilder",
+          type: "object",
+          properties: {
+            type: { type: "string", default: "adamBuilder" },
+            name: { type: "string" },
+            params: { type: "object", properties: { model: {}, lr: {} }, required: ["model", "lr"] },
+          },
+          required: ["type", "params"],
+        },
+      ],
+    },
+    "scope:optimizers": {
+      anyOf: [
+        { $ref: "#/definitions/component:optimizers" },
+        { type: "array", items: { $ref: "#/definitions/component:optimizers" } },
+      ],
+    },
+  },
+}
+
+function taskSchema(type: string, params: Record<string, JsonSchema>, required: string[]): JsonSchema {
   return {
-    id: `${scope}-${type}`,
-    provider_commit: "pinned",
-    scope,
-    type,
-    source_hash: null,
-    origin: "builtin",
-    state: "enabled",
-    referenced_by: 0,
-    resource_ref: null,
-    schema: params,
+    title: type,
+    type: "object",
+    properties: {
+      type: { type: "string", default: type },
+      params: { type: "object", properties: params, required },
+    },
+    required: ["type"],
   }
 }
 
-const components: Component[] = [
-  component("model", "CPMLP", {
-    params: [
-      { name: "d_model", annotation: "int", required: true, configurable: true },
-      {
-        name: "dropout",
-        annotation: "float",
-        required: false,
-        has_default: true,
-        default: 0,
-        configurable: true,
-      },
-    ],
-  }),
-  component("metric", "mape", { params: [] }),
-  component("metric", "mae", { params: [] }),
-  component("loss", "mse", {
-    params: [
-      {
-        name: "reduction",
-        annotation: `Literal["mean", "sum", "none"]`,
-        required: false,
-        has_default: true,
-        default: "mean",
-        configurable: true,
-      },
-    ],
-  }),
-  component("datafactory", "BatteryLifeDatasetFactory", {
-    params: [
-      { name: "dataset", annotation: "str", required: true, configurable: true },
-      {
-        name: "batch_size",
-        annotation: "int",
-        required: false,
-        has_default: true,
-        default: 16,
-        configurable: true,
-      },
-    ],
-  }),
-  component("loss", "L2SP", { params: [] }),
-]
-
-const disabledLoss = component("loss", "KDRegularization", { params: [] })
-disabledLoss.state = "disabled"
-
 const tasks: TrainingTask[] = [
-  { type: "BatteryLifeRun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
+  {
+    type: "BatteryLifeRun",
+    kind: "train",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: { params: [], required: [], accepts_extra_params: false },
+  },
   {
     type: "BatteryLifeFederated",
     kind: "federated",
     requires_checkpoint: false,
     evaluation_only: false,
-    schema: {},
-    federated: {
-      runner: "federated",
-      strategies: [
-        {
-          name: "fedavg",
-          description: "加权平均。",
-          parameters: { type: "object", properties: {}, required: [] },
-        },
-        {
-          name: "fedprox",
-          description: "近端惩罚。",
-          parameters: {
-            type: "object",
-            properties: { mu: { type: "number", minimum: 0 } },
-            required: ["mu"],
-          },
-        },
+    schema: {
+      params: [
+        { name: "strategy", required: true, configurable: true },
+        { name: "rounds", required: true, annotation: "int", configurable: true },
       ],
+      required: ["strategy", "rounds"],
+      accepts_extra_params: false,
     },
+    federated: { runner: "federated", strategies: [] },
+  },
+  {
+    type: "BatteryLifeFinetune",
+    kind: "finetune",
+    requires_checkpoint: true,
+    evaluation_only: false,
+    schema: { params: [], required: [], accepts_extra_params: false },
   },
 ]
 
-const catalog = {
-  components: [...components, disabledLoss],
+const modelDescriptor: ComponentDescriptor = {
+  scope: "model",
+  type: "CPMLP",
+  required: ["d_ff", "d_model"],
+  params: [
+    { name: "d_ff", annotation: "int", required: true, configurable: true },
+    { name: "d_model", annotation: "int", required: true, configurable: true },
+    {
+      name: "dropout",
+      annotation: "float",
+      required: false,
+      has_default: true,
+      default: 0,
+      configurable: true,
+    },
+  ],
+  accepts_extra_params: false,
+}
+
+const lossDescriptor: ComponentDescriptor = {
+  scope: "loss",
+  type: "mse",
+  required: [],
+  params: [
+    {
+      name: "reduction",
+      annotation: `Literal["mean", "sum"]`,
+      required: false,
+      has_default: true,
+      default: "mean",
+      configurable: true,
+    },
+  ],
+  accepts_extra_params: false,
+}
+
+const componentSchemas: Record<string, ComponentDescriptor> = {
+  [componentKey("model", "CPMLP")]: modelDescriptor,
+  [componentKey("loss", "mse")]: lossDescriptor,
+}
+
+const split: Split = {
+  id: "split-1",
+  name: "CALCE",
+  version: 3,
+  execution_ready: true,
+  counts: { train: 30, val: 6, test: 6 },
+} as unknown as Split
+
+const federatedSplit: FederatedSplit = {
+  id: "fed-1",
+  name: "CALCE 联邦",
+  dataset: "CALCE",
+} as unknown as FederatedSplit
+
+const checkpoint: CheckpointBundle = {
+  id: "checkpoint-1",
+  name: "CALCE 权重",
+  model: { type: "CPMLP", params: {} },
+} as unknown as CheckpointBundle
+
+const catalog: CompletionCatalog = {
+  schema: configSchema,
   tasks,
-  datasetNames: ["CALCE", "MIX large"],
-  splits: [{ id: "split-1", version: 3, name: "CALCE" }],
-  federatedSplits: [{ id: "fed-1", name: "CALCE 联邦" }],
+  componentSchemas,
+  splits: [split],
+  federatedSplits: [federatedSplit],
+  checkpoints: [checkpoint],
   devices: ["cuda:0", "cuda:1"],
 }
 
-const configText = [
+const completeDocument = [
   "batteryland:",
   "  name: CALCE 实验",
   "  split:",
@@ -122,326 +293,336 @@ const configText = [
   "    version: 3",
   "mate:",
   "  seed: 42",
+  "  experiment: calce",
   "  device: auto",
   "task:",
   "  type: BatteryLifeRun",
   "model:",
   "  type: CPMLP",
-  "  name: model",
   "  params:",
+  "    d_ff: 256",
   "    d_model: 128",
   "datafactory:",
   "  type: BatteryLifeDatasetFactory",
   "  params:",
   "    dataset: CALCE",
-  "loss:",
-  "  type: mse",
-  "  params:",
-  "    reduction: mean",
-].join("\n")
-const validLintEnvelope = [
-  "batteryland:",
-  "  name: Test experiment",
-  "  split:",
-  "    id: split-1",
-  "    version: 3",
-  "task:",
-  "  type: BatteryLifeRun",
+  "    batch_size: 16",
 ].join("\n")
 
-describe("annotations", () => {
-  it("parses Literal choices including wrappers", () => {
-    expect(annotationLiterals(`Literal["mean", "sum"]`)).toEqual(["mean", "sum"])
-    expect(annotationLiterals("Optional[Literal[1, 2, 3]]")).toEqual(["1", "2", "3"])
-    expect(annotationLiterals("int | None")).toEqual([])
-  })
+function completion(text: string, cursor = text.length) {
+  return completionAt(text, cursor, catalog)
+}
 
-  it("derives the input kind from annotation and value", () => {
-    expect(annotationInfo("bool").kind).toBe("boolean")
-    expect(annotationInfo("int").kind).toBe("number")
-    expect(annotationInfo("float", 0.5).kind).toBe("number")
-    expect(annotationInfo("dict[str, int]").kind).toBe("json")
-    expect(annotationInfo("str", "x").kind).toBe("text")
-    expect(annotationInfo(`Literal["a", "b"]`).kind).toBe("text")
-  })
-
-  it("writes a short description only when it adds information", () => {
-    expect(annotationInfo(`Literal["mean", "sum"]`).description).toBe("可选值：mean、sum")
-    expect(annotationInfo("int").description).toBe("填写数字。")
-    expect(annotationInfo("str").description).toBe("")
-  })
-
-  it("builds completion detail and placeholders from the schema entry", () => {
-    expect(parameterDetail({ required: true, annotation: "int" })).toBe("必填 · int")
-    expect(parameterDetail({ has_default: true, default: 16, annotation: "int" })).toBe("int · 默认 16")
-    expect(defaultHint({ has_default: true, default: 16 })).toBe("16")
-    expect(defaultHint({ has_default: false })).toBeUndefined()
-    expect(defaultHint({ has_default: true, default: { a: 1 } })).toBeUndefined()
+describe("skeleton generation", () => {
+  it("writes only the platform envelope, declared mate requirements and task.type", () => {
+    expect(skeletonFromSchema(configSchema)).toBe(
+      [
+        "batteryland:",
+        '  name: ""',
+        "  split:",
+        "    id:",
+        "    version:",
+        "mate:",
+        "  seed:",
+        "  experiment:",
+        "  device: auto",
+        "task:",
+        "  type:",
+        "",
+      ].join("\n"),
+    )
   })
 })
 
-describe("matchCompletion", () => {
-  const complete = (text: string) => matchCompletion(text, catalog)
-
-  it("offers document keys while typing at the top level", () => {
-    const match = complete("mod")
-    expect(match?.options.map((option) => option.label)).toContain("model")
-    expect(match?.prefixLength).toBe(3)
-    expect(complete("batt")?.options.map((option) => option.label)).toContain("batteryland")
+describe("schema-backed completion", () => {
+  it("offers declared scopes at the root", () => {
+    const result = completion("mod")
+    expect(result?.options.map((option) => option.label)).toContain("model")
+    expect(result?.from).toBe(0)
   })
 
-  it("offers BatteryLand metadata keys, data IDs and supported devices", () => {
-    expect(complete("batteryland:\n  nam")?.options.map((item) => item.label)).toContain("name")
-    expect(complete("batteryland:\n  split:\n    id: split")?.options.map((item) => item.label)).toContain(
-      "split-1",
-    )
-    expect(complete("batteryland:\n  federated_split: fed")?.options[0]).toMatchObject({
-      label: "fed-1",
-      detail: "CALCE 联邦",
-    })
-    expect(complete("mate:\n  device: cuda")?.options.map((item) => item.label)).toEqual([
-      "auto",
-      "cuda:0",
-      "cuda:1",
+  it("offers task types that the tasks endpoint and task declaration agree on", () => {
+    const result = completion("task:\n  type: ")
+    expect(result?.options.map((option) => option.label)).toEqual([
+      "BatteryLifeRun",
+      "BatteryLifeFederated",
+      "BatteryLifeFinetune",
     ])
+    expect(result?.options[1]?.detail).toBe("联邦训练")
+    expect(result?.options[2]?.detail).toBe("微调 · 需权重")
   })
 
-  it("offers component types after `type:` inside a scope, enabled first", () => {
-    const match = complete(`${configText}\nloss:\n  type: `)
-    const labels = match?.options.map((option) => option.label)
-    expect(labels).toEqual(["L2SP", "mse", "KDRegularization"])
-    expect(match?.options.at(-1)?.detail).toBe("已禁用")
+  it("offers declared component types and required parameter counts", () => {
+    const result = completion("model:\n  type: ")
+    expect(result?.options.map((option) => option.label)).toEqual(["CPMLP", "CPTransformer"])
+    expect(result?.options[0]).toMatchObject({ detail: "2 项必填", kind: "type" })
   })
 
-  it("offers task types after `task: type:`", () => {
-    const match = complete(`${configText}\ntask:\n  type: `)
-    expect(match?.options.map((option) => option.label)).toEqual(["BatteryLifeRun", "BatteryLifeFederated"])
-    expect(match?.options[1]?.detail).toBe("联邦训练")
+  it("offers parameters required-first and hides keys already present", () => {
+    const result = completion("model:\n  type: CPMLP\n  params:\n    d_")
+    expect(result?.options.map((option) => option.label)).toEqual(["d_ff", "d_model", "dropout"])
+    expect(result?.options[0]).toMatchObject({ kind: "param", insert: "d_ff: " })
+    const existing = completion("model:\n  type: CPMLP\n  params:\n    d_ff: 1\n    ")
+    expect(existing?.options.map((option) => option.label)).toEqual(["d_model", "dropout"])
   })
 
-  it("offers parameter names inside a component's params", () => {
-    const match = complete(`${configText}\nmodel:\n  type: CPMLP\n  params:\n    d_`)
-    expect(match?.options.map((option) => option.label)).toEqual(["d_model", "dropout"])
-    // Details read like the structured view: choices and defaults in Chinese,
-    // not the raw annotation.
-    expect(match?.options[0]?.detail).toBe("必填 · 填写数字")
-    expect(match?.options[1]?.detail).toBe("填写数字 · 默认 0")
-    const lossMatch = complete(`${configText}\nloss:\n  type: mse\n  params:\n    re`)
-    expect(lossMatch?.options.map((option) => option.label)).toEqual(["reduction"])
-    expect(lossMatch?.options[0]?.detail).toBe("可选值：mean、sum、none · 默认 mean")
+  it("offers Literal values from the component declaration", () => {
+    const result = completion("loss:\n  type: mse\n  params:\n    reduction: ")
+    expect(result?.options.map((option) => option.label)).toEqual(["mean", "sum"])
   })
 
-  it("keeps schema defaults informational instead of inserting them into YAML", () => {
-    const draft = [
+  it("offers auto and resource GPUs for mate.device, never cpu", () => {
+    const result = completion("mate:\n  device: ")
+    expect(result?.options.map((option) => option.label)).toEqual(["auto", "cuda:0", "cuda:1"])
+  })
+
+  it("offers split candidates that bind both id and version", () => {
+    const result = completion("batteryland:\n  split: ")
+    expect(result?.options[0]).toMatchObject({
+      label: "CALCE",
+      kind: "value",
+      action: { kind: "bindSplit" },
+    })
+    expect(result?.options[0]?.detail).toContain("v3")
+    expect(result?.options[0]?.detail).toContain("id/version")
+  })
+
+  it("offers checkpoint candidates that only bind the checkpoint", () => {
+    const result = completion("batteryland:\n  checkpoint: ")
+    expect(result?.options[0]).toMatchObject({
+      label: "checkpoint-1",
+      detail: "CALCE 权重 · CPMLP · 只写 checkpoint",
+      action: { kind: "bindCheckpoint" },
+    })
+  })
+})
+
+describe("local diagnostics", () => {
+  const diagnose = (text: string) => localDiagnostics(text, { schema: configSchema, tasks, componentSchemas })
+
+  it("reports missing required component parameters with an insert fix", () => {
+    const text = `${completeDocument.replace("    d_ff: 256\n", "")}`
+    const diagnostics = diagnose(text)
+    const missing = diagnostics.find((item) => item.message.includes("CPMLP 缺少"))
+    expect(missing?.message).toBe("CPMLP 缺少 1 项必填参数")
+    expect(missing?.fix).toEqual({ kind: "insertParams", path: ["model"], names: ["d_ff"] })
+  })
+
+  it("reports unknown component types at the type token", () => {
+    const text = `${completeDocument}\n`.replace("type: CPMLP", "type: CPMLPX")
+    const diagnostics = diagnose(text)
+    const unknown = diagnostics.find((item) => item.message.includes("CPMLPX"))
+    expect(unknown?.severity).toBe("warning")
+    expect(text.slice(unknown?.from, unknown?.to)).toBe("CPMLPX")
+  })
+
+  it("reports required task parameters and unresolved references", () => {
+    const text = [
       "batteryland:",
-      "  name: CALCE 实验",
-      "  split:",
-      "    id: split-1",
-      "    version: 3",
+      "  name: 联邦实验",
+      "  federated_split: fed-1",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy: { name: fedavg }",
       "model:",
       "  type: CPMLP",
       "  params:",
-      "    drop",
+      "    d_ff: '@ghost'",
+      "    d_model: 64",
     ].join("\n")
-    const match = complete(draft)
-    expect(match?.options).toContainEqual(
-      expect.objectContaining({
-        label: "dropout",
-        detail: "填写数字 · 默认 0",
-        kind: "param",
-      }),
-    )
-    expect(draft).not.toContain("dropout: 0")
+    const messages = diagnose(text).map((item) => item.message)
+    expect(messages).toContain("BatteryLifeFederated 缺少 1 项必填参数")
+    expect(messages).toContain("未定义的 @引用：@ghost")
   })
 
-  it("offers Literal values for a parameter value", () => {
-    const match = complete(`${configText}\nloss:\n  type: mse\n  params:\n    reduction: `)
-    expect(match?.options.map((option) => option.label)).toEqual(["mean", "sum", "none"])
-  })
-
-  it("offers dataset names for the datafactory dataset parameter", () => {
-    const match = complete(
-      `${configText}\ndatafactory:\n  type: BatteryLifeDatasetFactory\n  params:\n    dataset: `,
-    )
-    expect(match?.options.map((option) => option.label)).toEqual(["CALCE", "MIX large"])
-  })
-
-  it("offers document references for @values", () => {
-    const match = complete(`${configText}\noptimizers:\n  type: adam\n  params:\n    model: "@`)
-    const labels = match?.options.map((option) => option.label) ?? []
-    expect(labels).toContain("@model")
-    expect(labels).toContain("@seed")
-    expect(labels).toContain("@task")
-    expect(match?.prefixLength).toBe(2)
-  })
-
-  it("gives nothing for free-form values", () => {
-    expect(complete(`${configText}\nmate:\n  seed: `)).toBeNull()
-    expect(complete(`${configText}\nmodel:\n  type: CPMLP\n  params:\n    unknown_param: 1`)).toBeNull()
-  })
-})
-
-describe("referenceCandidates", () => {
-  it("lists component names and implicit inputs as @labels", () => {
-    const labels = referenceCandidates({
-      mate: { seed: 1, lr: 0.1 },
-      model: { type: "CPMLP", name: "model" },
-      metric: [{ type: "mape", name: "mape" }],
-    })
-    expect(labels).toContain("@model")
-    expect(labels).toContain("@mape")
-    expect(labels).toContain("@lr")
-    expect(labels).toContain("@task")
-  })
-})
-
-describe("parameterInfoAt", () => {
-  it("documents the parameter under the cursor", () => {
-    const text = `${configText}\nmodel:\n  type: CPMLP\n  params:\n    d_model: 128\n`
-    const pos = text.lastIndexOf("d_model") + 2
-    const info = parameterInfoAt(text, pos, components)
-    expect(info?.label).toBe("d_model")
-    expect(info?.info).toContain("必填")
-    expect(info?.info).toContain("int")
-    expect(info?.from).toBe(text.lastIndexOf("d_model"))
-  })
-
-  it("returns nothing outside known params", () => {
-    expect(parameterInfoAt(configText, configText.indexOf("seed") + 1, components)).toBeNull()
-    expect(parameterInfoAt(configText, configText.indexOf("type:") + 1, components)).toBeNull()
-  })
-})
-
-describe("configDiagnostics", () => {
-  it("reports syntax errors with a position", () => {
-    const diagnostics = configDiagnostics("model: [", catalog)
-    expect(diagnostics).toHaveLength(1)
-    expect(diagnostics[0]?.severity).toBe("error")
-    expect(diagnostics[0]?.from).toBeLessThanOrEqual(8)
-  })
-
-  it("marks unknown component types", () => {
-    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLPX\n  params:\n    d_model: 1\n`
-    const diagnostics = configDiagnostics(text, catalog)
-    expect(diagnostics).toHaveLength(1)
-    expect(diagnostics[0]?.severity).toBe("warning")
-    expect(diagnostics[0]?.message).toContain("CPMLPX")
-    // The marker points at the type value itself, not the whole document.
-    expect(text.slice(diagnostics[0].from, diagnostics[0].from + 6)).toBe("CPMLPX")
-  })
-
-  it("marks missing required parameters", () => {
-    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLP\n  params:\n    dropout: 0\n`
-    const diagnostics = configDiagnostics(text, catalog)
-    expect(diagnostics.map((item) => item.message)).toContain("缺少必填参数：d_model。")
-  })
-
-  it("marks unresolved @references", () => {
-    const text = `${validLintEnvelope}\nmodel:\n  type: CPMLP\n  params:\n    d_model: '@ghost'\n`
-    const diagnostics = configDiagnostics(text, catalog)
-    expect(diagnostics).toHaveLength(1)
-    expect(diagnostics[0]?.severity).toBe("error")
-    expect(diagnostics[0]?.message).toContain("@ghost")
-  })
-
-  it("reports invalid BatteryLand envelope fields and server-owned constraints", () => {
-    const text = [
-      "batteryland:",
-      `  name: "${"x".repeat(201)}"`,
-      "  split:",
-      "    id: split-1",
-      "    version: 3",
-      "    comment: no",
-      "  unsupported: null",
-      "mate:",
-      "  device: auto",
-      "task:",
-      "  type: BatteryLifeRun",
-    ].join("\n")
-    const messages = configDiagnostics(text, catalog).map((item) => item.message)
-    expect(messages).toContain("batteryland.name 最多 200 个字符。")
-    expect(messages).toContain("batteryland.split 不支持字段 comment。")
-    expect(messages).toContain("batteryland 不支持字段 unsupported。")
-  })
-
-  it("marks null and mismatched split metadata without treating it as a component scope", () => {
+  it("lints envelope fields and mutual exclusion without flagging empty skeleton placeholders", () => {
+    expect(diagnose(skeletonFromSchema(configSchema))).toEqual([])
     const text = [
       "batteryland:",
       "  name: CALCE",
-      "  federated_split: null",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "  federated_split: fed-1",
+      "  unsupported: null",
       "mate:",
-      "  device: auto",
+      "  seed: 1",
+      "  experiment: x",
       "task:",
       "  type: BatteryLifeRun",
     ].join("\n")
-    const diagnostics = configDiagnostics(text, catalog)
-    expect(diagnostics.map((item) => item.message)).toContain(
-      "batteryland.federated_split 需要已保存联邦划分的 ID。",
-    )
-    expect(diagnostics.map((item) => item.message)).toContain(
-      "普通任务应使用 batteryland.split 数据划分引用。",
-    )
-    expect(diagnostics.some((item) => item.message.includes("batteryland 中的"))).toBe(false)
+    const messages = diagnose(text).map((item) => item.message)
+    expect(messages).toContain("普通数据划分和联邦划分只能填写一个。")
+    expect(messages).toContain("batteryland 不支持字段 unsupported。")
   })
 
-  it("marks invalid federated rounds and local epochs at their YAML values", () => {
+  it("rejects a cpu device locally with the GPU reason", () => {
     const text = [
       "batteryland:",
-      "  name: 联邦实验",
-      "  federated_split: fed-1",
+      "  name: CALCE",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "  device: cpu",
       "task:",
-      "  type: BatteryLifeFederated",
-      "  params:",
-      "    rounds: 0.5",
-      "    local_epochs: 0",
-      "    strategy:",
-      "      name: fedavg",
-      "      parameters: {}",
+      "  type: BatteryLifeRun",
     ].join("\n")
-    const diagnostics = configDiagnostics(text, catalog)
-    expect(diagnostics.map((item) => item.message)).toContain("轮数需要是正整数。")
-    expect(diagnostics.map((item) => item.message)).toContain("本地轮数需要是正整数。")
-    const rounds = diagnostics.find((item) => item.message === "轮数需要是正整数。")
-    expect(text.slice(rounds?.from, rounds?.to)).toBe("0")
-    const epochs = diagnostics.find((item) => item.message === "本地轮数需要是正整数。")
-    expect(text.slice(epochs?.from, epochs?.to)).toBe("0")
+    const diagnostics = diagnose(text)
+    const device = diagnostics.find((item) => item.message.includes("mate.device 不能填 cpu"))
+    expect(device?.severity).toBe("error")
+    expect(text.slice(device?.from, device?.to)).toBe("cpu")
   })
 
-  it("marks unknown strategies and invalid strategy parameters inline", () => {
-    const unknownText = [
+  it("asks federated tasks for a federated split and checkpoint tasks for a checkpoint", () => {
+    const text = [
       "batteryland:",
-      "  name: 联邦实验",
-      "  federated_split: fed-1",
+      "  name: 实验",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
       "task:",
-      "  type: BatteryLifeFederated",
-      "  params:",
-      "    strategy:",
-      "      name: fedmystery",
-      "      parameters: {}",
+      "  type: BatteryLifeFinetune",
     ].join("\n")
-    expect(configDiagnostics(unknownText, catalog).map((item) => item.message)).toContain(
-      "未知联邦算法：fedmystery。",
+    const diagnostics = diagnose(text)
+    expect(diagnostics.some((item) => item.message.includes("batteryland.checkpoint"))).toBe(true)
+    expect(diagnostics.some((item) => item.fix?.kind === "checkpoint")).toBe(true)
+  })
+})
+
+describe("hover data", () => {
+  it("describes a component parameter from the component schema", () => {
+    const text = `${completeDocument}\n`
+    const position = text.indexOf("d_ff")
+    const info = hoverAt(text, position + 1, {
+      schema: configSchema,
+      tasks,
+      componentSchemas,
+    })
+    expect(info?.title).toBe("model.params.d_ff")
+    expect(info?.body).toContain("必填")
+    expect(info?.body).toContain("整")
+    expect(info?.body).toContain("前馈维度")
+  })
+
+  it("describes the selected task and the split envelope", () => {
+    const text = `${completeDocument}\n`
+    const taskHover = hoverAt(text, text.indexOf("BatteryLifeRun") + 1, {
+      schema: configSchema,
+      tasks,
+      componentSchemas,
+    })
+    expect(taskHover?.body).toContain("训练")
+    const splitHover = hoverAt(text, text.indexOf("split-1") + 1, {
+      schema: configSchema,
+      tasks,
+      componentSchemas,
+    })
+    expect(splitHover?.body).toContain("同时写入")
+  })
+})
+
+describe("precise binding transactions", () => {
+  const withDataset = [
+    "batteryland:",
+    '  name: ""',
+    "  split:",
+    "    id:",
+    "    version:",
+    "mate:",
+    "  seed:",
+    "  experiment:",
+    "  device: auto",
+    "datafactory:",
+    "  type: BatteryLifeDatasetFactory",
+    "  params:",
+    "    dataset: old # keep this comment",
+    "    batch_size: 16",
+    "task:",
+    "  type:",
+    "",
+  ].join("\n")
+
+  it("writes split id/version and only the existing dataset scalar", () => {
+    const binding = bindSplit(withDataset, { split, version: split.version })
+    const next = applyEdits(withDataset, binding.edits)
+    expect(next).toContain("    id: split-1")
+    expect(next).toContain("    version: 3")
+    expect(next).toContain("    dataset: CALCE # keep this comment")
+    expect(next).toContain('  name: ""')
+    expect(binding.setsDataset).toBe(true)
+    expect(binding.replacesFederated).toBe(false)
+  })
+
+  it("never creates datafactory or a dataset key", () => {
+    const skeleton = skeletonFromSchema(configSchema)
+    const next = applyEdits(skeleton, bindSplit(skeleton, { split, version: split.version }).edits)
+    expect(next).not.toContain("datafactory")
+    expect(next).not.toContain("dataset:")
+  })
+
+  it("writes only batteryland.checkpoint", () => {
+    const next = applyEdits(completeDocument, bindCheckpoint(completeDocument, checkpoint.id))
+    expect(next).toContain("  checkpoint: checkpoint-1")
+    expect(next.replace("  checkpoint: checkpoint-1\n", "")).toBe(completeDocument)
+  })
+
+  it("replaces a conflicting split block with federated_split and nothing else", () => {
+    const binding = bindFederatedSplit(withDataset, federatedSplit.id)
+    expect(binding.replacesFederated).toBe(true)
+    const next = applyEdits(withDataset, binding.edits)
+    expect(next).not.toContain("  split:")
+    expect(next).toContain(`  federated_split: ${federatedSplit.id}`)
+    expect(next).toContain("    batch_size: 16")
+    expect(next).toContain("task:\n  type:")
+  })
+
+  it("changes only task.type and inserts required parameter stubs", () => {
+    const changed = applyEdits(completeDocument, setTaskType(completeDocument, "BatteryLifeFederated"))
+    expect(changed).toContain("type: BatteryLifeFederated")
+    expect(changed).toContain("datafactory:")
+    expect(changed).toContain("d_ff: 256")
+
+    const stubbed = applyEdits(
+      changed,
+      insertRequiredParams(changed, { path: ["task"], names: ["strategy", "rounds"] }),
     )
-
-    const invalidText = [
-      "batteryland:",
-      "  name: 联邦实验",
-      "  federated_split: fed-1",
-      "task:",
-      "  type: BatteryLifeFederated",
-      "  params:",
-      "    strategy:",
-      "      name: fedprox",
-      "      parameters:",
-      "        mu: -1",
-      "        stale: true",
-    ].join("\n")
-    const diagnostics = configDiagnostics(invalidText, catalog)
-    expect(diagnostics.map((item) => item.message)).toContain("fedprox 不支持参数 stale。")
-    expect(diagnostics.map((item) => item.message)).toContain("mu 不能小于 0。")
+    expect(stubbed).toContain("  params:\n    strategy:\n    rounds:")
   })
 
-  it("accepts a valid document quietly", () => {
-    expect(configDiagnostics(configText, catalog)).toEqual([])
+  it("adds an existing key only when the split itself is absent", () => {
+    const text = "batteryland:\n  name: x\nmate:\n  seed: 1\n"
+    const next = applyEdits(text, setScalarAtPath(text, ["batteryland", "split", "id"], "split-2"))
+    expect(next).toBe("batteryland:\n  name: x\n  split:\n    id: split-2\nmate:\n  seed: 1\n")
+  })
+})
+
+describe("annotations", () => {
+  it("formats declaration text without provider defaults", () => {
+    expect(annotationInfo("bool").kind).toBe("boolean")
+    expect(annotationInfo("int").kind).toBe("integer")
+    expect(annotationInfo(`Literal["mean", "sum"]`).description).toBe("可选值：mean、sum")
+    expect(parameterDetail({ name: "d_model", annotation: "int", required: true })).toBe("必填 · 填写整数")
+    expect(parameterDetail({ name: "batch_size", annotation: "int", has_default: true, default: 16 })).toBe(
+      "填写整数 · 默认 16",
+    )
+  })
+})
+
+describe("envelope reading", () => {
+  it("reads the current binding without rewriting the text", () => {
+    expect(readEnvelope(completeDocument)).toMatchObject({
+      name: "CALCE 实验",
+      split: { id: "split-1", version: 3 },
+      federatedSplit: "",
+      checkpoint: "",
+      taskType: "BatteryLifeRun",
+    })
   })
 })

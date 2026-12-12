@@ -16,6 +16,7 @@ describe("query keys", () => {
       experimentsSucceeded: qk.experimentsSucceeded("single-model"),
       experimentSources: qk.experimentSources(),
       experiment: qk.experiment("experiment-1"),
+      experimentTemplate: qk.experimentTemplate("template-1"),
       experimentStatus: qk.experimentStatus("experiment-1"),
       result: qk.result("experiment-1"),
       artifacts: qk.artifacts("experiment-1"),
@@ -89,6 +90,8 @@ describe("query keys", () => {
       federatedSplitMembers: qk.federatedSplitMembers("federated-1", "client-1", 2, "B1"),
 
       trainingTasks: qk.trainingTasks(),
+      trainingConfigSchema: qk.trainingConfigSchema(),
+      editorCheckpoints: qk.editorCheckpoints(),
       singleModelSohCurves: qk.singleModelSohCurves("experiment-1", "calce", ["B1.pkl"]),
       multiModelSohCurves: qk.multiModelSohCurves("calce", ["B1.pkl"]),
     }
@@ -271,6 +274,10 @@ describe("query keys", () => {
         "domainShiftModels": [
           "domain-shift-models",
         ],
+        "editorCheckpoints": [
+          "checkpoints",
+          "editor",
+        ],
         "experiment": [
           "experiment",
           "experiment-1",
@@ -282,6 +289,10 @@ describe("query keys", () => {
         "experimentStatus": [
           "experiment-status",
           "experiment-1",
+        ],
+        "experimentTemplate": [
+          "experiment-template",
+          "template-1",
         ],
         "experiments": [
           "experiments",
@@ -416,6 +427,10 @@ describe("query keys", () => {
         ],
         "splitsSummary": [
           "splits-summary",
+        ],
+        "trainingConfigSchema": [
+          "training",
+          "config-schema",
         ],
         "trainingTasks": [
           "training",

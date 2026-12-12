@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test"
+import { expect, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
-const fedSplitId = "44444444-4444-4444-8444-444444444444"
+const checkpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 const split = {
   id: splitId,
@@ -12,21 +12,8 @@ const split = {
   counts: { train: 30, val: 6, test: 6 },
 }
 
-const federatedSplit = {
-  id: fedSplitId,
-  name: "CALCE 联邦",
-  dataset: "CALCE",
-  counts: { clients: 4, members: 30, val: 6, test: 6 },
-}
-
 const tasks = [
-  {
-    type: "BatteryLifeRun",
-    kind: "train",
-    requires_checkpoint: false,
-    evaluation_only: false,
-    schema: {},
-  },
+  { type: "BatteryLifeRun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
   {
     type: "BatteryLifeFinetune",
     kind: "finetune",
@@ -34,264 +21,242 @@ const tasks = [
     evaluation_only: false,
     schema: {},
   },
-  {
-    type: "BatteryLifeFederated",
-    kind: "federated",
-    requires_checkpoint: false,
-    evaluation_only: false,
-    schema: {},
-    federated: {
-      runner: "federated",
-      strategies: [
-        {
-          name: "fedavg",
-          description: "按样本数加权平均。",
-          parameters: { type: "object", properties: {}, required: [] },
-        },
-      ],
-    },
-  },
 ]
 
-async function overrideSplitList(page: Parameters<typeof mockEditor>[0], items: unknown[]) {
-  await page.route("**/api/v1/splits**", async (route) => {
-    const url = new URL(route.request().url())
-    const path = url.pathname.replace("/api/v1", "")
-    if (path === "/splits") {
-      const pageNumber = Number(url.searchParams.get("page") ?? "1")
-      const pageSize = Number(url.searchParams.get("page_size") ?? "100")
-      return route.fulfill(
-        envelope({
-          items: items.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
-          total: items.length,
-          page: pageNumber,
-          page_size: pageSize,
-        }),
-      )
-    }
-    return route.fallback()
-  })
+const checkpoint = {
+  id: checkpointId,
+  name: "CALCE 权重",
+  description: "",
+  origin: "run",
+  source_experiment_id: "exp-source",
+  created_at: "2026-12-05T10:00:00Z",
+  component: {
+    id: "model-cpmlp",
+    provider_commit: "pinned",
+    scope: "model",
+    type: "CPMLP",
+    source_hash: null,
+  },
+  model: { type: "CPMLP", params: {} },
+  files: [],
+  experiments: [],
+  weights_sha256: "hash",
+  size: 1,
 }
 
-test("keeps actions sticky and shows block reasons beside the YAML outline", async ({ page }) => {
-  await mockEditor(page, { tasks, components: [], split, splitId })
-  await page.setViewportSize({ width: 1280, height: 800 })
+const editorFrame = (page: Parameters<typeof mockEditor>[0]) =>
+  page.getByRole("region", { name: "YAML 实验配置" })
+const yaml = (page: Parameters<typeof mockEditor>[0]) =>
+  page.getByRole("textbox", { name: "YAML 配置编辑器" })
+
+test("waits for the three declarations and opens the task completion on the skeleton", async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await mockEditor(page, { tasks, components: [], split, splitId, declarationGate: gate })
+
   await page.goto("/experiments/new")
+  await expect(page.getByRole("status").filter({ hasText: "正在读取训练配置…" })).toBeVisible()
+  await expect(yaml(page)).toHaveCount(0)
+  release()
 
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  const actions = page.getByTestId("editor-actions")
-  await expect(yaml).toBeEditable()
-  await expect(page.getByText("校验不可用：请在 batteryland.name 填写实验名称")).toBeVisible()
-  await expect(page.getByText("保存不可用：请在 batteryland.name 填写实验名称")).toBeVisible()
-  await expect(page.getByRole("status")).toContainText("校验状态：已修改待校验")
-  expect(await actions.evaluate((element) => getComputedStyle(element).position)).toBe("sticky")
-
-  await page.getByRole("button", { name: "mate", exact: true }).click()
-  await expect(yaml).toBeFocused()
-  await page.evaluate(() => window.scrollTo(0, 320))
-  await expect(actions).toBeInViewport()
+  await expect(yaml(page)).toBeEditable()
+  await expect(editorFrame(page)).toContainText('batteryland:\n  name: ""')
+  await expect(editorFrame(page)).toContainText("split:\n    id:\n    version:")
+  await expect(editorFrame(page)).toContainText("mate:\n  seed:\n  experiment:\n  device: auto")
+  await expect(editorFrame(page)).toContainText("task:\n  type:")
+  await expect(editorFrame(page)).not.toContainText("model:")
+  await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible()
+  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
+  await expect(page.getByText("保存不可用：请先选择任务类型")).toBeVisible()
 })
 
-test("searches the full split list instead of hiding entries after the first eight", async ({ page }) => {
-  const items = Array.from({ length: 105 }, (_, index) => ({
-    ...split,
-    id: `split-${index + 1}`,
-    name: `CALCE ${index + 1}`,
-    version: index + 1,
-  }))
-  await mockEditor(page, { tasks, components: [], split, splitId })
-  await overrideSplitList(page, items)
-  await page.goto("/experiments/new")
+test("shows one retry line and no editable document when a declaration request fails", async ({ page }) => {
+  const failures = { tasks: true }
+  await mockEditor(page, { tasks, components: [], split, splitId, declarationFailures: failures })
 
-  await expect(page.getByText("点选后会把 ID、版本和数据集名称写入 YAML。共 105 项。")).toBeVisible()
-  await expect(page.getByRole("button", { name: "CALCE 105 · v105" })).toBeVisible()
-  const search = page.getByRole("searchbox", { name: "搜索数据划分" })
-  await search.fill("CALCE 105")
-  await expect(page.getByText("显示 1 / 105 项")).toBeVisible()
-  await expect(page.getByRole("button", { name: "CALCE 105 · v105" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "CALCE 1 · v1" })).toHaveCount(0)
+  await page.goto("/experiments/new")
+  await expect(page.getByText("训练声明暂不可用")).toBeVisible()
+  await expect(yaml(page)).toHaveCount(0)
+  await expect(page.getByText("BatteryLifeRun")).toHaveCount(0)
+
+  failures.tasks = false
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(yaml(page)).toBeEditable()
+  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
 })
 
-test("searches every federated split in the YAML inspector", async ({ page }) => {
-  const items = Array.from({ length: 12 }, (_, index) => ({
-    ...federatedSplit,
-    id: `fed-${index + 1}`,
-    name: `联邦划分 ${index + 1}`,
-  }))
+test("binds a split from completion without renaming the experiment or creating datafactory", async ({
+  page,
+}) => {
+  await mockEditor(page, { tasks, components: [], split, splitId })
+  await page.goto("/experiments/new?split=")
+  const content = yaml(page)
+  await content.waitFor()
+  await content.fill(
+    [
+      "batteryland:",
+      '  name: "CALCE 基线"',
+      "  split:",
+      "    id:",
+      "    version:",
+      "mate:",
+      "  seed: 42",
+      "  experiment: calce",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeRun",
+      "datafactory:",
+      "  type: BatteryLifeDatasetFactory",
+      "  params:",
+      "    dataset: old # keep",
+      "    batch_size: 16",
+      "",
+    ].join("\n"),
+  )
+  await content
+    .locator(".cm-line")
+    .filter({ hasText: /^\s*split:\s*$/ })
+    .first()
+    .click()
+  await content.press("Control+Space")
+  const candidate = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: "CALCE" }).first()
+  await expect(candidate).toBeVisible()
+  await expect(candidate).toContainText("id/version + dataset")
+  await candidate.click()
+
+  await expect(content).toContainText(`id: ${splitId}`)
+  await expect(content).toContainText("version: 3")
+  await expect(content).toContainText("dataset: CALCE # keep")
+  await expect(content).toContainText('name: "CALCE 基线"')
+})
+
+test("offers auto and resource GPUs for mate.device and rejects cpu locally", async ({ page }) => {
   await mockEditor(page, {
     tasks,
     components: [],
     split,
     splitId,
-    extraRoutes: async (route, path) => {
-      if (path === "/federated-splits") {
-        await route.fulfill(envelope({ items, total: items.length, page: 1, page_size: 100 }))
-        return true
-      }
-      return false
-    },
+    resources: [
+      {
+        id: "node-1",
+        last_seen_at: "2026-12-05T10:00:00Z",
+        resources: {
+          cpu_percent: 1,
+          memory_total: 1,
+          memory_available: 1,
+          gpus: [{ cuda_index: 0 }],
+          reason: null,
+        },
+      },
+    ],
   })
-  await page.goto("/experiments/new?task=federated&federated_split=fed-1")
-
-  await page
-    .getByRole("textbox", { name: "YAML 配置编辑器" })
-    .locator(".cm-line")
-    .filter({ hasText: "federated_split" })
-    .click()
-  await expect(page.getByText("共 12 项。")).toBeVisible()
-  await expect(page.getByRole("button", { name: "联邦划分 12", exact: true })).toBeVisible()
-  await page.getByRole("searchbox", { name: "搜索联邦划分" }).fill("联邦划分 12")
-  await expect(page.getByText("显示 1 / 12 项")).toBeVisible()
-  await expect(page.getByRole("button", { name: "联邦划分 1", exact: true })).toHaveCount(0)
-})
-
-test("shows all schema completions beyond twenty and keeps them searchable", async ({ page }) => {
-  const params = Array.from({ length: 25 }, (_, index) => ({
-    name: `parameter_${index + 1}`,
-    annotation: "int",
-    required: false,
-    configurable: true,
-  }))
-  const model = {
-    id: "model-cpmlp",
-    scope: "model",
-    type: "CPMLP",
-    provider_commit: "pinned",
-    source_hash: null,
-    origin: "builtin",
-    state: "enabled",
-    referenced_by: 0,
-    resource_ref: null,
-    schema: { params },
-  }
-  await mockEditor(page, { tasks, components: [model], split, splitId })
-  await page.goto(`/experiments/new?split=${splitId}`)
-
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText("BatteryLifeRun")
-  await yaml.fill(
+  await page.goto("/experiments/new")
+  const content = yaml(page)
+  await content.waitFor()
+  await content.fill(
     [
       "batteryland:",
-      "  name: CALCE 实验",
+      '  name: ""',
+      "mate:",
+      "  seed:",
+      "  experiment:",
+      "  device:",
+      "task:",
+      "  type:",
+      "",
+    ].join("\n"),
+  )
+  await page.keyboard.press("Escape")
+  await content
+    .locator(".cm-line")
+    .filter({ hasText: /device:/ })
+    .first()
+    .click()
+  await page.waitForTimeout(200)
+  await content.press("Control+Space")
+  const options = page.locator(".cm-tooltip-autocomplete li")
+  await expect(options.filter({ hasText: "auto" })).toBeVisible()
+  await expect(options.filter({ hasText: "cuda:0" })).toBeVisible()
+  await expect(options.filter({ hasText: "cpu" })).toHaveCount(0)
+
+  await content.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
       "  split:",
       `    id: ${splitId}`,
       "    version: 3",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "  device: cpu",
       "task:",
       "  type: BatteryLifeRun",
-      "model:",
-      "  type: CPMLP",
-      "  params:",
-      "    parameter_",
+      "",
     ].join("\n"),
   )
-  await yaml.press("Control+End")
-
-  await expect(page.getByText("此处可选")).toBeVisible()
-  await expect(page.getByText("共 25 项")).toBeVisible()
-  await expect(page.getByRole("button", { name: "parameter_25" })).toBeVisible()
-  await page.getByRole("searchbox", { name: "搜索此处候选项" }).fill("parameter_25")
-  await expect(page.getByText("显示 1 / 25 项")).toBeVisible()
-  await expect(page.getByRole("button", { name: "parameter_25" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "parameter_1" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  const marker = page.locator(".cm-lintRange-error").first()
+  await expect(marker).toBeVisible()
+  const markerBox = await marker.boundingBox()
+  if (!markerBox) throw new Error("device diagnostic is not laid out")
+  await page.mouse.move(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2)
+  await expect(page.getByText(/mate.device 不能填 cpu/)).toBeVisible()
 })
 
-test("reports federated numeric mistakes inline while retaining YAML as the editor", async ({ page }) => {
+test("writing a checkpoint leaves the model section untouched", async ({ page }) => {
   await mockEditor(page, {
     tasks,
     components: [],
     split,
     splitId,
-    extraRoutes: async (route, path) => {
-      if (path === "/federated-splits") {
-        await route.fulfill(envelope({ items: [federatedSplit], total: 1, page: 1, page_size: 100 }))
-        return true
-      }
-      if (path === `/federated-splits/${fedSplitId}`) {
-        await route.fulfill(envelope(federatedSplit))
+    extraRoutes: async (route: Route, path: string) => {
+      if (path === "/checkpoints" || path.startsWith("/checkpoints?")) {
+        await route.fulfill(envelope({ items: [checkpoint], total: 1, page: 1, page_size: 100 }))
         return true
       }
       return false
     },
   })
-  await page.goto(`/experiments/new?task=federated&federated_split=${fedSplitId}`)
-
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText("BatteryLifeFederated")
-  await yaml.fill(
+  await page.goto("/experiments/new")
+  const content = yaml(page)
+  await content.waitFor()
+  await content.fill(
     [
       "batteryland:",
-      "  name: 联邦实验",
-      `  federated_split: ${fedSplitId}`,
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "  checkpoint:",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "  device: auto",
       "task:",
-      "  type: BatteryLifeFederated",
+      "  type: BatteryLifeFinetune",
+      "model:",
+      "  type: CPMLP",
+      "  name: model",
       "  params:",
-      "    strategy:",
-      "      name: fedavg",
-      "      parameters: {}",
-      "    rounds: 0",
-      "    local_epochs: 1.5",
+      "    d_ff: 256",
+      "",
     ].join("\n"),
   )
+  await content
+    .locator(".cm-line")
+    .filter({ hasText: /checkpoint:/ })
+    .first()
+    .click()
+  await page.waitForTimeout(500)
+  await content.press("Control+Space")
+  const candidate = page.locator(".cm-tooltip-autocomplete li").filter({ hasText: checkpointId }).first()
+  await expect(candidate).toBeVisible()
+  await expect(candidate).toContainText("只写 checkpoint")
+  await candidate.click()
 
-  await expect(page.getByRole("button", { name: "轮数需要是正整数。", exact: true })).toBeVisible()
-  await expect(page.getByRole("button", { name: "本地轮数需要是正整数。", exact: true })).toBeVisible()
-  await expect(page.locator(".cm-lintRange-error")).toHaveCount(2)
-  await expect(yaml).toBeEditable()
-  await expect(page.getByRole("combobox")).toHaveCount(0)
-  await expect(page.getByText("本地检查发现 2 处问题，保存前建议处理。")).toBeVisible()
-})
-
-test("searches all checkpoint pages and reports the available total", async ({ page }) => {
-  const checkpoints = Array.from({ length: 205 }, (_, index) => ({
-    id: `checkpoint-${index + 1}`,
-    name: `源模型 ${index + 1}`,
-    description: "",
-    origin: "run",
-    source_experiment_id: "exp-source",
-    created_at: "2026-12-05T10:00:00Z",
-    component: {
-      id: "model-cpmlp",
-      provider_commit: "pinned",
-      scope: "model",
-      type: "CPMLP",
-      source_hash: null,
-    },
-    model: { type: "CPMLP", params: {} },
-    files: [],
-    experiments: [],
-    weights_sha256: "hash",
-    size: 1,
-  }))
-  await mockEditor(page, {
-    tasks,
-    components: [],
-    split,
-    splitId,
-    extraRoutes: async (route, path) => {
-      if (path === "/checkpoints") {
-        const url = new URL(route.request().url())
-        const pageNumber = Number(url.searchParams.get("page") ?? "1")
-        const pageSize = Number(url.searchParams.get("page_size") ?? "200")
-        await route.fulfill(
-          envelope({
-            items: checkpoints.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
-            total: checkpoints.length,
-            page: pageNumber,
-            page_size: pageSize,
-          }),
-        )
-        return true
-      }
-      return false
-    },
-  })
-  await page.goto(`/experiments/new?task=finetune&split=${splitId}`)
-  await page.getByRole("button", { name: "选择源模型" }).click()
-
-  const dialog = page.getByRole("dialog", { name: "选择源模型" })
-  await expect(dialog.getByText("显示 205 / 205 项")).toBeVisible()
-  const search = dialog.getByRole("textbox", { name: "搜索权重" })
-  await search.fill("源模型 205")
-  await expect(dialog.getByText("显示 1 / 205 项")).toBeVisible()
-  await expect(dialog.getByRole("button", { name: /源模型 205/ })).toBeVisible()
+  await expect(content).toContainText(`checkpoint: ${checkpointId}`)
+  await expect(content).toContainText("model:\n  type: CPMLP\n  name: model\n  params:\n    d_ff: 256")
 })

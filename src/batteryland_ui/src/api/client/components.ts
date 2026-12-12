@@ -8,6 +8,8 @@ const training = resource("/training")
 export const componentsApi = {
   components: (signal?: AbortSignal) => get<Component[]>(components.list, signal),
   tasks: (signal?: AbortSignal) => get<Schema["TaskDescriptor"][]>(training.under("tasks"), signal),
+  configSchema: (signal?: AbortSignal) =>
+    get<Record<string, unknown>>(training.under("config-schema"), signal),
   componentSchema: (scope: string, type: string, signal?: AbortSignal) =>
     get<Record<string, unknown>>(components.under(scope, type, "schema"), signal),
   componentSource: (scope: string, type: string, signal?: AbortSignal) =>

@@ -1,56 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../../api/client"
 import type { CheckpointBundle, Experiment, FederatedSplit, Page, Split, Validation } from "../../api/types"
-import { setModelFromCheckpoint } from "../../lib/checkpoints"
-import {
-  isRecord,
-  nodeify,
-  normalizeConfigText,
-  parseYamlDocument,
-  serializeYaml,
-  setDatasetInDocument,
-} from "../../lib/config-document"
-import {
-  type ExperimentMetadata,
-  hasExperimentMetadata,
-  hydrateExperimentYaml,
-  preserveExperimentMetadata,
-  readExperimentMetadata,
-  updateExperimentMetadata,
-} from "../../lib/experiment-document"
-import {
-  defaultFederatedForm,
-  federatedStrategies,
-  federatedTask,
-  federatedTaskParams,
-} from "../../lib/federated"
-import { applyFineTuneVariant, type FineTuneVariant, fineTuneVariant } from "../../lib/fine-tune"
-import { convertConfigShape, initialConfig } from "../../lib/initial-config"
+import { normalizeConfigText, parseYamlDocument } from "../../lib/config-document"
 import { invalidateQueries, qk } from "../../lib/query-keys"
+import { limitationTargets, type ValidationTarget } from "../../lib/validation"
+import type { CompletionOption } from "./completion"
+import { localDiagnostics } from "./diagnostics"
 import {
-  fallbackTasks,
-  taskCapability,
-  taskEvaluationOnly,
-  taskRegistered,
-  taskRequiresCheckpoint,
-  taskShape,
-} from "../../lib/task-support"
-import {
-  currentValidation,
-  limitationLines,
-  type ValidationState,
-  type ValidationTarget,
-  validationFingerprint,
-} from "../../lib/validation"
+  type ComponentDescriptor,
+  collectComponentPairs,
+  componentKey,
+  componentTypeOptions,
+  type JsonSchema,
+  readEnvelope,
+  skeletonFromSchema,
+  taskForDeepLink,
+} from "./schema-model"
+import { bindCheckpoint, bindFederatedSplit, bindSplit, setScalarAtPath, type TextEdit } from "./transactions"
+import type { PendingEdit, RevealRequest } from "./yaml-pane"
 
 type ImportPreview = {
-  name: string
+  fileName: string
   text: string
+  name: string
+  split: string
+  checkpoint: string
   taskType: string
-  includesMetadata: boolean
-  metadata: ExperimentMetadata
 }
 
 type ValidationRequest = {
@@ -62,23 +39,9 @@ type ValidationRequest = {
   fingerprint: string
 }
 
-type RevealRequest = {
-  section: string
-  target?: ValidationTarget
-  nonce: number
-}
-
-function taskTypeFromConfig(value: unknown): string {
-  if (!isRecord(value) || !isRecord(value.task)) return ""
-  return typeof value.task.type === "string" ? value.task.type.trim() : ""
-}
-
-function entryTaskType(value: string | null, hasFederatedSplit: boolean): string {
-  if (value === "finetune") return "BatteryLifeFinetune"
-  if (value === "evaluate") return "BatteryLifeEvaluate"
-  if (value === "federated" || (!value && hasFederatedSplit)) return "BatteryLifeFederated"
-  return "BatteryLifeRun"
-}
+export type PendingBinding =
+  | { kind: "split"; split: Split }
+  | { kind: "federatedSplit"; split: FederatedSplit }
 
 async function allPages<T>(
   fetchPage: (page: number, signal?: AbortSignal) => Promise<Page<T>>,
@@ -91,55 +54,73 @@ async function allPages<T>(
     const next = await fetchPage(page, signal)
     items.push(...next.items)
   }
-  return { ...first, items, page_size: items.length }
+  return { ...first, items }
 }
 
-/**
- * YAML is the single source for all authored experiment values. The API's
- * existing name/split/checkpoint fields are derived from its BatteryLand block.
- */
+function applyTransactions(text: string, edits: TextEdit[]): string {
+  const sorted = [...edits].sort((left, right) => right.from - left.from || right.to - left.to)
+  let result = text
+  for (const edit of sorted) result = result.slice(0, edit.from) + edit.insert + result.slice(edit.to)
+  return result
+}
+
+function fingerprintFor(text: string, splitReference: string, checkpoint: string): string {
+  return `${splitReference}\u0000${checkpoint}\u0000${text}`
+}
+
+function limitationPath(target: ValidationTarget): Array<string | number> {
+  switch (target) {
+    case "split":
+    case "dataset":
+      return ["batteryland", "split"]
+    case "federatedSplit":
+      return ["batteryland", "federated_split"]
+    case "checkpoint":
+      return ["batteryland", "checkpoint"]
+    case "strategy":
+      return ["task", "params", "strategy"]
+    case "strategyParams":
+      return ["task", "params", "strategy", "parameters"]
+    case "rounds":
+      return ["task", "params", "rounds"]
+    case "localEpochs":
+      return ["task", "params", "local_epochs"]
+  }
+}
+
+/** YAML is the only authored experiment value; the envelope fields feed validation/save. */
 export function useExperimentEditor() {
   const [params] = useSearchParams()
   const editId = params.get("edit")
-  const initialSplitId = params.get("split") ?? ""
-  const initialFederatedSplitId = params.get("federated_split") ?? ""
-  const initialCheckpointId = params.get("checkpoint") ?? ""
-  const initialTaskType = entryTaskType(params.get("task"), Boolean(initialFederatedSplitId))
+  const templateId = editId ? null : params.get("template")
   const navigate = useNavigate()
   const client = useQueryClient()
 
   const [configText, setConfigText] = useState("")
   const [draftBaseline, setDraftBaseline] = useState("")
-  const [validationState, setValidationState] = useState<ValidationState | null>(null)
+  const [documentReady, setDocumentReady] = useState(false)
+  const [validationState, setValidationState] = useState<{
+    validation: Validation
+    fingerprint: string
+  } | null>(null)
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importError, setImportError] = useState<unknown>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [pendingTaskTemplate, setPendingTaskTemplate] = useState<string | null>(null)
-  const [pendingTaskSourceType, setPendingTaskSourceType] = useState("")
-  const [templateSourceTaskType, setTemplateSourceTaskType] = useState(initialTaskType)
-  const [templateAppliedType, setTemplateAppliedType] = useState("")
-  const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null)
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
+  const [pendingBinding, setPendingBinding] = useState<PendingBinding | null>(null)
+  const [reveal, setReveal] = useState<RevealRequest | null>(null)
+  const [cursorPath, setCursorPath] = useState<Array<string | number>>([])
+  const [assetRequests, setAssetRequests] = useState({ checkpoint: false, federatedSplit: false })
+  const [guardOpen, setGuardOpen] = useState(false)
+  const allowLeave = useRef(false)
+  const userEdited = useRef(false)
   const initialized = useRef<string | null>(null)
-  const generatedFor = useRef<string | null>(null)
-  const checkpointApplied = useRef<string | null>(null)
+  const deepLinkVersionApplied = useRef(false)
+  const autoRequested = useRef("")
   const savedDraft = useRef<Experiment | null>(null)
-  // Catalog queries can finish after the user has already started authoring YAML.
-  const userEditedConfig = useRef(false)
 
-  const parsedConfig = useMemo(() => parseYamlDocument(configText), [configText])
-  const yamlError = configText.trim() ? parsedConfig.error : null
-  const metadata = useMemo(() => readExperimentMetadata(parsedConfig.value), [parsedConfig.value])
-  const hasConfigText = Boolean(configText.trim())
-  const splitId = hasConfigText ? (metadata.split?.id ?? "") : initialSplitId
-  const federatedSplitId = hasConfigText ? metadata.federatedSplit : initialFederatedSplitId
-  const checkpointId = hasConfigText ? metadata.checkpoint : initialCheckpointId
-  const useFederatedBinding = hasConfigText
-    ? Boolean(metadata.federatedSplit)
-    : Boolean(initialFederatedSplitId)
-
-  const componentsQuery = useQuery({
-    queryKey: qk.components(),
-    queryFn: ({ signal }) => api.components(signal),
+  const configSchemaQuery = useQuery({
+    queryKey: qk.trainingConfigSchema(),
+    queryFn: ({ signal }) => api.configSchema(signal),
     staleTime: 300_000,
   })
   const tasksQuery = useQuery({
@@ -147,10 +128,16 @@ export function useExperimentEditor() {
     queryFn: ({ signal }) => api.tasks(signal),
     staleTime: 300_000,
   })
+  const componentsQuery = useQuery({
+    queryKey: qk.components(),
+    queryFn: ({ signal }) => api.components(signal),
+    staleTime: 300_000,
+  })
   const splitsQuery = useQuery({
     queryKey: qk.splitSelect(),
     queryFn: ({ signal }) =>
       allPages((page, requestSignal) => api.splits({ page, page_size: 100 }, requestSignal), signal),
+    staleTime: 60_000,
   })
   const resourcesQuery = useQuery({
     queryKey: qk.resources(),
@@ -162,66 +149,176 @@ export function useExperimentEditor() {
     queryFn: ({ signal }) => api.experiment(editId as string, signal),
     enabled: Boolean(editId),
   })
+  const templateQuery = useQuery({
+    queryKey: qk.experimentTemplate(templateId),
+    queryFn: ({ signal }) => api.experiment(templateId as string, signal),
+    enabled: Boolean(templateId),
+  })
 
-  const tasks = tasksQuery.data
-  const tasksForEditor = tasks ?? fallbackTasks
-  const hasFederatedTask =
-    Boolean(tasks?.some((task) => task.kind === "federated")) ||
-    Boolean(federatedSplitId) ||
-    initialTaskType.toLowerCase() === "batterylifefederated"
+  const envelope = useMemo(() => readEnvelope(configText), [configText])
+  const parsed = useMemo(() => parseYamlDocument(configText), [configText])
+  const yamlError = configText.trim() ? parsed.error : null
+  const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data])
+  const components = useMemo(() => componentsQuery.data ?? [], [componentsQuery.data])
+  const schema = (configSchemaQuery.data ?? {}) as JsonSchema
+
+  const taskDescriptor = useMemo(
+    () => tasks.find((task) => task.type.toLowerCase() === envelope.taskType.toLowerCase()),
+    [envelope.taskType, tasks],
+  )
+  const federatedNeeded =
+    Boolean(params.get("federated_split")) ||
+    Boolean(envelope.federatedSplit) ||
+    taskDescriptor?.kind === "federated" ||
+    (cursorPath[0] === "batteryland" && cursorPath[1] === "federated_split") ||
+    assetRequests.federatedSplit
+  const checkpointNeeded =
+    Boolean(envelope.checkpoint) ||
+    Boolean(taskDescriptor?.requires_checkpoint) ||
+    (cursorPath[0] === "batteryland" && cursorPath[1] === "checkpoint") ||
+    assetRequests.checkpoint
+
   const federatedQuery = useQuery({
     queryKey: qk.federatedSplitSelect(),
     queryFn: ({ signal }) =>
       allPages((page, requestSignal) => api.federatedSplits({ page, page_size: 100 }, requestSignal), signal),
-    enabled: hasFederatedTask,
+    enabled: federatedNeeded,
+    staleTime: 60_000,
   })
-  const federatedItems = useMemo(() => federatedQuery.data?.items ?? [], [federatedQuery.data])
-  const listFederatedSplit = federatedItems.find((item) => item.id === federatedSplitId)
-  const federatedFallback = useQuery({
-    queryKey: qk.federatedSplit(federatedSplitId),
-    queryFn: ({ signal }) => api.federatedSplit(federatedSplitId, signal),
-    enabled:
-      hasFederatedTask &&
-      Boolean(federatedSplitId) &&
-      !federatedQuery.data?.items.some((item) => item.id === federatedSplitId),
+  const checkpointsQuery = useQuery({
+    queryKey: qk.editorCheckpoints(),
+    queryFn: ({ signal }) =>
+      allPages((page, requestSignal) => api.checkpoints({ page, page_size: 100 }, requestSignal), signal),
+    enabled: checkpointNeeded,
+    staleTime: 60_000,
   })
-  const selectedFederatedSplit: FederatedSplit | undefined =
-    listFederatedSplit ??
-    (federatedFallback.data?.id === federatedSplitId ? federatedFallback.data : undefined)
-  const federatedOptions = useMemo(() => {
-    const items = [...federatedItems]
-    if (selectedFederatedSplit && !items.some((item) => item.id === selectedFederatedSplit.id)) {
-      items.push(selectedFederatedSplit)
+
+  const pairs = useMemo(
+    () =>
+      collectComponentPairs(configText).filter(([scope, type]) =>
+        componentTypeOptions(schema, scope).some(
+          (option) => option.type.toLowerCase() === type.toLowerCase(),
+        ),
+      ),
+    [configText, schema],
+  )
+  const componentSchemaQueries = useQueries({
+    queries: pairs.map(([scope, type]) => ({
+      queryKey: qk.componentSchema(scope, type),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.componentSchema(scope, type, signal),
+      staleTime: 300_000,
+      retry: 1,
+    })),
+  })
+  const componentSchemas = useMemo(() => {
+    const result: Record<string, ComponentDescriptor> = {}
+    pairs.forEach(([scope, type], index) => {
+      const data = componentSchemaQueries[index]?.data
+      if (data && typeof data === "object") {
+        result[componentKey(scope, type)] = data as ComponentDescriptor
+      }
+    })
+    return result
+  }, [componentSchemaQueries, pairs])
+
+  const declarationsPending = configSchemaQuery.isPending || tasksQuery.isPending || componentsQuery.isPending
+  const declarationsError = configSchemaQuery.error ?? tasksQuery.error ?? componentsQuery.error
+  const declarationsReady = configSchemaQuery.isSuccess && tasksQuery.isSuccess && componentsQuery.isSuccess
+
+  const diagnostics = useMemo(() => {
+    if (!declarationsReady) return []
+    return localDiagnostics(configText, { schema, tasks, componentSchemas })
+  }, [componentSchemas, configText, declarationsReady, schema, tasks])
+
+  // New documents are created only after every declaration request settles
+  // successfully; deep links are precise insertions into that skeleton.
+  useEffect(() => {
+    if (editId || templateId || !declarationsReady || initialized.current === "new") return
+    const taskParam = params.get("task") ?? ""
+    const linkedTask = taskForDeepLink(tasks, taskParam)
+    const splitId = params.get("split") ?? ""
+    const federatedSplitId = params.get("federated_split") ?? ""
+    const checkpointId = params.get("checkpoint") ?? ""
+    let text = skeletonFromSchema(schema)
+    if (linkedTask) text = applyTransactions(text, setScalarAtPath(text, ["task", "type"], linkedTask.type))
+    if (checkpointId) text = applyTransactions(text, bindCheckpoint(text, checkpointId))
+    if (federatedSplitId) {
+      text = applyTransactions(text, bindFederatedSplit(text, federatedSplitId).edits)
+    } else if (splitId) {
+      const split = splitsQuery.data?.items.find((item) => item.id === splitId)
+      text = applyTransactions(
+        text,
+        bindSplit(text, {
+          split: split ?? { id: splitId, name: "", version: 0 },
+          version: split ? split.version : null,
+        }).edits,
+      )
     }
-    return items
-  }, [federatedItems, selectedFederatedSplit])
+    initialized.current = "new"
+    setConfigText(text)
+    setDraftBaseline(text)
+    setDocumentReady(true)
+  }, [declarationsReady, editId, params, schema, splitsQuery.data, tasks, templateId])
 
-  const checkpointQuery = useQuery({
-    queryKey: qk.checkpoint(checkpointId),
-    queryFn: ({ signal }) => api.checkpoint(checkpointId, signal),
-    enabled: Boolean(checkpointId),
-  })
-  const checkpoint: CheckpointBundle | undefined =
-    checkpointQuery.data?.id === checkpointId ? checkpointQuery.data : undefined
+  // A template becomes the starting document once, after the declarations
+  // settle. It never rewrites the stored text; split/checkpoint/task deep links
+  // are intentionally not combined with it.
+  useEffect(() => {
+    if (!templateId || !templateQuery.data || !declarationsReady) return
+    const key = `template:${templateId}`
+    if (initialized.current === key || userEdited.current || configText.trim()) return
+    const text = normalizeConfigText(templateQuery.data.config_text)
+    initialized.current = key
+    setConfigText(text)
+    setDraftBaseline(text)
+    setDocumentReady(true)
+  }, [configText, declarationsReady, templateId, templateQuery.data])
 
-  const components = useMemo(() => componentsQuery.data ?? [], [componentsQuery.data])
-  const runnableSplits = useMemo(
-    () => splitsQuery.data?.items.filter((item) => item.execution_ready) ?? [],
+  // Editing keeps the saved text (with the retired factory name normalised)
+  // and does not replace it with a skeleton.
+  useEffect(() => {
+    if (!editId || !existingQuery.data || initialized.current === `edit:${editId}`) return
+    const text = normalizeConfigText(existingQuery.data.config_text)
+    initialized.current = `edit:${editId}`
+    setConfigText(text)
+    setDraftBaseline(text)
+    setDocumentReady(true)
+  }, [editId, existingQuery.data])
+
+  // A deep-linked split can arrive after the skeleton (the split list is not a
+  // declaration request). Only the version of the untouched skeleton is filled.
+  useEffect(() => {
+    if (editId || deepLinkVersionApplied.current || !documentReady) return
+    const splitId = params.get("split") ?? ""
+    if (!splitId || !splitsQuery.data) return
+    const split = splitsQuery.data.items.find((item) => item.id === splitId)
+    deepLinkVersionApplied.current = true
+    if (!split || configText !== draftBaseline) return
+    if (envelope.split?.id !== splitId || envelope.split.version !== null) return
+    const next = applyTransactions(
+      configText,
+      setScalarAtPath(configText, ["batteryland", "split", "version"], split.version),
+    )
+    setConfigText(next)
+    setDraftBaseline(next)
+  }, [configText, documentReady, draftBaseline, editId, envelope.split, params, splitsQuery.data])
+
+  const splitReference = envelope.federatedSplit
+    ? `federated:${envelope.federatedSplit}`
+    : `split:${envelope.split?.id ?? ""}:${envelope.split?.version ?? 0}`
+  const fingerprint = fingerprintFor(configText, splitReference, envelope.checkpoint)
+  const fingerprintRef = useRef(fingerprint)
+  fingerprintRef.current = fingerprint
+  const validation = validationState?.fingerprint === fingerprint ? validationState.validation : null
+  const staleValidation =
+    validationState && validationState.fingerprint !== fingerprint ? validationState.validation : null
+
+  const splitOptions = useMemo(
+    () => (splitsQuery.data?.items ?? []).filter((item) => item.execution_ready),
     [splitsQuery.data],
   )
-  const listSplit = splitsQuery.data?.items.find((item) => item.id === splitId)
-  const splitFallback = useQuery({
-    queryKey: qk.split(splitId),
-    queryFn: ({ signal }) => api.split(splitId, signal),
-    enabled: Boolean(splitId) && !listSplit && !splitsQuery.isPending,
-  })
-  const selectedSplit: Split | undefined =
-    listSplit ?? (splitFallback.data?.id === splitId ? splitFallback.data : undefined)
-  const splitOptions = useMemo(() => {
-    const options = [...runnableSplits]
-    if (selectedSplit && !options.some((item) => item.id === selectedSplit.id)) options.push(selectedSplit)
-    return options
-  }, [runnableSplits, selectedSplit])
+  const federatedOptions = useMemo(() => federatedQuery.data?.items ?? [], [federatedQuery.data])
+  const checkpoints = useMemo(() => checkpointsQuery.data?.items ?? [], [checkpointsQuery.data])
   const devices = useMemo(
     () =>
       (resourcesQuery.data ?? []).flatMap(
@@ -230,208 +327,44 @@ export function useExperimentEditor() {
     [resourcesQuery.data],
   )
 
-  const currentTaskType = taskTypeFromConfig(parsedConfig.value) || initialTaskType
-  const draftShape =
-    currentTaskType.toLowerCase() === "batterylifefederated"
-      ? "federated"
-      : taskShape(currentTaskType, tasksForEditor)
-  const federated = draftShape === "federated"
-  const baselineShape =
-    templateSourceTaskType.toLowerCase() === "batterylifefederated"
-      ? "federated"
-      : taskShape(templateSourceTaskType, tasksForEditor)
-  const taskTemplateNeeded =
-    draftShape !== baselineShape && currentTaskType !== templateAppliedType && Boolean(configText.trim())
-  const fineTuning =
-    currentTaskType.toLowerCase() === "batterylifefinetune" || currentTaskType.toLowerCase() === "lpft"
-  const variant = useMemo(() => fineTuneVariant(parsedConfig.value), [parsedConfig.value])
-  const federatedDescriptor = federatedTask(tasksForEditor)
-  const strategies = federatedStrategies(federatedDescriptor)
-  const configuredStrategyName =
-    isRecord(parsedConfig.value) &&
-    isRecord(parsedConfig.value.task) &&
-    isRecord(parsedConfig.value.task.params) &&
-    isRecord(parsedConfig.value.task.params.strategy) &&
-    typeof parsedConfig.value.task.params.strategy.name === "string"
-      ? parsedConfig.value.task.params.strategy.name
-      : ""
-  const selectedStrategy = strategies.find(
-    (item) => item.name.toLowerCase() === configuredStrategyName.toLowerCase(),
-  )
-  const datasetName = useFederatedBinding
-    ? (selectedFederatedSplit?.dataset ?? "")
-    : (selectedSplit?.name ?? "")
-  const checkpointRequired = taskRequiresCheckpoint(currentTaskType, tasksForEditor)
-  const evaluating = taskEvaluationOnly(currentTaskType, tasksForEditor)
-  const capability = taskCapability(currentTaskType, {
-    registered: taskRegistered(currentTaskType, tasksForEditor),
-    requiresCheckpoint: checkpointRequired,
-    checkpointSelected: Boolean(metadata.checkpoint),
-  })
-
-  // Hydrate old drafts once. Newer drafts already carry the canonical YAML block.
-  useEffect(() => {
-    if (!editId || !existingQuery.data) return
-    const key = `edit:${editId}`
-    if (initialized.current === key) return
-    const normalized = normalizeConfigText(existingQuery.data.config_text)
-    const hydrated = hydrateExperimentYaml(normalized, existingQuery.data)
-    setConfigText(hydrated)
-    setDraftBaseline(hydrated)
-    setTemplateSourceTaskType(taskTypeFromConfig(parseYamlDocument(hydrated).value) || initialTaskType)
-    const loadedMetadata = readExperimentMetadata(parseYamlDocument(hydrated).value)
-    checkpointApplied.current = loadedMetadata.checkpoint || null
-    initialized.current = key
-  }, [editId, existingQuery.data, initialTaskType])
-
-  // Always provide a YAML starter, even when the route has no data query. A
-  // split can be added from the contextual inspector instead of a setup form.
-  useEffect(() => {
-    if (
-      editId ||
-      configText.trim() ||
-      userEditedConfig.current ||
-      componentsQuery.isPending ||
-      tasksQuery.isPending
-    )
-      return
-    if (initialSplitId && splitsQuery.isPending) return
-    if (initialFederatedSplitId && federatedQuery.isPending) return
-    if (initialCheckpointId && checkpointQuery.isPending) return
-    if (initialSplitId && !selectedSplit && splitFallback.isPending) return
-    if (initialFederatedSplitId && !selectedFederatedSplit && federatedFallback.isPending) return
-
-    const key = [
-      "new",
-      initialTaskType.toLowerCase(),
-      initialSplitId,
-      selectedSplit?.version ?? "",
-      initialFederatedSplitId,
-      initialCheckpointId,
-    ].join(":")
-    if (generatedFor.current === key) return
-    generatedFor.current = key
-
-    const initialShape =
-      initialTaskType.toLowerCase() === "batterylifefederated"
-        ? "federated"
-        : taskShape(initialTaskType, tasksForEditor)
-    const initialDescriptor = federatedTask(tasksForEditor)
-    const generated = initialConfig(components, datasetName, {
-      shape: initialShape,
-      taskType: initialTaskType,
-      taskParams:
-        initialShape === "federated"
-          ? federatedTaskParams(defaultFederatedForm(initialDescriptor), initialDescriptor)
-          : undefined,
-    })
-    const source = useFederatedBinding ? selectedFederatedSplit?.name : selectedSplit?.name
-    let text = updateExperimentMetadata(generated, {
-      name: source ? `${source} 实验` : "",
-      ...(initialFederatedSplitId
-        ? { federatedSplit: initialFederatedSplitId }
-        : initialSplitId
-          ? {
-              split: {
-                id: initialSplitId,
-                version: selectedSplit?.version ?? 0,
-              },
-            }
-          : {}),
-      ...(initialCheckpointId ? { checkpoint: initialCheckpointId } : {}),
-    })
-    if (checkpoint && initialCheckpointId) {
-      text = setModelFromCheckpoint(text, checkpoint.model)
-      checkpointApplied.current = checkpoint.id
-    }
-    setConfigText(text)
-    setDraftBaseline(text)
-    setTemplateSourceTaskType(taskTypeFromConfig(parseYamlDocument(text).value) || initialTaskType)
-  }, [
-    checkpoint,
-    checkpointQuery.isPending,
-    components,
-    componentsQuery.isPending,
-    configText,
-    datasetName,
-    editId,
-    federatedFallback.isPending,
-    federatedQuery.isPending,
-    initialCheckpointId,
-    initialFederatedSplitId,
-    initialSplitId,
-    initialTaskType,
-    selectedFederatedSplit,
-    selectedSplit,
-    splitFallback.isPending,
-    splitsQuery.isPending,
-    tasksForEditor,
-    tasksQuery.isPending,
-    useFederatedBinding,
-  ])
-
-  // A deep-linked checkpoint may arrive after the initial starter YAML.
-  useEffect(() => {
-    if (editId || !checkpoint || !configText.trim()) return
-    if (checkpointApplied.current === checkpoint.id || configText !== draftBaseline) return
-    const next = updateExperimentMetadata(setModelFromCheckpoint(configText, checkpoint.model), {
-      checkpoint: checkpoint.id,
-    })
-    if (next === configText) return
-    checkpointApplied.current = checkpoint.id
-    setConfigText(next)
-    setDraftBaseline(next)
-  }, [checkpoint, configText, draftBaseline, editId])
-
-  const splitReference = useFederatedBinding
-    ? `federated:${federatedSplitId}`
-    : `split:${metadata.split?.id ?? ""}:${metadata.split?.version ?? 0}`
-  const fingerprint = validationFingerprint(configText, splitReference, metadata.checkpoint)
-  const fingerprintRef = useRef(fingerprint)
-  fingerprintRef.current = fingerprint
-  const validation = currentValidation(validationState, fingerprint)
-  const staleValidation =
-    validationState && validationState.fingerprint !== fingerprint ? validationState.validation : null
-
-  const validateBlocked = !metadata.name.trim()
-    ? "请在 batteryland.name 填写实验名称"
-    : !configText.trim()
-      ? "请先编辑或导入 YAML 配置"
-      : yamlError
-        ? "请先修复 YAML"
-        : metadata.split && metadata.federatedSplit
-          ? "普通数据划分和联邦划分只能填写一个"
-          : useFederatedBinding
-            ? !federatedSplitId
-              ? "请在 YAML 中填写联邦划分 ID"
-              : !selectedFederatedSplit
-                ? "联邦划分尚未加载"
-                : undefined
-            : !metadata.split
-              ? "请在 YAML 中选择或填写数据划分"
-              : !selectedSplit
-                ? "数据划分尚未加载"
-                : selectedSplit.execution_ready === false
-                  ? "数据划分尚未就绪"
-                  : undefined
+  const templatePending = Boolean(templateId && templateQuery.isPending)
+  const templateError = templateId ? templateQuery.error : null
+  const validateBlocked = templatePending
+    ? "模板实验正在加载"
+    : templateError
+      ? "模板实验暂不可用"
+      : !declarationsReady
+        ? "训练声明尚未就绪"
+        : !configText.trim()
+          ? "请先编辑或导入 YAML 配置"
+          : yamlError
+            ? "请先修复 YAML"
+            : !envelope.taskType
+              ? "请先选择任务类型"
+              : !envelope.name.trim()
+                ? "请在 batteryland.name 填写实验名称"
+                : !envelope.split && !envelope.federatedSplit
+                  ? "请选择数据划分"
+                  : envelope.split && envelope.split.version === null
+                    ? "请补全 batteryland.split.version"
+                    : undefined
 
   const validationRequest = useMemo<ValidationRequest>(
     () => ({
       configText,
-      splitId: useFederatedBinding ? "" : (metadata.split?.id ?? ""),
-      version: useFederatedBinding ? 0 : (metadata.split?.version ?? 0),
-      federatedSplitId: useFederatedBinding ? federatedSplitId : null,
-      checkpointId: metadata.checkpoint || null,
+      splitId: envelope.federatedSplit ? "" : (envelope.split?.id ?? ""),
+      version: envelope.federatedSplit ? 0 : (envelope.split?.version ?? 0),
+      federatedSplitId: envelope.federatedSplit || null,
+      checkpointId: envelope.checkpoint || null,
       fingerprint,
     }),
     [
       configText,
-      federatedSplitId,
+      envelope.checkpoint,
+      envelope.federatedSplit,
+      envelope.split?.id,
+      envelope.split?.version,
       fingerprint,
-      metadata.checkpoint,
-      metadata.split?.id,
-      metadata.split?.version,
-      useFederatedBinding,
     ],
   )
 
@@ -446,215 +379,6 @@ export function useExperimentEditor() {
     },
   })
 
-  const updateConfig = useCallback((text: string) => {
-    userEditedConfig.current = true
-    setConfigText(text)
-  }, [])
-
-  function validateCurrent() {
-    if (validateBlocked) return
-    validate.mutate(validationRequest)
-  }
-
-  function selectCheckpoint(bundle: CheckpointBundle) {
-    if (yamlError) return
-    const next = updateExperimentMetadata(setModelFromCheckpoint(configText, bundle.model), {
-      checkpoint: bundle.id,
-    })
-    if (next === configText) return
-    checkpointApplied.current = bundle.id
-    updateConfig(next)
-    setPickerOpen(false)
-  }
-
-  function clearCheckpoint() {
-    if (yamlError) return
-    updateConfig(updateExperimentMetadata(configText, { checkpoint: null }))
-    checkpointApplied.current = null
-  }
-
-  function applyTaskTemplate(type: string, sourceType = currentTaskType) {
-    if (yamlError) return
-    const shape =
-      type.toLowerCase() === "batterylifefederated" ? "federated" : taskShape(type, tasksForEditor)
-    const descriptor = shape === "federated" ? federatedTask(tasksForEditor) : undefined
-    const source = parseYamlDocument(configText)
-    if (source.error) return
-    const sourceTaskType = taskTypeFromConfig(source.value)
-    const sourceText =
-      sourceTaskType && sourceType && sourceTaskType !== sourceType
-        ? (() => {
-            const document = source.document.clone()
-            const task = isRecord(source.value.task) ? source.value.task : {}
-            document.setIn(["task"], nodeify(document, { ...task, type: sourceType }))
-            return serializeYaml(document)
-          })()
-        : configText
-    const text = convertConfigShape(sourceText, components, datasetName, {
-      shape,
-      taskType: type,
-      taskParams:
-        shape === "federated" ? federatedTaskParams(defaultFederatedForm(descriptor), descriptor) : undefined,
-    })
-    updateConfig(text)
-    setTemplateAppliedType(type)
-    setTemplateSourceTaskType(type)
-    setPendingTaskTemplate(null)
-    setPendingTaskSourceType("")
-  }
-
-  function requestTaskTemplate(type: string, sourceType = currentTaskType) {
-    if (!type || yamlError) return
-    const sourceShape =
-      sourceType.toLowerCase() === "batterylifefederated"
-        ? "federated"
-        : taskShape(sourceType, tasksForEditor)
-    const targetShape =
-      type.toLowerCase() === "batterylifefederated" ? "federated" : taskShape(type, tasksForEditor)
-    if (sourceShape === targetShape) {
-      const parsed = parseYamlDocument(configText)
-      if (parsed.error) return
-      const task = isRecord(parsed.value.task) ? parsed.value.task : {}
-      parsed.document.setIn(["task"], nodeify(parsed.document, { ...task, type }))
-      updateConfig(serializeYaml(parsed.document))
-      setTemplateSourceTaskType(type)
-      setPendingTaskTemplate(null)
-      return
-    }
-    if (dirty) {
-      setPendingTaskTemplate(type)
-      setPendingTaskSourceType(sourceType)
-      return
-    }
-    applyTaskTemplate(type, sourceType)
-  }
-
-  function applyFineTuneMode(next: FineTuneVariant) {
-    if (!fineTuning || yamlError) return
-    updateConfig(applyFineTuneVariant(configText, next, components))
-  }
-
-  function changeFederatedSplit(id: string) {
-    if (yamlError) return
-    const splitToUse =
-      federatedItems.find((item) => item.id === id) ??
-      (federatedFallback.data?.id === id ? federatedFallback.data : undefined)
-    if (!splitToUse) return
-    const parsed = parseYamlDocument(configText)
-    if (parsed.error) return
-    const document = parsed.document.clone()
-    setDatasetInDocument(document, splitToUse.dataset)
-    const text = updateExperimentMetadata(serializeYaml(document), {
-      name: metadata.name.trim() ? metadata.name : `${splitToUse.name} 实验`,
-      federatedSplit: id,
-    })
-    updateConfig(text)
-  }
-
-  function changeSplit(id: string) {
-    if (yamlError) return
-    const splitToUse =
-      splitsQuery.data?.items.find((item) => item.id === id) ??
-      (splitFallback.data?.id === id ? splitFallback.data : undefined)
-    if (!splitToUse) return
-    const parsed = parseYamlDocument(configText)
-    if (parsed.error) return
-    const document = parsed.document.clone()
-    setDatasetInDocument(document, splitToUse.name)
-    const text = updateExperimentMetadata(serializeYaml(document), {
-      name: metadata.name.trim() ? metadata.name : `${splitToUse.name} 实验`,
-      split: { id: splitToUse.id, version: splitToUse.version },
-    })
-    updateConfig(text)
-  }
-
-  async function chooseImport(file: File) {
-    setImportError(null)
-    setImportPreview(null)
-    try {
-      const text = await file.text()
-      const parsed = parseYamlDocument(text)
-      if (parsed.error) throw parsed.error
-      setImportPreview({
-        name: file.name,
-        text,
-        taskType: taskTypeFromConfig(parsed.value),
-        includesMetadata: hasExperimentMetadata(parsed.value),
-        metadata: readExperimentMetadata(parsed.value),
-      })
-    } catch (error) {
-      setImportError(error instanceof Error ? error : new Error(String(error)))
-    }
-  }
-
-  function applyImport() {
-    if (!importPreview) return
-    updateConfig(
-      importPreview.includesMetadata
-        ? importPreview.text
-        : preserveExperimentMetadata(importPreview.text, configText),
-    )
-    if (importPreview.taskType) setTemplateSourceTaskType(importPreview.taskType)
-    setImportPreview(null)
-  }
-
-  function bodyFor(result: Validation) {
-    const base = {
-      // Keep this byte-for-byte identical to batteryland.name in config_text:
-      // the server verifies that the outer request agrees with the YAML source.
-      name: metadata.name,
-      config_text: configText,
-      split_text: result.split_text,
-      receipt: result.receipt,
-      checkpoint_id: metadata.checkpoint || null,
-    }
-    return metadata.federatedSplit
-      ? { ...base, federated_split_id: metadata.federatedSplit }
-      : {
-          ...base,
-          split_id: metadata.split?.id,
-          split_version: metadata.split?.version,
-        }
-  }
-
-  async function writeDraft(result: Validation): Promise<Experiment> {
-    if (!metadata.name.trim()) throw new Error("请在 batteryland.name 填写实验名称")
-    if (!metadata.federatedSplit && !metadata.split) {
-      throw new Error("请在 YAML 中选择或填写数据划分")
-    }
-    if (!result.valid) throw new Error("请先通过配置校验")
-    const body = bodyFor(result)
-    const saved = savedDraft.current
-    if (saved) {
-      return api.updateExperiment(saved.id, {
-        ...body,
-        expected_revision: saved.revision,
-      })
-    }
-    if (editId && existingQuery.data) {
-      return api.updateExperiment(editId, {
-        ...body,
-        expected_revision: existingQuery.data.revision,
-      })
-    }
-    return api.saveExperiment(body)
-  }
-
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!validation) throw new Error("请先校验配置")
-      const experiment = await writeDraft(validation)
-      savedDraft.current = experiment
-      return experiment
-    },
-    onSuccess: (experiment: Experiment) => {
-      allowLeave.current = true
-      invalidateQueries(client, qk.experimentsPrefix())
-      navigate(`/experiments/${experiment.id}`)
-    },
-  })
-
-  const autoRequested = useRef("")
   const autoValidateReady =
     !validateBlocked &&
     Boolean(configText.trim()) &&
@@ -665,13 +389,164 @@ export function useExperimentEditor() {
     const timer = window.setTimeout(() => {
       autoRequested.current = fingerprint
       validate.mutate(validationRequest)
-    }, 600)
+    }, 700)
     return () => window.clearTimeout(timer)
   }, [autoValidateReady, fingerprint, validate, validationRequest])
 
+  const updateConfig = useCallback((text: string) => {
+    userEdited.current = true
+    setConfigText(text)
+  }, [])
+
+  function applyEdit(edits: TextEdit[], focusPath?: Array<string | number>, complete = false) {
+    setPendingEdit({ nonce: Date.now() + Math.random(), edits, focusPath, complete })
+  }
+
+  function chooseSplit(split: Split) {
+    const binding = bindSplit(configText, { split, version: split.version })
+    if (binding.replacesFederated) {
+      setPendingBinding({ kind: "split", split })
+      return
+    }
+    applyEdit(binding.edits)
+  }
+
+  function chooseFederatedSplit(split: FederatedSplit) {
+    const binding = bindFederatedSplit(configText, split.id)
+    if (binding.replacesFederated) {
+      setPendingBinding({ kind: "federatedSplit", split })
+      return
+    }
+    applyEdit(binding.edits)
+  }
+
+  function chooseCheckpoint(bundle: CheckpointBundle) {
+    applyEdit(bindCheckpoint(configText, bundle.id))
+  }
+
+  function onAction(action: NonNullable<CompletionOption["action"]>) {
+    if (action.kind === "bindSplit") chooseSplit(action.split)
+    else if (action.kind === "bindFederatedSplit") chooseFederatedSplit(action.split)
+    else chooseCheckpoint(action.checkpoint)
+  }
+
+  function confirmPendingBinding() {
+    if (!pendingBinding) return
+    if (pendingBinding.kind === "split") {
+      applyEdit(
+        bindSplit(configText, { split: pendingBinding.split, version: pendingBinding.split.version }).edits,
+      )
+    } else {
+      applyEdit(bindFederatedSplit(configText, pendingBinding.split.id).edits)
+    }
+    setPendingBinding(null)
+  }
+
+  function requestAsset(kind: "checkpoint" | "federatedSplit") {
+    setAssetRequests((current) => (current[kind] ? current : { ...current, [kind]: true }))
+  }
+
+  function revealDiagnostic(position: number) {
+    setReveal({ nonce: Date.now() + Math.random(), position })
+  }
+
+  function revealFirstProblem() {
+    if (diagnostics.length > 0) {
+      revealDiagnostic(diagnostics[0].from)
+      return
+    }
+    if (validation && limitationTargets(validation.limitations).length > 0) {
+      const target = limitationTargets(validation.limitations)[0]
+      setReveal({ nonce: Date.now() + Math.random(), path: limitationPath(target) })
+      return
+    }
+    const path = !envelope.taskType
+      ? ["task", "type"]
+      : !envelope.name.trim()
+        ? ["batteryland", "name"]
+        : !envelope.split
+          ? ["batteryland", "split"]
+          : ["batteryland"]
+    setReveal({ nonce: Date.now() + Math.random(), path })
+  }
+
+  function requestTaskCompletion() {
+    setReveal({ nonce: Date.now() + Math.random(), path: ["task", "type"], completion: true })
+  }
+
+  function jumpToPath(path: Array<string | number>, completion = false) {
+    setReveal({ nonce: Date.now() + Math.random(), path, completion })
+  }
+
+  function jumpToPosition(position: number) {
+    setReveal({ nonce: Date.now() + Math.random(), position })
+  }
+
+  const saveBlocked = templatePending
+    ? "模板实验正在加载"
+    : templateError
+      ? "模板实验暂不可用"
+      : !declarationsReady
+        ? "训练声明尚未就绪"
+        : !envelope.taskType
+          ? "请先选择任务类型"
+          : !envelope.name.trim()
+            ? "请在 batteryland.name 填写实验名称"
+            : !envelope.split && !envelope.federatedSplit
+              ? "请先选择数据划分"
+              : envelope.split && envelope.split.version === null
+                ? "请补全 batteryland.split.version"
+                : !validation
+                  ? "配置需先通过服务端校验"
+                  : !validation.valid
+                    ? "配置未通过服务端校验"
+                    : undefined
+
+  function bodyFor(result: Validation) {
+    const base = {
+      name: envelope.name,
+      config_text: configText,
+      split_text: result.split_text,
+      receipt: result.receipt,
+      checkpoint_id: envelope.checkpoint || null,
+    }
+    return envelope.federatedSplit
+      ? { ...base, federated_split_id: envelope.federatedSplit }
+      : {
+          ...base,
+          split_id: envelope.split?.id,
+          split_version: envelope.split?.version ?? 0,
+        }
+  }
+
+  async function writeDraft(result: Validation): Promise<Experiment> {
+    if (!envelope.name.trim()) throw new Error("请在 batteryland.name 填写实验名称")
+    if (!envelope.federatedSplit && !envelope.split) throw new Error("请在 YAML 中选择数据划分")
+    if (!result.valid) throw new Error("请先通过配置校验")
+    const body = bodyFor(result)
+    const saved = savedDraft.current
+    if (saved) return api.updateExperiment(saved.id, { ...body, expected_revision: saved.revision })
+    if (editId && existingQuery.data) {
+      return api.updateExperiment(editId, { ...body, expected_revision: existingQuery.data.revision })
+    }
+    return api.saveExperiment(body)
+  }
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!validation?.valid) throw new Error("请先通过配置校验")
+      const experiment = await writeDraft(validation)
+      savedDraft.current = experiment
+      return experiment
+    },
+    onSuccess: (experiment: Experiment) => {
+      allowLeave.current = true
+      void invalidateQueries(client, qk.experimentsPrefix())
+      navigate(`/experiments/${experiment.id}`)
+    },
+  })
+
   const dirty = configText !== draftBaseline
-  const allowLeave = useRef(false)
-  const [guardOpen, setGuardOpen] = useState(false)
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty &&
@@ -691,163 +566,176 @@ export function useExperimentEditor() {
     return () => window.removeEventListener("beforeunload", handler)
   }, [dirty])
 
-  const validationLimited = Boolean(validation && (!validation.valid || !validation.execution_supported))
-  const validationTitle = validation
-    ? !validation.valid
-      ? "配置未通过校验"
-      : validation.execution_supported
-        ? "配置已通过校验"
-        : "配置有效，暂不可运行"
+  async function chooseImport(file: File) {
+    setImportError(null)
+    setImportPreview(null)
+    try {
+      const text = await file.text()
+      const parsedImport = parseYamlDocument(text)
+      if (parsedImport.error) throw parsedImport.error
+      const importedEnvelope = readEnvelope(text)
+      setImportPreview({
+        fileName: file.name,
+        text,
+        name: importedEnvelope.name,
+        split: importedEnvelope.split
+          ? `${importedEnvelope.split.id} · v${importedEnvelope.split.version}`
+          : importedEnvelope.federatedSplit
+            ? `联邦：${importedEnvelope.federatedSplit}`
+            : "未设置数据划分",
+        checkpoint: importedEnvelope.checkpoint,
+        taskType: importedEnvelope.taskType,
+      })
+    } catch (error) {
+      setImportError(error instanceof Error ? error : new Error(String(error)))
+    }
+  }
+
+  function applyImport() {
+    if (!importPreview) return
+    setConfigText(importPreview.text)
+    setImportPreview(null)
+  }
+
+  const validatingCurrent = validate.isPending && validate.variables?.fingerprint === fingerprint
+  const failedCurrent = validate.isError && validate.variables?.fingerprint === fingerprint
+  const localErrors = diagnostics.filter((item) => item.severity === "error").length
+  const serverLabel = templatePending
+    ? "读取模板…"
+    : templateError
+      ? "模板实验不可用"
+      : declarationsPending
+        ? "读取训练声明…"
+        : declarationsError
+          ? "训练声明不可用"
+          : validatingCurrent
+            ? "校验中"
+            : failedCurrent
+              ? "校验失败"
+              : validation
+                ? validation.valid
+                  ? "服务端校验通过"
+                  : "未通过校验"
+                : staleValidation
+                  ? "校验已过期"
+                  : !envelope.taskType
+                    ? "待补充"
+                    : "待校验"
+  const serverTone =
+    declarationsError || failedCurrent || (validation && !validation.valid)
+      ? "error"
+      : validation?.valid
+        ? "success"
+        : "warning"
+  const localLabel = diagnostics.length ? `本地检查 ${diagnostics.length} 项` : "本地检查正常"
+  const localTone = localErrors > 0 ? "error" : declarationsReady ? "success" : "warning"
+  const saveReason = saveBlocked ?? (validate.isPending ? "配置需先通过服务端校验" : undefined)
+  const saveFailure = save.isError
+    ? `保存失败：${save.error instanceof Error ? save.error.message : String(save.error)}`
     : null
-  const validationSeen = Boolean(validationState || validate.data)
-  const validationLines = validation ? limitationLines(validation) : []
-  const validationDetail = validation
-    ? !validation.valid
-      ? validationLines.length
-        ? ""
-        : "请修正配置后重新校验。"
-      : validation.execution_supported
-        ? "可以保存；运行在实验详情页提交。"
-        : validationLines.length
-          ? ""
-          : "可保存为草稿；当前配置暂不可运行。"
-    : staleValidation
-      ? validate.isPending
-        ? "配置已修改，正在重新校验…"
-        : "配置已修改，校验结果已过期。"
-      : validationSeen
-        ? "配置已变更，请重新校验。"
-        : autoValidateReady
-          ? "正在准备校验…"
-          : "保存前需要校验配置。"
-  const saveBlocked = !metadata.name.trim()
-    ? "请在 batteryland.name 填写实验名称"
-    : !validation
-      ? validate.isPending || staleValidation
-        ? "正在重新校验，请稍候"
-        : validationSeen
-          ? "配置已变更，请重新校验"
-          : "请先校验配置"
-      : !validation.valid
-        ? "配置未通过校验"
-        : undefined
-  const busy = validate.isPending || save.isPending
-
-  function jumpToTarget(target: ValidationTarget) {
-    const section =
-      target === "dataset" || target === "federatedSplit"
-        ? "batteryland"
-        : target === "checkpoint"
-          ? "batteryland"
-          : "task"
-    setRevealRequest({ section, target, nonce: Date.now() })
-  }
-
-  function jumpToScope(scope: string) {
-    setRevealRequest({ section: scope, nonce: Date.now() })
-  }
-
-  const datasetNames = useMemo(
-    () => [
-      ...new Set(
-        [
-          ...(splitsQuery.data?.items ?? []).map((item) => item.name),
-          ...(selectedSplit ? [selectedSplit.name] : []),
-          ...federatedItems.map((item) => item.dataset),
-        ].filter(Boolean),
-      ),
-    ],
-    [splitsQuery.data, selectedSplit, federatedItems],
-  )
+  const saveHint =
+    saveFailure ??
+    (saveReason
+      ? `保存不可用：${saveReason}`
+      : localErrors > 0
+        ? "服务端校验通过；本地检查仍有提示"
+        : "配置有效 · 当前 YAML 可保存")
+  const localSummary = diagnostics.length ? `本地检查 ${diagnostics.length} 项` : "本地检查正常"
 
   return {
     editId,
+    templateId,
     queries: {
-      componentsQuery,
+      configSchemaQuery,
       tasksQuery,
+      componentsQuery,
       splitsQuery,
       resourcesQuery,
       existingQuery,
+      templateQuery,
       federatedQuery,
-      federatedFallback,
-      splitFallback,
+      checkpointsQuery,
     },
-    tasks: tasksForEditor,
+    retryDeclarations: () => {
+      void configSchemaQuery.refetch()
+      void tasksQuery.refetch()
+      void componentsQuery.refetch()
+    },
+    declarationsPending,
+    declarationsError,
+    declarationsReady,
+    templatePending,
+    templateError,
+    retryTemplate: () => {
+      void templateQuery.refetch()
+    },
+    tasks,
     components,
+    componentSchemas,
+    splits: splitOptions,
+    federatedSplits: federatedOptions,
+    checkpoints,
     devices,
-    metadata,
-    name: metadata.name,
-    currentTaskType,
-    checkpointRequired,
-    evaluating,
-    checkpointId: metadata.checkpoint,
-    checkpoint,
-    checkpointLoading: checkpointQuery.isPending,
-    checkpointError: checkpointQuery.isError,
-    pickerOpen,
-    setPickerOpen,
-    selectCheckpoint,
-    clearCheckpoint,
-    splitId: metadata.split?.id ?? "",
-    splitOptions,
-    selectedSplit,
-    changeSplit,
-    federatedSplitId: metadata.federatedSplit,
-    federatedOptions,
-    selectedFederatedSplit,
-    changeFederatedSplit,
-    useFederatedBinding,
     configText,
     updateConfig,
-    parsedConfig,
-    yamlError,
-    datasetNames,
-    federated,
-    strategies,
-    selectedStrategy,
-    capability,
-    fineTuning,
-    variant,
-    applyFineTuneMode,
-    taskTemplateNeeded,
-    baselineTaskType: templateSourceTaskType,
-    pendingTaskTemplate,
-    setPendingTaskTemplate,
-    requestTaskTemplate,
-    applyPendingTaskTemplate: () => {
-      if (pendingTaskTemplate) {
-        applyTaskTemplate(pendingTaskTemplate, pendingTaskSourceType || templateSourceTaskType)
-      }
-    },
+    documentReady,
+    initialFocusPath: editId || templateId ? undefined : (["task", "type"] as Array<string | number>),
+    initialComplete: !editId && !templateId,
+    readOnly: !declarationsReady,
+    diagnostics,
+    localErrors,
+    envelope,
+    schema,
     validation,
     staleValidation,
-    validationState,
-    validationLimited,
-    validationTitle,
-    validationLines,
-    validationDetail,
-    validationSeen,
-    validateBlocked,
-    saveBlocked,
-    autoValidateReady,
-    busy,
     validate,
-    validateCurrent,
+    validateCurrent: () => {
+      if (!validateBlocked) validate.mutate(validationRequest)
+    },
+    validateBlocked,
     save,
-    fingerprint,
-    jumpToTarget,
-    jumpToScope,
-    revealRequest,
-    importPreview,
-    importError,
-    chooseImport,
-    applyImport,
-    setImportPreview,
+    saveBlocked,
+    saveHint,
+    localSummary,
+    serverLabel,
+    serverTone,
+    localLabel,
+    localTone,
+    validatingCurrent,
+    busy: validate.isPending || save.isPending,
+    pendingEdit,
+    onEditApplied: (nonce: number) => {
+      setPendingEdit((current) => (current?.nonce === nonce ? null : current))
+    },
+    pendingBinding,
+    confirmPendingBinding,
+    cancelPendingBinding: () => setPendingBinding(null),
+    onAction,
+    requestAsset,
+    onContextChange: (context: { path: Array<string | number> }) => {
+      setCursorPath((current) =>
+        current.length === context.path.length && current.every((part, index) => part === context.path[index])
+          ? current
+          : context.path,
+      )
+    },
+    reveal,
+    revealDiagnostic,
+    revealFirstProblem,
+    requestTaskCompletion,
+    jumpToPath,
+    jumpToPosition,
     dirty,
     blocker,
     guardOpen,
     setGuardOpen,
     allowLeave,
+    importPreview,
+    importError,
+    chooseImport,
+    applyImport,
+    setImportPreview,
+    dirtyBaseline: draftBaseline,
   }
 }
 

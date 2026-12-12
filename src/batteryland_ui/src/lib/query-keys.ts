@@ -21,6 +21,7 @@ export const qk = {
   experimentsSucceeded: (task: string) => ["experiments", task, "succeeded"] as const,
   experimentSources: () => ["experiments", "checkpoint-sources"] as const,
   experiment: (id: string | null | undefined) => ["experiment", id] as const,
+  experimentTemplate: (id: string | null | undefined) => ["experiment-template", id] as const,
   experimentStatus: (id: string | null | undefined) => ["experiment-status", id] as const,
   result: (id: string | null | undefined) => ["result", id] as const,
   artifacts: (id: string | null | undefined) => ["artifacts", id] as const,
@@ -110,6 +111,8 @@ export const qk = {
 
   // Experiment editor and model analysis.
   trainingTasks: () => ["training", "tasks"] as const,
+  trainingConfigSchema: () => ["training", "config-schema"] as const,
+  editorCheckpoints: () => ["checkpoints", "editor"] as const,
   singleModelSohCurves: (experimentId: string, dataset: string, curveFiles: string[]) =>
     ["single-model-soh-curves", experimentId, dataset, curveFiles] as const,
   multiModelSohCurves: (dataset: string | undefined, curveFiles: string[]) =>

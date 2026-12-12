@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { successFor } from "./fixtures"
+import { defaultConfigSchema, successFor } from "./fixtures"
 
 const sourceId = "11111111-1111-4111-8111-111111111111"
 const splitId = "22222222-2222-4222-8222-222222222222"
@@ -165,7 +165,40 @@ test("creates a split, validates a config, saves and submits an experiment", asy
         page_size: 50,
       })
     }
+    if (request.method() === "GET" && path === "/training/config-schema") return success(defaultConfigSchema)
+    if (request.method() === "GET" && path === "/training/tasks") {
+      return success([
+        {
+          type: "BatteryLifeRun",
+          kind: "train",
+          requires_checkpoint: false,
+          evaluation_only: false,
+          schema: {},
+        },
+        {
+          type: "BatteryLifeFinetune",
+          kind: "finetune",
+          requires_checkpoint: true,
+          evaluation_only: false,
+          schema: {},
+        },
+        {
+          type: "BatteryLifeEvaluate",
+          kind: "evaluate",
+          requires_checkpoint: true,
+          evaluation_only: true,
+          schema: {},
+        },
+      ])
+    }
     if (request.method() === "GET" && path === "/components") return success(components)
+    if (request.method() === "GET" && /^\/components\/[^/]+\/[^/]+\/schema$/.test(path)) {
+      const [, , scope, type] = path.split("/")
+      const component = components.find(
+        (item) => item.scope === scope && item.type.toLowerCase() === type.toLowerCase(),
+      )
+      return success(component?.schema ?? { params: [], required: [], accepts_extra_params: true })
+    }
     if (request.method() === "GET" && path === "/scheduler/resources") return success([])
     if (request.method() === "GET" && path === "/splits") {
       const items = [split, importedSplit, problematicSplit].filter(
@@ -409,13 +442,42 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await expect(page.getByRole("heading", { name: "新建实验" })).toBeVisible()
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
-  await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "YAML 提示和检查" })).toHaveCount(0)
   await expect(yaml).toContainText(`id: ${splitId}`)
-  await expect(yaml).toContainText("BatteryLifeRun")
-  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
   await expect(page.getByRole("combobox")).toHaveCount(0)
-  await page.getByRole("button", { name: "校验配置" }).click()
-  await expect(page.getByText("配置已通过校验")).toBeVisible()
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: 实验数据集 实验",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 1",
+      "mate:",
+      "  seed: 42",
+      "  experiment: workbench",
+      "  device: auto",
+      "  epochs: 100",
+      "  lr: 0.0001",
+      "task:",
+      "  type: BatteryLifeRun",
+      "datafactory:",
+      "  type: BatteryLifeDatasetFactory",
+      "  params:",
+      "    dataset: 实验数据集",
+      "    eval_cycle_max: 100",
+      "model:",
+      "  type: CPMLP",
+      "  params:",
+      "    d_ff: 256",
+      "validate:",
+      "  type: batteryLifeValidate",
+      "  params:",
+      "    used_metric:",
+      '      mape: "@mape"',
+      "",
+    ].join("\n"),
+  )
+  await expect(page.getByText("服务端校验通过", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "保存草稿" })).toBeEnabled()
   await page.getByRole("button", { name: "保存草稿" }).click()
   await expect(page.getByRole("heading", { name: "实验数据集 实验" })).toBeVisible()
@@ -478,13 +540,21 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await expect(page.getByRole("tab", { name: /评估指标/ })).toHaveAttribute("aria-selected", "true")
 })
 
-test("switches task types and imports YAML on the single creation screen", async ({ page }) => {
+test("imports YAML only after an explicit whole-document confirmation", async ({ page }) => {
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace("/api/v1", "")
     const success = successFor(route)
+    if (request.method() === "GET" && path === "/training/config-schema") return success(defaultConfigSchema)
     if (request.method() === "GET" && path === "/components") return success(components)
+    if (request.method() === "GET" && /^\/components\/[^/]+\/[^/]+\/schema$/.test(path)) {
+      const [, , scope, type] = path.split("/")
+      const component = components.find(
+        (item) => item.scope === scope && item.type.toLowerCase() === type.toLowerCase(),
+      )
+      return success(component?.schema ?? { params: [], required: [], accepts_extra_params: true })
+    }
     if (request.method() === "GET" && path === "/training/tasks") {
       return success([
         {
@@ -549,7 +619,6 @@ test("switches task types and imports YAML on the single creation screen", async
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
   await expect(yaml).toContainText(`id: ${splitId}`)
-  await expect(yaml).toContainText("BatteryLifeRun")
   await expect(page.getByRole("combobox")).toHaveCount(0)
 
   await page.getByLabel("导入 YAML 配置").setInputFiles({
@@ -571,11 +640,10 @@ test("switches task types and imports YAML on the single creation screen", async
     ),
   })
   await expect(page.getByText(/导入 evaluate.yaml/)).toBeVisible()
-  await expect(page.getByText(/保留当前 YAML 中的名称、数据划分和源模型引用/)).toBeVisible()
-  await page.getByRole("button", { name: "应用" }).click()
+  await expect(page.getByText("将整份替换当前 YAML")).toBeVisible()
+  await page.getByRole("button", { name: "替换 YAML", exact: true }).click()
   await expect(yaml).toContainText("BatteryLifeFinetune")
-  await expect(yaml).toContainText(`id: ${splitId}`)
   await expect(yaml).toContainText("seed: 9")
-  await expect(yaml).toContainText("batteryland:")
+  await expect(yaml).not.toContainText("batteryland:")
   await expect(page.getByRole("combobox")).toHaveCount(0)
 })

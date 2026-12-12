@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test"
-import { success } from "./fixtures"
+import { defaultConfigSchema, success } from "./fixtures"
 
 const now = "2026-12-06T10:00:00Z"
 const federatedSplitId = "77777777-7777-4777-8777-777777777777"
@@ -160,6 +160,7 @@ async function mockApi(page: Page, mode: "success" | "limitation") {
     const body =
       method === "POST" && request.postData() ? (request.postDataJSON() as Record<string, unknown>) : {}
 
+    if (method === "GET" && path === "/training/config-schema") return success(route, defaultConfigSchema)
     if (method === "GET" && path === "/components") return success(route, [])
     if (method === "GET" && path === "/training/tasks") return success(route, tasks)
     if (method === "GET" && path === "/splits")
@@ -264,7 +265,7 @@ test("a federated experiment is created from the task the provider declares", as
   expect(config).toContain("rounds: 2")
   expect(config).toContain("local_epochs: 1")
 
-  await expect(page.getByText("配置已通过校验")).toBeVisible()
+  await expect(page.getByText("服务端校验通过")).toBeVisible()
   await expect(page.getByRole("combobox")).toHaveCount(0)
   await page.getByRole("button", { name: "保存草稿" }).click()
   await expect.poll(() => state.creations.length).toBe(1)
@@ -286,9 +287,33 @@ test("a missing federated split is explained in Chinese", async ({ page }) => {
   await mockApi(page, "limitation")
 
   await page.goto(`/experiments/new?task=federated&federated_split=${federatedSplitId}`)
-  await expect(page.getByRole("textbox", { name: "YAML 配置编辑器" })).toContainText(
-    `federated_split: ${federatedSplitId}`,
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await expect(yaml).toContainText(`federated_split: ${federatedSplitId}`)
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: 联邦实验",
+      `  federated_split: ${federatedSplitId}`,
+      "mate:",
+      "  seed: 1",
+      "  experiment: fed",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "",
+    ].join("\n"),
   )
-
+  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: "校验配置", exact: true }).click()
+  await expect(page.getByText("未通过校验")).toBeVisible()
+  const bindingLine = await yaml
+    .locator(".cm-line")
+    .filter({ hasText: /federated_split/ })
+    .first()
+    .boundingBox()
+  if (!bindingLine) throw new Error("federated_split line is not laid out")
+  await page.mouse.move(0, 0)
+  await page.mouse.move(bindingLine.x + 24, bindingLine.y + bindingLine.height / 2)
   await expect(page.getByText("所选联邦划分已不存在，请重新选择。")).toBeVisible()
+  await expect(page.getByText("未通过校验")).toBeVisible()
 })

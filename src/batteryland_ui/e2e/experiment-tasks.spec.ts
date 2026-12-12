@@ -1,8 +1,10 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Page, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
+const fedSplitId = "44444444-4444-4444-8444-444444444444"
 const now = "2026-10-25T10:00:00Z"
+
 const split = {
   id: splitId,
   name: "Three batteries",
@@ -21,123 +23,189 @@ const split = {
   created_at: now,
 }
 
+const federatedSplit = {
+  id: fedSplitId,
+  name: "CALCE 联邦",
+  dataset: "CALCE",
+  counts: { clients: 4, members: 30, val: 6, test: 6 },
+}
+
 const tasks = [
   {
     type: "BatteryLifeRun",
     kind: "train",
     requires_checkpoint: false,
     evaluation_only: false,
-    schema: {},
+    schema: { params: [], required: [], accepts_extra_params: false },
   },
   {
     type: "BatteryLifeFinetune",
     kind: "finetune",
     requires_checkpoint: true,
     evaluation_only: false,
-    schema: {},
+    schema: { params: [], required: [], accepts_extra_params: false },
   },
   {
     type: "LPFT",
     kind: "finetune",
     requires_checkpoint: true,
     evaluation_only: false,
-    schema: {},
-  },
-  {
-    type: "BatteryLifeEvaluate",
-    kind: "evaluate",
-    requires_checkpoint: true,
-    evaluation_only: true,
-    schema: {},
+    schema: {
+      params: [
+        { name: "lp_epochs", annotation: "int", required: true, configurable: true },
+        { name: "ft_epochs", annotation: "int", required: true, configurable: true },
+      ],
+      required: ["lp_epochs", "ft_epochs"],
+      accepts_extra_params: false,
+    },
   },
   {
     type: "mytask",
     kind: "train",
     requires_checkpoint: false,
     evaluation_only: false,
-    schema: {},
+    schema: { params: [], required: [], accepts_extra_params: false },
+  },
+  {
+    type: "BatteryLifeFederated",
+    kind: "federated",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: {
+      params: [
+        { name: "strategy", required: true, configurable: true },
+        { name: "rounds", annotation: "int", required: true, configurable: true },
+      ],
+      required: ["strategy", "rounds"],
+      accepts_extra_params: false,
+    },
   },
 ]
+
+const fedRoutes = async (route: Route, path: string) => {
+  if (path === "/federated-splits") {
+    await route.fulfill(envelope({ items: [federatedSplit], total: 1, page: 1, page_size: 100 }))
+    return true
+  }
+  return false
+}
 
 function yamlEditor(page: Page) {
   return page.getByRole("textbox", { name: "YAML 配置编辑器" })
 }
 
-test("task suggestions use catalog templates and fine-tune presets update YAML only", async ({ page }) => {
-  await mockEditor(page, {
-    tasks,
-    components: [],
-    split,
-    splitId,
-    notFoundFallback: true,
-  })
-  await page.goto(`/experiments/new?split=${splitId}`)
+test("choosing a task writes task.type only and leaves the document structure alone", async ({ page }) => {
+  await mockEditor(page, { tasks, components: [], split, splitId })
+  await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
-  await expect(yaml).toContainText("BatteryLifeRun")
+  await yaml.waitFor()
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "mate:",
+      "  seed: 7",
+      "  experiment: calce",
+      "  device: auto",
+      "task:",
+      "  type:",
+      "datafactory:",
+      "  type: BatteryLifeDatasetFactory",
+      "  params:",
+      "    dataset: CALCE",
+      "",
+    ].join("\n"),
+  )
+  await yaml
+    .locator(".cm-line")
+    .filter({ hasText: /^\s*type:\s*$/ })
+    .last()
+    .click()
+  await yaml.press("Control+Space")
+  const candidate = page
+    .locator(".cm-tooltip-autocomplete li")
+    .filter({ hasText: "BatteryLifeFinetune" })
+    .first()
+  await expect(candidate).toBeVisible()
+  await candidate.click()
 
-  // Clicking a task value exposes catalog candidates in the contextual panel.
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
-  await expect(page.getByRole("button", { name: /mytask/ })).toBeVisible()
-  await page.getByRole("button", { name: /LPFT/ }).click()
-
-  await expect(yaml).toContainText("type: LPFT")
-  await expect(yaml).toContainText("lp_epochs: 10")
-  await expect(yaml).toContainText("optimizer_LP")
-  await expect(yaml).toContainText("scheduler_FT")
-  await expect(yaml).toContainText("early_stop_LP")
-
-  // Switching away from an edited task shape is confirmed before conversion.
-  await yaml.locator(".cm-line").filter({ hasText: "LPFT" }).click()
-  await page.getByRole("button", { name: /BatteryLifeFinetune/ }).click()
-  const dialog = page.getByRole("dialog")
-  await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText("生成任务 YAML 模板")
-  await dialog.getByRole("button", { name: "生成模板" }).click()
-
-  await expect(yaml).toContainText("BatteryLifeFinetune")
-  await expect(yaml).not.toContainText("optimizer_LP")
-  await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
-  await page.getByRole("button", { name: "知识蒸馏", exact: true }).click()
-  await expect(yaml).toContainText("teacher_capture")
-  await expect(yaml).toContainText("KDRegularization")
-
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
-  await page.getByRole("button", { name: "L2SP", exact: true }).click()
-  await expect(yaml).toContainText("lambda_sp: 0.1")
-  await expect(yaml).not.toContainText("teacher_capture")
-
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeFinetune" }).click()
-  await page.getByRole("button", { name: "标准", exact: true }).click()
-  await expect(yaml).toContainText("loss:")
-  await expect(yaml).not.toContainText("KDRegularization")
-  await expect(yaml).not.toContainText("L2SP")
+  await expect(yaml).toContainText("type: BatteryLifeFinetune")
+  await expect(yaml).not.toContainText("lp_epochs")
+  await expect(yaml).not.toContainText("params:\n    strategy")
+  await expect(yaml).toContainText("datafactory:\n  type: BatteryLifeDatasetFactory")
+  await expect(yaml).toContainText("mate:\n  seed: 7")
 })
 
-test("task catalog failures still leave standard task candidates available in YAML", async ({ page }) => {
-  await page.route("**/api/v1/**", async (route) => {
-    const request = route.request()
-    const path = new URL(request.url()).pathname.replace("/api/v1", "")
-    if (request.method() === "GET" && path === "/training/tasks") {
-      return route.fulfill({ status: 404, body: "unavailable" })
-    }
-    if (request.method() === "GET" && path === "/components") return route.fulfill(envelope([]))
-    if (request.method() === "GET" && path === "/scheduler/resources") return route.fulfill(envelope([]))
-    if (request.method() === "GET" && path === "/splits") {
-      return route.fulfill(envelope({ items: [split], total: 1, page: 1, page_size: 100 }))
-    }
-    return route.fulfill({ status: 404, body: `Unmocked ${request.method()} ${path}` })
-  })
-
-  await page.goto(`/experiments/new?split=${splitId}`)
+test("missing task parameters become a diagnostic with an insert fix", async ({ page }) => {
+  await mockEditor(page, { tasks, components: [], split, splitId, extraRoutes: fedRoutes })
+  await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
-  await expect(yaml).toContainText("BatteryLifeRun")
-  await expect(page.getByText(/任务目录暂不可用/)).toBeVisible()
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
-  await page.getByRole("button", { name: /BatteryLifeFinetune/ }).click()
+  await yaml.waitFor()
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: 联邦实验",
+      `  federated_split: ${fedSplitId}`,
+      "mate:",
+      "  seed: 42",
+      "  experiment: fed",
+      "  device: auto",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "",
+    ].join("\n"),
+  )
+  await page.keyboard.press("Escape")
+  const marker = page.locator(".cm-lintRange-error").first()
+  await marker.hover()
+  await expect(page.getByText("BatteryLifeFederated 缺少 2 项必填参数")).toBeVisible()
+  await expect(page.getByText("来自任务声明：strategy、rounds。只补键名，不猜参数值。")).toBeVisible()
+  await page.locator(".cm-diagnosticAction").filter({ hasText: "插入 2 个必填项" }).click()
+  await expect(yaml).toContainText(
+    "task:\n  type: BatteryLifeFederated\n  params:\n    strategy:\n    rounds:",
+  )
+})
 
-  await expect(yaml).toContainText("BatteryLifeFinetune")
-  await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-  await expect(page.getByRole("combobox")).toHaveCount(0)
+test("unknown task types stay editable and are only warned about", async ({ page }) => {
+  await mockEditor(page, { tasks, components: [], split, splitId })
+  await page.goto("/experiments/new")
+  const yaml = yamlEditor(page)
+  await yaml.waitFor()
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "mate:",
+      "  seed: 1",
+      "  experiment: calce",
+      "  device: auto",
+      "task:",
+      "  type: GhostTask",
+      "",
+    ].join("\n"),
+  )
+  await expect(yaml).toContainText("type: GhostTask")
+  await expect(page.locator(".cm-lintRange-warning")).toHaveCount(1)
+  await yaml.locator(".cm-lintRange-warning").hover()
+  await expect(page.getByText(/未注册的任务类型 GhostTask/)).toBeVisible()
+})
+
+test("declaration failures offer a retry line and never inject a local task list", async ({ page }) => {
+  const failures = { tasks: true }
+  await mockEditor(page, { tasks, components: [], split, splitId, declarationFailures: failures })
+  await page.goto("/experiments/new")
+  await expect(page.getByText("训练声明暂不可用")).toBeVisible()
+  await expect(yamlEditor(page)).toHaveCount(0)
+  await expect(page.getByText("BatteryLifeFinetune")).toHaveCount(0)
+
+  failures.tasks = false
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(yamlEditor(page)).toBeEditable()
+  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("BatteryLifeRun")
 })

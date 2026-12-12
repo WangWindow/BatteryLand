@@ -1,84 +1,294 @@
+import { autocompletion, startCompletion } from "@codemirror/autocomplete"
 import { yaml } from "@codemirror/lang-yaml"
 import { linter } from "@codemirror/lint"
-import { EditorView } from "@codemirror/view"
+import { EditorView, keymap } from "@codemirror/view"
 import { githubDark, githubLight } from "@uiw/codemirror-theme-github"
 import CodeMirror from "@uiw/react-codemirror"
-import { useMemo } from "react"
-import type { Component, FederatedSplit, Split, TrainingTask } from "../../api/types"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useTheme } from "../../app/theme"
-import { configDiagnostics } from "./config-lint"
+import type { CompletionCatalog } from "./completion"
+import type { EditorDiagnostic } from "./diagnostics"
+import type { HoverCatalog } from "./hover"
+import { applyEdits, insertRequiredParams, setScalarAtPath, type TextEdit } from "./transactions"
 import { configCompletion } from "./yaml-completion"
+import { cursorContext, findPathEntry } from "./yaml-context"
 import { configHover } from "./yaml-hover"
 
-/**
- * The YAML view of the unified configuration card: the CodeMirror editor with
- * completion, inline lint and hover documentation built from the component
- * catalog.
- */
+export type RevealRequest = {
+  nonce: number
+  position?: number
+  path?: Array<string | number>
+  completion?: boolean
+}
+
+export type PendingEdit = {
+  nonce: number
+  edits: TextEdit[]
+  /** Focus the value of this path after applying (used by quick fixes). */
+  focusPath?: Array<string | number>
+  complete?: boolean
+}
+
+function positionForReveal(text: string, reveal: RevealRequest): number | null {
+  if (typeof reveal.position === "number") return Math.max(0, Math.min(text.length, reveal.position))
+  if (reveal.path) {
+    const entry = findPathEntry(text, reveal.path)
+    if (entry) return entry.token.valueStart
+  }
+  return null
+}
+
 export function YamlPane({
   value,
   onChange,
-  components,
-  tasks,
-  datasetNames,
-  splits = [],
-  federatedSplits = [],
-  devices = [],
-  height,
-  minHeight,
+  readOnly,
+  diagnostics,
+  catalog,
+  hoverCatalog,
+  initialFocusPath,
+  initialComplete = false,
   ariaLabel,
+  reveal,
+  pendingEdit,
+  onEditApplied,
   onCursorChange,
+  onContextChange,
+  onAction,
+  onAssetNeeded,
+  onJumpRequest,
+  onLineJumpRequest,
   onViewReady,
 }: {
   value: string
   onChange: (value: string) => void
-  components: Component[]
-  tasks: TrainingTask[]
-  datasetNames: string[]
-  splits?: Array<Pick<Split, "id" | "version" | "name">>
-  federatedSplits?: Array<Pick<FederatedSplit, "id" | "name">>
-  devices?: string[]
-  height?: string
-  minHeight?: string
+  readOnly: boolean
+  diagnostics: EditorDiagnostic[]
+  catalog: CompletionCatalog
+  hoverCatalog: HoverCatalog
+  initialFocusPath?: Array<string | number>
+  initialComplete?: boolean
   ariaLabel: string
+  reveal: RevealRequest | null
+  pendingEdit: PendingEdit | null
+  onEditApplied: (nonce: number) => void
   onCursorChange?: (position: number) => void
+  onContextChange?: (context: { path: Array<string | number>; atValue: boolean }) => void
+  onAction: (action: NonNullable<import("./completion").CompletionOption["action"]>) => void
+  onAssetNeeded: (kind: "checkpoint" | "federatedSplit") => void
+  onJumpRequest: () => void
+  onLineJumpRequest: () => void
   onViewReady?: (view: EditorView) => void
 }) {
   const { colorMode } = useTheme()
-  const basicSetup = useMemo(() => ({ lineNumbers: true, highlightActiveLine: true }), [])
-  const extensions = useMemo(
-    () => [
+  const viewRef = useRef<EditorView | null>(null)
+  const initialApplied = useRef(false)
+  const applyInitial = useCallback(
+    (view: EditorView) => {
+      if (!initialComplete || initialApplied.current) return
+      const entry = findPathEntry(view.state.doc.toString(), initialFocusPath ?? [])
+      if (!entry) return
+      initialApplied.current = true
+      view.dispatch({
+        selection: { anchor: entry.token.valueStart },
+        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
+      })
+      view.focus()
+      startCompletion(view)
+      onCursorChange?.(entry.token.valueStart)
+    },
+    [initialComplete, initialFocusPath, onCursorChange],
+  )
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (view && value) applyInitial(view)
+  }, [applyInitial, value])
+  const basicSetup = useMemo(
+    () => ({
+      lineNumbers: true,
+      highlightActiveLine: true,
+      highlightActiveLineGutter: true,
+      bracketMatching: true,
+      closeBrackets: true,
+      autocompletion: false,
+      foldGutter: false,
+      indentOnInput: true,
+    }),
+    [],
+  )
+
+  const extensions = useMemo(() => {
+    const lintExtension = linter(() => {
+      return diagnostics.map((diagnostic) => ({
+        from: diagnostic.from,
+        to: diagnostic.to,
+        severity: diagnostic.severity,
+        message: diagnostic.message,
+        source: "配置检查",
+        renderMessage: diagnostic.detail
+          ? () => {
+              const dom = document.createElement("div")
+              dom.className = "cm-diagnostic-rich"
+              const title = document.createElement("div")
+              title.className = "cm-diagnostic-title"
+              title.textContent = diagnostic.message
+              const copy = document.createElement("p")
+              copy.className = "cm-diagnostic-copy"
+              copy.textContent = diagnostic.detail ?? ""
+              dom.append(title, copy)
+              return dom
+            }
+          : undefined,
+        actions: diagnostic.fix
+          ? [
+              {
+                name:
+                  diagnostic.fix.kind === "insertParams"
+                    ? `插入 ${diagnostic.fix.names.length} 个必填项`
+                    : diagnostic.fix.kind === "taskType"
+                      ? "选择任务类型"
+                      : diagnostic.fix.kind === "checkpoint"
+                        ? "选择源权重"
+                        : diagnostic.fix.kind === "split"
+                          ? "选择数据划分"
+                          : "选择联邦划分",
+                apply: (target: EditorView) => {
+                  const current = target.state.doc.toString()
+                  if (diagnostic.fix?.kind === "insertParams") {
+                    target.dispatch({ changes: insertRequiredParams(current, diagnostic.fix) })
+                    return
+                  }
+                  if (diagnostic.fix?.kind === "taskType") {
+                    const entry = findPathEntry(current, ["task", "type"])
+                    target.dispatch({
+                      selection: { anchor: entry?.token.valueStart ?? 0 },
+                      effects: EditorView.scrollIntoView(entry?.token.valueStart ?? 0, { y: "center" }),
+                    })
+                    target.focus()
+                    startCompletion(target)
+                    return
+                  }
+                  const path =
+                    diagnostic.fix?.kind === "checkpoint"
+                      ? ["batteryland", "checkpoint"]
+                      : diagnostic.fix?.kind === "split"
+                        ? ["batteryland", "split"]
+                        : ["batteryland", "federated_split"]
+                  if (diagnostic.fix?.kind === "checkpoint") onAssetNeeded("checkpoint")
+                  if (diagnostic.fix?.kind === "federatedSplit") onAssetNeeded("federatedSplit")
+                  const edits = setScalarAtPath(current, path, null)
+                  const next = applyEdits(current, edits)
+                  const entry = findPathEntry(next, path)
+                  target.dispatch({ changes: edits })
+                  if (entry) {
+                    target.dispatch({
+                      selection: { anchor: entry.token.valueStart },
+                      effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
+                    })
+                  }
+                  target.focus()
+                  startCompletion(target)
+                },
+              },
+            ]
+          : undefined,
+      }))
+    })
+    return [
       EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
-      configCompletion({ components, tasks, datasetNames, splits, federatedSplits, devices }),
-      linter((view) =>
-        configDiagnostics(view.state.doc.toString(), { components, tasks }).map((item) => ({
-          ...item,
-          source: "配置检查",
-        })),
-      ),
-      configHover(components),
+      EditorView.editable.of(!readOnly),
+      autocompletion({ activateOnTyping: true }),
+      configCompletion(catalog, onAction),
+      lintExtension,
+      configHover(hoverCatalog),
+      keymap.of([
+        {
+          key: "Mod-Shift-o",
+          run: () => {
+            onJumpRequest()
+            return true
+          },
+        },
+        {
+          key: "Mod-g",
+          run: () => {
+            onLineJumpRequest()
+            return true
+          },
+        },
+      ]),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged) {
-          onCursorChange?.(update.state.selection.main.head)
+          const head = update.state.selection.main.head
+          onCursorChange?.(head)
+          const text = update.state.doc.toString()
+          onContextChange?.(cursorContext(text, head))
         }
       }),
-    ],
-    [ariaLabel, components, tasks, datasetNames, splits, federatedSplits, devices, onCursorChange],
-  )
+    ]
+  }, [
+    ariaLabel,
+    catalog,
+    diagnostics,
+    hoverCatalog,
+    onAction,
+    onAssetNeeded,
+    onContextChange,
+    onCursorChange,
+    onJumpRequest,
+    onLineJumpRequest,
+    readOnly,
+  ])
+
   const codeMirrorExtensions = useMemo(() => [yaml(), ...extensions], [extensions])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !reveal) return
+    const text = view.state.doc.toString()
+    const position = positionForReveal(text, reveal)
+    if (position === null) return
+    view.dispatch({
+      selection: { anchor: position },
+      effects: EditorView.scrollIntoView(position, { y: "center" }),
+    })
+    view.focus()
+    if (reveal.completion) startCompletion(view)
+  }, [reveal])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !pendingEdit) return
+    const current = view.state.doc.toString()
+    view.dispatch({ changes: pendingEdit.edits })
+    const next = applyEdits(current, pendingEdit.edits)
+    const entry = pendingEdit.focusPath ? findPathEntry(next, pendingEdit.focusPath) : null
+    if (entry) {
+      view.dispatch({
+        selection: { anchor: entry.token.valueStart },
+        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
+      })
+    }
+    view.focus()
+    if (pendingEdit.complete) startCompletion(view)
+    onEditApplied(pendingEdit.nonce)
+  }, [pendingEdit, onEditApplied])
+
   return (
     <div className="code-editor">
       <CodeMirror
         aria-label={ariaLabel}
         basicSetup={basicSetup}
         extensions={codeMirrorExtensions}
-        height={height}
-        maxHeight={height}
-        minHeight={minHeight}
+        height="min(66vh, 640px)"
+        maxHeight="min(66vh, 640px)"
+        minHeight="490px"
+        editable={!readOnly}
         onChange={onChange}
         onCreateEditor={(view) => {
+          viewRef.current = view
           onViewReady?.(view)
-          onCursorChange?.(view.state.selection.main.head)
+          applyInitial(view)
         }}
         theme={colorMode === "night" ? githubDark : githubLight}
         value={value}

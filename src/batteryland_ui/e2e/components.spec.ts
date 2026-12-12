@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { envelope } from "./fixtures"
+import { defaultConfigSchema, envelope } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const timestamp = "2026-12-05T10:00:00Z"
@@ -225,6 +225,9 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname.replace("/api/v1", "")
+    if (request.method() === "GET" && path === "/training/config-schema") {
+      return route.fulfill(envelope(defaultConfigSchema))
+    }
     if (request.method() === "GET" && path === "/components") return route.fulfill(envelope(catalog))
     if (request.method() === "GET" && path === "/training/tasks") {
       return route.fulfill(
@@ -289,18 +292,38 @@ test("offers only enabled components and links lifecycle limitations to the libr
   await page.goto(`/experiments/new?split=${splitId}`)
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await expect(yaml).toBeEditable()
-  await expect(yaml).toContainText("batteryland:")
-  await expect(yaml).toContainText("CPMLP")
+  await yaml.fill(
+    [
+      "batteryland:",
+      "  name: CALCE",
+      "  split:",
+      `    id: ${splitId}`,
+      "    version: 3",
+      "mate:",
+      "  seed: 1",
+      "  experiment: calce",
+      "  device: auto",
+      "task:",
+      "  type: batteryliferun",
+      "model:",
+      "  type: CPMLP",
+      "  params:",
+      "    d_ff: 256",
+      "",
+    ].join("\n"),
+  )
   await expect(page.getByRole("combobox")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "优化器" })).toHaveCount(0)
-
-  // Validation feedback remains actionable even though the former component
-  // selectors are gone; YAML is the only authored configuration.
-  await expect.poll(async () => page.getByText("配置未通过校验").count()).toBe(1)
-  await expect(page.getByText("配置未通过校验")).toBeVisible()
+  await expect(page.getByText("未通过校验")).toBeVisible()
+  await expect(page.getByRole("link", { name: /前往组件库/ })).toHaveCount(0)
+  const modelLine = await yaml
+    .locator(".cm-line")
+    .filter({ hasText: /^model:/ })
+    .first()
+    .boundingBox()
+  if (!modelLine) throw new Error("model line is not laid out")
+  await page.mouse.move(0, 0)
+  await page.mouse.move(modelLine.x + 20, modelLine.y + modelLine.height / 2)
   await expect(page.getByText("组件 模型 CPMLP 已禁用。")).toBeVisible()
-  await expect(page.getByText("组件 评估指标 mape 已删除。")).toBeVisible()
-  await expect(page.getByRole("link", { name: "前往组件库启用" })).toHaveAttribute("href", "/components")
-  await expect(page.getByRole("link", { name: "前往组件库恢复" })).toHaveAttribute("href", "/components")
   await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled()
 })

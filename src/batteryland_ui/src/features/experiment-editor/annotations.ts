@@ -1,34 +1,22 @@
+import type { ParameterDescriptor } from "./schema-model"
+
 /**
- * Parameter annotation helpers shared by the structured fields and the YAML
- * hints.  Annotations arrive from the component catalog in Python typing style
- * (`int`, `str | None`, `Literal["mse", "mae"]`, …), so everything here is a
- * pure function over that text.
+ * Constructor annotations arrive from the provider catalog in Python typing
+ * style (`int`, `str | None`, `Literal["mse", "mae"]`, …).  These helpers only
+ * format that declaration text; they never add provider knowledge.
  */
 
-export type ParameterSchema = {
-  name?: unknown
-  annotation?: unknown
-  required?: unknown
-  has_default?: unknown
-  default?: unknown
-  configurable?: unknown
-}
-
-export type AnnotationKind = "number" | "boolean" | "json" | "text"
+export type AnnotationKind = "integer" | "number" | "boolean" | "json" | "text"
 
 export type AnnotationInfo = {
-  /** Annotation text as declared, e.g. `Literal["mse", "mae"]`. */
   raw: string
-  /** Choice values from `Literal[...]`, including inside Optional/Union. */
   literals: string[]
   kind: AnnotationKind
-  /** One human line about the annotation; empty when it would only repeat the field. */
   description: string
 }
 
 const empty: AnnotationInfo = { raw: "", literals: [], kind: "text", description: "" }
 
-/** Values of a `Literal[a, b]` annotation, tolerating Optional/Union wrappers. */
 export function annotationLiterals(annotation: unknown): string[] {
   if (typeof annotation !== "string") return []
   const match = /Literal\s*\[([^\]]*)\]/.exec(annotation)
@@ -47,57 +35,49 @@ export function annotationInfo(annotation: unknown, value?: unknown): Annotation
   let kind: AnnotationKind = "text"
   if (typeof value === "boolean" || hint.includes("bool")) kind = "boolean"
   else if (typeof value === "number") kind = "number"
-  else if (hint.includes("dict") || hint.includes("list")) kind = "json"
-  else if (hint.includes("int") || hint.includes("float")) kind = "number"
-  else if (Array.isArray(value) || (value !== null && value !== undefined && typeof value === "object")) {
-    kind = "json"
-  }
+  else if (hint.includes("dict") || hint.includes("list") || hint.includes("tuple")) kind = "json"
+  else if (/\bint\b/.test(hint)) kind = "integer"
+  else if (/\bfloat\b|\bnumber\b/.test(hint)) kind = "number"
   return { raw, literals, kind, description: describeAnnotation(raw, kind) }
 }
 
-/** A short Chinese line for the annotation; "" for plain text, which needs no hint. */
 export function describeAnnotation(raw: string, kind?: AnnotationKind): string {
   const literals = annotationLiterals(raw)
   if (literals.length > 0) return `可选值：${literals.join("、")}`
-  if (kind === "json") return "用 JSON 编辑。"
+  if (kind === "json") return "使用 YAML/JSON 结构。"
+  if (kind === "integer") return "填写整数。"
   if (kind === "number") return "填写数字。"
-  if (kind === "boolean") return "开或关。"
+  if (kind === "boolean") return "填写 true 或 false。"
   return ""
 }
 
-/** Human text for hover/completion detail: annotation summary plus default. */
-export function parameterDetail(parameter: ParameterSchema): string {
-  const info = annotationInfo(parameter.annotation)
-  const parts: string[] = []
-  if (parameter.required === true) parts.push("必填")
-  if (info.raw) parts.push(info.raw)
-  if (parameter.has_default !== false && Object.hasOwn(parameter, "default")) {
-    const value = parameter.default
-    if (value !== null && typeof value !== "object") parts.push(`默认 ${String(value)}`)
-  }
-  return parts.join(" · ")
+function scalarDefault(parameter: ParameterDescriptor): string | null {
+  if (parameter.has_default === false || !Object.hasOwn(parameter, "default")) return null
+  const value = parameter.default
+  if (value === null || typeof value === "object") return null
+  return String(value)
 }
 
-/**
- * Completion pop-up detail in the wording of the structured view: choices and
- * defaults in Chinese instead of the raw annotation (`Literal["mean", "sum"]`).
- */
-export function parameterCompletionDetail(parameter: ParameterSchema): string {
+/** Compact completion detail: required, annotation summary, default. */
+export function parameterDetail(parameter: ParameterDescriptor): string {
   const info = annotationInfo(parameter.annotation)
   const parts: string[] = []
   if (parameter.required === true) parts.push("必填")
   if (info.description) parts.push(info.description.replace(/。$/, ""))
-  if (parameter.has_default !== false && Object.hasOwn(parameter, "default")) {
-    const value = parameter.default
-    if (value !== null && typeof value !== "object") parts.push(`默认 ${String(value)}`)
-  }
+  const defaultValue = scalarDefault(parameter)
+  if (defaultValue !== null) parts.push(`默认 ${defaultValue}`)
   return parts.join(" · ")
 }
 
-/** Placeholder for an unset field: the catalog default when it is scalar. */
-export function defaultHint(parameter: ParameterSchema): string | undefined {
-  if (parameter.has_default === false || !Object.hasOwn(parameter, "default")) return undefined
-  const value = parameter.default
-  if (value === null || typeof value === "object") return undefined
-  return String(value)
+/** Hover body: every declaration fact, plus a description when the catalog has one. */
+export function parameterHover(parameter: ParameterDescriptor, description?: string): string {
+  const info = annotationInfo(parameter.annotation)
+  const lines: string[] = []
+  lines.push(parameterDetail(parameter) || "未声明参数类型")
+  if (info.raw) lines.push(`类型标注：${info.raw}`)
+  if (description) lines.push(description)
+  if (parameter.required === true) lines.push("必填项缺失时服务端校验会失败。")
+  return lines.join("\n")
 }
+
+export const undeclaredRequiredHint = "必填项未声明类型；请填写后由服务端校验"

@@ -1,13 +1,7 @@
 import { expect, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
 
-// UX coverage for the experiment editor (part B) and the recently added pages
-// (part A): unsaved-changes guard, task switch, YAML/import errors, validation
-// targeting, device fallback, the save-only flow, debounced searches and the
-// malformed/null payload guards.
-
 const splitId = "22222222-2222-4222-8222-222222222222"
-const fedSplitId = "44444444-4444-4444-8444-444444444444"
 const checkpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const now = "2026-10-25T10:00:00Z"
 
@@ -29,84 +23,14 @@ const split = {
   created_at: now,
 }
 
-const fedSplit = {
-  id: fedSplitId,
-  name: "CALCE 联邦",
-  dataset: "CALCE",
-  base_split_id: splitId,
-  base_split_version: 3,
-  content_hash: "h",
-  method: "random",
-  seed: 42,
-  client_count: 4,
-  ratio: null,
-  alpha: null,
-  revision: 1,
-  counts: { clients: 4, members: 30, val: 6, test: 6 },
-  payload: {
-    dataset: "CALCE",
-    clients: [
-      { name: "client-1", files: ["a.csv", "b.csv"] },
-      { name: "client-2", files: ["c.csv"] },
-    ],
-    val: ["v.csv"],
-    test: ["t.csv"],
-  },
-  created_at: now,
-  updated_at: now,
-}
-
-const bundle = {
-  id: checkpointId,
-  name: "CALCE 权重",
-  description: "",
-  origin: "run",
-  source_experiment_id: "exp-src",
-  created_at: now,
-  component: { id: "c1", provider_commit: "x", scope: "model", type: "CPMLP", source_hash: null },
-  model: { type: "CPMLP", params: { d_model: 64 } },
-  files: [],
-  experiments: [],
-  weights_sha256: "w",
-  size: 1,
-}
-
 const tasks = [
-  { type: "batteryliferun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
+  { type: "BatteryLifeRun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
   {
-    type: "batterylifefinetune",
+    type: "BatteryLifeFinetune",
     kind: "finetune",
     requires_checkpoint: true,
     evaluation_only: false,
     schema: {},
-  },
-  {
-    type: "batterylifeevaluate",
-    kind: "evaluate",
-    requires_checkpoint: true,
-    evaluation_only: true,
-    schema: {},
-  },
-  {
-    type: "batterylifefederated",
-    kind: "federated",
-    requires_checkpoint: false,
-    evaluation_only: false,
-    schema: {},
-    federated: {
-      strategies: [
-        {
-          name: "fedavg",
-          description: "加权平均。",
-          parameters: { type: "object", properties: {}, required: [] },
-        },
-        {
-          name: "fedprox",
-          description: "近端惩罚。",
-          parameters: { type: "object", properties: { mu: { type: "number" } }, required: ["mu"] },
-        },
-      ],
-    },
   },
 ]
 
@@ -135,44 +59,39 @@ const savedExperiment = {
   updated_at: now,
 }
 
+function draft(name = "CALCE 实验"): string {
+  return [
+    "batteryland:",
+    `  name: ${name}`,
+    "  split:",
+    `    id: ${splitId}`,
+    "    version: 3",
+    "mate:",
+    "  seed: 42",
+    "  experiment: calce",
+    "  device: auto",
+    "task:",
+    "  type: BatteryLifeRun",
+    "model:",
+    "  type: CPMLP",
+    "  params:",
+    "    d_ff: 256",
+    "    d_model: 128",
+    "    charge_discharge_length: 300",
+    "    early_cycle_threshold: 100",
+    "    dropout: 0",
+    "    e_layers: 4",
+    "    d_layers: 2",
+    "",
+  ].join("\n")
+}
+
 const editorOptions = {
   tasks,
   components: [],
   split,
   splitId,
   extraRoutes: async (route: Route, path: string, method: string) => {
-    if (path === "/federated-splits") {
-      await route.fulfill(envelope({ items: [fedSplit], total: 1, page: 1, page_size: 30 }))
-      return true
-    }
-    if (path === `/federated-splits/${fedSplitId}`) {
-      await route.fulfill(envelope(fedSplit))
-      return true
-    }
-    if (path === "/federated-splits/preview") {
-      await route.fulfill(
-        envelope({
-          dataset: "CALCE",
-          method: "random",
-          seed: 42,
-          client_count: 4,
-          ratio: null,
-          alpha: null,
-          clients: [],
-          val_count: 6,
-          test_count: 6,
-        }),
-      )
-      return true
-    }
-    if (path === `/checkpoints/${checkpointId}`) {
-      await route.fulfill(envelope(bundle))
-      return true
-    }
-    if (path === "/checkpoints") {
-      await route.fulfill(envelope({ items: [bundle], total: 1, page: 1, page_size: 200 }))
-      return true
-    }
     if (method === "GET" && path === "/validated-experiments") {
       await route.fulfill(envelope({ items: [], total: 0, page: 1, page_size: 20 }))
       return true
@@ -199,16 +118,12 @@ const editorOptions = {
 
 test("guards unsaved edits before leaving the page", async ({ page }) => {
   await mockEditor(page, editorOptions)
-  await page.goto(`/experiments/new?split=${splitId}`)
-
+  await page.goto("/experiments/new")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText("BatteryLifeRun")
-  await yaml.click()
-  await page.keyboard.press("Control+End")
-  await page.keyboard.press("Enter")
-  await page.keyboard.type("# local change")
+  await yaml.waitFor()
+  await yaml.fill(draft())
+  await expect(page.getByText("未保存修改")).toBeVisible()
 
-  // In-app navigation asks first; staying keeps the draft.
   await page.getByRole("link", { name: "实验", exact: true }).first().click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
@@ -217,206 +132,201 @@ test("guards unsaved edits before leaving the page", async ({ page }) => {
   await expect(dialog).toBeHidden()
   await expect(page).toHaveURL(/\/experiments\/new/)
 
-  // Leaving explicitly discards the draft.
   await page.getByRole("link", { name: "实验", exact: true }).first().click()
   await page.getByRole("dialog").getByRole("button", { name: "放弃修改并离开" }).click()
   await expect(page).toHaveURL(/\/experiments$/)
 })
 
-test("asks before switching task type with edits and converts the draft", async ({ page }) => {
+test("imports a YAML file only after an explicit whole-document confirmation", async ({ page }) => {
   await mockEditor(page, editorOptions)
-  await page.goto(`/experiments/new?split=${splitId}`)
-
+  await page.goto("/experiments/new")
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText("BatteryLifeRun")
-  await yaml.fill(
-    [
-      "batteryland:",
-      "  name: CALCE 实验",
-      "  split:",
-      `    id: ${splitId}`,
-      "    version: 3",
-      "mate:",
-      "  seed: 7",
-      "  device: auto",
-      "task:",
-      "  type: BatteryLifeRun",
-      "datafactory:",
-      "  type: BatteryLifeDatasetFactory",
-      "  params:",
-      "    dataset: CALCE",
-      "    batch_size: 4",
-      "model:",
-      "  type: CPMLP",
-      "  params:",
-      "    d_model: 64",
-    ].join("\n"),
-  )
-  await yaml.locator(".cm-line").filter({ hasText: "BatteryLifeRun" }).click()
-  const taskChoice = page.getByRole("button", { name: /batterylifefinetune/i })
-  await expect(taskChoice).toBeVisible()
-  await taskChoice.click()
+  await yaml.waitFor()
+  await expect(yaml).toContainText('name: ""')
 
-  const dialog = page.getByRole("dialog")
-  await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText("模板会重建任务专用组件和任务参数")
-  await dialog.getByRole("button", { name: "生成模板" }).click()
-  await expect(dialog).toBeHidden()
-  await expect(yaml).toContainText("batterylifefinetune")
-  await expect(yaml).toContainText("seed: 7")
-  await expect(yaml).toContainText("batch_size: 4")
-  await expect(yaml).toContainText("d_model: 64")
-  await expect(page.getByRole("button", { name: "选择源模型" })).toBeVisible()
-})
-
-test("surfaces YAML errors next to the editor and reports import errors", async ({ page }) => {
-  await mockEditor(page, editorOptions)
-  await page.goto(`/experiments/new?split=${splitId}`)
-
-  const content = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await content.fill("model: [")
-
-  const banner = page.getByRole("alert").filter({ hasText: "YAML 解析失败" })
-  await expect(banner).toBeVisible()
-
-  await content.fill(
-    [
-      "batteryland:",
-      "  name: CALCE",
-      "  split:",
-      `    id: ${splitId}`,
-      "    version: 3",
-      "task:",
-      "  type: BatteryLifeRun",
-      "mate:",
-      "  seed: 42",
-    ].join("\n"),
-  )
-  await expect(banner).toBeHidden()
-
+  const imported = [
+    "mate:",
+    "  seed: 9",
+    "  experiment: imported",
+    "task:",
+    "  type: BatteryLifeRun",
+    "",
+  ].join("\n")
   const fileInput = page.getByLabel("导入 YAML 配置")
   await fileInput.setInputFiles({
-    name: "broken.yaml",
+    name: "provider-only.yaml",
     mimeType: "text/yaml",
-    buffer: Buffer.from("model: [", "utf-8"),
+    buffer: Buffer.from(imported, "utf-8"),
   })
-  await expect(
-    page.getByRole("alert").filter({ hasText: /must be sufficiently indented|end with a \]/ }),
-  ).toBeVisible()
+  await expect(page.getByText("导入 provider-only.yaml？")).toBeVisible()
+  await expect(page.getByText("将整份替换当前 YAML")).toBeVisible()
+  await expect(page.getByText(/名称：未填写/)).toBeVisible()
+  await page.getByRole("button", { name: "取消", exact: true }).click()
+  await expect(yaml).toContainText('name: ""')
 
   await fileInput.setInputFiles({
-    name: "ok.yaml",
+    name: "provider-only.yaml",
     mimeType: "text/yaml",
-    buffer: Buffer.from("mate:\n  seed: 9\ntask:\n  type: BatteryLifeRun\n", "utf-8"),
+    buffer: Buffer.from(imported, "utf-8"),
   })
-  await expect(page.getByText("导入 ok.yaml？")).toBeVisible()
-  await page.getByRole("button", { name: "应用", exact: true }).click()
-  await expect(content).toContainText("seed: 9")
-  await expect(content).toContainText(`id: ${splitId}`)
+  await page.getByRole("button", { name: "替换 YAML", exact: true }).click()
+  await expect(yaml).toContainText("seed: 9")
+  await expect(yaml).not.toContainText("batteryland:")
 })
 
-test("runs validation by itself and points federated limits at their fields", async ({ page }) => {
-  const state = await mockEditor(page, {
-    ...editorOptions,
-    validations: [
-      { valid: false, execution_supported: false, limitations: ["federated_rounds_invalid"] },
-      { valid: true, execution_supported: true, limitations: [] },
-    ],
-  })
-  await page.goto(`/experiments/new?task=federated&federated_split=${fedSplitId}`)
-
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  // Auto-validation runs without a click once the YAML envelope is complete.
-  await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
-  await expect(page.getByText("配置未通过校验")).toBeVisible()
-  const line = page.getByRole("button", { name: "轮数必须是正整数。" })
-  await expect(line).toBeVisible()
-
-  await line.click()
-  await expect(yaml).toBeFocused()
-
-  // Editing YAML invalidates the old result and triggers another validation.
-  await yaml.fill(
-    [
-      "batteryland:",
-      "  name: CALCE 联邦 实验",
-      `  federated_split: ${fedSplitId}`,
-      "mate:",
-      "  seed: 42",
-      "  device: auto",
-      "task:",
-      "  type: BatteryLifeFederated",
-      "  params:",
-      "    strategy:",
-      "      name: fedavg",
-      "      parameters: {}",
-      "    rounds: 5",
-      "    local_epochs: 1",
-    ].join("\n"),
-  )
-  await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(2)
-  await expect(page.getByText("配置已通过校验")).toBeVisible()
-})
-
-test("points a checkpoint mismatch at the checkpoint binding", async ({ page }) => {
-  await mockEditor(page, {
-    ...editorOptions,
-    validations: [
-      {
-        valid: false,
-        execution_supported: false,
-        limitations: ["checkpoint_model_mismatch"],
-        checkpoint: null,
-      },
-    ],
-  })
-  await page.goto(`/experiments/new?task=finetune&split=${splitId}&checkpoint=${checkpointId}`)
-
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(page.getByText("配置未通过校验")).toBeVisible()
-  const line = page.getByRole("button", { name: "权重与配置中的模型不匹配。" })
-  await expect(line).toBeVisible()
-  await line.click()
-  await expect(yaml).toBeFocused()
-  await expect(yaml).toContainText(`checkpoint: ${checkpointId}`)
-})
-
-test("keeps device-entry guidance available when the resource list fails", async ({ page }) => {
-  await mockEditor(page, { ...editorOptions, resourcesFail: true })
-  await page.goto(`/experiments/new?split=${splitId}`)
-
-  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText("device: auto")
-  await expect(page.getByText(/GPU 列表暂不可用/)).toBeVisible()
-  await expect(page.getByRole("combobox")).toHaveCount(0)
-})
-
-test("saves a valid draft and lands on the 待提交 detail page", async ({ page }) => {
+test("debounces automatic validation and saves only the exact validated text", async ({ page }) => {
   const state = await mockEditor(page, editorOptions)
-  await page.goto(`/experiments/new?split=${splitId}`)
-  await expect(page.getByRole("textbox", { name: "YAML 配置编辑器" })).toContainText("name: CALCE 实验")
+  await page.goto("/experiments/new")
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await yaml.waitFor()
+  await yaml.fill(draft())
+  await expect.poll(() => state.validateBodies.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
+  await expect(page.getByText("服务端校验通过")).toBeVisible()
+  const validateBody = state.validateBodies.at(-1)
+  expect(validateBody?.config_text).toBe(draft())
+  expect(validateBody?.split_id).toBe(splitId)
+  expect(validateBody?.split_version).toBe(3)
 
-  await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
-  await expect(page.getByText("配置已通过校验")).toBeVisible()
-  await page.getByRole("button", { name: "保存草稿" }).click()
-
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click()
   await expect(page).toHaveURL(/\/experiments\/exp-new$/)
   await expect(page.getByText("待提交")).toBeVisible()
 })
 
-test("opens the editor from a federated split via 用于新建实验", async ({ page }) => {
-  const state = await mockEditor(page, editorOptions)
-  await page.goto("/data/federated")
-  await page.getByRole("button", { name: "CALCE 联邦", exact: true }).click()
-  await expect(page.getByRole("dialog")).toBeVisible()
-  await page.getByRole("dialog").getByRole("link", { name: "用于新建实验" }).click()
-
+test("applies split, task and checkpoint deep links as insertions into the untouched skeleton", async ({
+  page,
+}) => {
+  await mockEditor(page, editorOptions)
+  await page.goto(`/experiments/new?split=${splitId}&task=finetune&checkpoint=${checkpointId}`)
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
-  await expect(yaml).toContainText(`federated_split: ${fedSplitId}`)
-  await expect(yaml).toContainText("BatteryLifeFederated")
-  await expect(page.getByRole("combobox")).toHaveCount(0)
-  await expect.poll(() => state.validateBodies.length).toBeGreaterThanOrEqual(1)
-  await expect(page.getByText("配置已通过校验")).toBeVisible()
+  await yaml.waitFor()
+  await expect(yaml).toContainText(`id: ${splitId}`)
+  await expect(yaml).toContainText("version: 3")
+  await expect(yaml).toContainText("type: BatteryLifeFinetune")
+  await expect(yaml).toContainText(`checkpoint: ${checkpointId}`)
+  await expect(yaml).toContainText('name: ""')
+  await expect(yaml).not.toContainText("model:")
+})
+
+test("shows one retry line when the template experiment is missing", async ({ page }) => {
+  await mockEditor(page, {
+    ...editorOptions,
+    extraRoutes: async (route: Route, path: string, method: string) => {
+      if (method === "GET" && path === "/validated-experiments/missing-template") {
+        await route.fulfill({ status: 404, contentType: "application/json", body: "{}" })
+        return true
+      }
+      return editorOptions.extraRoutes(route, path, method)
+    },
+  })
+  await page.goto("/experiments/new?template=missing-template")
+  await expect(page.getByText("模板实验暂不可用", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "YAML 配置编辑器" })).toHaveCount(0)
+})
+
+test("loads a new experiment from ?template and never edits the original", async ({ page }) => {
+  const templateId = "template-experiment"
+  const copyId = "exp-from-template"
+  const templateText = [
+    "batteryland:",
+    '  name: "模板实验"',
+    "  federated_split: fed-legacy",
+    "mate:",
+    "  seed: 42",
+    "  experiment: templated",
+    "  device: auto",
+    "task:",
+    "  type: BatteryLifeFederated",
+    "",
+  ].join("\n")
+  const template = {
+    ...savedExperiment,
+    id: templateId,
+    name: "模板实验",
+    config_text: templateText,
+    split_id: null,
+    split_version: null,
+    split_counts: { train: 0, val: 0, test: 0, clients: 4, members: 4 },
+    federated_split_id: "fed-legacy",
+  }
+  const copy = {
+    ...savedExperiment,
+    id: copyId,
+    name: "模板实验",
+    config_text: templateText,
+    split_id: null,
+    split_version: null,
+    split_counts: { train: 0, val: 0, test: 0, clients: 4, members: 4 },
+    federated_split_id: "fed-legacy",
+  }
+  const captured: { creation: Record<string, unknown> | null } = { creation: null }
+  const updates: Array<{ id: string; body: Record<string, unknown> }> = []
+
+  await mockEditor(page, {
+    ...editorOptions,
+    extraRoutes: async (route: Route, path: string, method: string) => {
+      if (method === "GET" && path === `/validated-experiments/${templateId}`) {
+        await route.fulfill(envelope(template))
+        return true
+      }
+      if (method === "PUT" && path === `/validated-experiments/${templateId}`) {
+        updates.push({ id: templateId, body: route.request().postDataJSON() as Record<string, unknown> })
+        await route.fulfill(envelope(template))
+        return true
+      }
+      if (method === "POST" && path === "/validated-experiments") {
+        captured.creation = route.request().postDataJSON() as Record<string, unknown>
+        await route.fulfill(envelope(copy, 201))
+        return true
+      }
+      if (method === "GET" && path === `/validated-experiments/${copyId}`) {
+        await route.fulfill(envelope(copy))
+        return true
+      }
+      if (method === "GET" && path === `/validated-experiments/${copyId}/status`) {
+        await route.fulfill(envelope({ state: "draft", revision: 1 }))
+        return true
+      }
+      if (method === "GET" && path === `/experiments/${copyId}/artifacts`) {
+        await route.fulfill(envelope([]))
+        return true
+      }
+      if (method === "GET" && path === "/federated-splits/fed-legacy") {
+        await route.fulfill(
+          envelope({
+            id: "fed-legacy",
+            name: "Legacy federation",
+            dataset: "CALCE",
+            counts: { clients: 4, members: 4, val: 1, test: 1 },
+          }),
+        )
+        return true
+      }
+      return editorOptions.extraRoutes(route, path, method)
+    },
+  })
+
+  await page.goto(
+    `/experiments/new?template=${templateId}&split=${splitId}&federated_split=other&checkpoint=${checkpointId}&task=finetune`,
+  )
+  await expect(page).toHaveTitle("新建实验 · BatteryLand")
+  await expect(page.getByRole("link", { name: "返回实验列表" })).toHaveAttribute("href", "/experiments")
+  const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
+  await yaml.waitFor()
+  await expect(yaml).toContainText('name: "模板实验"')
+  await expect(yaml).toContainText("federated_split: fed-legacy")
+  await expect(yaml).toContainText("type: BatteryLifeFederated")
+  await expect(yaml).not.toContainText(`id: ${splitId}`)
+  await expect(yaml).not.toContainText("checkpoint:")
+  await expect(page.getByText("服务端校验通过", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/experiments/${copyId}$`))
+
+  expect(captured.creation?.name).toBe("模板实验")
+  expect(captured.creation?.config_text).toBe(templateText)
+  expect(captured.creation?.federated_split_id).toBe("fed-legacy")
+  expect(captured.creation?.split_id ?? null).toBeNull()
+  expect(updates).toHaveLength(0)
 })
 
 test("debounces operation log search so it does not refetch per keystroke", async ({ page }) => {

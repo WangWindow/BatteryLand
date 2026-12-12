@@ -1,6 +1,4 @@
-import { isMap } from "yaml"
 import type { CheckpointBundle, Validation } from "../api/types"
-import { nodeify, parseYamlDocument, serializeYaml } from "./config-document"
 
 export const scalerRoles = ["label_scaler", "life_class_scaler"] as const
 export type ScalerRole = (typeof scalerRoles)[number]
@@ -11,29 +9,6 @@ export function checkpointFile(bundle: CheckpointBundle, role: string) {
 
 export function missingScalerRoles(bundle: CheckpointBundle): ScalerRole[] {
   return scalerRoles.filter((role) => !checkpointFile(bundle, role))
-}
-
-/** Replace the model section with the recorded bundle model, keeping the user free to edit after. */
-export function setModelFromCheckpoint(text: string, model: CheckpointBundle["model"]): string {
-  if (!model.type || !text.trim()) return text
-  const parsed = parseYamlDocument(text)
-  if (parsed.error) return text
-  const document = parsed.document
-  const current = document.get("model")
-  if (!isMap(current)) {
-    document.setIn(
-      ["model"],
-      nodeify(document, {
-        type: model.type,
-        name: "model",
-        ...(model.params ? { params: model.params } : {}),
-      }),
-    )
-  } else {
-    document.setIn(["model", "type"], model.type)
-    if (model.params) document.setIn(["model", "params"], nodeify(document, model.params))
-  }
-  return serializeYaml(document)
 }
 
 export type CheckpointDifference = {

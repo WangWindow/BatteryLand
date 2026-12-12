@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import { parse } from "yaml"
 import type { CheckpointBundle, Validation } from "../src/api/types"
 import {
   checkpointFile,
@@ -7,7 +6,6 @@ import {
   describeDifference,
   differenceSummary,
   missingScalerRoles,
-  setModelFromCheckpoint,
 } from "../src/lib/checkpoints"
 
 function bundle(files: CheckpointBundle["files"]): CheckpointBundle {
@@ -28,31 +26,6 @@ function bundle(files: CheckpointBundle["files"]): CheckpointBundle {
 }
 
 describe("checkpoint helpers", () => {
-  it("replaces the type and params of an existing model section", () => {
-    const text = [
-      "model:",
-      "  type: OldModel",
-      "  name: model",
-      "  params:",
-      "    d_model: 128",
-      "    keep: true",
-      "",
-    ].join("\n")
-    const next = parse(setModelFromCheckpoint(text, bundle([]).model)) as {
-      model: { type: string; name: string; params: Record<string, unknown> }
-    }
-    expect(next.model.type).toBe("CPMLP")
-    expect(next.model.name).toBe("model")
-    expect(next.model.params).toEqual({ d_model: 64 })
-  })
-
-  it("adds a model section when the config has none", () => {
-    const next = parse(setModelFromCheckpoint("mate:\n  seed: 1\n", bundle([]).model)) as {
-      model: { type: string; name: string; params: Record<string, unknown> }
-    }
-    expect(next.model).toEqual({ type: "CPMLP", name: "model", params: { d_model: 64 } })
-  })
-
   it("reports missing scaler roles and finds files by role", () => {
     const value = bundle([
       { role: "weights", name: "model.safetensors", sha256: "w", size: 10 },

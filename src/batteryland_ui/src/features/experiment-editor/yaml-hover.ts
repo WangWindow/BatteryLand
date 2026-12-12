@@ -1,12 +1,11 @@
 import { hoverTooltip } from "@codemirror/view"
-import type { Component } from "../../api/types"
-import { parameterInfoAt } from "./completion-items"
+import { type HoverCatalog, hoverAt } from "./hover"
 
-/** Hover documentation for a component parameter the cursor is on. */
-export function configHover(components: Component[]) {
+/** Hover documentation for the field or value under the pointer. */
+export function configHover(catalog: HoverCatalog) {
   return hoverTooltip(
     (view, pos) => {
-      const info = parameterInfoAt(view.state.doc.toString(), pos, components)
+      const info = hoverAt(view.state.doc.toString(), pos, catalog)
       if (!info) return null
       return {
         pos: info.from,
@@ -17,10 +16,10 @@ export function configHover(components: Component[]) {
           dom.className = "cm-config-hover"
           const title = document.createElement("div")
           title.className = "cm-config-hover-title"
-          title.textContent = info.label
+          title.textContent = info.title
           const body = document.createElement("div")
           body.className = "cm-config-hover-body"
-          body.textContent = info.info
+          body.textContent = info.body
           dom.append(title, body)
           return { dom }
         },
