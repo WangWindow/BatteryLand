@@ -40,10 +40,16 @@ batteryland-export-<experiment>/
   requirements.txt        运行时依赖
   README.md               由 metadata 生成的输入输出和校验说明
   source/config.yaml      运行配置（含平台注入路径）
+  source/experiment.yaml   原始实验文档；仅当实验由带 batteryland 信封的 YAML 文档创建时出现，
+                           此时 source/config.yaml 是实际运行的 provider 配置
   source/<weights>        原始权重
   source/label_scaler     原始标签 scaler
   source/life_class_scaler 可选的生命周期分类 scaler
 ```
+
+导出服务的实现位于第一方捆绑包 `src/batteryland/bundles/first_party/onnx_export/`；
+`experiments/artifacts/export/service.py` 是一个版本的兼容入口，公开路由
+`GET /api/v1/experiments/{id}/export` 不变。
 
 ## 输入输出
 

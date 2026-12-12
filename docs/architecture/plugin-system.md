@@ -1,6 +1,6 @@
 # 插件系统设计提案：核心与捆绑包
 
-状态：**方向已确认（2026-12-08）；阶段 0 已完成；阶段 1 已在隔离工作树实现并通过本地验收，未提交／合并**（ONNX 导出迁为第一方捆绑包 `batteryland.onnx-export`、首方启动同步与 `bundle enable/disable/activate` 回滚入口、能力接口下发插槽动作、无后端样例 `batteryland.sample-page` 的浏览器运行时加载）。维护者已确认清单 v1 与权限边界：第一方 ONNX 包可声明 `subprocess: true`，经最小只读宿主接口和受控启动能力运行；无后端的样例页面验证刷新后生效，其余待定项留给后续阶段。清单在 `docs/schemas/bundle-manifest-v1.json`，字段说明与待定项见同目录的 README。依据 2026-12-07 的只读设计调研（基线 `cdb71ed`）。第 8 节的八项选择维护者已按默认值决定；3.5 节按维护者的补充调整。
+状态：**方向已确认（2026-12-08）；阶段 0 已完成；阶段 1 已合入 main 并通过本地验收**（ONNX 导出迁为第一方捆绑包 `batteryland.onnx-export`、首方启动同步与 `bundle enable/disable/activate` 回滚入口、能力接口下发插槽动作、无后端样例 `batteryland.sample-page` 的浏览器运行时加载）。维护者已确认清单 v1 与权限边界：第一方 ONNX 包可声明 `subprocess: true`，经最小只读宿主接口和受控启动能力运行；无后端的样例页面验证刷新后生效，其余待定项留给后续阶段。清单在 `docs/schemas/bundle-manifest-v1.json`，字段说明与待定项见同目录的 README。依据 2026-12-07 的只读设计调研（基线 `cdb71ed`）。第 8 节的八项选择维护者已按默认值决定；3.5 节按维护者的补充调整。
 
 ## 1. 目标
 
@@ -84,7 +84,7 @@
 - **命名空间**：路由挂在 `/api/v1/bundles/<id><prefix>`；作业种类、分析种类、导航路径全局唯一，安装时检测冲突。（阶段 1 的导出路由保留原路径，见 3.5 节的路由例外。）
 - **完整性**：校验清单覆盖全部文件，签名针对校验清单。
 
-阶段 0 已把这份清单冻结为 `docs/schemas/bundle-manifest-v1.json`（JSON Schema draft 2020-12），字段含义和待定规则见 `docs/schemas/README.md`。同一份字段由 `src/batteryland/bundles/manifest.py` 的 Pydantic 模型镜像，`batteryland bundle verify <dir>` 只读校验清单、宿主范围、引用文件、校验清单、界面插槽和生效方式，`batteryland bundle list` 合并登记表与 `<data dir>/bundles/` 目录；阶段 0 不安装、不启用、不加载也不执行任何捆绑包代码。
+阶段 0 已把这份清单冻结为 `docs/schemas/bundle-manifest-v1.json`（JSON Schema draft 2020-12），字段含义和待定规则见 `docs/schemas/README.md`。同一份字段由 `src/batteryland/bundles/manifest.py` 的 Pydantic 模型镜像，`batteryland bundle verify <dir>` 只读校验清单、宿主范围、引用文件、校验清单、界面插槽和生效方式，`batteryland bundle list` 合并登记表与 `<data dir>/bundles/` 目录；阶段 0 只做只读校验。阶段 1 起，仓库自带的第一方捆绑包在启动时同步登记，受信任的 `host` 运行时捆绑包在后端进程内装载（见 3.5 节）。
 
 ### 3.2 安装与生命周期
 

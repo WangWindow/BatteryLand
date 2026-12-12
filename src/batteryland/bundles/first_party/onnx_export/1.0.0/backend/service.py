@@ -1,8 +1,9 @@
 """First-party ONNX deployment-package exporter.
 
 This module is bundle code.  It runs in the backend process only because it is
-packaged in the trusted first-party tree, and it reaches the rest of the host
-exclusively through :class:`batteryland.bundles.host.HostPorts`.
+packaged in the trusted first-party tree.  It reaches host services and data
+through :class:`batteryland.bundles.host.HostPorts`, plus reviewed shared
+modules such as the experiment document parser and the storage helpers.
 """
 
 from __future__ import annotations

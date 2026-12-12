@@ -52,8 +52,9 @@ OR，单个比较符为 `>=`、`>`、`<=`、`<`、`==`、`!=`、`=`、`~`、`^`�
   `training`（训练解释器）。
 - `entry`：`module:factory` 形式；模块部分按捆绑包内的相对文件路径解释，阶段 0 检查文件存在。
 - `requirements`：Python 依赖声明字符串数组；`wheelhouse`：可选的 wheel 目录相对路径。
-- `routes`：路由数组，`prefix` 以 `/` 开头，实际挂在 `/api/v1/bundles/<id><prefix>`；可选的
-  `openapi` 指向该路由的描述文件。
+- `routes`：路由数组，`prefix` 以 `/` 开头；阶段 2 实现路由注册后才会挂在
+  `/api/v1/bundles/<id><prefix>`，目前没有代码读取它（ONNX 导出保留原路由，见插件系统设计 3.5
+  节）；可选的 `openapi` 指向该路由的描述文件。
 - `jobs`：作业种类数组，`kind` 使用小写字母、数字和下划线；`device` 可选 `cpu`/`gpu`，
   `timeout_seconds` 可选且至少为 1。
 - `analysis_kinds`：分析种类数组，每项有 `kind` 和中文 `title`。

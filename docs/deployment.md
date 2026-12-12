@@ -104,6 +104,9 @@ cp .env.example .env
 | 训练 provider 插件 | `BATTERYLAND_PROVIDER` | `deeplatform` |
 | DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
 | 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
+| 联邦房间模式（设为 `1` 时联邦实验经独立服务端房间运行；进程内联邦仍是默认） | `BATTERYLAND_FEDERATED_ROOM_MODE` | 未设置 |
+| 联邦房间服务端地址（房间模式必填） | `BATTERYLAND_FEDERATED_SERVER_URL` | 未设置 |
+| 联邦房间操作员令牌（房间模式必填；只传给房间控制进程，不进入其他子进程环境、命令行或日志） | `BATTERYLAND_FEDERATED_OPERATOR_TOKEN` | 未设置 |
 | BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
 | API 和 UI 监听地址 | `BATTERYLAND_BACKEND_HOST` | `0.0.0.0`（无身份验证） |
 | API 和 UI 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
