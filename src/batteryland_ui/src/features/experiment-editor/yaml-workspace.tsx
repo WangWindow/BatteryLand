@@ -70,7 +70,6 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
       components: editor.components,
       componentSchemas: editor.componentSchemas,
       splits: editor.splits,
-      federatedSplits: editor.federatedSplits,
       checkpoints: editor.checkpoints,
       devices: editor.devices,
     }),
@@ -80,7 +79,6 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
       editor.components,
       editor.componentSchemas,
       editor.splits,
-      editor.federatedSplits,
       editor.checkpoints,
       editor.devices,
     ],
@@ -91,8 +89,9 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
       tasks: editor.tasks,
       componentSchemas: editor.componentSchemas,
       validation: editor.validation,
+      federatedPreview: editor.federatedPreview,
     }),
-    [editor.schema, editor.tasks, editor.componentSchemas, editor.validation],
+    [editor.schema, editor.tasks, editor.componentSchemas, editor.validation, editor.federatedPreview],
   )
 
   const editingPending = Boolean(editor.editId && editor.queries.existingQuery.isPending)

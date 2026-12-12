@@ -9,7 +9,13 @@ import { useTheme } from "../../app/theme"
 import type { CompletionCatalog } from "./completion"
 import type { EditorDiagnostic } from "./diagnostics"
 import type { HoverCatalog } from "./hover"
-import { applyEdits, insertRequiredParams, setScalarAtPath, type TextEdit } from "./transactions"
+import {
+  applyEdits,
+  insertFederatedSettings,
+  insertRequiredParams,
+  setScalarAtPath,
+  type TextEdit,
+} from "./transactions"
 import { configCompletion } from "./yaml-completion"
 import { cursorContext, findPathEntry } from "./yaml-context"
 import { configHover } from "./yaml-hover"
@@ -74,7 +80,7 @@ export function YamlPane({
   onCursorChange?: (position: number) => void
   onContextChange?: (context: { path: Array<string | number>; atValue: boolean }) => void
   onAction: (action: NonNullable<import("./completion").CompletionOption["action"]>) => void
-  onAssetNeeded: (kind: "checkpoint" | "federatedSplit") => void
+  onAssetNeeded: (kind: "checkpoint") => void
   onJumpRequest: () => void
   onLineJumpRequest: () => void
   onViewReady?: (view: EditorView) => void
@@ -145,17 +151,32 @@ export function YamlPane({
                 name:
                   diagnostic.fix.kind === "insertParams"
                     ? `插入 ${diagnostic.fix.names.length} 个必填项`
-                    : diagnostic.fix.kind === "taskType"
-                      ? "选择任务类型"
-                      : diagnostic.fix.kind === "checkpoint"
-                        ? "选择源权重"
-                        : diagnostic.fix.kind === "split"
-                          ? "选择数据划分"
-                          : "选择联邦划分",
+                    : diagnostic.fix.kind === "insertFederated"
+                      ? `插入 ${diagnostic.fix.names.length} 个设置项`
+                      : diagnostic.fix.kind === "taskType"
+                        ? "选择任务类型"
+                        : diagnostic.fix.kind === "checkpoint"
+                          ? "选择源权重"
+                          : "选择数据划分",
                 apply: (target: EditorView) => {
                   const current = target.state.doc.toString()
                   if (diagnostic.fix?.kind === "insertParams") {
                     target.dispatch({ changes: insertRequiredParams(current, diagnostic.fix) })
+                    return
+                  }
+                  if (diagnostic.fix?.kind === "insertFederated") {
+                    const changes = insertFederatedSettings(current, diagnostic.fix.names)
+                    const next = applyEdits(current, changes)
+                    const entry = findPathEntry(next, ["batteryland", "federated", diagnostic.fix.names[0]])
+                    target.dispatch({ changes })
+                    if (entry) {
+                      target.dispatch({
+                        selection: { anchor: entry.token.valueStart },
+                        effects: EditorView.scrollIntoView(entry.token.valueStart, { y: "center" }),
+                      })
+                    }
+                    target.focus()
+                    startCompletion(target)
                     return
                   }
                   if (diagnostic.fix?.kind === "taskType") {
@@ -171,11 +192,8 @@ export function YamlPane({
                   const path =
                     diagnostic.fix?.kind === "checkpoint"
                       ? ["batteryland", "checkpoint"]
-                      : diagnostic.fix?.kind === "split"
-                        ? ["batteryland", "split"]
-                        : ["batteryland", "federated_split"]
+                      : ["batteryland", "split"]
                   if (diagnostic.fix?.kind === "checkpoint") onAssetNeeded("checkpoint")
-                  if (diagnostic.fix?.kind === "federatedSplit") onAssetNeeded("federatedSplit")
                   const edits = setScalarAtPath(current, path, null)
                   const next = applyEdits(current, edits)
                   const entry = findPathEntry(next, path)

@@ -4,7 +4,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { api, download } from "../api/client"
-import type { Artifact, Experiment } from "../api/types"
+import type { Artifact, Experiment, FederatedSplit, Metric } from "../api/types"
+import { ChartFrame } from "../components/chart-frame"
+import { ChartView, type ViewChart } from "../components/chart-view"
 import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { ExperimentArtifactTree } from "../components/experiment-artifact-tree"
@@ -21,13 +23,16 @@ import {
 } from "../components/ui/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table"
 import { groupArtifacts, isTextPreviewable, previewLanguage } from "../lib/artifact-tree"
+import { parseYamlDocument } from "../lib/config-document"
 import {
   type FederatedClientsFile,
   type FederatedRoundMetrics,
+  federatedMethodLabel,
   parseFederatedClients,
 } from "../lib/federated"
 import { date, partitions } from "../lib/format"
 import { invalidateQueries, qk } from "../lib/query-keys"
+import { isRecord } from "../lib/record"
 import { cn } from "../lib/utils"
 
 const activeStates = new Set(["queued", "starting", "running", "stopping"])
@@ -35,6 +40,191 @@ const terminal = new Set(["succeeded", "failed", "stopped", "cancelled", "needs_
 
 function metricText(value: number | null): string {
   return value === null ? "—" : value.toLocaleString("zh-CN", { maximumFractionDigits: 4 })
+}
+
+type FederatedClientInfo = { name: string; files: string[] }
+
+export type FederatedPartitionView = {
+  dataset: string | null
+  baseSplitId: string | null
+  baseSplitVersion: number | null
+  method: string | null
+  clientCount: number | null
+  ratio: number | null
+  alpha: number | null
+  seed: number | null
+  contentHash: string | null
+  clients: FederatedClientInfo[]
+  members: number | null
+  valCount: number | null
+  testCount: number | null
+}
+
+function stringField(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null
+}
+
+function numberField(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+function federatedClients(value: unknown): FederatedClientInfo[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!isRecord(item) || typeof item.name !== "string") return []
+    const files = Array.isArray(item.files)
+      ? item.files.filter((file): file is string => typeof file === "string")
+      : []
+    return [{ name: item.name, files }]
+  })
+}
+
+function receiptContentHash(receipt: unknown): string | null {
+  if (!isRecord(receipt)) return null
+  const splitRef = isRecord(receipt.split_ref) ? receipt.split_ref : null
+  const federated = splitRef && isRecord(splitRef.federated) ? splitRef.federated : null
+  return federated ? stringField(federated.content_hash) : null
+}
+
+/**
+ * The partition facts the detail page can state.  The stored row is primary; the
+ * YAML and persisted payload fill gaps when the linked partition row is gone.
+ */
+export function federatedPartition(
+  row: Experiment,
+  loaded: FederatedSplit | undefined,
+): FederatedPartitionView {
+  const payload = isRecord(row.split) ? row.split : {}
+  const config = parseYamlDocument(row.config_text).value
+  const batteryland = isRecord(config.batteryland) ? config.batteryland : {}
+  const settings = isRecord(batteryland.federated) ? batteryland.federated : {}
+  const configSplit = isRecord(batteryland.split) ? batteryland.split : {}
+  const factory = isRecord(config.datafactory) ? config.datafactory : {}
+  const factoryParams = isRecord(factory.params) ? factory.params : {}
+  const payloadClients = federatedClients(payload.clients)
+  const loadedClients = federatedClients(loaded?.payload?.clients)
+  const clients = loadedClients.length > 0 ? loadedClients : payloadClients
+  const payloadVal = Array.isArray(payload.val) ? payload.val.length : null
+  const payloadTest = Array.isArray(payload.test) ? payload.test.length : null
+  return {
+    dataset: loaded?.dataset ?? stringField(payload.dataset) ?? stringField(factoryParams.dataset),
+    baseSplitId: loaded?.base_split_id ?? stringField(configSplit.id) ?? stringField(row.split_id),
+    baseSplitVersion:
+      loaded?.base_split_version ?? numberField(configSplit.version) ?? row.split_version ?? null,
+    method: loaded?.method ?? stringField(settings.method),
+    clientCount:
+      loaded?.client_count ??
+      numberField(settings.client_count) ??
+      (clients.length > 0 ? clients.length : null),
+    ratio: loaded?.ratio ?? numberField(settings.ratio),
+    alpha: loaded?.alpha ?? numberField(settings.alpha),
+    seed: loaded?.seed ?? numberField(settings.seed),
+    contentHash: loaded?.content_hash ?? receiptContentHash(row.receipt),
+    clients,
+    members:
+      loaded?.counts.members ??
+      (clients.length > 0 ? clients.reduce((total, client) => total + client.files.length, 0) : null),
+    valCount: loaded?.counts.val ?? payloadVal,
+    testCount: loaded?.counts.test ?? payloadTest,
+  }
+}
+
+function partitionCounts(row: Experiment, partition: FederatedPartitionView): string {
+  const pieces = [
+    partition.clientCount !== null ? `${partition.clientCount} 个客户端` : null,
+    partition.members !== null ? `${partition.members.toLocaleString("zh-CN")} 个训练成员` : null,
+    partition.valCount !== null ? `验证 ${partition.valCount.toLocaleString("zh-CN")}` : null,
+    partition.testCount !== null ? `测试 ${partition.testCount.toLocaleString("zh-CN")}` : null,
+  ].filter(Boolean)
+  if (pieces.length > 0) return pieces.join(" · ")
+  return partitions.map((part) => `${part}: ${row.split_counts[part] ?? 0}`).join(" · ")
+}
+
+/** One client's member list, fetched only after the row is expanded. */
+function FederatedClientMembers({ splitId, client }: { splitId: string; client: FederatedClientInfo }) {
+  const [open, setOpen] = useState(false)
+  const members = useQuery({
+    queryKey: qk.federatedSplitMembers(splitId, client.name, 1, ""),
+    queryFn: ({ signal }) => api.federatedSplitMembers(splitId, client.name, 1, undefined, signal),
+    enabled: open,
+  })
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-auto w-full justify-between rounded-none px-3 py-2 text-sm font-normal"
+        >
+          <span className="min-w-0 truncate">{client.name}</span>
+          <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            {client.files.length.toLocaleString("zh-CN")} 个文件
+            <ChevronDown className={cn("transition-transform", open && "rotate-180")} aria-hidden="true" />
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        {members.isPending ? (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">正在读取成员…</p>
+        ) : members.isError ? (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">成员列表暂不可用。</p>
+        ) : members.data && members.data.items.length > 0 ? (
+          <ul className="grid gap-1 px-3 pb-3 font-mono text-[11px] text-muted-foreground sm:grid-cols-2">
+            {members.data.items.map((battery) => (
+              <li key={battery.id} className="truncate" title={battery.file_name}>
+                {battery.file_name}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">暂无成员。</p>
+        )}
+        {members.data && members.data.total > members.data.items.length && (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">
+            仅显示前 {members.data.items.length.toLocaleString("zh-CN")} 个成员。
+          </p>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+function metricCharts(metrics: Metric[]): ViewChart[] {
+  const groups = new Map<
+    string,
+    { stage: string; name: string; unit: string; points: Array<{ x: number; y: number }> }
+  >()
+  for (const metric of metrics) {
+    if (metric.epoch === null || metric.value === null) continue
+    const key = `${metric.stage}\u0000${metric.name}`
+    const group = groups.get(key) ?? {
+      stage: metric.stage,
+      name: metric.name,
+      unit: metric.unit,
+      points: [],
+    }
+    group.points.push({ x: metric.epoch, y: metric.value })
+    groups.set(key, group)
+  }
+  return [...groups.entries()].map(([key, group]) => ({
+    id: `federated-metric-${key}`,
+    kind: "line",
+    title: `${group.stage} · ${group.name}`,
+    x_axis: { label: "轮次", unit: null, value_type: "number" },
+    y_axis: {
+      label: group.name,
+      unit: group.unit && group.unit !== "unknown" ? group.unit : null,
+      value_type: "number",
+    },
+    series: [
+      {
+        id: key,
+        label: group.name,
+        points: [...group.points].sort((left, right) => left.x - right.x),
+      },
+    ],
+    warnings: [],
+  }))
 }
 
 /** The best and the last round's per-client metrics, when the run wrote them. */
@@ -170,6 +360,27 @@ export default function ExperimentDetailPage() {
     queryFn: ({ signal }) => api.federatedSplit(row?.federated_split_id ?? "", signal),
     enabled: Boolean(row?.federated_split_id),
   })
+  const isFederated = Boolean(row?.federated_split_id)
+  const metrics = useQuery({
+    queryKey: qk.experimentMetrics(id),
+    queryFn: async ({ signal }) => {
+      const first = await api.metrics(id, { page: 1, page_size: 200 }, signal)
+      const items = [...first.items]
+      const pages = Math.ceil(first.total / first.page_size)
+      for (let page = 2; page <= pages; page += 1) {
+        const next = await api.metrics(id, { page, page_size: 200 }, signal)
+        items.push(...next.items)
+      }
+      return items
+    },
+    enabled: isFederated && Boolean(row) && state !== "draft" && state !== "cancelled",
+    refetchInterval: active ? 5000 : false,
+  })
+  const partition = useMemo(
+    () => (row ? federatedPartition(row, federatedSplit.data) : null),
+    [federatedSplit.data, row],
+  )
+  const charts = useMemo(() => metricCharts(metrics.data ?? []), [metrics.data])
   const clientsArtifact = (artifacts.data ?? []).find((item) => item.name === "federated_clients.json")
   const clientsFile = useQuery({
     queryKey: qk.artifactPreview(clientsArtifact?.id),
@@ -291,7 +502,7 @@ export default function ExperimentDetailPage() {
   const executionSupported = receipt.execution_supported === true
   const succeededNextSteps =
     row?.state === "succeeded" && Boolean(row.checkpoint_id) && Boolean(result.data?.available)
-  const metadata: Array<{ label: string; content: ReactNode }> = row
+  const metadata: Array<{ label: string; content: ReactNode; wide?: boolean }> = row
     ? [
         {
           label: "实验 ID",
@@ -300,28 +511,53 @@ export default function ExperimentDetailPage() {
         { label: "创建时间", content: date(row.created_at) },
         {
           label: row.federated_split_id ? "联邦划分" : "数据集",
-          content: row.federated_split_id ? (
-            <span>
-              <Link
-                to={`/data/federated?open=${encodeURIComponent(row.federated_split_id)}`}
-                className="text-primary hover:underline"
-              >
-                {federatedSplit.data?.name ?? row.federated_split_id}
-              </Link>
-              {federatedSplit.data && (
-                <span className="text-muted-foreground">
-                  {" · "}
-                  {federatedSplit.data.dataset} · {federatedSplit.data.counts.clients} 个客户端
+          wide: Boolean(row.federated_split_id),
+          content:
+            row.federated_split_id && partition ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="font-medium">
+                  {partition.dataset ?? "联邦划分"}
+                  {partition.baseSplitVersion !== null && (
+                    <span className="font-normal text-muted-foreground">
+                      {" · "}基础划分 v{partition.baseSplitVersion}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-          ) : row.split_id ? (
-            <Link to={`/data?view=datasets&open=${row.split_id}`} className="text-primary hover:underline">
-              {row.split_id} · v{row.split_version}
-            </Link>
-          ) : (
-            "—"
-          ),
+                <span className="text-xs text-muted-foreground">
+                  {federatedMethodLabel(partition.method)} ·{" "}
+                  {partition.clientCount === null ? "—" : partition.clientCount.toLocaleString("zh-CN")}{" "}
+                  个客户端
+                  {partition.ratio !== null && ` · 保留比例 ${partition.ratio.toLocaleString("zh-CN")}`}
+                  {partition.alpha !== null && ` · Alpha ${partition.alpha.toLocaleString("zh-CN")}`}
+                  {` · 种子 ${partition.seed === null ? "—" : partition.seed.toLocaleString("zh-CN")}`}
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {partition.baseSplitId ? (
+                    <span title={partition.baseSplitId}>划分 {partition.baseSplitId.slice(0, 8)}…</span>
+                  ) : (
+                    "划分 —"
+                  )}
+                  {partition.contentHash ? (
+                    <span title={partition.contentHash}>
+                      {" · "}hash {partition.contentHash.slice(0, 12)}…
+                    </span>
+                  ) : (
+                    ""
+                  )}
+                </span>
+                {federatedSplit.isError && (
+                  <span className="text-xs text-muted-foreground">
+                    划分记录暂不可读，以下为已保存的划分数据。
+                  </span>
+                )}
+              </div>
+            ) : row.split_id ? (
+              <Link to={`/data?view=datasets&open=${row.split_id}`} className="text-primary hover:underline">
+                {row.split_id} · v{row.split_version}
+              </Link>
+            ) : (
+              "—"
+            ),
         },
         { label: "训练集", content: row.split_counts.train?.toLocaleString() ?? "—" },
         { label: "验证集", content: row.split_counts.val?.toLocaleString() ?? "—" },
@@ -491,12 +727,29 @@ export default function ExperimentDetailPage() {
                 </dl>
                 <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                   {metadata.map((item) => (
-                    <div key={item.label} className="min-w-0">
+                    <div key={item.label} className={cn("min-w-0", item.wide && "sm:col-span-2")}>
                       <dt className="text-xs text-muted-foreground">{item.label}</dt>
                       <dd className="mt-1 text-[13px] break-words">{item.content}</dd>
                     </div>
                   ))}
                 </dl>
+                {row.federated_split_id && partition && partition.clients.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-sm leading-[1.4] font-semibold">联邦客户端</h3>
+                      <span className="text-xs text-muted-foreground">{partitionCounts(row, partition)}</span>
+                    </div>
+                    <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                      {partition.clients.map((clientItem) => (
+                        <FederatedClientMembers
+                          key={clientItem.name}
+                          splitId={row.federated_split_id as string}
+                          client={clientItem}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Panel>
 
               <Panel title="运行日志">
@@ -561,6 +814,18 @@ export default function ExperimentDetailPage() {
                   </span>
                 }
               >
+                {isFederated && charts.length > 0 && (
+                  <div className="flex flex-col gap-3">
+                    <h3 className="text-sm leading-[1.4] font-semibold">逐轮指标</h3>
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      {charts.map((chart) => (
+                        <ChartFrame key={chart.id}>
+                          <ChartView chart={chart} />
+                        </ChartFrame>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {succeededNextSteps && (
                   <NextStep
                     title="训练权重已自动登记，可直接用于后续任务。"

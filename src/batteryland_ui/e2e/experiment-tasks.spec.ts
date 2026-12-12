@@ -1,5 +1,5 @@
-import { expect, type Page, type Route, test } from "@playwright/test"
-import { envelope, mockEditor } from "./fixtures"
+import { expect, type Page, test } from "@playwright/test"
+import { mockEditor } from "./fixtures"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
 const fedSplitId = "44444444-4444-4444-8444-444444444444"
@@ -21,13 +21,6 @@ const split = {
   payload: null,
   statistics: null,
   created_at: now,
-}
-
-const federatedSplit = {
-  id: fedSplitId,
-  name: "CALCE 联邦",
-  dataset: "CALCE",
-  counts: { clients: 4, members: 30, val: 6, test: 6 },
 }
 
 const tasks = [
@@ -82,14 +75,6 @@ const tasks = [
   },
 ]
 
-const fedRoutes = async (route: Route, path: string) => {
-  if (path === "/federated-splits") {
-    await route.fulfill(envelope({ items: [federatedSplit], total: 1, page: 1, page_size: 100 }))
-    return true
-  }
-  return false
-}
-
 function yamlEditor(page: Page) {
   return page.getByRole("textbox", { name: "YAML 配置编辑器" })
 }
@@ -140,7 +125,7 @@ test("choosing a task writes task.type only and leaves the document structure al
 })
 
 test("missing task parameters become a diagnostic with an insert fix", async ({ page }) => {
-  await mockEditor(page, { tasks, components: [], split, splitId, extraRoutes: fedRoutes })
+  await mockEditor(page, { tasks, components: [], split, splitId })
   await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
   await yaml.waitFor()

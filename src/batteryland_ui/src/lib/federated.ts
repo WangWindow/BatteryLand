@@ -52,6 +52,19 @@ export type FederatedClientsFile = {
   last: FederatedRoundMetrics | null
 }
 
+/** Labels for the platform's partition methods, shared by detail summaries. */
+export const federatedMethodLabels: Record<string, string> = {
+  random: "随机等分",
+  by_dataset: "按数据集",
+  by_dataset_ratio: "按数据集加比例",
+  dirichlet: "Dirichlet 分布",
+}
+
+export function federatedMethodLabel(method: string | null | undefined): string {
+  if (!method) return "—"
+  return federatedMethodLabels[method] ?? method
+}
+
 /** Short Chinese labels for the strategies this provider currently ships. */
 const strategyLabels: Record<string, string> = {
   fedavg: "联邦平均（FedAvg）",

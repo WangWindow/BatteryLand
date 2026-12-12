@@ -3,7 +3,6 @@ import type {
   FederatedSplit,
   FederatedSplitGenerate,
   FederatedSplitPreview,
-  FederatedSplitWrite,
   Page,
   Schema,
   Split,
@@ -44,14 +43,9 @@ export const splitsApi = {
     form.set("member_bindings", JSON.stringify(bindings))
     return file<Split>(splits.under("import"), form)
   },
-  federatedSplits: (params: { page?: number; page_size?: number; q?: string } = {}, signal?: AbortSignal) =>
-    get<Page<FederatedSplit>>(`${federatedSplits.list}${qs({ page_size: 30, ...params })}`, signal),
   federatedSplit: (id: string, signal?: AbortSignal) => get<FederatedSplit>(federatedSplits.one(id), signal),
-  previewFederatedSplit: (body: FederatedSplitGenerate) =>
-    send<FederatedSplitPreview>(federatedSplits.under("preview"), body),
-  createFederatedSplit: (body: FederatedSplitWrite) => send<FederatedSplit>(federatedSplits.list, body),
-  deleteFederatedSplit: (id: string) =>
-    request<{ deleted: boolean }>(federatedSplits.one(id), { method: "DELETE" }),
+  previewFederatedSplit: (body: FederatedSplitGenerate, signal?: AbortSignal) =>
+    send<FederatedSplitPreview>(federatedSplits.under("preview"), body, "POST", signal),
   federatedSplitMembers: (id: string, client: string, page = 1, q?: string, signal?: AbortSignal) =>
     get<Page<Battery>>(
       `${federatedSplits.under(id, "members")}${qs({ client, q, page, page_size: 100 })}`,

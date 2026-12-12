@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { CheckpointBundle, FederatedSplit, Split, TrainingTask } from "../src/api/types"
+import type { CheckpointBundle, FederatedSplitPreview, Split, TrainingTask } from "../src/api/types"
 import { annotationInfo, parameterDetail } from "../src/features/experiment-editor/annotations"
 import { type CompletionCatalog, completionAt } from "../src/features/experiment-editor/completion"
 import { localDiagnostics } from "../src/features/experiment-editor/diagnostics"
@@ -14,8 +14,8 @@ import {
 import {
   applyEdits,
   bindCheckpoint,
-  bindFederatedSplit,
   bindSplit,
+  insertFederatedSettings,
   insertRequiredParams,
   setScalarAtPath,
   setTaskType,
@@ -182,6 +182,67 @@ function taskSchema(type: string, params: Record<string, JsonSchema>, required: 
   }
 }
 
+const federatedSettingsSchema: JsonSchema = {
+  type: "object",
+  required: ["method", "seed"],
+  additionalProperties: false,
+  properties: {
+    method: {
+      type: "string",
+      enum: ["random", "by_dataset", "by_dataset_ratio", "dirichlet"],
+      description: "Partition algorithm.",
+    },
+    client_count: {
+      type: ["integer", "null"],
+      minimum: 2,
+      maximum: 10_000,
+      description: "Number of clients.",
+    },
+    ratio: { type: ["number", "null"], minimum: 0, maximum: 1 },
+    alpha: { type: ["number", "null"], exclusiveMinimum: 0 },
+    seed: {
+      type: "integer",
+      minimum: 0,
+      maximum: 4_294_967_295,
+      description: "Explicit random seed.",
+    },
+  },
+  allOf: [
+    {
+      if: { properties: { method: { enum: ["random", "dirichlet"] } }, required: ["method"] },
+      // biome-ignore lint/suspicious/noThenProperty: JSON Schema keyword
+      then: { required: ["client_count"] },
+    },
+    {
+      if: { properties: { method: { const: "by_dataset_ratio" } }, required: ["method"] },
+      // biome-ignore lint/suspicious/noThenProperty: JSON Schema keyword
+      then: { required: ["ratio"] },
+    },
+    {
+      if: { properties: { method: { const: "dirichlet" } }, required: ["method"] },
+      // biome-ignore lint/suspicious/noThenProperty: JSON Schema keyword
+      then: { required: ["alpha"] },
+    },
+  ],
+}
+
+const envelopeSchema: JsonSchema = {
+  type: "object",
+  required: ["name"],
+  additionalProperties: false,
+  properties: {
+    name: { type: "string", description: "Experiment name." },
+    split: {
+      type: "object",
+      description: "The base split in ordinary and federated experiments.",
+      properties: { id: { type: "string" }, version: { type: "integer" } },
+    },
+    federated: federatedSettingsSchema,
+    federated_split: { type: "string", description: "Legacy reference." },
+    checkpoint: { type: "string" },
+  },
+}
+
 const tasks: TrainingTask[] = [
   {
     type: "BatteryLifeRun",
@@ -203,6 +264,7 @@ const tasks: TrainingTask[] = [
       required: ["strategy", "rounds"],
       accepts_extra_params: false,
     },
+    envelope: envelopeSchema as unknown as { [key: string]: unknown },
     federated: { runner: "federated", strategies: [] },
   },
   {
@@ -263,12 +325,6 @@ const split: Split = {
   counts: { train: 30, val: 6, test: 6 },
 } as unknown as Split
 
-const federatedSplit: FederatedSplit = {
-  id: "fed-1",
-  name: "CALCE 联邦",
-  dataset: "CALCE",
-} as unknown as FederatedSplit
-
 const checkpoint: CheckpointBundle = {
   id: "checkpoint-1",
   name: "CALCE 权重",
@@ -280,7 +336,6 @@ const catalog: CompletionCatalog = {
   tasks,
   componentSchemas,
   splits: [split],
-  federatedSplits: [federatedSplit],
   checkpoints: [checkpoint],
   devices: ["cuda:0", "cuda:1"],
 }
@@ -395,6 +450,30 @@ describe("schema-backed completion", () => {
       action: { kind: "bindCheckpoint" },
     })
   })
+
+  it("offers batteryland.federated keys and method values from the task envelope", () => {
+    const prefix = "batteryland:\n  name: x\n  federated:\n    "
+    const text = `${prefix}\ntask:\n  type: BatteryLifeFederated\n`
+    const keys = completionAt(text, prefix.length, catalog)
+    expect(keys?.options.map((option) => option.label)).toEqual([
+      "method",
+      "client_count",
+      "ratio",
+      "alpha",
+      "seed",
+    ])
+    expect(keys?.options[0]?.insert).toBe("method: ")
+    expect(keys?.options[0]?.info).toContain("Partition algorithm")
+
+    const valueText = "batteryland:\n  federated:\n    method: \ntask:\n  type: BatteryLifeFederated\n"
+    const values = completionAt(valueText, valueText.indexOf("method: ") + "method: ".length, catalog)
+    expect(values?.options.map((option) => option.label)).toEqual([
+      "random",
+      "by_dataset",
+      "by_dataset_ratio",
+      "dirichlet",
+    ])
+  })
 })
 
 describe("local diagnostics", () => {
@@ -494,6 +573,57 @@ describe("local diagnostics", () => {
     expect(diagnostics.some((item) => item.message.includes("batteryland.checkpoint"))).toBe(true)
     expect(diagnostics.some((item) => item.fix?.kind === "checkpoint")).toBe(true)
   })
+
+  it("asks for batteryland.federated from the task envelope and inserts empty keys", () => {
+    const text = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "task:",
+      "  type: BatteryLifeFederated",
+    ].join("\n")
+    const diagnostics = diagnose(text)
+    const missing = diagnostics.find((item) => item.fix?.kind === "insertFederated")
+    expect(missing?.message).toBe("联邦任务需要 batteryland.federated 划分设置。")
+    expect(missing?.fix).toEqual({ kind: "insertFederated", names: ["method", "seed"] })
+
+    const inserted = applyEdits(text, insertFederatedSettings(text, ["method", "seed"]))
+    expect(inserted).toContain("  federated:\n    method:\n    seed:")
+    expect(inserted).not.toContain("method: random")
+    expect(inserted).not.toContain("federated:\n    method:\n    seed: 0")
+  })
+
+  it("derives conditional required settings and ranges from the envelope", () => {
+    const text = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "  federated:",
+      "    method: dirichlet",
+      "    seed: 4294967296",
+      "mate:",
+      "  seed: 1",
+      "  experiment: x",
+      "task:",
+      "  type: BatteryLifeFederated",
+    ].join("\n")
+    const diagnostics = diagnose(text)
+    expect(
+      diagnostics.some(
+        (item) => item.message === "batteryland.federated 缺少必填设置：client_count、alpha。",
+      ),
+    ).toBe(true)
+    expect(diagnostics.some((item) => item.message.includes("不能大于 4294967295"))).toBe(true)
+    const fix = diagnostics.find((item) => item.fix?.kind === "insertFederated")?.fix
+    expect(fix).toEqual({ kind: "insertFederated", names: ["client_count", "alpha"] })
+  })
 })
 
 describe("hover data", () => {
@@ -525,6 +655,37 @@ describe("hover data", () => {
       componentSchemas,
     })
     expect(splitHover?.body).toContain("同时写入")
+  })
+
+  it("shows the computed client counts in the federated block hover", () => {
+    const text = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  federated:",
+      "    method: random",
+      "    client_count: 2",
+      "    seed: 42",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "",
+    ].join("\n")
+    const preview = {
+      clients: [
+        { name: "client-1", member_count: 12, labelled_count: 12, labels: {} },
+        { name: "client-2", member_count: 8, labelled_count: 8, labels: {} },
+      ],
+      val_count: 2,
+      test_count: 2,
+    } as unknown as FederatedSplitPreview
+    const info = hoverAt(text, text.indexOf("federated") + 1, {
+      schema: configSchema,
+      tasks,
+      componentSchemas,
+      federatedPreview: preview,
+    })
+    expect(info?.title).toBe("batteryland.federated")
+    expect(info?.body).toContain("client-1 12 个成员")
+    expect(info?.body).toContain("client-2 8 个成员")
   })
 })
 
@@ -573,14 +734,29 @@ describe("precise binding transactions", () => {
     expect(next.replace("  checkpoint: checkpoint-1\n", "")).toBe(completeDocument)
   })
 
-  it("replaces a conflicting split block with federated_split and nothing else", () => {
-    const binding = bindFederatedSplit(withDataset, federatedSplit.id)
-    expect(binding.replacesFederated).toBe(true)
-    const next = applyEdits(withDataset, binding.edits)
-    expect(next).not.toContain("  split:")
-    expect(next).toContain(`  federated_split: ${federatedSplit.id}`)
-    expect(next).toContain("    batch_size: 16")
-    expect(next).toContain("task:\n  type:")
+  it("inserts missing federated settings as empty keys only", () => {
+    const next = applyEdits(withDataset, insertFederatedSettings(withDataset, ["method", "seed"]))
+    expect(next).toContain("  federated:\n    method:\n    seed:")
+    expect(next).not.toContain("method: random")
+    expect(next).not.toContain("seed: 0")
+    expect(next).toContain("    dataset: old # keep this comment")
+  })
+
+  it("adds only the still-missing settings under an existing federated block", () => {
+    const text = [
+      "batteryland:",
+      "  name: x",
+      "  federated:",
+      "    method:",
+      "    seed: 42",
+      "task:",
+      "  type: BatteryLifeFederated",
+      "",
+    ].join("\n")
+    const next = applyEdits(text, insertFederatedSettings(text, ["method", "seed", "alpha"]))
+    expect(next).toContain("    method:\n    seed: 42\n    alpha:\n")
+    expect(next.match(/method:/g)).toHaveLength(1)
+    expect(next.match(/seed:/g)).toHaveLength(1)
   })
 
   it("changes only task.type and inserts required parameter stubs", () => {
@@ -620,9 +796,34 @@ describe("envelope reading", () => {
     expect(readEnvelope(completeDocument)).toMatchObject({
       name: "CALCE 实验",
       split: { id: "split-1", version: 3 },
+      federated: null,
+      hasFederated: false,
       federatedSplit: "",
       checkpoint: "",
       taskType: "BatteryLifeRun",
+    })
+  })
+
+  it("reads computed federated settings alongside the base split", () => {
+    const text = [
+      "batteryland:",
+      "  name: 联邦实验",
+      "  split:",
+      "    id: split-1",
+      "    version: 3",
+      "  federated:",
+      "    method: random",
+      "    client_count: 2",
+      "    seed: 42",
+      "task:",
+      "  type: BatteryLifeFederated",
+    ].join("\n")
+    expect(readEnvelope(text)).toMatchObject({
+      split: { id: "split-1", version: 3 },
+      hasFederated: true,
+      federated: { method: "random", client_count: 2, seed: 42 },
+      federatedSplit: "",
+      taskType: "BatteryLifeFederated",
     })
   })
 })

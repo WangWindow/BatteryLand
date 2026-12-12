@@ -37,7 +37,7 @@ test("shows the contents column at 1440px and hides it at 1024px", async ({ page
   await page.goto("/guide/datasets")
   const toc = page.locator('nav[aria-label="本页目录"]')
   await expect(toc).toBeVisible()
-  await expect(toc.getByRole("link", { name: "联邦划分" })).toBeVisible()
+  await expect(toc.getByRole("link", { name: "联邦训练" })).toBeVisible()
 
   await page.setViewportSize({ width: 1024, height: 900 })
   await expect(toc).toBeHidden()

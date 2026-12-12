@@ -18,6 +18,7 @@ describe("query keys", () => {
       experiment: qk.experiment("experiment-1"),
       experimentTemplate: qk.experimentTemplate("template-1"),
       experimentStatus: qk.experimentStatus("experiment-1"),
+      experimentMetrics: qk.experimentMetrics("experiment-1"),
       result: qk.result("experiment-1"),
       artifacts: qk.artifacts("experiment-1"),
       artifactPreview: qk.artifactPreview("artifact-1"),
@@ -82,11 +83,8 @@ describe("query keys", () => {
       componentSchema: qk.componentSchema("model", "CPMLP"),
       componentSource: qk.componentSource("model", "CPMLP"),
 
-      federatedSplits: qk.federatedSplits(2, "client"),
-      federatedSplitsPrefix: qk.federatedSplitsPrefix(),
-      federatedSplitSelect: qk.federatedSplitSelect(),
+      federatedPreview: qk.federatedPreview("preview-key"),
       federatedSplit: qk.federatedSplit("federated-1"),
-      federatedSplitStats: qk.federatedSplitStats("federated-1"),
       federatedSplitMembers: qk.federatedSplitMembers("federated-1", "client-1", 2, "B1"),
 
       trainingTasks: qk.trainingTasks(),
@@ -282,6 +280,10 @@ describe("query keys", () => {
           "experiment",
           "experiment-1",
         ],
+        "experimentMetrics": [
+          "experiment-metrics",
+          "experiment-1",
+        ],
         "experimentSources": [
           "experiments",
           "checkpoint-sources",
@@ -308,6 +310,10 @@ describe("query keys", () => {
           "single-model",
           "succeeded",
         ],
+        "federatedPreview": [
+          "federated-preview",
+          "preview-key",
+        ],
         "federatedSplit": [
           "federated-split",
           "federated-1",
@@ -318,22 +324,6 @@ describe("query keys", () => {
           "client-1",
           2,
           "B1",
-        ],
-        "federatedSplitSelect": [
-          "federated-splits",
-          "select",
-        ],
-        "federatedSplitStats": [
-          "federated-split-stats",
-          "federated-1",
-        ],
-        "federatedSplits": [
-          "federated-splits",
-          2,
-          "client",
-        ],
-        "federatedSplitsPrefix": [
-          "federated-splits",
         ],
         "logicalDataset": [
           "logical-dataset",

@@ -181,13 +181,30 @@ export function bindSplit(text: string, binding: SplitBinding): BindingEdits {
   return { edits, replacesFederated: Boolean(federated), setsDataset: Boolean(dataset) }
 }
 
-/** Write only batteryland.federated_split, removing a conflicting split block. */
-export function bindFederatedSplit(text: string, id: string): BindingEdits {
-  const edits: TextEdit[] = []
-  const split = removeEntry(text, ["batteryland", "split"])
-  if (split) edits.push(split)
-  edits.push(...setScalarAtPath(text, ["batteryland", "federated_split"], id))
-  return { edits, replacesFederated: Boolean(split), setsDataset: false }
+/** Insert missing batteryland.federated keys with empty values; never a value. */
+export function insertFederatedSettings(text: string, names: string[]): TextEdit[] {
+  if (names.length === 0) return []
+  const block = findPathEntry(text, ["batteryland", "federated"])
+  if (block) {
+    const missing = names.filter((name) => !findPathEntry(text, ["batteryland", "federated", name]))
+    if (missing.length === 0) return []
+    const indent = block.token.indent + 2
+    return [
+      {
+        from: block.blockEnd,
+        to: block.blockEnd,
+        insert: missing.map((name) => `${" ".repeat(indent)}${name}:\n`).join(""),
+      },
+    ]
+  }
+  const batteryland = findPathEntry(text, ["batteryland"])
+  if (!batteryland) {
+    const lines = ["batteryland:", "  federated:", ...names.map((name) => `    ${name}:`)]
+    const leading = previousCharacter(text, text.length) !== "\n" ? "\n" : ""
+    return [{ from: text.length, to: text.length, insert: `${leading}${lines.join("\n")}\n` }]
+  }
+  const edit = insertChildLines(text, ["batteryland"], ["federated:", ...names.map((name) => `  ${name}:`)])
+  return edit ? [edit] : []
 }
 
 /** Write only batteryland.checkpoint. */

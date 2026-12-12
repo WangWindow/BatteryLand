@@ -23,6 +23,7 @@ export const qk = {
   experiment: (id: string | null | undefined) => ["experiment", id] as const,
   experimentTemplate: (id: string | null | undefined) => ["experiment-template", id] as const,
   experimentStatus: (id: string | null | undefined) => ["experiment-status", id] as const,
+  experimentMetrics: (id: string | null | undefined) => ["experiment-metrics", id] as const,
   result: (id: string | null | undefined) => ["result", id] as const,
   artifacts: (id: string | null | undefined) => ["artifacts", id] as const,
   artifactPreview: (id: string | null | undefined) => ["artifact-preview", id] as const,
@@ -100,12 +101,9 @@ export const qk = {
   componentSchema: (scope: string, type: string) => ["component-schema", scope, type] as const,
   componentSource: (scope: string, type: string) => ["component-source", scope, type] as const,
 
-  // Federated splits.
-  federatedSplits: (page: number, search: string) => ["federated-splits", page, search] as const,
-  federatedSplitsPrefix: () => ["federated-splits"] as const,
-  federatedSplitSelect: () => ["federated-splits", "select"] as const,
+  // Federated partitions (preview during editing; stored rows for the detail page).
+  federatedPreview: (key: string) => ["federated-preview", key] as const,
   federatedSplit: (id: string | null | undefined) => ["federated-split", id] as const,
-  federatedSplitStats: (id: string) => ["federated-split-stats", id] as const,
   federatedSplitMembers: (id: string, selected: string | null, page: number, search: string) =>
     ["federated-split-members", id, selected, page, search] as const,
 

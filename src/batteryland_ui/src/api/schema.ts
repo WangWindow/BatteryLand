@@ -4081,7 +4081,10 @@ export interface components {
             /** Seed */
             seed?: number | null;
         };
-        /** FederatedSplitPreview */
+        /**
+         * FederatedSplitPreview
+         * @description One computed partition: preview response and validation summary.
+         */
         FederatedSplitPreview: {
             /** Dataset */
             dataset: string;
@@ -4104,6 +4107,14 @@ export interface components {
             val_count: number;
             /** Test Count */
             test_count: number;
+            /** Base Split Id */
+            base_split_id: string;
+            /** Base Split Version */
+            base_split_version: number;
+            /** Content Hash */
+            content_hash: string;
+            /** Settings Sha256 */
+            settings_sha256: string;
         };
         /** FederatedSplitWrite */
         FederatedSplitWrite: {
@@ -5191,6 +5202,10 @@ export interface components {
                 [key: string]: unknown;
             };
             federated?: components["schemas"]["FederatedTaskSupport"] | null;
+            /** Envelope */
+            envelope?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** TrajectoryItem */
         TrajectoryItem: {
@@ -5372,6 +5387,7 @@ export interface components {
             split_version: number | null;
             /** Federated Split Id */
             federated_split_id?: string | null;
+            federated?: components["schemas"]["FederatedSplitPreview"] | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;

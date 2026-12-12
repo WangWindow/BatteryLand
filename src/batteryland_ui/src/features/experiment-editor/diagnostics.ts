@@ -2,6 +2,7 @@ import { parseDocument } from "yaml"
 import type { TrainingTask } from "../../api/types"
 import { isRecord } from "../../lib/record"
 import { annotationInfo } from "./annotations"
+import { federatedSettingsSchema, schemaDescription, schemaRequired, validateSchema } from "./envelope"
 import {
   acceptsExtraParams,
   type ComponentDescriptor,
@@ -19,10 +20,10 @@ import { findPathEntry, lineToken } from "./yaml-context"
 
 export type DiagnosticFix =
   | { kind: "insertParams"; path: Array<string | number>; names: string[] }
+  | { kind: "insertFederated"; names: string[] }
   | { kind: "taskType" }
   | { kind: "checkpoint" }
   | { kind: "split" }
-  | { kind: "federatedSplit" }
 
 export type EditorDiagnostic = {
   from: number
@@ -366,16 +367,18 @@ function taskDiagnostics(
     })
   }
   const federated = taskType.kind === "federated"
-  if (federated && !envelope.federatedSplit) {
-    const range = rangeAtPath(text, ["batteryland"], rootStart())
-    out.push({
-      from: range.from,
-      to: range.to,
-      severity: "error",
-      message: "联邦任务需要 batteryland.federated_split。",
-      fix: { kind: "federatedSplit" },
-    })
-  } else if (!federated && envelope.federatedSplit) {
+  if (federated) {
+    if (!envelope.split && !envelope.federatedSplit) {
+      const range = rangeAtPath(text, ["batteryland"], rootStart())
+      out.push({
+        from: range.from,
+        to: range.to,
+        severity: "error",
+        message: "联邦任务需要 batteryland.split 作为基础划分。",
+        fix: { kind: "split" },
+      })
+    }
+  } else if (envelope.federatedSplit) {
     const range = rangeAtPath(text, ["batteryland", "federated_split"], 0)
     out.push({
       from: range.from,
@@ -383,7 +386,7 @@ function taskDiagnostics(
       severity: "error",
       message: "联邦划分只能用于联邦训练任务。",
     })
-  } else if (!federated && !envelope.split) {
+  } else if (!envelope.split) {
     const range = rangeAtPath(text, ["batteryland"], rootStart())
     out.push({
       from: range.from,
@@ -392,6 +395,85 @@ function taskDiagnostics(
       message: "需要 batteryland.split 数据划分引用。",
       fix: { kind: "split" },
     })
+  }
+}
+
+/**
+ * batteryland.federated checks come from the envelope schema on the federated
+ * task descriptor.  Only required-key issues are aggregated into the insert
+ * fix; every value issue points at its own key or scalar.
+ */
+function federatedDiagnostics(
+  text: string,
+  tasks: TrainingTask[],
+  taskKind: string,
+  envelope: ReturnType<typeof readEnvelope>,
+  out: EditorDiagnostic[],
+): void {
+  const settingsSchema = federatedSettingsSchema(tasks, envelope.taskType)
+  if (taskKind !== "federated") {
+    if (envelope.hasFederated) {
+      const range = rangeAtPath(text, ["batteryland", "federated"], 0)
+      out.push({
+        from: range.from,
+        to: range.to,
+        severity: "error",
+        message: "batteryland.federated 只能用于联邦训练任务。",
+      })
+    }
+    return
+  }
+  if (!settingsSchema) return
+  if (!envelope.hasFederated) {
+    if (!envelope.federatedSplit) {
+      const range = rangeAtPath(text, ["batteryland"], rootStart())
+      out.push({
+        from: range.from,
+        to: range.to,
+        severity: "error",
+        message: "联邦任务需要 batteryland.federated 划分设置。",
+        detail: `来自任务声明的信封 Schema：${schemaRequired(settingsSchema).join("、")}。只补键名，不填写任何值。`,
+        fix: { kind: "insertFederated", names: schemaRequired(settingsSchema) },
+      })
+    }
+    return
+  }
+  if (envelope.federatedSplit) {
+    const range = rangeAtPath(text, ["batteryland", "federated_split"], 0)
+    out.push({
+      from: range.from,
+      to: range.to,
+      severity: "error",
+      message: "batteryland.federated 与 batteryland.federated_split 只能填写一个。",
+    })
+  }
+  if (!envelope.split) {
+    const range = rangeAtPath(text, ["batteryland", "federated"], 0)
+    out.push({
+      from: range.from,
+      to: range.to,
+      severity: "error",
+      message: "batteryland.federated 需要 batteryland.split 基础划分。",
+    })
+  }
+  const issues = validateSchema(settingsSchema, envelope.federated, ["batteryland", "federated"])
+  const missing = issues.filter((issue) => issue.kind === "missing")
+  if (missing.length > 0) {
+    const range = rangeAtPath(text, ["batteryland", "federated"], 0)
+    const names = [...new Set(missing.map((issue) => issue.path.at(-1) ?? "设置"))]
+    out.push({
+      from: range.from,
+      to: range.to,
+      severity: "error",
+      message: `batteryland.federated 缺少必填设置：${names.join("、")}。`,
+      detail: `${schemaDescription(settingsSchema)} 只补键名，不填写任何值。`,
+      fix: { kind: "insertFederated", names },
+    })
+  }
+  for (const issue of issues) {
+    if (issue.kind === "missing") continue
+    const range = rangeAtPath(text, issue.path, 0)
+    out.push({ from: range.from, to: range.to, severity: "error", message: issue.message })
   }
 }
 
@@ -413,7 +495,7 @@ function envelopeDiagnostics(
     return envelope
   }
   for (const key of Object.keys(raw)) {
-    if (!["name", "split", "federated_split", "checkpoint"].includes(key)) {
+    if (!["name", "split", "federated", "federated_split", "checkpoint"].includes(key)) {
       const range = rangeAtPath(text, ["batteryland", key], 0)
       out.push({
         from: range.from,
@@ -588,6 +670,10 @@ export function localDiagnostics(text: string, catalog: DiagnosticCatalog): Edit
     const range = keyRange(text, "task")
     out.push({ from: range.from, to: range.to, severity: "error", message: "task 需要是对象。" })
   }
+  const selectedTask = catalog.tasks.find(
+    (task) => task.type.trim().toLowerCase() === envelope.taskType.toLowerCase(),
+  )
+  federatedDiagnostics(text, catalog.tasks, selectedTask?.kind ?? "", envelope, out)
   const required = catalog.schema.required ?? []
   for (const key of required) {
     if (Object.hasOwn(value, key)) continue

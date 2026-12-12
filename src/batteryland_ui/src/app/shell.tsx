@@ -11,7 +11,6 @@ import {
   type LucideIcon,
   Monitor,
   Moon,
-  Network,
   Package,
   Palette,
   ScrollText,
@@ -29,15 +28,16 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
-type NavPage = { to: string; name: string; icon: LucideIcon }
-type NavGroup = { label: string; pages: NavPage[] }
+export type NavPage = { to: string; name: string; icon: LucideIcon }
+export type NavGroup = { label: string; pages: NavPage[] }
 
-const nav: NavGroup[] = [
+export const nav: NavGroup[] = [
   {
     label: "数据",
     pages: [
       { to: "/data", name: "电池与数据集", icon: Database },
-      { to: "/data/federated", name: "联邦划分", icon: Network },
+      { to: "/data/overview", name: "数据概览", icon: ChartLine },
+      { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
     ],
   },
   {
@@ -51,8 +51,6 @@ const nav: NavGroup[] = [
   {
     label: "分析",
     pages: [
-      { to: "/data/overview", name: "数据概览", icon: ChartLine },
-      { to: "/data/trends", name: "多曲线对比", icon: ChartLine },
       { to: "/analysis/domain-shift", name: "域差异分析", icon: GitCompareArrows },
       { to: "/analysis/single-model", name: "单模型预测", icon: BrainCircuit },
       { to: "/analysis/multi-model", name: "多模型对比", icon: ChartLine },
@@ -68,6 +66,12 @@ const nav: NavGroup[] = [
   },
 ]
 
+/** The one active navigation entry for a pathname, with the old /data aliases. */
+export function navActive(pathname: string, to: string): boolean {
+  if (to === "/data") return ["/data", "/batteries", "/splits"].includes(pathname)
+  return pathname === to || pathname.startsWith(`${to}/`)
+}
+
 const navItem =
   "group flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/50 focus-visible:outline-none max-md:justify-center max-md:px-0"
 const navItemActive = "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
@@ -76,11 +80,7 @@ export function Shell() {
   const location = useLocation()
   const { colorMode, followsSystem, setColorMode } = useTheme()
   const isDark = colorMode === "night"
-  const matchesPath = (to: string) => location.pathname === to || location.pathname.startsWith(`${to}/`)
-  const isActive = (to: string) =>
-    to === "/data"
-      ? ["/data", "/batteries", "/splits"].some((path) => location.pathname === path)
-      : matchesPath(to)
+  const isActive = (to: string) => navActive(location.pathname, to)
 
   return (
     <div className="workbench grid min-h-dvh grid-cols-[218px_minmax(0,1fr)] bg-background text-foreground max-md:grid-cols-[64px_minmax(0,1fr)]">

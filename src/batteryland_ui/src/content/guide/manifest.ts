@@ -29,7 +29,7 @@ export const guidePages: GuidePageMeta[] = [
   {
     slug: "datasets",
     title: "数据集划分",
-    summary: "三步创建版本化划分，导入 JSON，创建联邦划分。",
+    summary: "三步创建版本化划分，导入 JSON，了解联邦训练。",
     chapter: "数据",
     file: "datasets.md",
   },

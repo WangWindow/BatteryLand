@@ -26,9 +26,16 @@ export type JsonSchema = {
   oneOf?: JsonSchema[]
   anyOf?: JsonSchema[]
   allOf?: JsonSchema[]
+  if?: JsonSchema
+  then?: JsonSchema
+  else?: JsonSchema
   items?: JsonSchema
   minimum?: number
   maximum?: number
+  exclusiveMinimum?: number
+  exclusiveMaximum?: number
+  minLength?: number
+  maxLength?: number
   pattern?: string
   not?: unknown
 }
@@ -77,6 +84,9 @@ export type TaskTypeOption = {
 export type ExperimentEnvelope = {
   name: string
   split: { id: string; version: number | null } | null
+  federated: Record<string, unknown> | null
+  /** True when the YAML has a `batteryland.federated` key, even of the wrong shape. */
+  hasFederated: boolean
   federatedSplit: string
   checkpoint: string
   taskType: string
@@ -269,6 +279,8 @@ export function readEnvelope(text: string): ExperimentEnvelope {
   const empty: ExperimentEnvelope = {
     name: "",
     split: null,
+    federated: null,
+    hasFederated: false,
     federatedSplit: "",
     checkpoint: "",
     taskType: "",
@@ -294,6 +306,8 @@ export function readEnvelope(text: string): ExperimentEnvelope {
     return {
       name: typeof raw.name === "string" ? raw.name : "",
       split,
+      federated: isRecord(raw.federated) ? raw.federated : null,
+      hasFederated: raw.federated !== undefined,
       federatedSplit: typeof raw.federated_split === "string" ? raw.federated_split.trim() : "",
       checkpoint: typeof raw.checkpoint === "string" ? raw.checkpoint.trim() : "",
       taskType: isRecord(value.task) && typeof value.task.type === "string" ? value.task.type.trim() : "",
@@ -386,20 +400,24 @@ export function taskDescriptorSchema(task: TrainingTask | undefined): ComponentD
 
 export function taskTypeOptions(schema: JsonSchema, tasks: TrainingTask[]): TaskTypeOption[] {
   const declared = new Set(componentTypeOptions(schema, "task").map((item) => item.type.toLowerCase()))
-  return tasks
-    .filter((task) => declared.has(task.type.toLowerCase()))
-    .map((task) => {
-      const descriptor = taskDescriptorSchema(task)
-      return {
-        type: task.type,
-        kind: task.kind,
-        requiresCheckpoint: task.requires_checkpoint,
-        evaluationOnly: task.evaluation_only,
-        required: descriptor?.required ?? [],
-        parameters: parameterRows(descriptor),
-        acceptsExtraParams: descriptor?.accepts_extra_params === true,
-      }
-    })
+  return (
+    tasks
+      // The federated task is registered in-process rather than by the provider
+      // structure, so it is offered even when the task declaration omits it.
+      .filter((task) => declared.has(task.type.toLowerCase()) || task.kind === "federated")
+      .map((task) => {
+        const descriptor = taskDescriptorSchema(task)
+        return {
+          type: task.type,
+          kind: task.kind,
+          requiresCheckpoint: task.requires_checkpoint,
+          evaluationOnly: task.evaluation_only,
+          required: descriptor?.required ?? [],
+          parameters: parameterRows(descriptor),
+          acceptsExtraParams: descriptor?.accepts_extra_params === true,
+        }
+      })
+  )
 }
 
 export function taskTypeDetail(task: TaskTypeOption): string {

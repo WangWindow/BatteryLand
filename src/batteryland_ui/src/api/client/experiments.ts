@@ -1,4 +1,13 @@
-import type { Artifact, Experiment, ExperimentSummary, Page, Result, Schema, Validation } from "../types"
+import type {
+  Artifact,
+  Experiment,
+  ExperimentSummary,
+  Metric,
+  Page,
+  Result,
+  Schema,
+  Validation,
+} from "../types"
 import { get, getText, qs, request, resource, send } from "./request"
 
 const experiments = resource("/validated-experiments")
@@ -35,6 +44,11 @@ export const experimentsApi = {
   stop: (id: string) => send<Experiment>(experiments.under(id, "stop")),
   results: (id: string, signal?: AbortSignal) =>
     get<Result>(experimentArtifacts.under(id, "results"), signal),
+  metrics: (
+    id: string,
+    params: { stage?: string; name?: string; after_epoch?: number; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) => get<Page<Metric>>(`${experimentArtifacts.under(id, "metrics")}${qs(params)}`, signal),
   artifacts: (id: string, signal?: AbortSignal) =>
     get<Artifact[]>(experimentArtifacts.under(id, "artifacts"), signal),
   artifactText: (id: string, signal?: AbortSignal) => getText(artifacts.under(id, "preview", "text"), signal),

@@ -307,7 +307,7 @@ test("loads a new experiment from ?template and never edits the original", async
   })
 
   await page.goto(
-    `/experiments/new?template=${templateId}&split=${splitId}&federated_split=other&checkpoint=${checkpointId}&task=finetune`,
+    `/experiments/new?template=${templateId}&split=${splitId}&checkpoint=${checkpointId}&task=finetune`,
   )
   await expect(page).toHaveTitle("新建实验 · BatteryLand")
   await expect(page.getByRole("link", { name: "返回实验列表" })).toHaveAttribute("href", "/experiments")

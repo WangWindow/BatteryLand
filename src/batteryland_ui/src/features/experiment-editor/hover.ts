@@ -1,7 +1,16 @@
 import { parseDocument } from "yaml"
-import type { TrainingTask, Validation } from "../../api/types"
+import type { FederatedSplitPreview, TrainingTask, Validation } from "../../api/types"
 import { limitationLines, limitationTargets, type ValidationTarget } from "../../lib/validation"
 import { parameterHover, undeclaredRequiredHint } from "./annotations"
+import {
+  federatedPreviewSummary,
+  federatedSettingsSchema,
+  schemaAtPath,
+  schemaDescription,
+  schemaEnum,
+  schemaTypeSummary,
+  taskEnvelope,
+} from "./envelope"
 import {
   type ComponentDescriptor,
   componentDefinition,
@@ -30,6 +39,7 @@ export type HoverCatalog = {
   tasks: TrainingTask[]
   componentSchemas: Record<string, ComponentDescriptor>
   validation?: Validation | null
+  federatedPreview?: FederatedSplitPreview | null
 }
 
 function targetPath(target: ValidationTarget): Array<string | number> {
@@ -107,20 +117,44 @@ export function hoverAt(text: string, position: number, catalog: HoverCatalog): 
   let body = ""
 
   if (typeof first !== "string") return null
+  const taskEntry = entryAtPath(text, ["task"])
+  const selectedTaskType = taskEntry && typeof taskEntry.type === "string" ? taskEntry.type.trim() : ""
   if (first === "batteryland") {
+    const envelope = taskEnvelope(catalog.tasks, selectedTaskType)
     if (path.length === 1) {
       title = "BatteryLand"
-      body = "平台实验绑定：实验名称、数据划分与可选的源模型。"
+      body = schemaDescription(envelope) || "平台实验绑定：实验名称、数据划分与可选的源模型。"
     } else if (path[1] === "split" && path.length === 3) {
       title = `batteryland.split.${String(path[2])}`
       body =
         path[2] === "id"
           ? "已保存数据划分的 ID；从候选选择会同时写入 id 与 version。"
           : "数据划分的固定版本；与 id 一起写入。"
+    } else if (path[1] === "federated") {
+      const settingsSchema = federatedSettingsSchema(catalog.tasks, selectedTaskType)
+      const node = schemaAtPath(settingsSchema, path.slice(2).map(String))
+      const facts = [
+        schemaDescription(node),
+        node ? `类型：${schemaTypeSummary(node)}` : "",
+        schemaEnum(node).length > 0 ? `可选值：${schemaEnum(node).join("、")}` : "",
+      ].filter(Boolean)
+      if (path.length === 2) {
+        title = "batteryland.federated"
+        facts.unshift("由平台按基础划分生成客户端分配；设置随实验 YAML 保存。")
+      } else {
+        title = `batteryland.federated.${String(path[2])}`
+      }
+      if (catalog.federatedPreview) {
+        facts.push(federatedPreviewSummary(catalog.federatedPreview))
+      }
+      body = facts.join("\n")
     } else {
       const key = String(path[1])
+      const node = schemaAtPath(envelope, [key])
       title = `batteryland.${key}`
-      body = envelopeKeyDescription(key)
+      body = [schemaDescription(node) || envelopeKeyDescription(key), schemaTypeSummary(node)]
+        .filter(Boolean)
+        .join("\n")
     }
   } else if (first === "mate") {
     if (path.length === 1) {

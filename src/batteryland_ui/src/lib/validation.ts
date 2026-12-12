@@ -33,7 +33,7 @@ const limitationLabels: Record<string, string> = {
   federated_split_missing: "所选联邦划分已不存在，请重新选择。",
   federated_split_unusable: "所选联邦划分不能用于训练：成员文件缺失或不可读。",
   federated_split_requires_federated_task: "联邦划分只能用于联邦训练任务。",
-  federated_task_requires_federated_split: "联邦训练需要选择一个联邦划分。",
+  federated_task_requires_federated_split: "联邦训练需要基础划分与 batteryland.federated 设置。",
 }
 
 export function validationFingerprint(configText: string, splitReference: string, checkpointId = ""): string {

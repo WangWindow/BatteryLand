@@ -31,19 +31,11 @@ export default function ExperimentEditorPage() {
             </>
           }
         >
-          {editor.pendingBinding.kind === "split" ? (
-            <p>
-              选择「{editor.pendingBinding.split.name} · v{editor.pendingBinding.split.version}
-              」会移除现有 batteryland.federated_split，并写入 batteryland.split.id 与 version。 其他 YAML
-              内容保持不变。
-            </p>
-          ) : (
-            <p>
-              选择「{editor.pendingBinding.split.name}
-              」会移除现有 batteryland.split 绑定，并写入 batteryland.federated_split。 其他 YAML
-              内容保持不变。
-            </p>
-          )}
+          <p>
+            选择「{editor.pendingBinding.split.name} · v{editor.pendingBinding.split.version}
+            」会移除现有 batteryland.federated_split，并写入 batteryland.split.id 与 version。 其他 YAML
+            内容保持不变。
+          </p>
         </Modal>
       )}
 

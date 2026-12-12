@@ -1,7 +1,15 @@
 import { parseDocument } from "yaml"
-import type { CheckpointBundle, Component, FederatedSplit, Split, TrainingTask } from "../../api/types"
+import type { CheckpointBundle, Component, Split, TrainingTask } from "../../api/types"
 import { isRecord } from "../../lib/record"
 import { annotationInfo, undeclaredRequiredHint } from "./annotations"
+import {
+  schemaAtPath,
+  schemaDescription,
+  schemaEnum,
+  schemaProperties,
+  schemaRequired,
+  taskEnvelope,
+} from "./envelope"
 import {
   type ComponentDescriptor,
   componentEntryKeys,
@@ -34,10 +42,7 @@ export type CompletionOption = {
   boost?: number
   /** Text inserted in place of the current key/value; defaults to label. */
   insert?: string
-  action?:
-    | { kind: "bindSplit"; split: Split }
-    | { kind: "bindFederatedSplit"; split: FederatedSplit }
-    | { kind: "bindCheckpoint"; checkpoint: CheckpointBundle }
+  action?: { kind: "bindSplit"; split: Split } | { kind: "bindCheckpoint"; checkpoint: CheckpointBundle }
 }
 
 export type CompletionResult = {
@@ -52,7 +57,6 @@ export type CompletionCatalog = {
   components?: Component[]
   componentSchemas: Record<string, ComponentDescriptor>
   splits: Split[]
-  federatedSplits: FederatedSplit[]
   checkpoints: CheckpointBundle[]
   devices: string[]
 }
@@ -200,15 +204,6 @@ function splitOptions(
   return result
 }
 
-function federatedSplitOptions(catalog: CompletionCatalog): CompletionOption[] {
-  return catalog.federatedSplits.map((split) => ({
-    label: split.id,
-    detail: `${split.name} · ${split.dataset} · 只写 federated_split`,
-    kind: "value",
-    action: { kind: "bindFederatedSplit", split },
-  }))
-}
-
 function checkpointOptions(catalog: CompletionCatalog): CompletionOption[] {
   return catalog.checkpoints.map((bundle) => ({
     label: bundle.id,
@@ -286,20 +281,53 @@ function mateKeyOptions(
     }))
 }
 
+function firstSentence(text: string): string {
+  return text.split(/[。\n]/)[0]?.trim() ?? ""
+}
+
 function envelopeKeyOptions(
   raw: Record<string, unknown> | null,
   parent: "batteryland" | "split",
+  envelope: JsonSchema | null,
 ): CompletionOption[] {
+  if (parent === "split") {
+    const keys = [
+      { key: "id", detail: "已保存数据划分 ID" },
+      { key: "version", detail: "数据划分版本" },
+    ]
+    return keys
+      .filter(({ key }) => !(raw && Object.hasOwn(raw, key)))
+      .map(({ key, detail }) => ({ label: key, detail, kind: "key", insert: `${key}: ` }))
+  }
+  const declared = schemaProperties(envelope ?? undefined)
   const keys =
-    parent === "split"
-      ? [
-          { key: "id", detail: "已保存数据划分 ID" },
-          { key: "version", detail: "数据划分版本" },
-        ]
-      : envelopeKeyNames.map((key) => ({ key, detail: envelopeKeyDescription(key) }))
+    declared.length > 0
+      ? declared.map(([key, schema]) => ({
+          key,
+          detail: firstSentence(schemaDescription(schema)) || envelopeKeyDescription(key),
+          info: schemaDescription(schema) || undefined,
+        }))
+      : envelopeKeyNames.map((key) => ({ key, detail: envelopeKeyDescription(key), info: undefined }))
   return keys
     .filter(({ key }) => !(raw && Object.hasOwn(raw, key)))
-    .map(({ key, detail }) => ({ label: key, detail, kind: "key", insert: `${key}: ` }))
+    .map(({ key, detail, info }) => ({ label: key, detail, info, kind: "key", insert: `${key}: ` }))
+}
+
+function federatedKeyOptions(
+  raw: Record<string, unknown> | null,
+  settingsSchema: JsonSchema,
+): CompletionOption[] {
+  const required = new Set(schemaRequired(settingsSchema))
+  return schemaProperties(settingsSchema)
+    .filter(([key]) => !(raw && Object.hasOwn(raw, key)))
+    .map(([key, schema]) => ({
+      label: key,
+      detail: firstSentence(schemaDescription(schema)) || (required.has(key) ? "必填设置" : "划分设置"),
+      info: schemaDescription(schema) || undefined,
+      kind: "key" as const,
+      boost: required.has(key) ? 2 : 0,
+      insert: `${key}: `,
+    }))
 }
 
 function componentEntryKeyOptions(
@@ -339,6 +367,9 @@ export function completionAt(
   const token = context.token
   const atKey = context.atKey
   const first = path[0]
+  const taskType = isRecord(root.task) && typeof root.task.type === "string" ? root.task.type.trim() : ""
+  const envelope = taskEnvelope(catalog.tasks, taskType)
+  const settingsSchema = envelope?.properties?.federated
 
   if (atKey) {
     if (path.length === 0) {
@@ -347,12 +378,27 @@ export function completionAt(
     if (typeof first === "string" && first === "batteryland") {
       if (path.length === 1) {
         const raw = isRecord(root.batteryland) ? root.batteryland : null
-        return { from: token.keyStart, to: position, options: envelopeKeyOptions(raw, "batteryland") }
+        return {
+          from: token.keyStart,
+          to: position,
+          options: envelopeKeyOptions(raw, "batteryland", envelope),
+        }
       }
       if (path[1] === "split" && path.length === 2) {
         const raw =
           isRecord(root.batteryland) && isRecord(root.batteryland.split) ? root.batteryland.split : null
-        return { from: token.keyStart, to: position, options: envelopeKeyOptions(raw, "split") }
+        return { from: token.keyStart, to: position, options: envelopeKeyOptions(raw, "split", envelope) }
+      }
+      if (path[1] === "federated" && path.length === 2 && settingsSchema) {
+        const raw =
+          isRecord(root.batteryland) && isRecord(root.batteryland.federated)
+            ? root.batteryland.federated
+            : null
+        return {
+          from: token.keyStart,
+          to: position,
+          options: federatedKeyOptions(raw, settingsSchema),
+        }
       }
       return null
     }
@@ -435,8 +481,22 @@ export function completionAt(
       const at = path.length === 2 ? "split" : path[2] === "version" ? "version" : "id"
       return { from, to, options: splitOptions(catalog, text, at) }
     }
+    if (path[1] === "federated" && path[2] === "method" && settingsSchema) {
+      const node = schemaAtPath(settingsSchema, ["method"])
+      return {
+        from,
+        to,
+        options: valueOptions(
+          schemaEnum(node).map((value) => ({
+            label: value,
+            detail: "可选值",
+            info: schemaDescription(node) || undefined,
+          })),
+        ),
+      }
+    }
     if (path[1] === "federated_split") {
-      return { from, to, options: federatedSplitOptions(catalog) }
+      return null
     }
     if (path[1] === "checkpoint") {
       return { from, to, options: checkpointOptions(catalog) }
