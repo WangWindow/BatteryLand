@@ -24,6 +24,19 @@
 静态路径放在可能匹配它的动态路径之前。`uv run pytest -q tests/architecture tests/contract/test_api.py`
 会检查依赖方向、遗漏或重复的路由和响应契约；新增接口还要写业务测试并[更新前端类型](#更新前端类型)。
 
+### 新服务需要后台资源时
+
+在 `container.py` 中按依赖顺序构造服务，直接把依赖传给构造函数。需要启动线程、子进程或持有锁的服务，
+要分别处理两种退出路径：
+
+- **启动中途失败**：获取资源后立即登记回滚动作，逆序释放已获取的资源。只停止本次启动的工作，
+  不删除之前留下的文件，例如导出目录中的 `.work`。
+- **正常关闭**：在 `Container.close()` 中安排释放顺序。即使某个服务关闭时报错，仍要停止其他工作、
+  释放数据库连接和运行目录锁。不要为关闭一个从未使用的按需服务而先创建它。
+
+周期性任务复用 `api/app.py` 的 `run_periodically`。每个任务单独报告故障，关闭时共用停止信号。
+生命周期测试见 `tests/unit/test_container_runtime_pruning.py` 和 `tests/unit/test_periodic_tasks.py`。
+
 ## 目录一览
 
 ```text

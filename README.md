@@ -95,7 +95,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 [与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
 [原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
-**规划**：[开发计划与待办](docs/plan.md) · [插件系统设计提案](docs/architecture/plugin-system.md)（已放弃，留作记录）
+**规划**：[开发计划与待办](docs/plan.md) · [后端目录导航](docs/architecture/backend-layout.md)
 
 **部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级、
 迁移前备份、存储报告） · [任务调度器](docs/architecture/scheduler.md) ·
