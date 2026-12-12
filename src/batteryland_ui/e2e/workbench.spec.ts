@@ -259,8 +259,14 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     if (request.method() === "GET" && path === `/splits/${splitId}/members`) {
       const partition = url.searchParams.get("partition")
       const query = url.searchParams.get("q")?.toLocaleLowerCase() ?? ""
-      const names =
-        partition === "train" ? ["B1.pkl", "B2.pkl", "B3.pkl"] : partition === "val" ? ["B4.pkl"] : ["B5.pkl"]
+      // Without a partition the API returns every member (the 全部 scope).
+      const names = !partition
+        ? ["B1.pkl", "B2.pkl", "B3.pkl", "B4.pkl", "B5.pkl"]
+        : partition === "train"
+          ? ["B1.pkl", "B2.pkl", "B3.pkl"]
+          : partition === "val"
+            ? ["B4.pkl"]
+            : ["B5.pkl"]
       const items = batteries
         .filter(
           (item) => names.includes(item.file_name) && item.file_name.toLocaleLowerCase().includes(query),
@@ -389,7 +395,8 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.getByRole("button", { name: "保存数据集" }).click()
   await expect(page.getByRole("heading", { name: "实验数据集" })).toBeVisible()
   await page.getByRole("button", { name: "查看电池成员" }).click()
-  await expect(page.getByRole("button", { name: /训练集/ })).toHaveAttribute("aria-pressed", "true")
+  // The detail opens on 全部; one selection drives statistics and members.
+  await expect(page.getByRole("button", { name: /全部/ })).toHaveAttribute("aria-pressed", "true")
   const missingMember = page.getByRole("row").filter({ hasText: "B2.pkl" })
   await expect(missingMember).toContainText("文件不存在")
   await expect(missingMember).toHaveClass(/is-missing/)
