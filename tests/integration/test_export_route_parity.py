@@ -13,6 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import pytest
+import yaml
 
 from batteryland.api.app import create_app
 from batteryland.api.deps import get_model_exports
@@ -54,14 +55,16 @@ class Experiments:
 
 
 class ValidatedInputs:
-    def __init__(self, config: dict) -> None:
+    def __init__(self, config: dict, config_text: str | None = None) -> None:
         self.config = config
+        self.config_text = (
+            json.dumps(config, ensure_ascii=False) if config_text is None else config_text
+        )
 
     def get(self, identity: str) -> dict:
-        config_text = json.dumps(self.config, ensure_ascii=False)
         return {
             "config": self.config,
-            "config_text": config_text,
+            "config_text": self.config_text,
             "split_sha256": "split-digest",
         }
 
@@ -80,16 +83,20 @@ class CheckpointRepository:
 
 
 class Unit:
-    def __init__(self, state: str, config: dict, files: list[dict]) -> None:
+    def __init__(
+        self, state: str, config: dict, files: list[dict], config_text: str | None = None
+    ) -> None:
         self.experiments = Experiments(state)
-        self.validated_inputs = ValidatedInputs(config)
+        self.validated_inputs = ValidatedInputs(config, config_text)
         self.artifacts = ArtifactRepository(files)
         self.checkpoints = CheckpointRepository()
 
 
 class Units:
-    def __init__(self, state: str, config: dict, files: list[dict]) -> None:
-        self.unit = Unit(state, config, files)
+    def __init__(
+        self, state: str, config: dict, files: list[dict], config_text: str | None = None
+    ) -> None:
+        self.unit = Unit(state, config, files, config_text)
 
     @contextmanager
     def __call__(self):
@@ -129,7 +136,9 @@ CONFIG = {
 }
 
 
-def build_service(tmp_path: Path, *, state: str = "succeeded") -> Any:
+def build_service(
+    tmp_path: Path, *, state: str = "succeeded", config_text: str | None = None
+) -> Any:
     weights = tmp_path / "model.safetensors"
     weights.write_bytes(b"weights")
     scaler = tmp_path / "label_scaler"
@@ -153,7 +162,7 @@ def build_service(tmp_path: Path, *, state: str = "succeeded") -> Any:
     ports = HostPorts(
         settings=ExportHostSettings.from_settings(settings),
         roots=StorageRoots(tmp_path / "var"),
-        reads=BundleReadsAdapter(Units(state, CONFIG, files)),  # type: ignore[arg-type]
+        reads=BundleReadsAdapter(Units(state, CONFIG, files, config_text)),  # type: ignore[arg-type]
         artifacts=ArtifactDownloadsAdapter(Downloads({"weights": weights, "label": scaler})),
         checkpoints=None,
         provider=ExportProviderAdapter(Provider()),
@@ -228,6 +237,48 @@ def fake_worker(monkeypatch, service: Any) -> list[dict]:
 
     monkeypatch.setattr(service, "_run_worker", run)
     return calls
+
+
+def test_envelope_document_is_archived_next_to_the_provider_config(
+    settings: Settings, tmp_path: Path, monkeypatch
+) -> None:
+    """An envelope document exports the provider config that ran plus the original."""
+    document = yaml.safe_dump(
+        {"batteryland": {"name": "Demo Model", "split": {"id": "split-1", "version": 1}}, **CONFIG},
+        allow_unicode=True,
+        sort_keys=False,
+    )
+    service = build_service(tmp_path, config_text=document)
+    fake_worker(monkeypatch, service)
+    (tmp_path / "legacy").mkdir()
+    legacy = build_service(tmp_path / "legacy")
+    fake_worker(monkeypatch, legacy)
+    experiment_id = str(uuid4())
+    with api_client(settings) as client:
+        client.app.dependency_overrides[get_model_exports] = lambda: service
+        response = client.get(f"/api/v1/experiments/{experiment_id}/export?precision=fp32")
+        assert response.status_code == 200, response.text
+        client.app.dependency_overrides[get_model_exports] = lambda: legacy
+        legacy_response = client.get(f"/api/v1/experiments/{experiment_id}/export?precision=fp32")
+        assert legacy_response.status_code == 200, legacy_response.text
+
+    def digest_of(response: Any) -> str:
+        return response.headers["content-disposition"].split("-")[-1].rstrip('".zip')
+
+    assert digest_of(response) != digest_of(legacy_response)
+    package = "batteryland-export-Demo-Model"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = set(archive.namelist())
+        assert f"{package}/source/experiment.yaml" in names
+        assert archive.read(f"{package}/source/config.yaml").decode("utf-8") == yaml.safe_dump(
+            CONFIG, allow_unicode=True, sort_keys=False
+        )
+        assert archive.read(f"{package}/source/experiment.yaml").decode("utf-8") == document
+    with zipfile.ZipFile(io.BytesIO(legacy_response.content)) as archive:
+        assert f"{package}/source/experiment.yaml" not in set(archive.namelist())
+        assert archive.read(f"{package}/source/config.yaml").decode("utf-8") == json.dumps(
+            CONFIG, ensure_ascii=False
+        )
 
 
 def test_route_serves_the_cached_archive_with_the_legacy_headers(
