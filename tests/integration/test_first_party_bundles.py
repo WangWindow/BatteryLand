@@ -25,6 +25,8 @@ from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.database import Database
 from batteryland.db.models import InstalledBundleRow
+from batteryland.experiments.artifacts.export.service import create_model_export_service
+from batteryland.storage.roots import StorageRoots
 from tests.app_support import api_client, open_database
 
 PACKAGED = Path(__file__).resolve().parents[2] / "src" / "batteryland" / "bundles" / "first_party"
@@ -398,6 +400,59 @@ def test_cli_activate_accepts_an_injected_first_party_root(tmp_path: Path) -> No
         assert versions["0.9.0"]["active"] is True
         assert versions["1.0.0"]["active"] is False
         assert versions["1.0.0"]["enabled"] is True
+        settings = Settings(data_dir=data_dir, source_roots={})
+        with pytest.raises(DomainError) as failure:
+            create_model_export_service(
+                settings,
+                StorageRoots(data_dir),
+                database.unit_of_work,
+                object(),
+                None,
+                provider=object(),
+            )
+        assert failure.value.symbol == "provider_unavailable"
+    finally:
+        database.engine.dispose()
+
+
+def test_cli_disable_succeeds_despite_a_foreign_active_conflict(tmp_path: Path) -> None:
+    (tmp_path / "source").mkdir()
+    data_dir = tmp_path / "data"
+    database = Database(data_dir / "platform.sqlite")
+    database.initialize()
+    try:
+        with database.unit_of_work() as unit:
+            unit.session.add(
+                InstalledBundleRow(
+                    id=ONNX_EXPORT_ID,
+                    version="9.9.9",
+                    manifest_sha256="0" * 64,
+                    source="directory",
+                    source_ref=str(tmp_path / "outside"),
+                    enabled=True,
+                    active=True,
+                    permissions={},
+                    settings={},
+                    host_api=">=1.0 <2.0",
+                    status="enabled",
+                )
+            )
+            unit.session.flush()
+    finally:
+        database.engine.dispose()
+
+    result = run_cli("disable", ONNX_EXPORT_ID, data_dir=data_dir, tmp_path=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "已停用" in result.stdout
+    assert "warning:" in result.stderr
+    assert "来自其他来源" in result.stderr
+    database = Database(data_dir / "platform.sqlite")
+    database.initialize()
+    try:
+        versions = [item for item in rows(database) if item["id"] == ONNX_EXPORT_ID]
+        assert versions
+        assert all(item["enabled"] is False and item["active"] is False for item in versions)
     finally:
         database.engine.dispose()
 
@@ -508,6 +563,157 @@ def test_present_but_invalid_active_version_is_preserved(
     assert versions["1.0.0"]["active"] is True
     assert versions["1.0.0"]["enabled"] is True
     assert versions["0.9.0"]["active"] is False
+
+
+def test_removing_the_active_version_activates_the_newest_enabled_version(
+    database: Database, tmp_path: Path
+) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    copy_version(root, "1.0.0", "0.8.0")
+    shutil.rmtree(root / "onnx_export" / "1.0.0")
+
+    registry.sync()
+
+    versions = {item["version"]: item for item in rows(database) if item["id"] == ONNX_EXPORT_ID}
+    assert versions["0.9.0"]["enabled"] is True
+    assert versions["0.9.0"]["active"] is True
+    assert versions["0.8.0"]["enabled"] is True
+    assert versions["0.8.0"]["active"] is False
+
+
+def _remove_checksums(directory: Path) -> None:
+    path = directory / "manifest.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop("checksums")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (directory / "checksums.json").unlink()
+
+
+def _corrupt_checksum(directory: Path) -> None:
+    (directory / "backend/service.py").write_text("# changed\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [_remove_checksums, _corrupt_checksum],
+    ids=["missing-checksums", "failing-verification"],
+)
+def test_sync_does_not_auto_activate_an_unloadable_host_version(
+    database: Database, tmp_path: Path, mutate
+) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    mutate(root / "onnx_export" / "0.9.0")
+    shutil.rmtree(root / "onnx_export" / "1.0.0")
+
+    registry.sync()
+
+    versions = {item["version"]: item for item in rows(database) if item["id"] == ONNX_EXPORT_ID}
+    assert versions["0.9.0"]["enabled"] is True
+    assert versions["0.9.0"]["active"] is False
+
+
+def test_activate_refuses_a_foreign_inactive_row(database: Database, tmp_path: Path) -> None:
+    root = copied_root(tmp_path)
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    with database.unit_of_work() as unit:
+        for current in unit.session.query(InstalledBundleRow).filter(
+            InstalledBundleRow.id == ONNX_EXPORT_ID
+        ):
+            current.active = False
+        unit.session.add(
+            InstalledBundleRow(
+                id=ONNX_EXPORT_ID,
+                version="9.9.9",
+                manifest_sha256="0" * 64,
+                source="directory",
+                source_ref=str(tmp_path / "outside"),
+                enabled=True,
+                active=False,
+                permissions={},
+                settings={},
+                host_api=">=1.0 <2.0",
+                status="enabled",
+            )
+        )
+        unit.session.flush()
+    snapshot = rows(database)
+
+    with pytest.raises(DomainError) as failure:
+        registry.activate(ONNX_EXPORT_ID, "9.9.9")
+
+    assert failure.value.symbol == "conflict"
+    assert rows(database) == snapshot
+    assert bundle_logs(database) == []
+
+
+def test_activate_does_not_log_when_the_target_update_matches_no_rows(
+    database: Database, tmp_path: Path, monkeypatch
+) -> None:
+    root = copied_root(tmp_path)
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    directory = root / "onnx_export" / "1.0.0"
+    manifest = load_manifest(directory)
+    target = row(database, ONNX_EXPORT_ID, ONNX_EXPORT_VERSION)
+    assert target is not None
+
+    class Result:
+        rowcount = 0
+
+    class Session:
+        def execute(self, statement):
+            return Result()
+
+    class Bundles:
+        def versions(self, identity):
+            return [target]
+
+    class Unit:
+        session = Session()
+        bundles = Bundles()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(registry, "units", lambda: Unit())
+    monkeypatch.setattr(FirstPartyRegistry, "directory", lambda self, i, v: directory)
+    monkeypatch.setattr(FirstPartyRegistry, "_verify", lambda self, i, v, d: manifest)
+
+    with pytest.raises(DomainError) as failure:
+        registry.activate(ONNX_EXPORT_ID, ONNX_EXPORT_VERSION)
+
+    assert failure.value.symbol == "not_found"
+    assert bundle_logs(database) == []
+
+
+def test_failed_bundle_commands_write_no_log_row(database: Database, tmp_path: Path) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    _remove_checksums(root / "onnx_export" / "1.0.0")
+
+    with pytest.raises(DomainError):
+        registry.enable(ONNX_EXPORT_ID)
+    assert bundle_logs(database) == []
+
+    with pytest.raises(DomainError):
+        registry.disable("batteryland.missing")
+    assert bundle_logs(database) == []
+
+    with pytest.raises(DomainError):
+        registry.activate(ONNX_EXPORT_ID, ONNX_EXPORT_VERSION)
+    assert bundle_logs(database) == []
 
 
 def test_host_runtime_bundle_without_checksums_cannot_be_activated(

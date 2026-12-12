@@ -140,6 +140,20 @@ def test_load_entry_rejects_parent_components_even_within_the_trusted_root(tmp_p
         )
 
 
+def test_load_entry_rejects_an_absolute_entry_path(tmp_path: Path) -> None:
+    root = _bundle(tmp_path, "def create(ports):\n    return ports\n")
+    directory = root / "batteryland.test" / "1.0.0"
+    absolute = (directory / "entry.py").resolve()
+
+    with pytest.raises(ValueError, match="离开捆绑包目录"):
+        load_entry(
+            directory,
+            f"{absolute}:create",
+            cast(Any, object()),
+            trusted_root=root,
+        )
+
+
 def test_load_entry_rejects_a_symlinked_entry_that_escapes_the_bundle(tmp_path: Path) -> None:
     root = _bundle(
         tmp_path,

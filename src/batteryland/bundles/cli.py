@@ -132,7 +132,17 @@ def _with_registry(
     database.initialize()
     try:
         registry = FirstPartyRegistry(database.unit_of_work, first_party_root)
-        registry.sync()
+        if action == "disable":
+            # Disabling is the recovery lever for a conflicting or broken
+            # registry, so sync is best-effort here only.
+            try:
+                registry.sync()
+            except DomainError as exc:
+                if exc.symbol != "conflict":
+                    raise
+                typer.echo(f"warning: 第一方捆绑包同步失败：{exc.message}", err=True)
+        else:
+            registry.sync()
         if action == "enable":
             result = registry.enable(identity)
             typer.echo(f"已启用 {identity} {result['version']}")

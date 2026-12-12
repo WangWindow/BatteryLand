@@ -12,10 +12,14 @@ from uuid import uuid4
 import pytest
 
 import batteryland.bundles.loader as loader
+import batteryland.experiments.artifacts.export.service as export_service
 from batteryland.bundles.manifest import manifest_sha256
 from batteryland.bundles.registry import ONNX_EXPORT_ID, FirstPartyRegistry
+from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.models import InstalledBundleRow
+from batteryland.experiments.artifacts.export.service import create_model_export_service
+from batteryland.storage.roots import StorageRoots
 from tests.app_support import api_client, open_database
 from tests.support import load_packaged_export_service
 
@@ -77,6 +81,8 @@ def seed_active_row(
     *,
     source_ref: str | None = None,
     digest: str | None = None,
+    source: str = "first_party",
+    enabled: bool = True,
 ) -> None:
     database = open_database(settings.data_dir / "platform.sqlite")
     try:
@@ -86,14 +92,14 @@ def seed_active_row(
                     id=ONNX_EXPORT_ID,
                     version="1.0.0",
                     manifest_sha256=digest or manifest_sha256(directory),
-                    source="first_party",
+                    source=source,
                     source_ref=source_ref or "onnx_export/1.0.0",
-                    enabled=True,
+                    enabled=enabled,
                     active=True,
                     permissions={},
                     settings={},
                     host_api=">=1.0 <2.0",
-                    status="enabled",
+                    status="enabled" if enabled else "disabled",
                 )
             )
             unit.session.flush()
@@ -174,6 +180,42 @@ def test_disabled_row_starts_with_a_fail_closed_stub(settings: Settings, tmp_pat
         database.engine.dispose()
 
     with api_client(settings, first_party_root=root) as client:
+        assert_export_unavailable(client)
+
+
+def test_active_but_disabled_row_fails_closed(
+    settings: Settings, tmp_path: Path, monkeypatch, loader_calls: list[Path]
+) -> None:
+    root = copy_root(tmp_path)
+    seed_active_row(settings, root / "onnx_export" / "1.0.0", enabled=False)
+    monkeypatch.setattr(FirstPartyRegistry, "sync", lambda self: dict(NO_SYNC))
+
+    with api_client(settings, first_party_root=root) as client:
+        assert_export_unavailable(client)
+
+    assert loader_calls == []
+
+
+def test_foreign_active_row_is_rejected_by_the_resolver(
+    settings: Settings, tmp_path: Path, monkeypatch, loader_calls: list[Path]
+) -> None:
+    root = copy_root(tmp_path)
+    seed_active_row(settings, root / "onnx_export" / "1.0.0", source="directory")
+    monkeypatch.setattr(FirstPartyRegistry, "sync", lambda self: dict(NO_SYNC))
+
+    with api_client(settings, first_party_root=root) as client:
+        assert_export_unavailable(client)
+
+    assert loader_calls == []
+
+
+def test_startup_survives_a_registry_sync_failure(settings: Settings, monkeypatch) -> None:
+    def fail(self):
+        raise RuntimeError("sync exploded")
+
+    monkeypatch.setattr(FirstPartyRegistry, "sync", fail)
+
+    with api_client(settings) as client:
         assert_export_unavailable(client)
 
 
@@ -322,3 +364,47 @@ def test_close_tolerates_an_unset_compose_attribute() -> None:
 
     container = object.__new__(Container)
     container.close()
+
+
+def test_require_callable_rejects_an_entry_missing_one_port_method() -> None:
+    class Partial:
+        def export(self, experiment_id: str, precision: str = "fp32"):
+            return Path("x"), "x"
+
+        def lease(self, path: Path) -> None:
+            return None
+
+        def release(self, path: Path) -> None:
+            return None
+
+    with pytest.raises(DomainError) as failure:
+        export_service._require_callable(Partial())
+
+    assert failure.value.symbol == "provider_unavailable"
+
+
+def test_injected_root_rows_are_not_loaded_by_the_default_resolver(
+    settings: Settings, tmp_path: Path, loader_calls: list[Path]
+) -> None:
+    # These are the rows a --first-party-root CLI action creates.
+    root = copy_root(tmp_path, ("0.9.0", "1.0.0"))
+    database = open_database(settings.data_dir / "platform.sqlite")
+    try:
+        registry = FirstPartyRegistry(database.unit_of_work, root)
+        registry.sync()
+        registry.activate(ONNX_EXPORT_ID, "0.9.0")
+
+        with pytest.raises(DomainError) as failure:
+            create_model_export_service(
+                settings,
+                StorageRoots(settings.data_dir),
+                database.unit_of_work,
+                object(),
+                None,
+                provider=object(),
+            )
+    finally:
+        database.engine.dispose()
+
+    assert failure.value.symbol == "provider_unavailable"
+    assert loader_calls == []
