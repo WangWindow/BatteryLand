@@ -159,7 +159,7 @@ def test_real_federated_experiment_through_the_platform_api(tmp_path: Path, monk
         config_text = yaml.safe_dump(
             {
                 "batteryland": {
-                    "name": "CALCE federated",
+                    "name": "real federated",
                     "split": {
                         "id": registered["split"]["id"],
                         "version": registered["split"]["version"],

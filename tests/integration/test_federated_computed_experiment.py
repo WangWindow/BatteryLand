@@ -10,6 +10,7 @@ from batteryland.app.composition import build_scheduler
 from batteryland.common.errors import DomainError
 from batteryland.db.models import FederatedSplitRow
 from batteryland.experiments.training.runs import StartCommand
+from batteryland.providers.records import Decision
 from tests.app_support import api_client
 from tests.integration.test_federated_workflow import (
     CONFIG,
@@ -17,6 +18,9 @@ from tests.integration.test_federated_workflow import (
     GpuSampler,
     configure,
     stub_gateway,
+)
+from tests.integration.test_federated_workflow import (
+    validate as validate_legacy,
 )
 
 SETTINGS = {"method": "random", "client_count": 2, "seed": 42}
@@ -227,7 +231,84 @@ def test_start_refuses_a_row_switched_behind_the_receipt(settings):
                 )
             )
 
+        # The envelope is valid for both settings; start must still refuse the
+        # row whose stored partition was generated from the other settings.
         assert error.value.symbol == "invalid_input"
+        assert (
+            error.value.message
+            == "The stored federated split does not match the experiment document"
+        )
+
+
+class ReachedProcessStage(Exception):
+    """Raised where start first prepares the run, after every input check."""
+
+
+def stop_before_run_preparation(client) -> None:
+    runs = client.app.state.container.training_runs
+    runs.gateway.components = lambda scope=None: []
+    runs.gateway.evaluate = lambda config, split: Decision(True, ())
+
+    def stop(binding, identity, config):
+        raise ReachedProcessStage
+
+    runs._resources = stop
+
+
+def start_command(
+    config_text: str, validated: dict, saved: dict, legacy: bool = False
+) -> StartCommand:
+    return StartCommand(
+        experiment_id="experiment-1",
+        intent_id="intent-1",
+        resolved_device="cuda:0",
+        config_text=config_text,
+        split_text=validated["split_text"],
+        split_id=None,
+        split_version=None,
+        federated_split_id=saved["federated_split_id"],
+        receipt=validated["receipt"],
+    )
+
+
+def test_computed_start_passes_every_input_check(settings):
+    configured, base = configure(settings)
+    config_text = partitioned_config(base, SETTINGS)
+    with api_client(configured, start_monitor=False) as client:
+        stub_gateway(client)
+        validated = validate_computed(client, config_text, base)
+        saved = save(client, "partitioned", config_text, validated, base)
+        stop_before_run_preparation(client)
+
+        # The scheduler passes the stored row id; the envelope declares settings.
+        with pytest.raises(ReachedProcessStage):
+            client.app.state.container.training_runs.start(
+                start_command(config_text, validated, saved)
+            )
+
+
+def test_legacy_start_passes_every_input_check(settings):
+    configured, base = configure(settings)
+    config_text = partitioned_config(base, SETTINGS)
+    with api_client(configured, start_monitor=False) as client:
+        stub_gateway(client)
+        validated = validate_computed(client, config_text, base)
+        saved = save(client, "partitioned", config_text, validated, base)
+
+        document = yaml.safe_load(config_text)
+        del document["batteryland"]["split"], document["batteryland"]["federated"]
+        document["batteryland"]["federated_split"] = saved["federated_split_id"]
+        legacy_text = yaml.safe_dump(document, sort_keys=False)
+        legacy_validated = validate_legacy(client, legacy_text, saved["federated_split_id"])
+        assert legacy_validated["receipt"]["split_ref"] == {
+            "federated_id": saved["federated_split_id"]
+        }
+        stop_before_run_preparation(client)
+
+        with pytest.raises(ReachedProcessStage):
+            client.app.state.container.training_runs.start(
+                start_command(legacy_text, legacy_validated, saved)
+            )
 
 
 def test_computed_experiment_starts_the_generated_row(settings):

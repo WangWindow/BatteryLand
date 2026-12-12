@@ -39,22 +39,27 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
     config, envelope = parse_document(body.config_text)
     config = service.gateway.normalize_config(config)
     task = service.gateway.task_for(config)
+    # A stored row reaches start through federated_split_id for both forms. For a
+    # computed partition that id is only the row's own identity: the envelope
+    # names the base split and the settings, so it must not be read as a legacy
+    # reference to the row.
+    computed = federated and envelope is not None and "federated" in envelope
     check_envelope(
         envelope,
         name=None,
         split_id=reference.split_id,
         split_version=reference.split_version,
-        federated_split_id=reference.federated_split_id,
+        federated_split_id=None if computed else reference.federated_split_id,
         checkpoint_id=body.checkpoint_id,
         task_kind=task.kind,
         federated_base_split=binding.get("base_split") if federated else None,
     )
     expected_ref = reference.receipt_ref
     if _receipt_has_federated_ref(body.receipt):
-        if not federated or envelope is None or "federated" not in envelope:
+        if not computed:
             raise DomainError("invalid_input", "Validation receipt does not match the input")
         expected_ref = _federated_receipt_ref(binding, envelope["federated"])
-    elif federated and envelope is not None and "federated" in envelope:
+    elif computed:
         # The legacy receipt names only the row.  Still prove the row's stored
         # identity is exactly the one the envelope declares before trusting it.
         _federated_receipt_ref(binding, envelope["federated"])
