@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from batteryland.api.app import create_app
+from batteryland.composition.scheduler import build_scheduler
 from batteryland.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.db.models import (
     ArtifactRow,
@@ -22,7 +23,6 @@ from batteryland.db.models import (
     ExperimentRow,
     ValidatedInputRow,
 )
-from batteryland.experiments.scheduler.factory import build_scheduler
 from tests.app_support import make_settings
 from tests.support import calce_config, register_split
 

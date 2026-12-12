@@ -15,12 +15,11 @@ from batteryland.scheduler.contract import JobRecord
 from batteryland.scheduler.core import SchedulerCore
 from batteryland.scheduler.states import (
     ANALYSIS_INDEX_JOB_NAME,
+    ANALYSIS_INDEX_KIND,
     ANALYSIS_INDEX_REBUILD_JOB_NAME,
     PAUSED_STATE,
     TERMINAL_JOB_STATES,
 )
-
-ANALYSIS_INDEX_KIND = "analysis_index"
 
 
 class AnalysisIndexService:
@@ -49,7 +48,7 @@ class AnalysisIndexService:
             OperationLogEntry(
                 category="scheduler",
                 action="启动分析索引",
-                target_kind="analysis_index",
+                target_kind=ANALYSIS_INDEX_KIND,
                 target_id=row.id,
                 target_name=name,
                 summary=f"启动{name}",
@@ -88,7 +87,7 @@ class AnalysisIndexService:
                 OperationLogEntry(
                     category="scheduler",
                     action="取消分析索引",
-                    target_kind="analysis_index",
+                    target_kind=ANALYSIS_INDEX_KIND,
                     target_id=job_id,
                     target_name=name,
                     summary=f"取消{name}",

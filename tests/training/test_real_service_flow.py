@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from batteryland.composition.scheduler import build_scheduler
 from batteryland.config import Settings
-from batteryland.experiments.scheduler.factory import build_scheduler
 from batteryland.experiments.training.runs import StartCommand
 from tests.app_support import api_client
 from tests.support import calce_config, register_split

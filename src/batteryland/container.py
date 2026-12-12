@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,9 +14,9 @@ from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
+from batteryland.composition.scheduler import build_scheduler
 from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
-from batteryland.datasets.analysis.jobs import AnalysisIndexExecutor, AnalysisIndexStore
 from batteryland.datasets.analysis.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.assets.service import ResourceService
 from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
@@ -32,19 +33,11 @@ from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.training_executor import TrainingJobExecutor
-from batteryland.experiments.scheduler.training_store import TrainingJobStore
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.experiments.validated import ValidatedExperimentService
 from batteryland.provider.data_formats import ProviderDataFormats
 from batteryland.provider.registry import load_provider
-from batteryland.scheduler.core import (
-    LocalJobStore,
-    PlanningConfig,
-    ResourceSampler,
-    RuntimeLease,
-    SchedulerCore,
-)
+from batteryland.scheduler.core import RuntimeLease
 from batteryland.storage.roots import StorageRoots
 
 if TYPE_CHECKING:
@@ -69,14 +62,19 @@ class Container:
     ) -> None:
         self.settings = settings
         self.roots = StorageRoots(settings.data_dir)
-        self.lease = RuntimeLease(settings.data_dir)
         # Domain-shift and model-feature services pull in pandas/scipy/sklearn. Build
         # them on first use so ordinary API and CLI startup never pays for them.
         self._lazy_lock = threading.RLock()
         self._model_features: ModelFeatureExtractor | None = None
         self._domain_shift: DomainShiftService | None = None
+        # Startup releases what it acquired in reverse order. These cleanups stop
+        # workers, connections and the lease; they never delete existing files.
+        self._startup_cleanups: list[Callable[[], None]] = []
         try:
+            self.lease = RuntimeLease(settings.data_dir)
+            self._startup_cleanups.append(self.lease.close)
             self.database = Database(self.roots.database)
+            self._startup_cleanups.append(self.database.engine.dispose)
             self.database.initialize()
             self._compose(settings)
             try:
@@ -87,19 +85,23 @@ class Container:
                 logging.getLogger(__name__).exception("Execution receipt reconciliation failed")
                 self.receipt_reconciliation = None
         except BaseException:
-            if hasattr(self, "provider"):
-                self.provider.close()
-            if hasattr(self, "database"):
-                self.database.engine.dispose()
-            self.lease.close()
+            self._release_startup_resources()
             raise
+
+    def _release_startup_resources(self) -> None:
+        while self._startup_cleanups:
+            cleanup = self._startup_cleanups.pop()
+            try:
+                cleanup()
+            except Exception:
+                logging.getLogger(__name__).exception("Startup cleanup failed")
 
     def _compose(self, settings: Settings) -> None:
         self._compose_core()
         training_settings, experiment_root, formats = self._compose_data(settings)
-        self._compose_experiments(settings, training_settings, experiment_root)
         self._compose_analysis(settings, formats)
-        self._compose_scheduler(settings)
+        self._compose_experiments(settings, training_settings, experiment_root)
+        self._compose_scheduler()
 
     def _compose_core(self) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
@@ -113,6 +115,8 @@ class Container:
             experiment_root=experiment_root,
             storage_root=settings.data_dir,
         )
+        # Stop provider background work if any later composition step fails.
+        self._startup_cleanups.append(self.provider.close)
         formats = self.provider.data_formats()
         self.dataset_descriptors = DatasetDescriptors(settings.source_roots, formats)
         self.resources = ResourceService(
@@ -182,6 +186,7 @@ class Container:
             checkpoints=self.checkpoints,
             components=self.components,
             descriptors=self.dataset_descriptors,
+            federated_splits=self.federated_splits,
             units=self.database.unit_of_work,
         )
         self.validated_experiments = ValidatedExperimentService(
@@ -190,6 +195,7 @@ class Container:
             self.splits,
             self.checkpoints,
             provider=self.provider,
+            federated_splits=self.federated_splits,
         )
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
@@ -216,47 +222,22 @@ class Container:
             memory_limit_bytes=settings.analysis_memory_limit_bytes,
             workers=settings.analysis_workers,
         )
+        # Close the analysis workers if any later composition step fails.
+        self._startup_cleanups.append(self.battery_analysis.close)
         self.battery_analysis.start()
         self.federated_splits = FederatedSplitService(
             self.database.unit_of_work,
             self.splits,
             self.battery_analysis.labels,
         )
-        # The analysis labels this service needs are composed after the training
-        # services; wire the capability once it exists.
-        self.training_runs.federated_splits = self.federated_splits
-        self.validated_experiments.federated_splits = self.federated_splits
         self.battery_audits = AnalysisAuditService(
             self.database.unit_of_work,
             self.battery_analysis.labels,
             dataset_roots=sorted({path.resolve() for path in settings.source_roots.values()}),
         )
 
-    def _compose_scheduler(self, settings: Settings) -> None:
-        training_store = TrainingJobStore(self.database.unit_of_work)
-        analysis_store = AnalysisIndexStore(self.database.unit_of_work)
-        self.scheduler = SchedulerCore(
-            scheduler_root=self.roots.scheduler,
-            probe=ResourceSampler(),
-            store=LocalJobStore(
-                self.database.unit_of_work,
-                [training_store, analysis_store],
-            ),
-            executors=[
-                TrainingJobExecutor(
-                    self.training_runs,
-                    self.results,
-                    self.artifacts,
-                    training_store,
-                ),
-                AnalysisIndexExecutor(self.battery_analysis),
-            ],
-            planning=PlanningConfig(
-                max_jobs_per_gpu=settings.max_jobs_per_gpu,
-                min_free_bytes=settings.min_free_gpu_bytes,
-            ),
-            queue_view=self.validated_experiments.queue,
-        )
+    def _compose_scheduler(self) -> None:
+        self.scheduler = build_scheduler(self)
         self.analysis_runs = AnalysisRunService(
             self.database.unit_of_work,
             self.scheduler,

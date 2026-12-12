@@ -21,6 +21,7 @@ from batteryland.scheduler.contract import (
     JobRecord,
     NodeResources,
 )
+from batteryland.scheduler.states import TRAIN_KIND
 
 if TYPE_CHECKING:
     from batteryland.experiments.training.runs import TrainingRunService
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class TrainingJobExecutor:
-    kind = "train"
+    kind = TRAIN_KIND
 
     def __init__(
         self,

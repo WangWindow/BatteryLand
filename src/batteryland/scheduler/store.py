@@ -29,6 +29,7 @@ from batteryland.scheduler.contract import (
     NodeResources,
     ResourceRequest,
 )
+from batteryland.scheduler.states import ANALYSIS_INDEX_KIND, TRAIN_KIND
 
 RESOURCE_SNAPSHOT_RETENTION = timedelta(hours=24)
 RESOURCE_SNAPSHOT_PRUNE_INTERVAL = 60 * 60.0
@@ -160,7 +161,7 @@ class LocalJobStore(JobStore):
                 ),
             )
             analysis_filter = (
-                SchedulerJobRow.kind == "analysis_index",
+                SchedulerJobRow.kind == ANALYSIS_INDEX_KIND,
                 SchedulerJobRow.state.in_(states),
                 SchedulerJobRow.cleared_at.is_(None),
             )
@@ -172,7 +173,7 @@ class LocalJobStore(JobStore):
             )
             session.execute(update(ExecutionRow).where(*train_filter).values(cleared_at=now))
             session.execute(update(SchedulerJobRow).where(*analysis_filter).values(cleared_at=now))
-        return {"train": int(train or 0), "analysis_index": int(analysis or 0)}
+        return {TRAIN_KIND: int(train or 0), ANALYSIS_INDEX_KIND: int(analysis or 0)}
 
     def sweep(self) -> list[JobRecord]:
         swept: list[JobRecord] = []

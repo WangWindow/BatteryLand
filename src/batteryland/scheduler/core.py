@@ -19,14 +19,7 @@ from uuid import uuid4
 from batteryland.common.errors import DomainError
 from batteryland.common.time import utc_now
 from batteryland.scheduler.contract import (
-    CANCELLED_EVENT,
     FAILED_EVENT,
-    FINISHED_EVENT,
-    PAUSED_EVENT,
-    PROGRESS_EVENT,
-    RESUMED_EVENT,
-    STARTED_EVENT,
-    UNCERTAIN_EVENT,
     Allocation,
     JobEvent,
     JobExecutor,
@@ -48,8 +41,8 @@ from batteryland.scheduler.states import (
     TERMINAL_JOB_STATES,
 )
 from batteryland.scheduler.store import LocalJobStore
+from batteryland.scheduler.view import job_action, uses_live_progress
 from batteryland.scheduler.view import job_view as build_job_view
-from batteryland.scheduler.view import uses_live_progress
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -206,41 +199,12 @@ class SchedulerCore:
     ) -> JobRecord:
         for event in events:
             job = self.store.apply_event(job, event)
-            self._record_action(job, event, launched=launched)
+            action = job_action(job, event, launched=launched)
+            if action is not None:
+                self.last_action = action
             if job.state != "stopping":
                 self.stop_stages.pop(job.id, None)
         return job
-
-    def _record_action(self, job: JobRecord, event: JobEvent, *, launched: bool) -> None:
-        if event.kind == STARTED_EVENT:
-            if job.kind == "analysis_index":
-                self.last_action = f"analysis-started:{job.id}"
-            else:
-                self.last_action = f"started:{job.id}" if launched else f"observed-start:{job.id}"
-        elif event.kind == FINISHED_EVENT:
-            result = str(event.data.get("result") or "succeeded")
-            if job.kind == "analysis_index" and result == "succeeded":
-                self.last_action = f"analysis-succeeded:{job.id}"
-            elif launched and result == "stopped":
-                self.last_action = f"stopped-before-launch:{job.id}"
-            else:
-                self.last_action = f"{result}:{job.id}"
-        elif event.kind == UNCERTAIN_EVENT:
-            self.last_action = f"uncertain:{job.id}"
-        elif event.kind == FAILED_EVENT:
-            if job.kind == "analysis_index":
-                self.last_action = f"analysis-failed:{job.id}"
-            else:
-                self.last_action = f"failed:{job.id}"
-        elif event.kind == CANCELLED_EVENT:
-            self.last_action = f"cancelled:{job.id}"
-        elif event.kind == PAUSED_EVENT:
-            self.last_action = f"paused:{job.id}"
-        elif event.kind == RESUMED_EVENT:
-            self.last_action = f"resumed:{job.id}"
-        elif event.kind == PROGRESS_EVENT:
-            if job.kind == "analysis_index" and job.state == "starting":
-                self.last_action = f"analysis-started:{job.id}"
 
     # Public operations used by the HTTP edge and composition root ---------------
 

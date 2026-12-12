@@ -10,16 +10,53 @@ from __future__ import annotations
 
 from typing import Any
 
-from batteryland.scheduler.contract import JobProgressRecord, JobRecord
+from batteryland.scheduler.contract import (
+    CANCELLED_EVENT,
+    FAILED_EVENT,
+    FINISHED_EVENT,
+    PAUSED_EVENT,
+    PROGRESS_EVENT,
+    RESUMED_EVENT,
+    STARTED_EVENT,
+    UNCERTAIN_EVENT,
+    JobEvent,
+    JobProgressRecord,
+    JobRecord,
+)
 from batteryland.scheduler.states import (
     ANALYSIS_INDEX_JOB_NAME,
+    ANALYSIS_INDEX_KIND,
     ANALYSIS_INDEX_REBUILD_JOB_NAME,
     LIVE_JOB_STATES,
     PAUSED_STATE,
     QUEUED_STATE,
+    STARTING_STATE,
+    STOPPED_STATE,
+    SUCCEEDED_STATE,
 )
 
-ANALYSIS_INDEX_KIND = "analysis_index"
+
+def job_action(job: JobRecord, event: JobEvent, *, launched: bool) -> str | None:
+    """Format the public last_action; routine progress keeps the previous value."""
+    analysis = job.kind == ANALYSIS_INDEX_KIND
+    if event.kind == STARTED_EVENT:
+        if analysis:
+            return f"analysis-started:{job.id}"
+        return f"started:{job.id}" if launched else f"observed-start:{job.id}"
+    if event.kind == FINISHED_EVENT:
+        result = str(event.data.get("result") or SUCCEEDED_STATE)
+        if analysis and result == SUCCEEDED_STATE:
+            return f"analysis-succeeded:{job.id}"
+        if launched and result == STOPPED_STATE:
+            return f"stopped-before-launch:{job.id}"
+        return f"{result}:{job.id}"
+    if analysis and event.kind == PROGRESS_EVENT and job.state == STARTING_STATE:
+        return f"analysis-started:{job.id}"
+    if analysis and event.kind == FAILED_EVENT:
+        return f"analysis-failed:{job.id}"
+    if event.kind in (FAILED_EVENT, UNCERTAIN_EVENT, CANCELLED_EVENT, PAUSED_EVENT, RESUMED_EVENT):
+        return f"{event.kind}:{job.id}"
+    return None
 
 
 def job_view(record: JobRecord, progress: JobProgressRecord | None) -> dict[str, Any]:

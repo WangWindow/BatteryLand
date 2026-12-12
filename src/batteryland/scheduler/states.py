@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from typing import Literal
 
+TRAIN_KIND = "train"
+ANALYSIS_INDEX_KIND = "analysis_index"
+
 QUEUED_STATE = "queued"
 STARTING_STATE = "starting"
 RUNNING_STATE = "running"

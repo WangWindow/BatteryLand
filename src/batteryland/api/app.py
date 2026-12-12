@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -37,6 +36,27 @@ ERRORS = {
 }
 
 
+async def run_periodically(
+    stopped: asyncio.Event,
+    operation: Callable[[], None],
+    *,
+    interval_seconds: float,
+    failures: FailureReporter,
+) -> None:
+    """Run one operation immediately, then on an interval until shutdown."""
+    while not stopped.is_set():
+        try:
+            await run_in_threadpool(operation)
+        except Exception as exc:
+            failures.failed(exc)
+        else:
+            failures.recovered()
+        try:
+            await asyncio.wait_for(stopped.wait(), timeout=interval_seconds)
+        except TimeoutError:
+            pass
+
+
 def lifespan(
     configuration: Settings, *, start_monitor: bool
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None, bool | None]]:
@@ -49,50 +69,39 @@ def lifespan(
             logger.warning("Configuration problem: %s", problem)
         container = Container(configuration)
         app.state.container = container
-        app.state.scheduler_core = container.scheduler
         app.state.scheduler = None
         log_startup_facts(configuration, container.database, container.provider)
         stopped = asyncio.Event()
         scheduler_failures = FailureReporter(logger, "Local scheduler tick")
         catalog_failures = FailureReporter(logger, "Asset catalog synchronization")
 
-        async def schedule_local(scheduler: Any) -> None:
-            while not stopped.is_set():
-                try:
-                    await run_in_threadpool(scheduler.tick)
-                except Exception as exc:
-                    scheduler_failures.failed(exc)
-                else:
-                    scheduler_failures.recovered()
-                try:
-                    await asyncio.wait_for(stopped.wait(), timeout=5)
-                except TimeoutError:
-                    pass
-
-        async def synchronize_catalog() -> None:
-            while not stopped.is_set():
-                try:
-                    await run_in_threadpool(container.catalog_indexer.index)
-                except Exception as exc:
-                    catalog_failures.failed(exc)
-                else:
-                    catalog_failures.recovered()
-                try:
-                    await asyncio.wait_for(
-                        stopped.wait(), timeout=configuration.catalog_scan_interval_seconds
-                    )
-                except TimeoutError:
-                    pass
-
         tasks: list[asyncio.Task[None]] = []
         try:
             # Recover persisted background jobs before the first scheduler tick.
             container.scheduler.sweep()
             if configuration.auto_index_catalog:
-                tasks.append(asyncio.create_task(synchronize_catalog()))
+                tasks.append(
+                    asyncio.create_task(
+                        run_periodically(
+                            stopped,
+                            container.catalog_indexer.index,
+                            interval_seconds=configuration.catalog_scan_interval_seconds,
+                            failures=catalog_failures,
+                        )
+                    )
+                )
             if start_monitor:
                 app.state.scheduler = container.scheduler
-                tasks.append(asyncio.create_task(schedule_local(container.scheduler)))
+                tasks.append(
+                    asyncio.create_task(
+                        run_periodically(
+                            stopped,
+                            container.scheduler.tick,
+                            interval_seconds=5,
+                            failures=scheduler_failures,
+                        )
+                    )
+                )
             yield
         finally:
             stopped.set()

@@ -40,10 +40,10 @@ from batteryland.scheduler.states import (
     ANALYSIS_INDEX_REBUILD_JOB_NAME,
     LIVE_JOB_STATES,
 )
+from batteryland.scheduler.states import ANALYSIS_INDEX_KIND as ANALYSIS_KIND
 
 logger = logging.getLogger(__name__)
 
-ANALYSIS_KIND = "analysis_index"
 CPU_QUEUE_ORDER = 10**12
 
 

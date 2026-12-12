@@ -6,8 +6,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from batteryland.composition.scheduler import build_scheduler as build_local_scheduler
 from batteryland.experiments.results.storage import LocalResultFiles
-from batteryland.experiments.scheduler.factory import build_scheduler as build_local_scheduler
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.app_support import api_client
 from tests.support import register_split, train_config

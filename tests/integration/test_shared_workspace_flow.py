@@ -17,8 +17,8 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from batteryland.composition.scheduler import build_scheduler
 from batteryland.config import Settings
-from batteryland.experiments.scheduler.factory import build_scheduler
 from tests.app_support import api_client
 from tests.support import register_split, train_config
 from tests.waits import LIVENESS_TIMEOUT

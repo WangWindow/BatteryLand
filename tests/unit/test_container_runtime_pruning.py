@@ -2,8 +2,12 @@
 
 from pathlib import Path
 
+import pytest
+
 from batteryland.config import Settings
 from batteryland.container import Container
+from batteryland.datasets.analysis.service import AnalysisService
+from batteryland.scheduler.core import RuntimeLease
 from tests.app_support import open_database
 from tests.providers.fake_provider import FakeProvider
 
@@ -113,8 +117,8 @@ def test_container_composes_domains_in_dependency_order(tmp_path: Path, monkeypa
     order = [
         "_compose_core",
         "_compose_data",
-        "_compose_experiments",
         "_compose_analysis",
+        "_compose_experiments",
         "_compose_scheduler",
     ]
     calls: list[str] = []
@@ -130,5 +134,61 @@ def test_container_composes_domains_in_dependency_order(tmp_path: Path, monkeypa
     container = Container(settings)
     try:
         assert calls == order
+        assert container.training_runs.federated_splits is container.federated_splits
+        assert container.validated_experiments.federated_splits is container.federated_splits
     finally:
         container.close()
+
+
+def test_container_releases_acquired_resources_when_composition_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    settings = Settings(
+        data_dir=tmp_path / "var",
+        source_roots={"demo": source},
+        provider="tests.providers.fake_provider:create_provider",
+        validation_secret="container-failure-secret",
+        training_python=tmp_path / "missing-training-python",
+        auto_index_catalog=False,
+    )
+    planted = settings.data_dir / "exports" / ".work" / "preexisting.txt"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("keep")
+
+    events: list[str] = []
+    started: list[AnalysisService] = []
+    original_start = AnalysisService.start
+    original_close = AnalysisService.close
+
+    def start(self) -> None:
+        original_start(self)
+        started.append(self)
+        events.append("analysis-start")
+
+    def close(self) -> None:
+        events.append("analysis-close")
+        original_close(self)
+
+    def provider_close(self) -> None:
+        events.append("provider-close")
+        self._started = False
+
+    def fail_scheduler(self) -> None:
+        raise RuntimeError("scheduler composition failed")
+
+    monkeypatch.setattr(AnalysisService, "start", start)
+    monkeypatch.setattr(AnalysisService, "close", close)
+    monkeypatch.setattr(FakeProvider, "close", provider_close)
+    monkeypatch.setattr(Container, "_compose_scheduler", fail_scheduler)
+
+    with pytest.raises(RuntimeError, match="scheduler composition failed"):
+        Container(settings)
+
+    assert events == ["analysis-start", "analysis-close", "provider-close"]
+    assert started[0].queue.stopping is True
+    assert not any(thread.is_alive() for thread in started[0].queue._threads)
+    assert planted.read_text() == "keep"
+    # The lease is released, so a retry can own the same data directory.
+    RuntimeLease(settings.data_dir).close()

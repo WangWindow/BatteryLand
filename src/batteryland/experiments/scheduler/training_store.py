@@ -37,7 +37,7 @@ from batteryland.scheduler.contract import (
     JobRecord,
     ResourceRequest,
 )
-from batteryland.scheduler.states import EXPERIMENT_STATES
+from batteryland.scheduler.states import EXPERIMENT_STATES, TRAIN_KIND
 
 TRAIN_JOB_STATES = EXPERIMENT_STATES
 
@@ -50,7 +50,7 @@ def _error_message(value: object) -> str | None:
 
 
 class TrainingJobStore:
-    kind = "train"
+    kind = TRAIN_KIND
 
     def __init__(self, units: UnitOfWorkFactory) -> None:
         self.units = units
@@ -66,10 +66,10 @@ class TrainingJobStore:
         )
         return JobRecord(
             id=str(record["id"]),
-            kind="train",
+            kind=TRAIN_KIND,
             state=str(record["state"]),
             request=ResourceRequest(
-                kind="train",
+                kind=TRAIN_KIND,
                 requested_device=str(record.get("requested_device") or "auto"),
                 slots=1,
                 min_free_bytes=0,

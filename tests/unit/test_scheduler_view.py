@@ -6,14 +6,17 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from batteryland.scheduler.contract import (
+    JobEvent,
     JobProgressRecord,
     JobRecord,
     NodeResources,
     ResourceRequest,
 )
 from batteryland.scheduler.core import SchedulerCore
-from batteryland.scheduler.view import job_view, uses_live_progress
+from batteryland.scheduler.view import job_action, job_view, uses_live_progress
 
 
 def training_job(state: str = "running") -> JobRecord:
@@ -41,6 +44,30 @@ def analysis_job(*, force: bool = False, state: str = "running") -> JobRecord:
         started_at="2026-01-01T00:01:00+00:00",
         payload={"force": force, "source_ids": None},
     )
+
+
+@pytest.mark.parametrize(
+    ("job", "event", "launched", "expected"),
+    [
+        (training_job(), JobEvent("started"), False, "observed-start:train-1"),
+        (
+            training_job(),
+            JobEvent("finished", {"result": "stopped"}),
+            True,
+            "stopped-before-launch:train-1",
+        ),
+        (training_job(), JobEvent("finished", {"result": "stopped"}), False, "stopped:train-1"),
+        (training_job(), JobEvent("uncertain"), False, "uncertain:train-1"),
+        (analysis_job(), JobEvent("started"), True, "analysis-started:index-1"),
+        (analysis_job(state="starting"), JobEvent("progress"), False, "analysis-started:index-1"),
+        (analysis_job(), JobEvent("progress"), False, None),
+        (analysis_job(), JobEvent("finished"), False, "analysis-succeeded:index-1"),
+        (analysis_job(), JobEvent("failed"), False, "analysis-failed:index-1"),
+        (analysis_job(), JobEvent("paused"), False, "paused:index-1"),
+    ],
+)
+def test_last_action_preserves_public_labels(job, event, launched, expected) -> None:
+    assert job_action(job, event, launched=launched) == expected
 
 
 def test_training_view_keeps_its_specific_fields() -> None:

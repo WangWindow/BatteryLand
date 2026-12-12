@@ -925,7 +925,7 @@ def test_classification_pages_split_duplicates_and_allow_a_thousand_rows(
 def test_resuming_a_forced_job_after_a_restart_continues_with_what_remains(
     analysis_client, settings
 ) -> None:
-    from batteryland.experiments.scheduler.factory import build_scheduler
+    from batteryland.composition.scheduler import build_scheduler
 
     root = settings.source_roots["demo"]
     write_battery_cell(root / "MICH" / "a.pkl")
