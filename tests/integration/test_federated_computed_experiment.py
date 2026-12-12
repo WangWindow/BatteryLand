@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 import yaml
+from sqlalchemy import func, select
 
 from batteryland.app.composition import build_scheduler
 from batteryland.common.errors import DomainError
+from batteryland.db.models import FederatedSplitRow
 from batteryland.experiments.training.runs import StartCommand
 from tests.app_support import api_client
 from tests.integration.test_federated_workflow import (
@@ -38,7 +40,7 @@ def partitioned_config(base: dict, settings: dict, name: str = "partitioned") ->
 
 def row_count(client) -> int:
     with client.app.state.container.database.unit_of_work() as unit:
-        return unit.federated_splits.list(None, 1, 200)["total"]
+        return unit.session.scalar(select(func.count()).select_from(FederatedSplitRow))
 
 
 def row_for(client, content_hash: str) -> dict | None:

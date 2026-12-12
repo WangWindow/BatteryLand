@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from batteryland.app.composition import build_scheduler
+from batteryland.datasets.federated import declaration
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.providers.deeplatform.gateway import PROVIDER_COMMIT
 from tests.app_support import api_client
@@ -161,19 +163,27 @@ def configure(settings):
 
 
 def create_federated_split(client: TestClient, base: dict) -> dict:
-    response = client.post(
-        "/api/v1/federated-splits",
-        json={
-            "name": "federated demo",
-            "base_split_id": base["id"],
-            "base_split_version": base["version"],
-            "method": "random",
-            "client_count": 2,
-            "seed": 42,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["data"]
+    """Store a partition the way the computed experiment flow binds one."""
+    container = client.app.state.container
+    resolved = container.splits.get(base["id"], base["version"])
+    settings = declaration.parse_settings({"method": "random", "client_count": 2, "seed": 42})
+    prepared = container.federated_splits.prepare(resolved, settings)
+    with container.database.unit_of_work() as unit:
+        record, _ = unit.federated_splits.find_or_add(
+            str(uuid4()),
+            name="auto:" + prepared["content_hash"][:16],
+            dataset=prepared["dataset"],
+            base_split_id=prepared["base_split_id"],
+            base_split_version=prepared["base_split_version"],
+            content_hash=prepared["content_hash"],
+            payload=prepared["payload"],
+            method=prepared["method"],
+            seed=prepared["seed"],
+            client_count=prepared["client_count"],
+            ratio=prepared["ratio"],
+            alpha=prepared["alpha"],
+        )
+    return record
 
 
 def stub_gateway(client: TestClient) -> None:

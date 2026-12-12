@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import secrets
 import statistics
 from collections.abc import Sequence
 from pathlib import PurePosixPath
-from uuid import uuid4
 
-from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.datasets.batteries.reading.labels import DatasetLabelResolver
 from batteryland.datasets.federated import declaration
@@ -16,8 +13,6 @@ from batteryland.datasets.federated.generation import FederatedMember, generate_
 from batteryland.datasets.federated.validation import validate_payload
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import Record, UnitOfWorkFactory
-
-MAX_SEED = 2**32
 
 
 class FederatedSplitService:
@@ -31,53 +26,22 @@ class FederatedSplitService:
         self.splits = splits
         self.labels = labels
 
-    def create(self, body: Record) -> Record:
-        prepared = self._prepare_legacy(body, require_name=True)
-        with self.units() as unit:
-            record, inserted = unit.federated_splits.find_or_add(
-                str(uuid4()),
-                name=prepared["name"],
-                dataset=prepared["dataset"],
-                base_split_id=prepared["base_split_id"],
-                base_split_version=prepared["base_split_version"],
-                content_hash=prepared["content_hash"],
-                payload=prepared["payload"],
-                method=prepared["method"],
-                seed=prepared["seed"],
-                client_count=prepared["client_count"],
-                ratio=prepared["ratio"],
-                alpha=prepared["alpha"],
-            )
-            if not inserted:
-                return record
-            record_operation(
-                unit,
-                OperationLogEntry(
-                    category="federated_split",
-                    action="创建联邦划分",
-                    target_kind="federated_split",
-                    target_id=record["id"],
-                    target_name=prepared["name"],
-                    summary=f"创建联邦划分「{prepared['name']}」",
-                    detail={
-                        "dataset": prepared["dataset"],
-                        "method": prepared["method"],
-                        "client_count": prepared["client_count"],
-                    },
-                ),
-            )
-            return record
-
     def preview(self, body: Record) -> Record:
-        return self._prepare_legacy(body, require_name=False)["summary"]
+        settings = declaration.parse_settings(
+            {
+                "method": body["method"],
+                "client_count": body.get("client_count"),
+                "ratio": body.get("ratio"),
+                "alpha": body.get("alpha"),
+                "seed": body["seed"],
+            }
+        )
+        base = self.splits.get(str(body["base_split_id"]), body["base_split_version"])
+        return self.prepare(base, settings)["summary"]
 
     def get(self, identity: str) -> Record:
         with self.units() as unit:
             return unit.federated_splits.get(identity)
-
-    def list(self, query: str | None, page: int, page_size: int) -> Record:
-        with self.units() as unit:
-            return unit.federated_splits.list(query, page, page_size)
 
     def members(
         self,
@@ -98,24 +62,6 @@ class FederatedSplitService:
             return unit.federated_splits.members(
                 source_ids, client["files"], query, page, page_size
             )
-
-    def delete(self, identity: str) -> Record:
-        with self.units() as unit:
-            record = unit.federated_splits.get(identity)
-            unit.federated_splits.delete(identity)
-            record_operation(
-                unit,
-                OperationLogEntry(
-                    category="federated_split",
-                    action="删除联邦划分",
-                    target_kind="federated_split",
-                    target_id=identity,
-                    target_name=record["name"],
-                    summary=f"删除联邦划分「{record['name']}」",
-                    detail={"client_count": record["client_count"]},
-                ),
-            )
-        return {"deleted": True}
 
     def prepare(self, base: Record, settings: Record) -> Record:
         """Compute one partition from a resolved base split and settings.
@@ -297,28 +243,6 @@ class FederatedSplitService:
                 raise
             return None
         return [source["id"] for source in base["sources"]]
-
-    def _prepare_legacy(self, body: Record, *, require_name: bool) -> Record:
-        # A preview is tried before the split is named, so only a create needs one.
-        name = str(body.get("name", "")).strip()
-        if require_name and not name:
-            raise DomainError("invalid_input", "请填写联邦划分名称")
-        raw_settings = {
-            "method": body["method"],
-            "client_count": body.get("client_count"),
-            "ratio": body.get("ratio"),
-            "alpha": body.get("alpha"),
-            "seed": body.get("seed"),
-        }
-        if raw_settings["seed"] is None:
-            # The old create/preview endpoints still generate a seed when the
-            # caller omits it.  The YAML declaration never does.
-            raw_settings["seed"] = secrets.randbits(32)
-        settings = declaration.parse_settings(raw_settings)
-        base = self.splits.get(str(body["base_split_id"]), body["base_split_version"])
-        prepared = self.prepare(base, settings)
-        prepared["name"] = name
-        return prepared
 
     @staticmethod
     def _documents(

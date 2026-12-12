@@ -168,34 +168,6 @@ def test_dataset_actions_are_recorded(client: TestClient) -> None:
     assert_logged(client, "删除数据集", target_id=split["id"])
 
 
-def test_federated_split_actions_are_recorded(settings) -> None:
-    split = register_split(
-        settings,
-        "federated",
-        ("a.pkl", "b.pkl", "c.pkl", "d.pkl"),
-        {"train": ("a.pkl", "b.pkl"), "val": ("c.pkl",), "test": ("d.pkl",)},
-        root_alias="demo",
-    )["split"]
-    with api_client(settings) as client:
-        created = client.post(
-            "/api/v1/federated-splits",
-            json={
-                "name": "audit federated",
-                "base_split_id": split["id"],
-                "base_split_version": split["version"],
-                "method": "random",
-                "client_count": 2,
-                "seed": 7,
-            },
-        )
-        assert created.status_code == 201, created.text
-        identity = created.json()["data"]["id"]
-        assert_logged(client, "创建联邦划分", target_id=identity)
-
-        assert client.delete(f"/api/v1/federated-splits/{identity}").status_code == 200
-        assert_logged(client, "删除联邦划分", target_id=identity)
-
-
 def safetensors_blob(tag: int) -> bytes:
     payload = json.dumps({"tag": tag}, separators=(",", ":")).encode()
     return len(payload).to_bytes(8, "little") + payload

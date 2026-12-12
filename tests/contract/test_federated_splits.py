@@ -5,32 +5,24 @@ def test_federated_split_routes_and_shapes_are_declared(settings) -> None:
     schema = create_app(settings).openapi()
     paths = schema["paths"]
 
-    assert "/api/v1/federated-splits" in paths
+    assert "/api/v1/federated-splits" not in paths
     assert "/api/v1/federated-splits/preview" in paths
     assert "/api/v1/federated-splits/{split_id}" in paths
     assert "/api/v1/federated-splits/{split_id}/members" in paths
-    assert {"get", "post"} <= set(paths["/api/v1/federated-splits"])
-    assert {"get", "delete"} <= set(paths["/api/v1/federated-splits/{split_id}"])
-    assert paths["/api/v1/federated-splits"]["post"]["responses"]["201"]["content"]
+    assert set(paths["/api/v1/federated-splits/preview"]) == {"post"}
+    assert set(paths["/api/v1/federated-splits/{split_id}"]) == {"get"}
+    assert set(paths["/api/v1/federated-splits/{split_id}/members"]) == {"get"}
 
     schemas = schema["components"]["schemas"]
+    assert "FederatedSplitWrite" not in schemas
     generate = schemas["FederatedSplitGenerate"]
-    assert generate["required"] == ["base_split_id", "base_split_version", "method"]
-    # A preview is tried before the split is named: the name is optional there.
-    assert generate["properties"]["name"] == {
-        "title": "Name",
-        "type": "string",
-        "maxLength": 200,
-        "default": "",
-    }
-    write = schemas["FederatedSplitWrite"]
-    assert set(write["properties"]) == set(generate["properties"])
-    assert write["required"] == ["name", *generate["required"]]
-    assert write["properties"]["name"] == {
-        "title": "Name",
-        "type": "string",
-        "maxLength": 200,
-        "minLength": 1,
+    assert generate["required"] == ["base_split_id", "base_split_version", "method", "seed"]
+    assert "name" not in generate["properties"]
+    assert generate["properties"]["seed"] == {
+        "title": "Seed",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2**32 - 1,
     }
 
     def request_model(path: str) -> str:
@@ -38,7 +30,6 @@ def test_federated_split_routes_and_shapes_are_declared(settings) -> None:
         return operation["$ref"].rsplit("/", 1)[-1]
 
     assert request_model("/api/v1/federated-splits/preview") == "FederatedSplitGenerate"
-    assert request_model("/api/v1/federated-splits") == "FederatedSplitWrite"
 
     split = schema["components"]["schemas"]["FederatedSplit"]["properties"]
     assert {

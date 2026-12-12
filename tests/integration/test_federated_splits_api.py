@@ -1,6 +1,9 @@
 import json
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
+
+from batteryland.datasets.federated import declaration
 
 
 def import_source(
@@ -82,10 +85,41 @@ def single_source_base(client: TestClient) -> tuple[dict[str, str], dict]:
     return ids, base
 
 
-def test_federated_split_create_preview_members_and_identical_content(client: TestClient) -> None:
+def store_federated_split(client: TestClient, base: dict, body: dict) -> dict:
+    """Store the partition the computed experiment flow would bind to."""
+    container = client.app.state.container
+    resolved = container.splits.get(base["id"], base["version"])
+    settings = declaration.parse_settings(
+        {
+            "method": body["method"],
+            "client_count": body.get("client_count"),
+            "ratio": body.get("ratio"),
+            "alpha": body.get("alpha"),
+            "seed": body["seed"],
+        }
+    )
+    prepared = container.federated_splits.prepare(resolved, settings)
+    with container.database.unit_of_work() as unit:
+        record, _ = unit.federated_splits.find_or_add(
+            str(uuid4()),
+            name="auto:" + prepared["content_hash"][:16],
+            dataset=prepared["dataset"],
+            base_split_id=prepared["base_split_id"],
+            base_split_version=prepared["base_split_version"],
+            content_hash=prepared["content_hash"],
+            payload=prepared["payload"],
+            method=prepared["method"],
+            seed=prepared["seed"],
+            client_count=prepared["client_count"],
+            ratio=prepared["ratio"],
+            alpha=prepared["alpha"],
+        )
+    return record
+
+
+def test_federated_split_preview_get_and_members(client: TestClient) -> None:
     _, base = single_source_base(client)
-    body = {
-        "name": "federated random",
+    parameters = {
         "base_split_id": base["id"],
         "base_split_version": base["version"],
         "method": "random",
@@ -93,15 +127,19 @@ def test_federated_split_create_preview_members_and_identical_content(client: Te
         "seed": 42,
     }
 
-    preview = client.post("/api/v1/federated-splits/preview", json=body)
+    preview = client.post("/api/v1/federated-splits/preview", json=parameters)
     assert preview.status_code == 200, preview.text
     preview_data = preview.json()["data"]
     assert preview_data["dataset"] == "base-split"
+    assert preview_data["base_split_id"] == base["id"]
+    assert preview_data["base_split_version"] == base["version"]
     assert preview_data["method"] == "random"
     assert preview_data["seed"] == 42
     assert preview_data["client_count"] == 3
     assert preview_data["val_count"] == 1
     assert preview_data["test_count"] == 1
+    assert len(preview_data["content_hash"]) == 64
+    assert len(preview_data["settings_sha256"]) == 64
     assert [item["member_count"] for item in preview_data["clients"]] == [2, 2, 2]
     assert [item["labelled_count"] for item in preview_data["clients"]] == [2, 2, 2]
     overall_min = min(item["labels"]["minimum"] for item in preview_data["clients"])
@@ -111,34 +149,12 @@ def test_federated_split_create_preview_members_and_identical_content(client: Te
         assert item["labels"]["minimum"] <= item["labels"]["median"]
         assert item["labels"]["median"] <= item["labels"]["maximum"]
 
-    created = client.post("/api/v1/federated-splits", json=body)
-    assert created.status_code == 201, created.text
-    split = created.json()["data"]
-    assert split["name"] == "federated random"
-    assert split["dataset"] == "base-split"
-    assert split["base_split_id"] == base["id"]
-    assert split["base_split_version"] == base["version"]
-    assert split["method"] == "random"
-    assert split["seed"] == 42
-    assert split["client_count"] == 3
-    assert split["ratio"] is None
-    assert split["alpha"] is None
-    assert split["revision"] == 1
-    assert split["counts"] == {"clients": 3, "members": 6, "val": 1, "test": 1}
-    assert len(split["content_hash"]) == 64
-    assert split["payload"]["dataset"] == "base-split"
-    assert len(split["payload"]["clients"]) == 3
-    assert split["payload"]["val"] == ["g.pkl"]
-    assert split["payload"]["test"] == ["h.pkl"]
-
-    listing = client.get("/api/v1/federated-splits", params={"q": "random"})
-    assert listing.status_code == 200
-    assert listing.json()["data"]["total"] == 1
-    assert listing.json()["data"]["items"][0]["payload"] is None
+    split = store_federated_split(client, base, parameters)
 
     detail = client.get(f"/api/v1/federated-splits/{split['id']}")
     assert detail.status_code == 200
     assert detail.json()["data"]["payload"] == split["payload"]
+    assert detail.json()["data"]["name"] == "auto:" + split["content_hash"][:16]
 
     selected = split["payload"]["clients"][0]
     members = client.get(
@@ -155,22 +171,33 @@ def test_federated_split_create_preview_members_and_identical_content(client: Te
     )
     assert second_page.json()["data"]["items"][0]["file_name"] in selected["files"]
 
-    repeated = client.post(
-        "/api/v1/federated-splits",
-        json=body | {"name": "a different display name"},
+
+def test_federated_split_lookups_report_missing_rows_and_clients(client: TestClient) -> None:
+    _, base = single_source_base(client)
+    split = store_federated_split(
+        client,
+        base,
+        {
+            "base_split_id": base["id"],
+            "base_split_version": base["version"],
+            "method": "random",
+            "client_count": 2,
+            "seed": 7,
+        },
     )
-    assert repeated.status_code == 201
-    assert repeated.json()["data"]["id"] == split["id"]
-    assert repeated.json()["data"]["name"] == "federated random"
-    assert client.get("/api/v1/federated-splits").json()["data"]["total"] == 1
+    missing = "00000000-0000-4000-8000-000000000000"
+    assert client.get(f"/api/v1/federated-splits/{missing}").status_code == 404
+    unknown_client = client.get(
+        f"/api/v1/federated-splits/{split['id']}/members",
+        params={"client": "nobody"},
+    )
+    assert unknown_client.status_code == 404
+    assert unknown_client.json()["data"]["error"] == "not_found"
 
-    deleted = client.delete(f"/api/v1/federated-splits/{split['id']}")
-    assert deleted.status_code == 200
-    assert deleted.json()["data"] == {"deleted": True}
-    assert client.get(f"/api/v1/federated-splits/{split['id']}").status_code == 404
 
-
-def test_federated_split_preview_needs_no_name(client: TestClient) -> None:
+def test_federated_split_preview_requires_a_seed_and_rejects_a_name(
+    client: TestClient,
+) -> None:
     _, base = single_source_base(client)
     parameters = {
         "base_split_id": base["id"],
@@ -178,40 +205,18 @@ def test_federated_split_preview_needs_no_name(client: TestClient) -> None:
         "method": "dirichlet",
         "client_count": 2,
         "alpha": 0.5,
-        "seed": 7,
     }
 
-    unnamed = client.post("/api/v1/federated-splits/preview", json=parameters)
+    assert client.post("/api/v1/federated-splits/preview", json=parameters).status_code == 422
+    unnamed = client.post("/api/v1/federated-splits/preview", json=parameters | {"seed": 7})
     assert unnamed.status_code == 200, unnamed.text
-    named = client.post(
-        "/api/v1/federated-splits/preview", json=parameters | {"name": "named later"}
-    )
-    assert named.status_code == 200, named.text
-    assert unnamed.json()["data"] == named.json()["data"]
+    assert unnamed.json()["data"]["seed"] == 7
     assert unnamed.json()["data"]["client_count"] == 2
-
-    # Creating is a different matter: the stored split must have a display name.
-    assert client.post("/api/v1/federated-splits", json=parameters).status_code == 422
-
-
-def test_federated_split_records_a_generated_seed_when_omitted(client: TestClient) -> None:
-    _, base = single_source_base(client)
-    body = {
-        "name": "auto seed",
-        "base_split_id": base["id"],
-        "base_split_version": base["version"],
-        "method": "random",
-        "client_count": 2,
-    }
-
-    preview = client.post("/api/v1/federated-splits/preview", json=body)
-    assert preview.status_code == 200
-    assert isinstance(preview.json()["data"]["seed"], int)
-
-    created = client.post("/api/v1/federated-splits", json=body)
-    assert created.status_code == 201, created.text
-    seed = created.json()["data"]["seed"]
-    assert type(seed) is int and 0 <= seed < 2**32
+    named = client.post(
+        "/api/v1/federated-splits/preview",
+        json=parameters | {"seed": 7, "name": "named later"},
+    )
+    assert named.status_code == 422
 
 
 def test_federated_split_by_dataset_uses_source_names_and_shared_holdout(
@@ -236,14 +241,16 @@ def test_federated_split_by_dataset_uses_source_names_and_shared_holdout(
             "test": [demo_ids["d.pkl"]],
         },
     )
-    body = {
-        "name": "by source",
-        "base_split_id": base["id"],
-        "base_split_version": base["version"],
-        "method": "by_dataset",
-    }
 
-    preview = client.post("/api/v1/federated-splits/preview", json=body)
+    preview = client.post(
+        "/api/v1/federated-splits/preview",
+        json={
+            "base_split_id": base["id"],
+            "base_split_version": base["version"],
+            "method": "by_dataset",
+            "seed": 7,
+        },
+    )
     assert preview.status_code == 200, preview.text
     preview_data = preview.json()["data"]
     assert [item["name"] for item in preview_data["clients"]] == ["demo", "other"]
@@ -254,10 +261,16 @@ def test_federated_split_by_dataset_uses_source_names_and_shared_holdout(
         "median": None,
         "maximum": None,
     }
-
-    created = client.post("/api/v1/federated-splits", json=body)
-    assert created.status_code == 201, created.text
-    split = created.json()["data"]
+    split = store_federated_split(
+        client,
+        base,
+        {
+            "base_split_id": base["id"],
+            "base_split_version": base["version"],
+            "method": "by_dataset",
+            "seed": 7,
+        },
+    )
     assert split["client_count"] == 2
     assert split["ratio"] is None
     assert split["alpha"] is None
@@ -266,76 +279,92 @@ def test_federated_split_by_dataset_uses_source_names_and_shared_holdout(
     assert sorted(split["payload"]["clients"][1]["files"]) == ["x.pkl", "y.pkl"]
 
 
-def test_federated_split_rejects_bad_parameters_and_unknown_bases(client: TestClient) -> None:
+def test_federated_split_preview_rejects_bad_parameters_and_unknown_bases(
+    client: TestClient,
+) -> None:
     _, base = single_source_base(client)
     common = {
-        "name": "bad",
         "base_split_id": base["id"],
         "base_split_version": base["version"],
         "method": "random",
     }
 
-    assert client.post("/api/v1/federated-splits", json=common).status_code == 422
     assert (
-        client.post("/api/v1/federated-splits", json=common | {"client_count": 99}).status_code
+        client.post("/api/v1/federated-splits/preview", json=common | {"seed": 7}).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"method": "dirichlet", "client_count": 2},
+            "/api/v1/federated-splits/preview", json=common | {"client_count": 99, "seed": 7}
         ).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"method": "dirichlet", "client_count": 2, "alpha": 0},
+            "/api/v1/federated-splits/preview",
+            json=common | {"method": "dirichlet", "client_count": 2, "seed": 7},
         ).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"method": "dirichlet", "client_count": 2, "alpha": 0.5, "ratio": 0.5},
+            "/api/v1/federated-splits/preview",
+            json=common | {"method": "dirichlet", "client_count": 2, "alpha": 0, "seed": 7},
         ).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"method": "by_dataset_ratio", "ratio": 0.5},
+            "/api/v1/federated-splits/preview",
+            json=common
+            | {"method": "dirichlet", "client_count": 2, "alpha": 0.5, "ratio": 0.5, "seed": 7},
         ).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits", json=common | {"client_count": 2, "seed": -1}
+            "/api/v1/federated-splits/preview",
+            json=common | {"method": "by_dataset_ratio", "seed": 7},
         ).status_code
         == 422
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
+            "/api/v1/federated-splits/preview",
+            json=common | {"client_count": 2, "seed": -1},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/federated-splits/preview",
+            json=common | {"client_count": 2, "seed": 2**32},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/federated-splits/preview",
             json=common
             | {
                 "base_split_id": "00000000-0000-0000-0000-000000000000",
                 "client_count": 2,
+                "seed": 7,
             },
         ).status_code
         == 404
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"base_split_version": 2, "client_count": 2},
+            "/api/v1/federated-splits/preview",
+            json=common | {"base_split_version": 2, "client_count": 2, "seed": 7},
         ).status_code
         == 404
     )
     assert (
         client.post(
-            "/api/v1/federated-splits",
-            json=common | {"method": "unsupported", "client_count": 2},
+            "/api/v1/federated-splits/preview",
+            json=common | {"method": "unsupported", "client_count": 2, "seed": 7},
         ).status_code
         == 422
     )

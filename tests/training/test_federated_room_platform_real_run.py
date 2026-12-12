@@ -133,23 +133,28 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
         )
         app = create_app(settings, start_monitor=False)
         with TestClient(app) as client:
-            created_split = client.post(
-                "/api/v1/federated-splits",
-                json={
-                    "name": "room acceptance",
-                    "base_split_id": registered["split"]["id"],
-                    "base_split_version": registered["split"]["version"],
-                    "method": "random",
-                    "client_count": 2,
-                    "seed": 7,
+            config_text = yaml.safe_dump(
+                {
+                    "batteryland": {
+                        "name": "room acceptance",
+                        "split": {
+                            "id": registered["split"]["id"],
+                            "version": registered["split"]["version"],
+                        },
+                        "federated": {"method": "random", "client_count": 2, "seed": 7},
+                    },
+                    **CONFIG,
                 },
+                allow_unicode=True,
+                sort_keys=False,
             )
-            assert created_split.status_code == 201, created_split.text
-            federated = created_split.json()["data"]
-            config_text = yaml.safe_dump(CONFIG, allow_unicode=True, sort_keys=False)
             validation = client.post(
                 "/api/v1/training/validation",
-                json={"config_text": config_text, "federated_split_id": federated["id"]},
+                json={
+                    "config_text": config_text,
+                    "split_id": registered["split"]["id"],
+                    "split_version": registered["split"]["version"],
+                },
             )
             assert validation.status_code == 200, validation.text
             validated = validation.json()["data"]
@@ -160,7 +165,8 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
                     "name": "room acceptance",
                     "config_text": config_text,
                     "split_text": validated["split_text"],
-                    "federated_split_id": federated["id"],
+                    "split_id": registered["split"]["id"],
+                    "split_version": registered["split"]["version"],
                     "receipt": validated["receipt"],
                 },
             )

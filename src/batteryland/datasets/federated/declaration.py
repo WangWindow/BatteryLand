@@ -27,8 +27,8 @@ def settings_schema() -> dict[str, Any]:
     """Return the JSON Schema of ``batteryland.federated``."""
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": "Federated partition settings",
-        "description": ("How the platform partitions the base split's train members into clients."),
+        "title": "联邦划分设置",
+        "description": "平台如何把基础划分里的训练电池分给各客户端。",
         "type": "object",
         "required": ["method", "seed"],
         "additionalProperties": False,
@@ -36,33 +36,30 @@ def settings_schema() -> dict[str, Any]:
             "method": {
                 "type": "string",
                 "enum": list(FEDERATED_METHODS),
-                "description": "Partition algorithm.",
+                "description": "划分方式：random 随机等分、by_dataset 按数据集、by_dataset_ratio 按数据集加比例、dirichlet 按 Dirichlet 分布。",
             },
             "client_count": {
                 "type": ["integer", "null"],
                 "minimum": 2,
                 "maximum": MAX_CLIENT_COUNT,
-                "description": (
-                    "Number of clients. Required for random and dirichlet; for the "
-                    "by-dataset methods the number of source datasets decides it."
-                ),
+                "description": "客户端数量。随机等分和 Dirichlet 分布必填；按数据集的方式由数据集数量决定。",
             },
             "ratio": {
                 "type": ["number", "null"],
                 "minimum": 0,
                 "maximum": 1,
-                "description": "Share each dataset keeps for itself; only by_dataset_ratio.",
+                "description": "每个数据集保留在自己名下的比例；仅按数据集加比例时使用。",
             },
             "alpha": {
                 "type": ["number", "null"],
                 "exclusiveMinimum": 0,
-                "description": "Dirichlet concentration; only dirichlet.",
+                "description": "Dirichlet 分布的集中度；仅 Dirichlet 分布使用。",
             },
             "seed": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": MAX_SEED - 1,
-                "description": "Explicit random seed. The platform never invents one.",
+                "description": "随机种子，决定训练电池如何分给各客户端；相同的数据和设置得到相同的结果。",
             },
         },
         "allOf": [

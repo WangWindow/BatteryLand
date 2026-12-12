@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from batteryland.api.app import create_app
 from batteryland.app.composition import build_scheduler
 from batteryland.app.config import DEFAULT_TRAINING_PYTHON, Settings
+from batteryland.db.models import FederatedSplitRow
 from tests.support import register_split
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,39 +156,55 @@ def test_real_federated_experiment_through_the_platform_api(tmp_path: Path, monk
     app = create_app(settings, start_monitor=False)
     with TestClient(app) as client:
         container = app.state.container
-        created_split = client.post(
-            "/api/v1/federated-splits",
-            json={
-                "name": "CALCE federated",
-                "base_split_id": registered["split"]["id"],
-                "base_split_version": registered["split"]["version"],
-                "method": "random",
-                "client_count": 2,
-                "seed": 7,
+        config_text = yaml.safe_dump(
+            {
+                "batteryland": {
+                    "name": "CALCE federated",
+                    "split": {
+                        "id": registered["split"]["id"],
+                        "version": registered["split"]["version"],
+                    },
+                    "federated": {"method": "random", "client_count": 2, "seed": 7},
+                },
+                **CONFIG,
             },
+            allow_unicode=True,
+            sort_keys=False,
         )
-        assert created_split.status_code == 201, created_split.text
-        federated = created_split.json()["data"]
-        config_text = yaml.safe_dump(CONFIG, allow_unicode=True, sort_keys=False)
         validation = client.post(
             "/api/v1/training/validation",
-            json={"config_text": config_text, "federated_split_id": federated["id"]},
+            json={
+                "config_text": config_text,
+                "split_id": registered["split"]["id"],
+                "split_version": registered["split"]["version"],
+            },
         )
         assert validation.status_code == 200, validation.text
         validated = validation.json()["data"]
         assert validated["execution_supported"] is True, validated["limitations"]
+        assert validated["federated_split_id"] is None
+        summary = validated["federated"]
+        assert summary is not None
         created = client.post(
             "/api/v1/validated-experiments",
             json={
                 "name": "real federated",
                 "config_text": config_text,
                 "split_text": validated["split_text"],
-                "federated_split_id": federated["id"],
+                "split_id": registered["split"]["id"],
+                "split_version": registered["split"]["version"],
                 "receipt": validated["receipt"],
             },
         )
         assert created.status_code == 201, created.text
         identity = created.json()["data"]["id"]
+        federated_split_id = created.json()["data"]["federated_split_id"]
+        with container.database.unit_of_work() as unit:
+            assert unit.session.scalar(select(func.count()).select_from(FederatedSplitRow)) == 1
+            federated = unit.federated_splits.find_by_content_hash(summary["content_hash"])
+        assert federated is not None
+        assert federated["id"] == federated_split_id
+        assert federated["name"] == "auto:" + summary["content_hash"][:16]
         submitted = client.post(f"/api/v1/validated-experiments/{identity}/submit")
         assert submitted.status_code == 202, submitted.text
 

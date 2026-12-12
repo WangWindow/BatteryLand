@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ def _counts(payload: Record) -> Record:
     }
 
 
-def federated_split_value(row: FederatedSplitRow, *, include_payload: bool = True) -> Record:
+def federated_split_value(row: FederatedSplitRow) -> Record:
     payload = row.payload or {}
     value: Record = {
         "id": row.id,
@@ -40,9 +40,8 @@ def federated_split_value(row: FederatedSplitRow, *, include_payload: bool = Tru
         "counts": _counts(payload),
         "created_at": row.created_at,
         "updated_at": row.updated_at,
+        "payload": payload,
     }
-    if include_payload:
-        value["payload"] = payload
     return value
 
 
@@ -144,23 +143,6 @@ class SqlFederatedSplitRepository:
         )
         return federated_split_value(row) if row is not None else None
 
-    def list(self, query: str | None, page: int, page_size: int) -> Record:
-        statement = select(FederatedSplitRow)
-        if query and (value := query.strip()):
-            statement = statement.where(
-                or_(
-                    FederatedSplitRow.name.contains(value, autoescape=True),
-                    FederatedSplitRow.dataset.contains(value, autoescape=True),
-                )
-            )
-        return page_of(
-            self.session,
-            statement.order_by(FederatedSplitRow.created_at.desc(), FederatedSplitRow.id.desc()),
-            lambda row: federated_split_value(row, include_payload=False),
-            page,
-            page_size,
-        )
-
     def members(
         self,
         source_ids: Sequence[str] | None,
@@ -192,7 +174,3 @@ class SqlFederatedSplitRepository:
             page,
             page_size,
         )
-
-    def delete(self, identity: str) -> None:
-        self.session.execute(delete(FederatedSplitRow).where(FederatedSplitRow.id == identity))
-        self.session.flush()
