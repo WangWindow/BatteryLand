@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -87,6 +88,9 @@ class Container:
         except BaseException:
             self._release_startup_resources()
             raise
+        # Rollback hooks are not needed after startup succeeds; normal close
+        # follows its own explicit order below.
+        self._startup_cleanups.clear()
 
     def _release_startup_resources(self) -> None:
         while self._startup_cleanups:
@@ -277,10 +281,17 @@ class Container:
         return self._domain_shift
 
     def close(self) -> None:
-        self.provider.close()
-        self.battery_analysis.close()
-        self.model_exports.close()
+        callbacks: list[Callable[[], None]] = [
+            self.provider.close,
+            self.battery_analysis.close,
+            self.model_exports.close,
+        ]
+        # Never instantiate the lazy domain-shift service just to close it.
         if self._domain_shift is not None:
-            self._domain_shift.close()
-        self.database.engine.dispose()
-        self.lease.close()
+            callbacks.append(self._domain_shift.close)
+        callbacks.extend([self.database.engine.dispose, self.lease.close])
+        # ExitStack runs the callbacks in reverse order and keeps going if one
+        # raises, so a failing provider close cannot strand workers or the lease.
+        with ExitStack() as stack:
+            for callback in reversed(callbacks):
+                stack.callback(callback)

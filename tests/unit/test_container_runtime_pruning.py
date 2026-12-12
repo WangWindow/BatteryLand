@@ -192,3 +192,54 @@ def test_container_releases_acquired_resources_when_composition_fails(
     assert planted.read_text() == "keep"
     # The lease is released, so a retry can own the same data directory.
     RuntimeLease(settings.data_dir).close()
+
+
+def close_settings(tmp_path: Path, secret: str) -> Settings:
+    source = tmp_path / "source"
+    source.mkdir()
+    return Settings(
+        data_dir=tmp_path / "var",
+        source_roots={"demo": source},
+        provider="tests.providers.fake_provider:create_provider",
+        validation_secret=secret,
+        training_python=tmp_path / "missing-training-python",
+        auto_index_catalog=False,
+    )
+
+
+def test_close_stops_analysis_cleans_work_and_releases_lease(tmp_path: Path) -> None:
+    settings = close_settings(tmp_path, "container-close-secret")
+    planted = settings.data_dir / "exports" / ".work" / "leftover.txt"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("temporary")
+
+    container = Container(settings)
+    analysis = container.battery_analysis
+    container.close()
+
+    assert analysis.queue.stopping is True
+    assert not any(thread.is_alive() for thread in analysis.queue._threads)
+    assert not planted.exists()
+    RuntimeLease(settings.data_dir).close()
+
+
+def test_close_continues_after_provider_failure(tmp_path: Path, monkeypatch) -> None:
+    settings = close_settings(tmp_path, "container-close-failure-secret")
+    planted = settings.data_dir / "exports" / ".work" / "leftover.txt"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("temporary")
+
+    def fail_close(self) -> None:
+        raise RuntimeError("provider close failed")
+
+    monkeypatch.setattr(FakeProvider, "close", fail_close)
+
+    container = Container(settings)
+    analysis = container.battery_analysis
+    with pytest.raises(RuntimeError, match="provider close failed"):
+        container.close()
+
+    assert analysis.queue.stopping is True
+    assert not any(thread.is_alive() for thread in analysis.queue._threads)
+    assert not planted.exists()
+    RuntimeLease(settings.data_dir).close()
