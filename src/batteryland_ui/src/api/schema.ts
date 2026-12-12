@@ -646,24 +646,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/federated-splits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Federated Splits */
-        get: operations["list_federated_splits_api_v1_federated_splits_get"];
-        put?: never;
-        /** Create Federated Split */
-        post: operations["create_federated_split_api_v1_federated_splits_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/federated-splits/preview": {
         parameters: {
             query?: never;
@@ -692,8 +674,7 @@ export interface paths {
         get: operations["get_federated_split_api_v1_federated_splits__split_id__get"];
         put?: never;
         post?: never;
-        /** Delete Federated Split */
-        delete: operations["delete_federated_split_api_v1_federated_splits__split_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3415,21 +3396,6 @@ export interface components {
             message: string;
             data: components["schemas"]["Page_ExperimentSummary_"];
         };
-        /** Envelope[Page[FederatedSplit]] */
-        Envelope_Page_FederatedSplit__: {
-            /**
-             * Code
-             * @default 0
-             * @constant
-             */
-            code: 0;
-            /**
-             * Message
-             * @default ok
-             */
-            message: string;
-            data: components["schemas"]["Page_FederatedSplit_"];
-        };
         /** Envelope[Page[LogicalDatasetMember]] */
         Envelope_Page_LogicalDatasetMember__: {
             /**
@@ -4049,17 +4015,9 @@ export interface components {
         };
         /**
          * FederatedSplitGenerate
-         * @description The generation parameters, shared by preview and create.
-         *
-         *     A preview is tried before the split is named, so ``name`` is optional here
-         *     and ignored; the create model makes it required.
+         * @description The generation parameters used by the editor preview.
          */
         FederatedSplitGenerate: {
-            /**
-             * Name
-             * @default
-             */
-            name: string;
             /**
              * Base Split Id
              * Format: uuid
@@ -4079,7 +4037,7 @@ export interface components {
             /** Alpha */
             alpha?: number | null;
             /** Seed */
-            seed?: number | null;
+            seed: number;
         };
         /**
          * FederatedSplitPreview
@@ -4115,31 +4073,6 @@ export interface components {
             content_hash: string;
             /** Settings Sha256 */
             settings_sha256: string;
-        };
-        /** FederatedSplitWrite */
-        FederatedSplitWrite: {
-            /** Name */
-            name: string;
-            /**
-             * Base Split Id
-             * Format: uuid
-             */
-            base_split_id: string;
-            /** Base Split Version */
-            base_split_version: number;
-            /**
-             * Method
-             * @enum {string}
-             */
-            method: "random" | "by_dataset" | "by_dataset_ratio" | "dirichlet";
-            /** Client Count */
-            client_count?: number | null;
-            /** Ratio */
-            ratio?: number | null;
-            /** Alpha */
-            alpha?: number | null;
-            /** Seed */
-            seed?: number | null;
         };
         /** FederatedStrategyDescriptor */
         FederatedStrategyDescriptor: {
@@ -4585,17 +4518,6 @@ export interface components {
         Page_ExperimentSummary_: {
             /** Items */
             items: components["schemas"]["ExperimentSummary"][];
-            /** Total */
-            total: number;
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-        };
-        /** Page[FederatedSplit] */
-        Page_FederatedSplit_: {
-            /** Items */
-            items: components["schemas"]["FederatedSplit"][];
             /** Total */
             total: number;
             /** Page */
@@ -9252,180 +9174,6 @@ export interface operations {
             };
         };
     };
-    list_federated_splits_api_v1_federated_splits_get: {
-        parameters: {
-            query?: {
-                q?: string | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_Page_FederatedSplit__"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    create_federated_split_api_v1_federated_splits_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FederatedSplitWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_FederatedSplit_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     preview_federated_split_api_v1_federated_splits_preview_post: {
         parameters: {
             query?: never;
@@ -9531,91 +9279,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_FederatedSplit_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    delete_federated_split_api_v1_federated_splits__split_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                split_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_dict_str__bool__"];
                 };
             };
             /** @description Unauthorized */
