@@ -44,9 +44,10 @@ def create_provider(
 完整方法列表在 `src/batteryland/provider/interface.py` 的 `TrainingProvider`。按职责分为：
 
 1. **身份与生命周期**：`runtime`、`revision()`、`identity()`、`facts()`、`environment()`、
-   `start()`、`close()`。`revision()` 用于校验回执和 checkpoint 绑定；`identity()` 应在
+   `start()`、`prune_runtime(keep)`、`close()`。`revision()` 用于校验回执和 checkpoint 绑定；`identity()` 应在
    启动实验前验证插件内容没有变化。`runtime` 是组件源码和 provider 运行时的根目录，
-   `environment()` 返回每个 provider 子进程都要继承的环境变量。
+   `environment()` 返回每个 provider 子进程都要继承的环境变量。容器传入仍被引用的修订号集合
+   `keep`；不管理运行时版本时，`prune_runtime` 返回空列表。启动中途失败也会调用 `close()`。
 2. **组件目录**：`components(scope=None)`、`schema(scope, name)`、`tasks()`、
    `config_schema()`、`upload()`、`update()`、`delete_uploaded()`。组件记录至少需要
    `scope`、`type`、`path`、`source_hash`、`provider_commit`、`origin` 和 `schema`；
@@ -54,11 +55,10 @@ def create_provider(
 3. **校验**：`validate_structure()` 返回 `{"valid": bool, "components": [...]}`；核心只用
    其中的 `valid` 和每个组件的 `(scope, type, source_hash)` 生成验证回执。
    `normalize_config()` 在保存前改写过时的字段名；`structure_config()` 为结构校验准备配置
-   （例如注入 checkpoint 占位路径）。
+   （例如注入 checkpoint 占位路径）。组件改名后用 `normalize_claimed_versions()` 兼容旧回执。
 4. **任务语义**：`task_descriptor(task_type)` 和 `task_for(config)` 返回
-   `TaskDescriptor(kind, requires_checkpoint, evaluation_only)`。`kind` 只能是 `train`、
-   `finetune` 或 `evaluate`。需要 checkpoint 的任务由核心负责检查绑定和签名，provider 只声明
-   需求。
+   `TaskDescriptor(kind, requires_checkpoint, evaluation_only)`。DeepPlatform 使用 `train`、
+   `finetune`、`evaluate` 和 `federated`；联邦任务可选初始权重。核心根据声明检查绑定和签名。
 5. **数据与划分策略**：`evaluate(config, split)` 返回 `Decision(supported, limitations)`。
    限制码会原样进入 `POST /api/v1/training/validation` 的 `limitations`；训练划分必须非空时
    返回 `empty_training_partition`。`managed_split_factories()` 声明哪些数据工厂的
@@ -86,6 +86,8 @@ def create_provider(
    明确的能力错误，而不是崩溃。
 10. **导出**：`export_script()` 返回模型导出 worker 的路径。不提供导出时也应返回一个会写出
     明确错误信息的脚本，让导出接口失败得可读。
+11. **联邦训练**：`federated_support()` 返回 `FederatedSupport`，声明运行器标识、任务类型、
+    任务参数及各策略的 JSON Schema；不提供联邦训练时返回 `None`。这里不能加载训练框架。
 
 所有错误都使用 `batteryland.common.errors.DomainError(symbol, message)`。核心负责把
 `symbol` 映射成 HTTP 状态码。
@@ -99,9 +101,9 @@ def create_provider(
 - `best_result.json`：最终结果，至少包含 `epoch` 和 `test`；如果配置声明了
   `test_predictions`，每个条目需要 `file_name`、`prediction` 和 `target`。
 - `console.log`：子进程标准输出/标准错误；由 `ProcessSupervisor.start()` 自动创建并重定向。
-- `checkpoint/`：至少包含 `model.safetensors`（或 `model.pth`/`model.pt`）以及
-  `label_scaler`、`life_class_scaler`。成功实验结束时，核心会把它们注册成一个
-  checkpoint bundle；目录名或路径中带 `checkpoint`，文件才会被识别为 checkpoint 类产物。
+- `checkpoint/`：普通训练保存 `model.safetensors`（或 `model.pth`/`model.pt`）以及
+  `label_scaler`、`life_class_scaler`。成功实验结束时，核心会注册权重包。
+  联邦房间模式只归档 `checkpoint/last/model.safetensors`，没有共享 scaler，不能直接导出 ONNX。
 - 运行目录本身必须在 `experiment_root` 下。`prepare` 还要写入 `config.yaml`，因为恢复执行
   回执时会校验它的 SHA-256。
 
@@ -112,8 +114,11 @@ def create_provider(
 
 每个 provider 至少应通过以下检查：
 
-- `tests/architecture/test_provider_boundary.py`：核心不得导入具体插件；插件不得导入应用
-  服务；契约包保持框架无关；`batteryland` 源码中不出现 `__init__.py`。
+- `tests/architecture/test_provider_boundary.py`：核心不得静态导入具体插件；插件不得导入应用
+  服务或数据库；契约包保持框架无关；`batteryland` 源码中不出现 `__init__.py`。
+  共享的 `Record` 取自 `batteryland.common.types`；训练解释器探测用
+  `batteryland.common.training_runtime.TrainingRuntime`。`tests/unit/test_startup_imports.py`
+  会在禁用第三方依赖的解释器中导入 `TrainingProvider`。
 - `tests/contract/test_provider_interface.py`：DeepPlatform 实现覆盖 `TrainingProvider`
   的每个成员且参数一致。新插件应增加同等的契约测试；参考 fake 对应
   `tests/contract/test_fake_provider_contract.py`。

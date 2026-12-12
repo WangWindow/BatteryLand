@@ -1,7 +1,7 @@
 # 任务调度器
 
-调度器只管理当前这一台机器，运行在后端进程内。它不知道 HTTP、SQLAlchemy、实验、数据集或分析
-服务的具体实现；核心只认识资源请求、分配、作业记录和执行器。HTTP 路由位于 `api/scheduler_routes.py`，
+调度器只管理当前这一台机器，运行在后端进程内。核心只认识资源请求、分配、作业记录和执行器；
+持久化由 `store.py` 和业务适配器完成。HTTP 路由位于 `api/scheduler_routes.py`，
 是调度器唯一的传输适配层。
 
 ## 模块划分
@@ -9,7 +9,9 @@
 ```text
 src/batteryland/
   scheduler/                 独立命名空间包，只依赖 common、config、db
-    contract.py              记录、状态、协议和准入规则
+    contract.py              记录、事件和协议
+    states.py                作业种类、状态和标签
+    view.py                  作业展示、实时进度策略和 last_action 文本
     planning.py              纯函数准入规划
     resources.py             psutil / NVML 资源探测
     processes.py             单后端运行时文件锁
@@ -18,13 +20,13 @@ src/batteryland/
   experiments/scheduler/
     training_store.py        executions 表的 JobBackend（认领令牌、回执、状态）
     training_executor.py     训练进程启动、观察、停止和结果收集
-    factory.py               测试/夹具用的轻量组合
+  composition/scheduler.py   生产和测试共用的调度器装配
   datasets/analysis/jobs.py  分析索引的 JobBackend 和 JobExecutor
   api/scheduler_routes.py    /scheduler/* 与 /jobs/analysis-index* HTTP 适配
 ```
 
 `scheduler` 不导入 `experiments`、`datasets`、`analysis`、`api` 或 `container`；反向导入只允许
-`batteryland.scheduler.contract` 和 `batteryland.scheduler.core`，由
+`batteryland.scheduler.contract`、`batteryland.scheduler.core` 和 `batteryland.scheduler.states`，由
 `tests/architecture/test_scheduler_boundary.py` 保证。
 
 ## 资源请求与分配记录
@@ -39,8 +41,8 @@ src/batteryland/
   进程 PID、槽位总数与已用数。探测不到 NVML 时 GPU 列表为空并给出 `reason`。
 - `JobRecord`：核心看到的作业视图，含状态、请求、分配设备、时间、进度、错误、修订号和认领令牌；
   `payload` 留给各作业类型存放自己的数据。
-- `JobProgress`、`JobEvent`、`JobObservation`：进度、执行器产生的事件和一次观察结果。
-- 状态常量：`LIVE_JOB_STATES`、`ACTIVE_JOB_STATES`、`TERMINAL_JOB_STATES`、`JOB_STATES`。
+- `JobProgressRecord`、`JobEvent`、`JobObservation`：进度、执行器产生的事件和一次观察结果。
+- 状态集合在 `states.py`：`LIVE_JOB_STATES`、`ACTIVE_JOB_STATES`、`TERMINAL_JOB_STATES`、`JOB_STATES`。
 
 ## 协议
 
@@ -112,10 +114,12 @@ queued -> starting -> running -> succeeded / failed
    `claim`、`active`、`apply_event`、`job/jobs/sweep`。
 2. 实现一个 `JobExecutor`：`kind` 与后端一致；`launch` 返回 `started`/`failed` 等事件，
    `observe` 返回事件或诊断信息，`stop` 执行停止。
-3. 在 `container.py`（以及测试用的 `experiments/scheduler/factory.py`）把后端加入
-   `LocalJobStore`，把执行器加入 `SchedulerCore.executors`。
-4. 如果新作业需要 HTTP 创建入口，只在 `api/scheduler_routes.py` 增加传输适配，不把 HTTP 类型
-   带进 `scheduler` 包。
+3. 在 `composition/scheduler.py` 把后端和执行器作为一对登记。`Container` 和测试调用同一个
+   `build_scheduler`，无需为测试再维护一份清单。
+4. 对外展示时检查 `scheduler/states.py` 的种类及标签、`scheduler/view.py` 的进度与动作文案，
+   以及 `api/scheduler_routes.py` 的响应类型。不要把 HTTP 类型带进 `scheduler` 包。
+5. 新增持久化作业还要核对表约束及 `LocalJobStore.clear` 的事务归档范围。
+   现有清理结果只列出训练与分析索引；扩大存储或接口范围要单独确认。
 
 核心不需要 `if kind == ...` 分支；测试
 `tests/integration/test_scheduler_core.py` 用一个假的 `demo` 作业证明了这一点。

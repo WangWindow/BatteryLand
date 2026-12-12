@@ -4,6 +4,28 @@
 `analysis/`。业务目录内按需要使用 `routes.py`（HTTP）、`service.py`（用例）、
 `repository.py`（存取）或更准确的文件名，不为形式补层。项目使用 Python 命名空间包，直接从实现模块导入。
 
+## 新功能从哪里加
+
+下表的路径相对 `src/batteryland/`。先找拥有这条业务规则的目录；如果已有服务和路由，通常不用改启动代码。
+
+| 需求 | 先改这里 | 什么时候需要改别处 |
+|---|---|---|
+| 给划分增加一种查询 | `datasets/splits/service.py` 和 `routes.py` | 需要新查询才改仓储；沿用 `get_splits`，不再创建服务 |
+| 增加独立分析功能 | `analysis/<功能>/`，参考 `analysis/single_model/` | 新服务在 `container.py` 按依赖顺序构造，`api/deps.py` 提供类型明确的访问器，新路由登记到 `api/routers.py` |
+| 增加一种后台作业 | 在所属业务目录实现 `JobBackend` 和 `JobExecutor` | 在 `composition/scheduler.py` 成对登记，参见[新增一种作业](scheduler.md#新增一种作业) |
+| 接入 DeepPlatform 新训练任务 | `providers/deeplatform/constants.py` 的 `TASK_KINDS` 声明是否依赖初始权重、是否仅评估 | 划分适配看 `provider/policy.py`，任务语义用 `tests/unit/test_task_kinds.py` 验证；普通训练任务默认沿用 `train` |
+| 接入另一种训练框架 | 实现 [TrainingProvider 协议](../integrations/writing-a-provider.md)，参考 `tests/providers/fake_provider.py` | 用 `BATTERYLAND_PROVIDER` 选择工厂，运行 `tests/contract/test_provider_interface.py` 并补充新实现的集成测试，不在实验服务里按框架名分支 |
+| 增加联邦策略 | 另一个工作区成员 `src/batteryland_federated/strategies/` 的实现及 `registry.py` | `providers/deeplatform/federated/support.py` 读取参数定义；独立服务端需同步实现并做协议、算法对照，见[联邦学习设计](federated-learning.md) |
+| 新增持久化数据 | 所属业务的仓储，`db/contracts.py` 和 `db/unit_of_work.py` | 表结构变化需新迁移和 `db/models.py` 映射；不要修改已经应用的迁移 |
+
+例如给已有划分增加统计查询：在 `SplitService` 写查询，在 `datasets/splits/routes.py` 用
+`Depends(get_splits)` 调用它，路径只写 `/{split_id}/statistics`。`/splits` 由该路由提供，
+`/api/v1` 由 `api/routers.py` 统一挂载。只有新增 `APIRouter` 时才需要加入 `ROUTERS`。
+静态路径放在可能匹配它的动态路径之前。`uv run pytest -q tests/architecture tests/contract/test_api.py`
+会检查依赖方向、遗漏或重复的路由和响应契约；新增接口还要写业务测试并[更新前端类型](#更新前端类型)。
+
+## 目录一览
+
 ```text
 src/batteryland/
   provider/         训练 provider 契约：interface.py、records.py、registry.py
@@ -24,11 +46,12 @@ src/batteryland/
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
   storage/          数据目录位置登记表、只读报告、声明式清理策略和迁移试运行提案
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
-  experiments/      草稿、已校验输入和状态
+  experiments/      document.py 解析 YAML，bindings.py 校验输入绑定，receipt.py 签发与核对回执，
+                    validated.py 保存、更新和提交实验
     components/     组件目录、源码查看、上传、更新、禁用和删除
     scheduler/      训练作业的存储适配器和执行器（executions、回执、结果收集）
     training/       框架无关：runs.py 服务门面，validation.py 校验和资源绑定，execution.py 一次性启动；
-                    路由、物化、路径、资源、共享工作区指纹、训练解释器探测、联邦参数校验
+                    路由、物化、路径、资源、共享工作区指纹、联邦参数校验
     results/        日志、指标和结果收集；HTTP 响应模型在 schemas.py
     artifacts/      组件、权重、产物下载和预览
       export/       ONNX 打包服务；worker 在 deeplatform 插件内
@@ -39,8 +62,9 @@ src/batteryland/
   api/              FastAPI 应用：app.py 装配，routers.py 路由注册顺序，service_routes.py 健康检查和
                     UI 静态文件；依赖访问器、公共响应、调度器 HTTP 适配和 OpenAPI 入口
   db/               SQLite 模型、事务、Alembic 迁移、版本文档
-  common/           跨功能的错误、序列化、受控文件操作和进程组
-  container.py      按领域分段的依赖装配和唯一的 provider 选择点
+  common/           跨功能的错误、序列化、受控文件操作、进程组、训练解释器探测和子进程环境过滤
+  container.py      按领域构造服务、注入依赖、管理资源的启动与释放
+  composition/      跨业务装配：scheduler.py 是服务和测试共用的作业注册入口
   config.py         部署设置
   env_file.py       .env 解析、优先级和首次创建
   doctor.py         部署自检（位置、provider 内容、训练环境、GPU、数据库、日志目录、端口）
@@ -55,19 +79,19 @@ src/batteryland/
 
 `providers/deeplatform/` 是 DeepPlatform 的全部实现：gateway 门面、独立校验桥、内容清单、任务表、
 运行时 seed 和 ONNX 导出 worker 都放在一起，因此 bridge 和训练解释器里的路径相对加载保持原样。
-DeepPlatform 变化时只改这个包；新增 provider 时实现同一 `TrainingProvider` 并在 registry 中按名字加载。
+DeepPlatform 的适配改动留在这个包；新增 provider 时通过 `registry.py` 已支持的名称或工厂路径加载。
 
-`tests/architecture/test_provider_boundary.py` 解析 `src/batteryland` 的全部模块：plugins 目录外的
-模块不能导入 `batteryland.providers`（组合根和 registry 的懒加载除外），插件也不能反向依赖
-`experiments`、`datasets`、`analysis` 或 `api` 的应用服务。测试里保留一份显式的 next-lane 清单，
-列出仍留在插件外的训练运行时/划分格式知识；失败时会打印剩余项，清单只能缩小。
+`tests/architecture/test_provider_boundary.py` 检查：核心不能静态导入 `batteryland.providers`，
+provider 及契约也不能反向依赖应用服务、HTTP 或数据库。只需要字典类型时从 `common/types.py`
+导入 `Record`；训练解释器里没有 SQLAlchemy。解释器探测和子进程环境分别由
+`common/training_runtime.py`、`common/environment.py` 提供。
 `tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`config`
 和 `db`；其他模块反向导入调度器时只能经过 `scheduler.contract`、`scheduler.core` 或纯常量的
 `scheduler.states`。任务、实验和分析记录的状态名、集合与标签都只在 `scheduler.states` 定义一次。
 
 ## 共享数据工作区
 
-`experiments/training/workspaces.py` 只计算工作区指纹和统计信息：指纹覆盖排序后的
+`experiments/training/workspaces.py` 只计算工作区指纹：指纹覆盖排序后的
 `(根别名, 解析后的根路径)`、每个根使用的标签/seen-unseen 目录及其 JSON 内容，以及切分文档的
 id、版本和内容哈希；没有描述文件而回退到 provider 自带标签时，用 provider 修订号代表这部分
 内容。插件在 `providers/deeplatform/provider/workspace.py` 中按指纹把 `var/workspaces/<指纹>/`
@@ -105,9 +129,12 @@ HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类�
 目标名搜索和分类过滤。数据库里的 `operation_logs` 表、`db/contracts.py` 的
 `OperationLogRepository` 和 `db/unit_of_work.py` 的 `operation_logs` 属性是这一层的存取边界。
 
-调度器 tick 和目录扫描共用一个 `FailureReporter`：相同类型和消息的故障首次带完整堆栈记录，
+调度器 tick 和目录扫描共用 `api/app.py` 中的 `run_periodically`，各自维护一个 `FailureReporter`。
+相同类型和消息的故障首次带完整堆栈记录，
 之后最多每十分钟用一条汇总说明已持续多久；第一次恢复也记录一次。不同类型或消息的新故障会
 立即重新记录完整堆栈。
+
+## DeepPlatform 接入
 
 `providers/deeplatform/provider_manifest.py` 和同目录的 `provider_manifest.json` 是 provider 的唯一
 身份来源：清单记录修订号和受控文件的 SHA-256，`DeeplatformGateway.identity()`、`doctor` 和校验桥
@@ -125,12 +152,13 @@ HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类�
 管组件目录和上传；`validation.py` 管预热解释器的 schema、结构校验和 checkpoint 请求；`policy.py`
 用一次 `evaluate(config, split, facts)` 决定 split/factory 兼容性，并在进入校验和执行前把已退休的
 `BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
-`execution.py` 核验物化事实并完成 prepare/spawn；`workspace.py` 负责共享只读工作区的原子创建和
+`execution.py` 编排 prepare/spawn；`preflight.py` 核验权重、划分和文件身份，`federated_inputs.py`
+写出客户端划分和 `federated.json`；`workspace.py` 负责共享只读工作区的原子创建和
 每次使用前的成员/标签核验。新运行目录由 bridge 在框架创建后立即改名为 `<时间戳>_<随机串>`，
 回执仍以 `directory_ref` 定位旧目录。`bridge.py` 和 `provider_manifest.py` 仍可脱离 API
 包运行，bridge 按路径加载 `provider/operations.py` 与 `provider_manifest.py`。平铺的旧运行时布局
 会被明确拒绝并提示迁移位置。`constants.py` 的 DeepPlatform 任务表、`runtime_seed/` 和
-`artifacts/export/worker.py`（现在位于 `providers/deeplatform/export/`）也只属于这个插件。
+`export/worker.py` 也只属于这个插件。
 
 运行时只有一个 BatteryLife 数据工厂：DeepPlatform 的 `BatteryLifeDatasetFactory`。本地 seed 在
 autodiscovery 之后用同名子类替换它的注册，使工厂可以接收平台注入的 `split_file`；没有该参数时
@@ -142,8 +170,13 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`（`resolution.py` 解析 manifest
   成员，`payload.py` 构建版本载荷）。物理文件身份和查询在 `datasets/assets/`。
 - **联邦划分**：`datasets/federated/routes.py` → `service.py`。`generation.py` 是只依赖文件名和数据源名称的纯函数，`validation.py` 负责载荷校验和内容哈希；`/preview` 不写库，标签统计复用 `datasets/analysis/labels.py` 的解析器。`execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、数据源和联合 provider 划分。
-- **联邦实验**：`experiments/training/validation.py` 和 `execution.py` 的校验/启动分支引用
-  `federated_split_id`；`experiments/training/federated.py` 是不加载训练框架的策略/轮数校验（against provider 声明的 JSON Schema）。`providers/deeplatform/federated/` 的 `support.py` 声明任务类型、任务参数 schema 和策略，`registry.py` 是 runner 与校验桥共用的进程内任务注册函数，`runner.py` 是独立入口，`task.py` 是轮循环和结果文件。
+- **实验输入**：校验、保存和启动都先用 `experiments/bindings.py` 检查普通划分与联邦划分二选一、
+  核对 YAML 元数据、生成回执里的划分引用。三个阶段的失败策略不同：校验可将不可用的联邦划分
+  作为限制返回；保存必须验证回执有效期；启动核对已保存内容和当前资源，不会因为排队时间长而拒绝回执。
+- **联邦实验**：`experiments/training/federated.py` 按 provider 声明的 JSON Schema 校验策略参数和轮数。
+  `providers/deeplatform/federated/` 中，`support.py` 提供任务与策略描述，`registry.py` 给校验桥和
+  runner 注册同一个任务。`runner.py` 默认执行进程内轮循环，也可作为单个房间客户端运行。
+  启用房间模式后，`room_controller.py` 负责建房、监督这些客户端并归档结果。详见[联邦学习设计](federated-learning.md)。
 - **实验提交**：`experiments/validated_routes.py` → `experiments/validated.py`。提交后由
   `scheduler/core.py` 调度，`experiments/scheduler/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/scheduler/training_store.py` 管理。
@@ -162,7 +195,7 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
-  其 worker 仍与调用方放在一起（next-lane 清单）。特征缓存构建不写入分析历史。
+  经 `provider/features.py` 调用 `providers/deeplatform/features/`。特征缓存构建不写入分析历史。
 - **操作日志**：`audit/routes.py` → `service.py` → `repository.py`。业务服务通过
   `audit/record.py` 的 `record_operation(unit, ...)` 在既有事务内写日志；页面读取
   `GET /api/v1/operation-logs` 和 `/meta`。
@@ -204,6 +237,8 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 - 未请求停止时，`failed` 或 `interrupted` → `failed`；非零退出码也映射为 `failed`。
 - 没有退出码、也没有可识别的 `status.json` → 不推断终态，保持活动；长期无法确认时由调度器
   记为 `needs_reconciliation`。
+
+### 更新前端类型
 
 API 字段以 FastAPI 生成的 `/openapi.json` 为准。在 `src/batteryland_ui` 运行
 `bun run generate:api` 更新前端类型，或运行 `bun run generate:api --check` 检查漂移。

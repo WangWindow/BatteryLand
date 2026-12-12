@@ -1,15 +1,9 @@
 # 联邦学习设计
 
-状态：本仓库现在是联邦学习的**客户端**；服务端放在独立项目 `~/code/BatteryLand-server`（首批已实现：房间、加入凭证、训练许可、超时、模型校验、聚合、评估接口、进度与结果、中止），
-负责房间、客户端加入、调度、超时、聚合和结果。第 1 步（联邦划分的存储、生成、校验和接口）、
-第 2 步（策略接口、FedAvg/FedProx、联邦训练任务、实验校验与提交、结果收集）、第 3 步（结果界面）
-以及 FedOpt、SCAFFOLD 已实现。原实现顺序中的断点续跑未实现，原因见文末。
-
-服务端项目已经可用（房间、加入凭证、训练许可、超时、模型校验、聚合、评估、
-操作员接口）。平台默认仍通过插件里的**进程内 runner** 跑联邦实验；显式启用房间模式时，由
-房间控制进程启动本机客户端加入服务端房间。runner 已经按“服务端 + 客户端”两个插件接口组合，
-和新客户端走同一条策略代码；F3 增加显式可选的“本机客户端加入服务端房间”路径，保留进程内
-runner，不提前把独立服务端设为默认。
+平台已接通联邦划分、实验校验与提交、训练、结果归档和展示。默认在**一个进程内**运行；
+显式启用[房间模式](federated-f3-acceptance.md)时，平台启动本机客户端，由独立项目
+`BatteryLand-server` 协调聚合。每轮客户端各训练 `local_epochs`，运行 `rounds` 轮后默认
+返回最后一轮全局模型。房间暂不支持重启续跑、可选验证和提前停止。
 
 ## 结论
 
@@ -372,7 +366,7 @@ python runner.py --experiment-dir RUN_DIR \
 仍以服务端为准，这个文件只记录本机视角。客户端任务的普通训练日志、`metrics.jsonl` 和
 `status.json` 由 `Frame` 照常写。
 
-### 平台后续接线（F3）
+### 平台房间模式（F3，已接入）
 
 维护者于 2026-12-08 批准下列接法：平台从环境持有操作员令牌；建房响应只返回一次共享加入密钥，
 平台为每个客户端将它写入各自权限为 `0600` 的临时文件，使用 `--join-secret-file` 传入，
@@ -410,17 +404,17 @@ Flower 用作设计参照和算法对照，不改变前述独立 HTTP 房间协�
 
 房间模式的执行流程（已实现，`4ae8f23`；显式启用时代替进程内 runner）：
 
-1. **建房间**：平台用操作员接口 `POST /api/v1/operator/rooms` 创建房间，写入轮数、本地轮数、
-   客户端数量、超时、策略和初始模型；加入密钥只在这次响应里出现一次。
-2. **准备客户端运行目录**：沿用现有 `prepare` 写出的 `config.yaml`、`federated.json` 和每个
-   客户端的划分文档；控制进程经训练解释器的桥接写出初始 safetensors 模型并在建房时上传，
-   之后由房间下发。每个客户端有自己的运行目录（或共享工作区），启动时传对应的 `--client`。
+1. **准备运行目录和初始模型**：`room_preparation.py` 核对 `prepare` 写出的 `config.yaml`、
+   `federated.json`，为每个客户端建立独立运行目录。`room_model.py` 通过训练解释器调用桥接脚本，
+   写出并校验初始 safetensors 模型。
+2. **建房间**：`room_controller.py` 通过操作员接口 `POST /api/v1/operator/rooms` 创建房间，
+   上传初始模型，指定轮数、本地轮数、客户端数量、超时和策略。加入密钥只在这次响应里出现一次。
 3. **启动客户端**：控制进程用训练解释器启动 `runner.py` 的客户端模式，加入密钥写进该客户端
    目录下权限为 `0600` 的文件，经 `--join-secret-file` 传入，不进入命令行或子进程环境；
    平台同时记录房间 id 和客户端名称。
-4. **收集结果**：客户端退出码和 `federated-client.json` 用于判断本机是否完成；房间结束后平台
-   通过操作员接口读取 `result`、最佳/最后权重和每轮指标，登记为实验产物。进度可以按房间的
-   `completed_rounds / rounds` 报告。
+4. **收集结果**：控制进程等待客户端正常退出，拉取最后一轮权重并校验。`room_results.py`
+   核对各客户端 `federated-client.json` 与服务端的最后一轮记录，写入权重、逐轮指标和结果摘要。
+   进度按 `completed_rounds / rounds` 报告。
 5. **停止与超时**：停止实验时既中止房间（`POST .../abort`），也向客户端进程组发信号；客户端
    的 `KeyboardInterrupt` 路径保持现有语义。加入超时和每轮超时由房间负责，平台只负责把实际
    结果写回执行回执。
@@ -449,7 +443,7 @@ bfloat16 只在 torch 路径可用。
 - 数据工厂使用 DeepPlatform 自己的 `BatteryLifeDatasetFactory`。平台为每个客户端准备一份划分文件，验证集和测试集共用。
 - 标签的标准化参数在训练开始时确定。进程内 runner 用所有客户端训练成员合并后的数据拟合一次，再分给各客户端；真实客户端只拿到自己的数据，因此各自用本地训练集拟合自己的 scaler（服务端不共享数据）。
 
-## 实验：校验与提交（过渡期）
+## 实验：校验与提交
 
 - **配置里的任务类型**是联邦训练，参数包括 `strategy`、`rounds`、`local_epochs`，都写在
   `task.params` 里，和普通任务共享同一套回执绑定和结构校验。
@@ -509,9 +503,10 @@ datafactory: ...      # BatteryLifeDatasetFactory，dataset 与联邦划分一�
 ## 界面
 
 - **数据集页**：新建联邦划分（选择基础划分、生成方式、客户端数量），查看每个客户端的成员数量和标签分布。
-- **新建实验**：任务类型选联邦训练后，选择联邦划分、算法、轮数、本地训练轮数和可选的初始模型。
-  算法下拉列出 provider 声明的 fedavg、fedprox、fedopt 和 scaffold；参数表单按上一节的
-  schema 渲染，FedAvg 没有参数，FedProx 填 `mu`，FedOpt 和 SCAFFOLD 填各自的服务器参数。
+- **新建实验**：直接编辑 YAML，`batteryland.federated_split` 引用联邦划分，
+  `task.params` 设置算法、轮数和每轮本地训练轮数；可选的初始权重写入 `batteryland.checkpoint`。
+  参数以 provider 声明的 schema 为准：FedAvg 没有参数，FedProx 填 `mu`，FedOpt 和 SCAFFOLD
+  填各自的服务器参数。
 - **实验详情**：按轮次的指标曲线；最佳轮次和最后一轮的各客户端指标。
 - **权重页**：联邦实验产出的权重包和其他权重一样列出。
 
@@ -532,23 +527,32 @@ src/batteryland/providers/deeplatform/federated/
   client.py                                # LocalWorker 和 FederatedClientTask
   connection.py                            # runner 与客户端任务之间的连接设置
   runner.py                                # 进程内模式 / 客户端模式
+  room_controller.py                       # 房间生命周期、信号、客户端监督与失败清理
+  room_contract.py                         # 房间计划、异常类型与产物名称
+  room_preparation.py                      # 核对配置、准备客户端目录与初始模型
+  room_model.py                            # 模型桥接、签名与权重校验
+  room_results.py                          # 逐轮指标、最终权重和客户端摘要归档
+  operator.py                              # 操作员 HTTP 协议
   registry.py                              # 两种任务的安装函数
+src/batteryland/providers/deeplatform/provider/
+  execution.py                             # 准备实验、选择进程内或房间入口并启动
+  federated_inputs.py                      # 客户端和共享划分、federated.json
 tests/unit/test_federated_{signature,parameters,strategies,client_summary,client_mode}.py
 tests/integration/test_federated_client.py # MockTransport 脚本化假服务端
 tests/training/test_federated_client_real_run.py # 真实服务端 + 两个真实客户端
+tests/training/test_federated_room_platform_real_run.py # 从平台提交到最后权重归档
 tests/architecture/test_federated_project.py
 ```
 
-- `batteryland_federated` 不导入 `batteryland`；过渡期的
-  `providers/deeplatform/federated/{base,client,task,support}.py` 导入它，架构测试会阻止其他
-  模块新增依赖。
+- `batteryland_federated` 不导入 `batteryland`；平台只在 `providers/deeplatform/federated/`
+  的指定适配模块使用客户端库，具体边界由 `tests/architecture/test_federated_project.py` 检查。
 - 单元测试覆盖签名比较、编解码（NumPy，装 torch 时也测 torch 和 bfloat16）、策略数学、
   SCAFFOLD 上下文隔离和 `start`/`finish` 与旧 `client_update` 结果一致；客户端的单元测试还
   覆盖轮次历史、摘要文件、runner 参数与密钥来源、连接设置和任务注册，不需要 torch。
 - 客户端集成测试用 `httpx.MockTransport` 模拟加入、任务、模型和上传，让三个不同数据集的
   worker 轮流跑两轮；还覆盖完成/失败结束、上传被拒后重试、认证错误和加入时的模型不一致。
   它不启动真实服务端，也不依赖房间实现。
-- 过渡期 legacy 验收（`tests/training/test_federated_real_run.py` 等）仍在真实数据和 GPU 上
+- 默认路径验收（`tests/training/test_federated_real_run.py` 等）在真实数据和 GPU 上
   验证进程内 runner；直接启动 runner 的测试按生产契约自行准备 workspace：`data/` 成员链接、
   标签目录与合并的 seen/unseen 文件一次就位，`BATTERYLAND_DATA_ROOT` 指向该 workspace。
   `tests/training/test_federated_client_real_run.py` 在测试进程里用 uvicorn 启动真实服务端

@@ -99,7 +99,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 **部署与维护**：[部署与配置](docs/deployment.md)（安装、`.env`、启动选项、日志、资源限制、升级、
 迁移前备份、存储报告） · [任务调度器](docs/architecture/scheduler.md) ·
-[后端目录导航](docs/architecture/backend-layout.md)
+[后端目录导航与新增功能入口](docs/architecture/backend-layout.md)
 
 ## 目录
 
