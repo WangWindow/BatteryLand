@@ -113,7 +113,13 @@ def _with_registry(
     identity: str,
     version: str | None = None,
 ) -> None:
-    """Open the registry, sync packaged bundles and run one operator action."""
+    """Open the registry, sync packaged bundles and run one operator action.
+
+    ``--first-party-root`` is a CLI/test override only: rows created from it
+    reference that directory, while the default backend loads host-runtime code
+    only from its own packaged first-party root, so those rows stay inspectable
+    but are not loadable unless the same root is injected into the backend.
+    """
     from batteryland.bundles.registry import FirstPartyRegistry
     from batteryland.common.errors import DomainError
     from batteryland.config import Settings

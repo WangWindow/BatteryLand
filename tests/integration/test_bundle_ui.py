@@ -387,7 +387,7 @@ def test_declared_symlink_escape_disables_the_bundle(settings: Settings, tmp_pat
         directory,
         lambda value: value["ui"]["assets"].append("ui/leak.css"),
     )
-    assert verify_bundle(directory).ok is True
+    assert verify_bundle(directory).ok is False
     with api_client(settings) as client:
         inject_trusted_root(client, trusted)
         register(client, directory)

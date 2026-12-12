@@ -425,3 +425,4 @@ def test_operation_log_paging_search_and_category_filter(settings) -> None:
         meta = client.get("/api/v1/operation-logs/meta").json()["data"]
         labels = {item["value"]: item["label"] for item in meta["categories"]}
         assert labels["component"] == "组件"
+        assert labels["bundle"] == "捆绑包"

@@ -15,7 +15,12 @@ from typing import Literal
 from pydantic import BaseModel
 
 from batteryland.bundles.api_version import HOST_API_VERSION, version_matches
-from batteryland.bundles.manifest import BundleManifest, ManifestError, load_manifest
+from batteryland.bundles.manifest import (
+    MANIFEST_FILENAME,
+    BundleManifest,
+    ManifestError,
+    load_manifest,
+)
 
 KNOWN_UI_SLOTS = frozenset(
     {
@@ -63,8 +68,20 @@ def _safe_file(directory: Path, relative: str, findings: _Findings, purpose: str
         findings.error(f"{purpose}必须是捆绑包内的相对路径：{relative}")
         return None
     candidate = directory / path
+    if candidate.is_symlink():
+        findings.error(f"{purpose}不能是符号链接：{relative}")
+        return None
     if not candidate.is_file():
         findings.error(f"引用的文件不存在：{relative}（{purpose}）")
+        return None
+    try:
+        resolved = candidate.resolve(strict=True)
+        root = directory.resolve(strict=True)
+    except OSError:
+        findings.error(f"引用的文件无法解析：{relative}（{purpose}）")
+        return None
+    if not resolved.is_relative_to(root):
+        findings.error(f"{purpose}解析后不在捆绑包目录内：{relative}")
         return None
     return candidate
 
@@ -184,6 +201,10 @@ def verify_bundle(directory: Path, host_api: str = HOST_API_VERSION) -> BundleVe
     """Verify one directory without executing any of its code."""
     root = Path(directory)
     findings = _Findings()
+    manifest_path = root / MANIFEST_FILENAME
+    if manifest_path.is_symlink():
+        findings.error(f"{MANIFEST_FILENAME}不能是符号链接")
+        return findings.result()
     try:
         manifest = load_manifest(root)
     except ManifestError as exc:

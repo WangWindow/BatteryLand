@@ -5,8 +5,10 @@ from pathlib import Path
 
 from batteryland.bundles.host import BundleReadsAdapter
 from batteryland.config import Settings
-from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.storage.roots import StorageRoots
+from tests.support import load_packaged_export_service
+
+ModelExportService = load_packaged_export_service().ModelExportService
 
 
 class Experiments:

@@ -2,7 +2,10 @@ import pytest
 import yaml
 
 from batteryland.common.errors import DomainError
-from batteryland.experiments.artifacts.export.service import archive_configuration
+from tests.support import load_packaged_export_service
+
+_SERVICE = load_packaged_export_service()
+archive_configuration = _SERVICE.archive_configuration
 
 NATIVE = {
     "mate": {"device": "auto"},

@@ -247,3 +247,25 @@ def test_download_slots_are_verified_and_checked_for_a_host_path(tmp_path: Path)
 
     assert result.ok is False
     assert any("/ 开头" in message for message in messages(result))
+
+
+def test_a_symlinked_declared_file_is_rejected(tmp_path: Path) -> None:
+    root = bundle(tmp_path)
+    outside = tmp_path / "outside.py"
+    outside.write_text("raise RuntimeError('outside')\n", encoding="utf-8")
+    (root / "backend/entry.py").unlink()
+    (root / "backend/entry.py").symlink_to(outside)
+
+    result = verify_bundle(root)
+
+    assert result.ok is False
+    assert any("符号链接" in message for message in messages(result))
+
+
+def test_the_packaged_onnx_bundle_verifies_with_checksums() -> None:
+    packaged = Path(__file__).resolve().parents[2] / "src" / "batteryland" / "bundles"
+    directory = packaged / "first_party" / "onnx_export" / "1.0.0"
+    result = verify_bundle(directory)
+
+    assert result.ok is True
+    assert (directory / "checksums.json").is_file()

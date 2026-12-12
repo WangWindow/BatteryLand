@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from batteryland.bundles.manifest import load_manifest, manifest_sha256
 from batteryland.bundles.registry import (
     ONNX_EXPORT_ID,
     ONNX_EXPORT_VERSION,
@@ -23,6 +24,7 @@ from batteryland.bundles.service import BundleService
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.database import Database
+from batteryland.db.models import InstalledBundleRow
 from tests.app_support import api_client, open_database
 
 PACKAGED = Path(__file__).resolve().parents[2] / "src" / "batteryland" / "bundles" / "first_party"
@@ -398,3 +400,167 @@ def test_cli_activate_accepts_an_injected_first_party_root(tmp_path: Path) -> No
         assert versions["1.0.0"]["enabled"] is True
     finally:
         database.engine.dispose()
+
+
+def bundle_logs(database: Database) -> list[dict]:
+    with database.unit_of_work() as unit:
+        result = unit.operation_logs.list(q=None, category="bundle", page=1, page_size=100)
+    return result["items"]
+
+
+def test_missing_or_empty_first_party_roots_are_no_ops(database: Database, tmp_path: Path) -> None:
+    missing = FirstPartyRegistry(database.unit_of_work, tmp_path / "missing")
+    assert missing.sync() == {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+    assert rows(database) == []
+
+    empty_root = tmp_path / "empty"
+    empty_root.mkdir()
+    empty = FirstPartyRegistry(database.unit_of_work, empty_root)
+    assert empty.sync() == {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+    assert rows(database) == []
+
+
+def test_foreign_active_row_conflicts_without_any_update(
+    database: Database, tmp_path: Path
+) -> None:
+    root = copied_root(tmp_path)
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    with database.unit_of_work() as unit:
+        installed = unit.session.query(InstalledBundleRow).filter(
+            InstalledBundleRow.id == ONNX_EXPORT_ID
+        )
+        for row in installed:
+            row.active = False
+        unit.session.add(
+            InstalledBundleRow(
+                id=ONNX_EXPORT_ID,
+                version="9.9.9",
+                manifest_sha256="0" * 64,
+                source="directory",
+                source_ref=str(tmp_path / "outside"),
+                enabled=True,
+                active=True,
+                permissions={},
+                settings={},
+                host_api=">=1.0 <2.0",
+                status="enabled",
+            )
+        )
+        unit.session.flush()
+    snapshot = rows(database)
+
+    with pytest.raises(DomainError) as sync_failure:
+        registry.sync()
+    assert sync_failure.value.symbol == "conflict"
+    assert rows(database) == snapshot
+
+    with pytest.raises(DomainError) as activate_failure:
+        registry.activate(ONNX_EXPORT_ID, ONNX_EXPORT_VERSION)
+    assert activate_failure.value.symbol == "conflict"
+    assert rows(database) == snapshot
+
+
+def test_activate_refreshes_metadata_and_clears_last_error(
+    database: Database, tmp_path: Path
+) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    with database.unit_of_work() as unit:
+        installed = unit.session.get(InstalledBundleRow, (ONNX_EXPORT_ID, "0.9.0"))
+        assert installed is not None
+        installed.manifest_sha256 = "0" * 64
+        installed.permissions = {}
+        installed.host_api = ">=0.0"
+        installed.source_ref = "wrong"
+        installed.last_error = "boom"
+        unit.session.flush()
+
+    registry.activate(ONNX_EXPORT_ID, "0.9.0")
+
+    directory = root / "onnx_export" / "0.9.0"
+    manifest = load_manifest(directory)
+    updated = row(database, ONNX_EXPORT_ID, "0.9.0")
+    assert updated is not None
+    assert updated["active"] is True
+    assert updated["manifest_sha256"] == manifest_sha256(directory)
+    assert updated["permissions"] == manifest.permissions.model_dump(mode="json")
+    assert updated["host_api"] == manifest.host.api
+    assert updated["source_ref"] == "onnx_export/0.9.0"
+    assert updated["last_error"] is None
+
+
+def test_present_but_invalid_active_version_is_preserved(
+    database: Database, tmp_path: Path
+) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    manifest = root / "onnx_export" / "1.0.0" / "manifest.json"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    registry.sync()
+
+    versions = {item["version"]: item for item in rows(database) if item["id"] == ONNX_EXPORT_ID}
+    assert versions["1.0.0"]["active"] is True
+    assert versions["1.0.0"]["enabled"] is True
+    assert versions["0.9.0"]["active"] is False
+
+
+def test_host_runtime_bundle_without_checksums_cannot_be_activated(
+    database: Database, tmp_path: Path
+) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    directory = root / "onnx_export" / "1.0.0"
+    path = directory / "manifest.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop("checksums")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (directory / "checksums.json").unlink()
+
+    with pytest.raises(DomainError) as failure:
+        registry.activate(ONNX_EXPORT_ID, "1.0.0")
+
+    assert failure.value.symbol == "invalid_input"
+    assert "校验清单" in failure.value.message
+    versions = {item["version"]: item for item in rows(database) if item["id"] == ONNX_EXPORT_ID}
+    assert versions["1.0.0"]["active"] is True
+    assert versions["1.0.0"]["enabled"] is True
+
+
+def test_bundle_commands_write_exactly_one_log_row(database: Database, tmp_path: Path) -> None:
+    root = copied_root(tmp_path)
+    copy_version(root, "1.0.0", "0.9.0")
+    registry = FirstPartyRegistry(database.unit_of_work, root)
+    registry.sync()
+    assert bundle_logs(database) == []
+
+    registry.disable(ONNX_EXPORT_ID)
+    logs = bundle_logs(database)
+    assert len(logs) == 1
+    assert logs[0]["action"] == "停用捆绑包"
+    assert logs[0]["actor"] is None
+
+    registry.enable(ONNX_EXPORT_ID)
+    logs = bundle_logs(database)
+    assert len(logs) == 2
+    assert logs[0]["action"] == "启用捆绑包"
+    assert logs[0]["actor"] is None
+
+    registry.activate(ONNX_EXPORT_ID, "0.9.0")
+    logs = bundle_logs(database)
+    assert len(logs) == 3
+    assert logs[0]["action"] == "激活捆绑包"
+
+    manifest = root / "onnx_export" / "1.0.0" / "manifest.json"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(DomainError):
+        registry.activate(ONNX_EXPORT_ID, "1.0.0")
+    assert len(bundle_logs(database)) == 3
+    assert {item["category"] for item in bundle_logs(database)} == {"bundle"}

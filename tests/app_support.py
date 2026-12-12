@@ -41,9 +41,20 @@ def ui_settings(tmp_path: Path, ui_dist: Path) -> Settings:
     )
 
 
-def api_client(settings: Settings, *, start_monitor: bool = False) -> TestClient:
+def api_client(
+    settings: Settings,
+    *,
+    start_monitor: bool = False,
+    first_party_root: Path | None = None,
+) -> TestClient:
     """Build an application and its test client in one call."""
-    return TestClient(create_app(settings, start_monitor=start_monitor))
+    return TestClient(
+        create_app(
+            settings,
+            start_monitor=start_monitor,
+            first_party_root=first_party_root,
+        )
+    )
 
 
 def open_database(path: Path) -> Database:

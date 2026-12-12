@@ -1,17 +1,17 @@
-"""Compatibility shim for the ONNX exporter moved to a first-party bundle.
+"""Import-safe host side of the ONNX export capability.
 
-The implementation now lives in
-``batteryland/bundles/first_party/onnx_export/1.0.0/backend/service.py``.  This
-module keeps the old import path working for one version, including the legacy
-constructor shape used by tests and sidecar callers, and is the one place that
-still builds the narrow host adapters from the old application-service
-arguments.
+The implementation lives in
+``batteryland/bundles/first_party/onnx_export/<version>/backend``.  Nothing in
+this module imports or executes bundle code: importers (the container, API
+dependencies and routes) only see the narrow port, the host-adapter builder and
+the factory below.  The factory resolves the active installed host-runtime
+bundle at composition time and fails closed when that bundle is unavailable.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 from batteryland.bundles.host import (
     ArtifactDownloadsAdapter,
@@ -22,33 +22,33 @@ from batteryland.bundles.host import (
     HostPorts,
     TrainingRuntimeAdapter,
 )
-from batteryland.bundles.loader import load_module
+from batteryland.bundles.loader import load_entry
+from batteryland.bundles.manifest import BundleManifest, manifest_sha256
+from batteryland.bundles.registry import ONNX_EXPORT_ID, first_party_manifests
+from batteryland.bundles.service import BundleService
+from batteryland.bundles.verify import verify_bundle
+from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.db.contracts import UnitOfWorkFactory
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.storage.roots import StorageRoots
 
-_BUNDLE = Path(__file__).resolve().parents[3] / "bundles" / "first_party"
-_SERVICE_PATH = _BUNDLE / "onnx_export" / "1.0.0" / "backend" / "service.py"
-_ENTRY_PATH = _SERVICE_PATH.with_name("entry.py")
-
-_ENTRY = load_module(_ENTRY_PATH, "batteryland_onnx_export_entry")
-_SERVICE = load_module(_SERVICE_PATH, "batteryland_onnx_export_service")
-
-PRECISIONS = _SERVICE.PRECISIONS
-WEIGHT_SUFFIXES = _SERVICE.WEIGHT_SUFFIXES
-LOGGER = _SERVICE.LOGGER
-INFER_SCRIPT = _SERVICE.INFER_SCRIPT
-export_digest = _SERVICE.export_digest
-archive_configuration = _SERVICE.archive_configuration
-_safe_name = _SERVICE._safe_name
-_sha256 = _SERVICE._sha256
-_read_json = _SERVICE._read_json
-_shape_text = _SERVICE._shape_text
-_readme = _SERVICE._readme
+UNAVAILABLE_MESSAGE = "模型导出捆绑包未启用或不可用"
 
 
-def _build_ports(
+class ModelExportPort(Protocol):
+    """The only export surface HTTP routes and dependencies may rely on."""
+
+    def export(self, experiment_id: str, precision: str = "fp32") -> tuple[Path, str]: ...
+
+    def lease(self, path: Path) -> None: ...
+
+    def release(self, path: Path) -> None: ...
+
+    def close(self) -> None: ...
+
+
+def build_host_ports(
     settings: Settings,
     roots: StorageRoots,
     units: UnitOfWorkFactory,
@@ -68,31 +68,119 @@ def _build_ports(
     )
 
 
-class ModelExportService(_SERVICE.ModelExportService):  # type: ignore[misc]
-    """The moved service plus the one-version legacy constructor bridge."""
+# One explicit map from a host-runtime bundle id to the host ports it receives.
+# Adding another in-process capability is a reviewed code change, never a loop
+# over installed rows.
+HOST_RUNTIME_PORTS_BUILDERS: dict[str, Any] = {
+    ONNX_EXPORT_ID: build_host_ports,
+}
 
-    def __init__(
-        self,
-        settings: Settings | None = None,
-        units: UnitOfWorkFactory | None = None,
-        artifacts: Any = None,
-        checkpoints: Any = None,
-        *,
-        provider: Any = None,
-        ports: HostPorts | None = None,
-    ) -> None:
-        if ports is None:
-            if settings is None or units is None or artifacts is None or provider is None:
-                raise TypeError("ModelExportService requires HostPorts or legacy arguments")
-            ports = _build_ports(
-                settings,
-                StorageRoots(settings.data_dir),
-                units,
-                artifacts,
-                checkpoints,
-                provider,
-            )
-        super().__init__(ports)
+
+def _unavailable() -> DomainError:
+    return DomainError("provider_unavailable", UNAVAILABLE_MESSAGE)
+
+
+def _require_callable(service: object) -> ModelExportPort:
+    for name in ("export", "lease", "release", "close"):
+        if not callable(getattr(service, name, None)):
+            raise _unavailable()
+    return cast(ModelExportPort, service)
+
+
+def _matching_manifest(root: Path, identity: str, version: str) -> tuple[Path, BundleManifest]:
+    """Return the single packaged directory whose manifest is this version."""
+    matches = [
+        (directory, manifest)
+        for directory, manifest in first_party_manifests(root)
+        if manifest.id == identity and manifest.version == version
+    ]
+    if len(matches) != 1:
+        raise _unavailable()
+    directory, manifest = matches[0]
+    try:
+        trusted_root = Path(root).resolve(strict=True)
+        bundle_root = Path(directory).resolve(strict=True)
+    except OSError as exc:
+        raise _unavailable() from exc
+    if not bundle_root.is_dir() or not bundle_root.is_relative_to(trusted_root):
+        raise _unavailable()
+    return bundle_root, manifest
+
+
+def resolve_host_runtime_service(
+    identity: str,
+    settings: Settings,
+    roots: StorageRoots,
+    units: UnitOfWorkFactory,
+    artifacts: Any,
+    checkpoints: Any,
+    *,
+    provider: Any,
+    first_party_root: Path,
+) -> ModelExportPort:
+    """Load the active, verified first-party host bundle for ``identity``.
+
+    Only rows registered from the packaged first-party tree are eligible.  The
+    row's ``source_ref`` is deliberately ignored: the directory is found by
+    scanning the packaged root for exactly one matching manifest, then all of
+    :meth:`BundleService._trusted_bundle`'s containment, digest, checksum and
+    verification rules apply before any bundle code is executed.
+    """
+    builder = HOST_RUNTIME_PORTS_BUILDERS.get(identity)
+    if builder is None:
+        raise _unavailable()
+
+    with units() as unit:
+        row = unit.bundles.active(identity)
+    if row is None or not row.get("enabled") or row.get("source") != "first_party":
+        raise _unavailable()
+
+    version = str(row.get("version") or "")
+    root = Path(first_party_root)
+    directory, manifest = _matching_manifest(root, identity, version)
+
+    service = BundleService(units, roots.bundles, trusted_ui_root=root)
+    # Ignore any stored directory reference; the packaged scan above already
+    # fixed the one directory this identity/version may execute from.
+    trusted = service._trusted_bundle({**row, "source_ref": None})
+    if trusted is None or trusted.directory != directory:
+        raise _unavailable()
+    if trusted.manifest.id != identity or trusted.manifest.version != version:
+        raise _unavailable()
+    if trusted.manifest.checksums is None:
+        raise _unavailable()
+    try:
+        actual_digest = manifest_sha256(directory)
+    except OSError as exc:
+        raise _unavailable() from exc
+    if actual_digest != str(row.get("manifest_sha256") or ""):
+        raise _unavailable()
+    if not verify_bundle(directory).ok:
+        raise _unavailable()
+    backend = manifest.backend
+    if backend is None or backend.runtime != "host":
+        raise _unavailable()
+
+    ports = builder(
+        settings,
+        roots,
+        units,
+        artifacts,
+        checkpoints,
+        provider=provider,
+    )
+    try:
+        loaded = load_entry(
+            directory,
+            backend.entry,
+            ports,
+            trusted_root=root,
+        )
+    except DomainError:
+        raise
+    except Exception as exc:
+        raise _unavailable() from exc
+    return _require_callable(loaded)
 
 
 def create_model_export_service(
@@ -103,18 +191,29 @@ def create_model_export_service(
     checkpoints: Any,
     *,
     provider: Any,
-) -> Any:
-    """Build the bundle service for the container from narrowed host ports."""
-    ports = _build_ports(settings, roots, units, artifacts, checkpoints, provider)
-    return _ENTRY.create_service(ports)
+    first_party_root: Path | None = None,
+) -> ModelExportPort:
+    """Build the active host-runtime export service for the container."""
+    from batteryland.bundles.host import PACKAGED_FIRST_PARTY_ROOT
+
+    root = Path(first_party_root) if first_party_root is not None else PACKAGED_FIRST_PARTY_ROOT
+    return resolve_host_runtime_service(
+        ONNX_EXPORT_ID,
+        settings,
+        roots,
+        units,
+        artifacts,
+        checkpoints,
+        provider=provider,
+        first_party_root=root,
+    )
 
 
 __all__ = [
-    "INFER_SCRIPT",
-    "LOGGER",
-    "PRECISIONS",
-    "WEIGHT_SUFFIXES",
-    "ModelExportService",
+    "HOST_RUNTIME_PORTS_BUILDERS",
+    "ModelExportPort",
+    "UNAVAILABLE_MESSAGE",
+    "build_host_ports",
     "create_model_export_service",
-    "export_digest",
+    "resolve_host_runtime_service",
 ]

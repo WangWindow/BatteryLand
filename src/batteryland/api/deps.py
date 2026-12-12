@@ -26,7 +26,7 @@ from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.service import CatalogStatusService
 from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
-from batteryland.experiments.artifacts.export.service import ModelExportService
+from batteryland.experiments.artifacts.export.service import ModelExportPort
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.components.service import ComponentService
@@ -128,7 +128,7 @@ def get_artifacts(request: Request) -> ArtifactService:
     return get_container(request).artifacts
 
 
-def get_model_exports(request: Request) -> ModelExportService:
+def get_model_exports(request: Request) -> ModelExportPort:
     return get_container(request).model_exports
 
 

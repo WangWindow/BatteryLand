@@ -25,17 +25,15 @@ from batteryland.bundles.host import (
     HostPorts,
     TrainingRuntimeAdapter,
 )
-from batteryland.bundles.loader import load_module
 from batteryland.common.errors import DomainError
 from batteryland.config import Settings
 from batteryland.experiments.artifacts.export import routes as export_routes
 from batteryland.experiments.training.runtime import TrainingRuntime
 from batteryland.storage.roots import StorageRoots
 from tests.app_support import api_client
+from tests.support import load_packaged_export_service
 
-ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = ROOT / "src/batteryland/bundles/first_party/onnx_export/1.0.0"
-_SERVICE = load_module(BUNDLE / "backend/service.py", "batteryland_route_parity_service")
+_SERVICE = load_packaged_export_service()
 
 
 class Experiments:

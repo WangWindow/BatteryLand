@@ -3,18 +3,21 @@
 import hashlib
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from batteryland.bundles.host import ArtifactDownloadsAdapter
 from batteryland.common.errors import DomainError
-from batteryland.config import Settings
 from batteryland.db.models import ArtifactRow
-from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.artifacts.repository import SqlArtifactRepository
 from batteryland.experiments.artifacts.service import ArtifactService
 from batteryland.experiments.checkpoints.service import CheckpointService
 from batteryland.experiments.results.service import ResultService
 from batteryland.provider.records import PROCESS_ORIGIN, is_process_origin
+from tests.support import load_packaged_export_service
+
+ModelExportService = load_packaged_export_service().ModelExportService
 
 LEGACY_ORIGIN = "deeplatform_process"
 
@@ -136,6 +139,14 @@ def artifact_value(origin: str) -> dict:
         "availability": "available",
         "is_directory": False,
     }
+
+
+def build_export_service(artifacts: Any) -> Any:
+    """Build only the surface ``_scaler_source`` needs from the bundle class."""
+    service = object.__new__(ModelExportService)
+    service.artifacts = ArtifactDownloadsAdapter(artifacts)
+    service.checkpoints = None
+    return service
 
 
 def test_process_origin_helper_accepts_neutral_and_legacy_values() -> None:
@@ -264,12 +275,7 @@ def test_legacy_origin_scaler_is_copied_into_an_uploaded_bundle(tmp_path: Path) 
 def test_export_trusts_process_origin_scalers(tmp_path: Path, origin: str) -> None:
     scaler = tmp_path / "label_scaler"
     scaler.write_bytes(b"scaler")
-    service = ModelExportService(
-        settings=Settings(data_dir=tmp_path / "data"),
-        units=object(),  # type: ignore[arg-type]
-        artifacts=_DownloadArtifacts(scaler),  # type: ignore[arg-type]
-        provider=object(),  # type: ignore[arg-type]
-    )
+    service = build_export_service(_DownloadArtifacts(scaler))
     files = [artifact("label_scaler", origin, "label_scaler")]
 
     source = service._scaler_source(files, "experiment-1", "label_scaler")
@@ -282,12 +288,7 @@ def test_export_trusts_process_origin_scalers(tmp_path: Path, origin: str) -> No
 def test_export_does_not_trust_an_uploaded_scaler(tmp_path: Path) -> None:
     scaler = tmp_path / "label_scaler"
     scaler.write_bytes(b"scaler")
-    service = ModelExportService(
-        settings=Settings(data_dir=tmp_path / "data"),
-        units=object(),  # type: ignore[arg-type]
-        artifacts=_DownloadArtifacts(scaler),  # type: ignore[arg-type]
-        provider=object(),  # type: ignore[arg-type]
-    )
+    service = build_export_service(_DownloadArtifacts(scaler))
     files = [artifact("label_scaler", "upload", "uploads/fake/label_scaler")]
 
     assert service._scaler_source(files, "experiment-1", "label_scaler") is None

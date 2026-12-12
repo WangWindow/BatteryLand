@@ -16,6 +16,7 @@ from pathlib import Path
 
 from sqlalchemy import update
 
+from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.bundles.api_version import compare, parse_version
 from batteryland.bundles.host import PACKAGED_FIRST_PARTY_ROOT
 from batteryland.bundles.manifest import (
@@ -123,15 +124,19 @@ class FirstPartyRegistry:
     def sync(self) -> Record:
         """Insert or refresh packaged bundles without resurrecting a disable.
 
-        Existing operator flags win while the active version is still part of
-        the verified scan.  A newly discovered version inherits the enablement
-        of its bundle id: if any registered row of that id is enabled the new
-        row is enabled too; if every row is disabled the new row stays
-        disabled.  If the active version disappears from the scan, the newest
-        verified enabled version takes over in the same transaction instead of
-        leaving an orphaned active row.
+        A missing first-party root, or an existing root with no manifests, is
+        "no information": sync leaves every operator decision untouched.  An
+        active version that is present but fails verification also stays
+        active; the runtime fails closed instead of silently rolling back.  Only
+        an active directory that is actually gone falls back to the newest
+        verified enabled version, in the same transaction.
         """
-        entries = first_party_manifests(self.root)
+        root = Path(self.root)
+        if not root.is_dir():
+            return {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+        entries = first_party_manifests(root)
+        if not entries:
+            return {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0}
         entries.sort(key=cmp_to_key(_compare_entries))
         inserted = 0
         updated = 0
@@ -143,6 +148,24 @@ class FirstPartyRegistry:
             rows_by_id: dict[str, list[Record]] = {}
             for row in current_rows:
                 rows_by_id.setdefault(str(row["id"]), []).append(row)
+
+            # A foreign active row for an id this scan ships must be resolved by
+            # the operator, not silently superseded (the unique active index
+            # would otherwise fail mid-transaction with a raw storage error).
+            scanned_ids = {manifest.id for _, manifest in entries}
+            conflicts = [
+                row
+                for row in current_rows
+                if bool(row.get("active"))
+                and row.get("source") != SOURCE_FIRST_PARTY
+                and str(row.get("id")) in scanned_ids
+            ]
+            if conflicts:
+                identities = "、".join(sorted({str(row["id"]) for row in conflicts}))
+                raise DomainError(
+                    "conflict",
+                    f"捆绑包 {identities} 的活动版本来自其他来源，无法同步第一方版本。",
+                )
 
             # Verify the whole scan before writing so activation decisions are
             # based on the versions this sync can actually keep active.
@@ -159,36 +182,36 @@ class FirstPartyRegistry:
                     skipped += 1
                     continue
                 verified.append((directory, manifest))
-            verified_keys = {(manifest.id, manifest.version) for _, manifest in verified}
 
-            # An active first-party row whose version is no longer verified is
-            # an orphan.  Clear it before inserting so the unique active index
-            # cannot reject a replacement activated below.
+            # Only a genuinely absent active directory is an orphan.  A present
+            # but invalid active version is preserved so the runtime, not sync,
+            # decides it is unavailable.
             now = utc_now()
             session = unit.session
             for row in current_rows:
                 identity = str(row["id"])
-                key = (identity, str(row["version"]))
-                if (
-                    bool(row.get("active"))
-                    and row.get("source") == SOURCE_FIRST_PARTY
-                    and key not in verified_keys
-                ):
-                    session.execute(
-                        update(InstalledBundleRow)
-                        .where(
-                            InstalledBundleRow.id == identity,
-                            InstalledBundleRow.version == key[1],
-                        )
-                        .values(active=False, updated_at=now)
+                version = str(row["version"])
+                if not (bool(row.get("active")) and row.get("source") == SOURCE_FIRST_PARTY):
+                    continue
+                source_ref = row.get("source_ref")
+                reference = str(source_ref) if isinstance(source_ref, str) else None
+                present = first_party_directory(root, identity, version, reference)
+                if present is not None:
+                    continue
+                session.execute(
+                    update(InstalledBundleRow)
+                    .where(
+                        InstalledBundleRow.id == identity,
+                        InstalledBundleRow.version == version,
                     )
-                    row["active"] = False
+                    .values(active=False, updated_at=now)
+                )
+                row["active"] = False
 
             active_ids = {
                 str(row["id"])
                 for row in current_rows
-                if bool(row.get("active"))
-                and (str(row["id"]), str(row["version"])) in verified_keys
+                if bool(row.get("active")) and row.get("source") == SOURCE_FIRST_PARTY
             }
             verified_rows: dict[str, list[Record]] = {}
             for directory, manifest in verified:
@@ -258,29 +281,12 @@ class FirstPartyRegistry:
                     unchanged += 1
                 verified_rows.setdefault(manifest.id, []).append(current)
 
-            # Preserve a supplied active version.  Otherwise, or when only an
-            # orphan was active, switch to the newest verified enabled version.
+            # With no active version left, activate the newest verified enabled
+            # one.  A present active version (valid or not) always wins.
             for identity, candidates in verified_rows.items():
-                active_verified = next((row for row in candidates if bool(row.get("active"))), None)
-                if active_verified is not None:
+                if identity in active_ids:
                     continue
                 target = next((row for row in candidates if bool(row.get("enabled"))), None)
-                has_active = any(
-                    bool(row.get("active")) and row.get("source") == SOURCE_FIRST_PARTY
-                    for row in rows_by_id.get(identity, [])
-                )
-                if target is None:
-                    if not has_active:
-                        continue
-                elif has_active:
-                    session.execute(
-                        update(InstalledBundleRow)
-                        .where(
-                            InstalledBundleRow.id == identity,
-                            InstalledBundleRow.source == SOURCE_FIRST_PARTY,
-                        )
-                        .values(active=False, updated_at=now)
-                    )
                 if target is None:
                     continue
                 session.execute(
@@ -292,6 +298,7 @@ class FirstPartyRegistry:
                     )
                     .values(enabled=True, active=True, status="enabled", updated_at=now)
                 )
+                active_ids.add(identity)
         return {
             "inserted": inserted,
             "updated": updated,
@@ -323,7 +330,7 @@ class FirstPartyRegistry:
                     lambda left, right: _version_order(left, right),
                 ),
             )[0]
-        return self.activate(identity, str(target["version"]))
+        return self._activate(identity, str(target["version"]), action="启用捆绑包")
 
     def disable(self, identity: str) -> Record:
         """Disable and deactivate every version of one bundle."""
@@ -336,13 +343,36 @@ class FirstPartyRegistry:
                 .where(InstalledBundleRow.id == identity)
                 .values(enabled=False, active=False, status="disabled", updated_at=now)
             )
+            record_operation(
+                unit,
+                OperationLogEntry(
+                    category="bundle",
+                    action="停用捆绑包",
+                    target_kind="bundle",
+                    target_id=identity,
+                    target_name=identity,
+                    summary=f"停用捆绑包「{identity}」",
+                    detail={"versions": "all"},
+                ),
+            )
         return {"id": identity, "enabled": False, "active": False}
 
     def activate(self, identity: str, version: str) -> Record:
         """Verify one version first, then make it the single active row."""
-        row = self._row(identity, version)
-        if row is None:
+        return self._activate(identity, version, action="激活捆绑包")
+
+    def _activate(self, identity: str, version: str, *, action: str) -> Record:
+        rows = self._rows(identity)
+        if not rows:
             raise DomainError("not_found", f"没有找到捆绑包：{identity} {version}")
+        target = next((row for row in rows if str(row["version"]) == version), None)
+        if target is None:
+            raise DomainError("not_found", f"没有找到捆绑包：{identity} {version}")
+        if any(bool(row.get("active")) and row.get("source") != SOURCE_FIRST_PARTY for row in rows):
+            raise DomainError(
+                "conflict",
+                f"捆绑包 {identity} 的活动版本来自其他来源，不能激活第一方版本。",
+            )
         directory = self.directory(identity, version)
         if directory is None:
             raise DomainError(
@@ -350,8 +380,20 @@ class FirstPartyRegistry:
                 f"找不到捆绑包目录，无法激活：{identity} {version}",
             )
         manifest = self._verify(identity, version, directory)
+        digest = manifest_sha256(directory)
+        permissions = manifest.permissions.model_dump(mode="json")
+        source_ref = self._source_ref(directory)
+        host_api = manifest.host.api
         now = utc_now()
         with self.units() as unit:
+            rows = unit.bundles.versions(identity)
+            if any(
+                bool(row.get("active")) and row.get("source") != SOURCE_FIRST_PARTY for row in rows
+            ):
+                raise DomainError(
+                    "conflict",
+                    f"捆绑包 {identity} 的活动版本来自其他来源，不能激活第一方版本。",
+                )
             unit.session.execute(
                 update(InstalledBundleRow)
                 .where(InstalledBundleRow.id == identity)
@@ -363,7 +405,29 @@ class FirstPartyRegistry:
                     InstalledBundleRow.id == identity,
                     InstalledBundleRow.version == version,
                 )
-                .values(active=True, enabled=True, status="enabled", updated_at=now)
+                .values(
+                    active=True,
+                    enabled=True,
+                    status="enabled",
+                    manifest_sha256=digest,
+                    permissions=permissions,
+                    host_api=host_api,
+                    source_ref=source_ref,
+                    last_error=None,
+                    updated_at=now,
+                )
+            )
+            record_operation(
+                unit,
+                OperationLogEntry(
+                    category="bundle",
+                    action=action,
+                    target_kind="bundle",
+                    target_id=identity,
+                    target_name=manifest.name,
+                    summary=f"{action}「{identity} {version}」",
+                    detail={"version": version, "manifest_sha256": digest},
+                ),
             )
         return {
             "id": identity,
@@ -397,6 +461,15 @@ class FirstPartyRegistry:
             raise DomainError(
                 "invalid_input",
                 f"捆绑包校验未通过，拒绝激活：{identity} {version}（{messages}）",
+            )
+        if (
+            manifest.backend is not None
+            and manifest.backend.runtime == "host"
+            and manifest.checksums is None
+        ):
+            raise DomainError(
+                "invalid_input",
+                f"宿主运行时捆绑包未声明校验清单，拒绝激活：{identity} {version}",
             )
         return manifest
 

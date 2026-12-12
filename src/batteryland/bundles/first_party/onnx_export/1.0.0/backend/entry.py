@@ -12,6 +12,6 @@ from batteryland.bundles.loader import load_module
 def create_service(ports: HostPorts) -> Any:
     service = load_module(
         Path(__file__).with_name("service.py"),
-        "batteryland_onnx_export_service",
+        root=Path(__file__).resolve().parents[1],
     )
     return service.ModelExportService(ports)

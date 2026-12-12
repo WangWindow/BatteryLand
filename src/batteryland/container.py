@@ -12,8 +12,10 @@ from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
 from batteryland.audit.service import OperationLogService
+from batteryland.bundles.host import PACKAGED_FIRST_PARTY_ROOT
 from batteryland.bundles.registry import FirstPartyRegistry
 from batteryland.bundles.service import BundleService
+from batteryland.common.errors import DomainError
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
 from batteryland.config import Settings
 from batteryland.datasets.analysis.audit_service import AnalysisAuditService
@@ -64,13 +66,33 @@ class _LazyDomainShift:
         return self._container.domain_shift.analyze(request)
 
 
+class _UnavailableModelExports:
+    """Fail-closed stand-in when the export bundle cannot be resolved."""
+
+    def export(self, experiment_id: str, precision: str = "fp32") -> tuple[Path, str]:
+        raise DomainError("provider_unavailable", "模型导出捆绑包未启用或不可用")
+
+    def lease(self, path: Path) -> None:
+        return None
+
+    def release(self, path: Path) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
 class Container:
     def __init__(
         self,
         settings: Settings,
+        first_party_root: Path | None = None,
     ) -> None:
         self.settings = settings
         self.roots = StorageRoots(settings.data_dir)
+        self.first_party_root = (
+            Path(first_party_root) if first_party_root is not None else PACKAGED_FIRST_PARTY_ROOT
+        )
         self.lease = RuntimeLease(settings.data_dir)
         # Domain-shift and model-feature services pull in pandas/scipy/sklearn. Build
         # them on first use so ordinary API and CLI startup never pays for them.
@@ -106,8 +128,15 @@ class Container:
     def _compose_core(self) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
-        self.bundles = BundleService(self.database.unit_of_work, self.roots.bundles)
-        self.bundle_registry = FirstPartyRegistry(self.database.unit_of_work)
+        self.bundles = BundleService(
+            self.database.unit_of_work,
+            self.roots.bundles,
+            trusted_ui_root=self.first_party_root,
+        )
+        self.bundle_registry = FirstPartyRegistry(
+            self.database.unit_of_work,
+            self.first_party_root,
+        )
         try:
             self.bundle_registry.sync()
         except Exception:
@@ -205,14 +234,21 @@ class Container:
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
         )
         self.single_model = SingleModelService(settings, self.database.unit_of_work)
-        self.model_exports = create_model_export_service(
-            settings,
-            self.roots,
-            self.database.unit_of_work,
-            self.artifacts,
-            self.checkpoints,
-            provider=self.provider,
-        )
+        try:
+            self.model_exports = create_model_export_service(
+                settings,
+                self.roots,
+                self.database.unit_of_work,
+                self.artifacts,
+                self.checkpoints,
+                provider=self.provider,
+                first_party_root=self.first_party_root,
+            )
+        except Exception:
+            # A broken or disabled bundle must not stop the rest of startup.
+            # The route-level failure is reported when someone tries to export.
+            logging.getLogger(__name__).exception("Model export bundle unavailable")
+            self.model_exports = _UnavailableModelExports()
 
     def _compose_analysis(self, settings: Settings, formats: ProviderDataFormats) -> None:
         self.battery_analysis = BatteryAnalysisService(
@@ -307,10 +343,16 @@ class Container:
         return self._domain_shift
 
     def close(self) -> None:
-        self.provider.close()
-        self.battery_analysis.close()
-        self.model_exports.close()
-        if self._domain_shift is not None:
-            self._domain_shift.close()
-        self.database.engine.dispose()
-        self.lease.close()
+        for name in ("provider", "battery_analysis", "model_exports"):
+            target = getattr(self, name, None)
+            if target is not None:
+                target.close()
+        domain_shift = getattr(self, "_domain_shift", None)
+        if domain_shift is not None:
+            domain_shift.close()
+        database = getattr(self, "database", None)
+        if database is not None:
+            database.engine.dispose()
+        lease = getattr(self, "lease", None)
+        if lease is not None:
+            lease.close()

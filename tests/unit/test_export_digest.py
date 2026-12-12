@@ -1,4 +1,7 @@
-from batteryland.experiments.artifacts.export.service import export_digest
+from tests.support import load_packaged_export_service
+
+_SERVICE = load_packaged_export_service()
+export_digest = _SERVICE.export_digest
 
 
 def base_source() -> dict[str, str]:
