@@ -34,7 +34,7 @@ class Trainer:
     """A one-parameter local trainer that applies a strategy's objective."""
 
     def __init__(self, name, target, *, start=0.0, steps=3, learning_rate=0.1, samples=4):
-        self._client = FederatedClient(name=name, split_file="/tmp/split.json")
+        self._client = FederatedClient(name=name)
         self.global_parameters = {"w": torch.tensor([start])}
         self.target = target
         self.start = start
@@ -115,8 +115,8 @@ torch.testing.assert_close(neutral.parameters["w"], fedavg.parameters["w"])
 import math
 
 clients = [
-    FederatedClient(name="client-1", split_file="/tmp/1.json"),
-    FederatedClient(name="client-2", split_file="/tmp/2.json"),
+    FederatedClient(name="client-1"),
+    FederatedClient(name="client-2"),
 ]
 
 
@@ -210,8 +210,8 @@ assert next_result.state["t"] == 2
 """,
     "scaffold_correction_and_aggregation_follow_the_hand_computation": """
 clients = [
-    FederatedClient("client-a", "/tmp/a.json"),
-    FederatedClient("client-b", "/tmp/b.json"),
+    FederatedClient("client-a"),
+    FederatedClient("client-b"),
 ]
 pair = create_strategy("scaffold", {"scaffold_server_lr": 0.5})
 server, _client = pair

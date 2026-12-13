@@ -1,11 +1,9 @@
-"""Real localhost HTTP smoke test for the separate room operator contract."""
+"""Real localhost HTTP smoke test for the room operator contract."""
 
 from __future__ import annotations
 
 import asyncio
-import importlib
 import socket
-import sys
 import threading
 import time
 from pathlib import Path
@@ -19,23 +17,20 @@ from batteryland.providers.deeplatform.federated.room.operator import (
     RoomSpec,
     StrategySpec,
 )
-from tests.integration.test_federated_operator_contract import SERVER_SRC, _initial_model
+from batteryland_federated.rooms.manager import ServerSettings
+from batteryland_federated.server.app import create_app
+from tests.integration.test_federated_operator_contract import _initial_model
 
 
 def test_operator_room_over_localhost_ignores_environment_proxy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sys.path.insert(0, str(SERVER_SRC))
-    server_settings = importlib.import_module("batteryland_server.rooms.manager").ServerSettings
-    create_app = importlib.import_module("batteryland_server.server.app").create_app
 
     with socket.socket() as bound:
         bound.bind(("127.0.0.1", 0))
         port = bound.getsockname()[1]
     app = create_app(
-        server_settings(
-            operator_token="localhost-operator-token", artifact_root=tmp_path / "server"
-        )
+        ServerSettings(operator_token="localhost-operator-token", artifact_root=tmp_path / "server")
     )
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False, log_level="warning")
@@ -83,7 +78,6 @@ def test_operator_room_over_localhost_ignores_environment_proxy(
     finally:
         server.should_exit = True
         thread.join(timeout=15)
-        sys.path.remove(str(SERVER_SRC))
         assert not thread.is_alive(), "room server did not stop"
 
 
@@ -91,9 +85,6 @@ def test_server_restart_does_not_restore_a_waiting_room(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A real HTTP server restart loses a waiting room without creating another."""
-    sys.path.insert(0, str(SERVER_SRC))
-    server_settings = importlib.import_module("batteryland_server.rooms.manager").ServerSettings
-    create_app = importlib.import_module("batteryland_server.server.app").create_app
     with socket.socket() as bound:
         bound.bind(("127.0.0.1", 0))
         port = bound.getsockname()[1]
@@ -102,7 +93,7 @@ def test_server_restart_does_not_restore_a_waiting_room(
 
     def start_server() -> None:
         app = create_app(
-            server_settings(operator_token="restart-operator-token", artifact_root=artifact_root)
+            ServerSettings(operator_token="restart-operator-token", artifact_root=artifact_root)
         )
         server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False, log_level="warning")
@@ -166,4 +157,3 @@ def test_server_restart_does_not_restore_a_waiting_room(
             if thread.is_alive():
                 thread.join(timeout=15)
             assert not thread.is_alive(), "room server did not stop"
-        sys.path.remove(str(SERVER_SRC))

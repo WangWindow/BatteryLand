@@ -14,7 +14,6 @@ import shutil
 import signal
 import socket
 import subprocess
-import sys
 import threading
 import time
 from copy import deepcopy
@@ -38,13 +37,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "src" / "deeplatform"
 RUNNER = ROOT / "src/batteryland/providers/deeplatform/federated/runner.py"
 SOURCE = Path("/data/BatteryLife_Processed")
-# Read before the test conftest scrubs BATTERYLAND_* for isolation.
-_SERVER_SRC_ENV = os.environ.get("BATTERYLAND_SERVER_SRC")
-SERVER_SRC = (
-    Path(_SERVER_SRC_ENV).expanduser()
-    if _SERVER_SRC_ENV
-    else (Path.home() / "code" / "BatteryLand-server" / "src")
-)
 OPERATOR_TOKEN = "client-e2e-operator"
 
 pytestmark = [pytest.mark.training, pytest.mark.gpu]
@@ -315,11 +307,6 @@ def test_two_real_clients_complete_a_real_room(tmp_path: Path) -> None:
         pytest.skip(
             "Federated client acceptance requires BatteryLife data and the training runtime"
         )
-    if not SERVER_SRC.is_dir():
-        pytest.skip(
-            "Federated client acceptance requires the BatteryLand-server source; "
-            "set BATTERYLAND_SERVER_SRC to its src directory"
-        )
     gpu = _most_free_gpu()
     if gpu is None:
         pytest.skip("Federated client acceptance requires nvidia-smi to select a GPU")
@@ -353,10 +340,10 @@ def test_two_real_clients_complete_a_real_room(tmp_path: Path) -> None:
     runtime = tmp_path / "runtime" / PROVIDER_COMMIT
     initialize_runtime(PROVIDER, runtime, PROVIDER_COMMIT)
 
-    sys.path.insert(0, str(SERVER_SRC))
     import uvicorn
-    from batteryland_server.rooms.manager import ServerSettings
-    from batteryland_server.server.app import create_app
+
+    from batteryland_federated.rooms.manager import ServerSettings
+    from batteryland_federated.server.app import create_app
 
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"

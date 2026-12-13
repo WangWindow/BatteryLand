@@ -1,18 +1,13 @@
 """Contract test: the operator client against the real server application.
 
-The separate ``BatteryLand-server`` checkout is imported only by this test, in
-process and through ``httpx.ASGITransport``.  It does not contact a developer's
-running instance or write under ``var/``.  The test is skipped when the server
-source cannot be found; point ``BATTERYLAND_SERVER_SRC`` at its ``src``
-directory to run it.
+The server application lives in this repository (``batteryland_federated.server``)
+and is driven in process through ``httpx.ASGITransport``.  The test contacts no
+running instance and writes nothing under ``var/``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
-import sys
-from pathlib import Path
 
 import httpx
 import numpy as np
@@ -26,19 +21,8 @@ from batteryland.providers.deeplatform.federated.room.operator import (
     RoomSpec,
     StrategySpec,
 )
-
-_SERVER_SRC_ENV = os.environ.get("BATTERYLAND_SERVER_SRC")
-SERVER_SRC = (
-    Path(_SERVER_SRC_ENV).expanduser()
-    if _SERVER_SRC_ENV
-    else Path.home() / "code" / "BatteryLand-server" / "src"
-)
-if not (SERVER_SRC / "batteryland_server" / "server" / "app.py").is_file():
-    pytest.skip(
-        f"BatteryLand-server source is unavailable at {SERVER_SRC}; "
-        "set BATTERYLAND_SERVER_SRC to its src directory",
-        allow_module_level=True,
-    )
+from batteryland_federated.rooms.manager import ServerSettings
+from batteryland_federated.server.app import create_app
 
 TOKEN = "operator-contract-token"
 
@@ -50,10 +34,6 @@ def _initial_model() -> bytes:
 
 
 def test_operator_client_matches_the_real_server_contract() -> None:
-    sys.path.insert(0, str(SERVER_SRC))
-    from batteryland_server.rooms.manager import ServerSettings
-    from batteryland_server.server.app import create_app
-
     app = create_app(ServerSettings(operator_token=TOKEN))
     model = _initial_model()
 

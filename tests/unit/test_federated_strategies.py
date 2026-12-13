@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
+
 import numpy as np
 import pytest
 
@@ -94,11 +96,8 @@ def test_all_algorithms_expose_both_halves() -> None:
         assert isinstance(client, ClientStrategy)
 
 
-def test_federated_client_accepts_a_split_path_without_storing_it() -> None:
-    client = FederatedClient("client-a", "/tmp/a.json")
-
-    assert client.name == "client-a"
-    assert not hasattr(client, "split_file")
+def test_federated_client_carries_its_name_and_nothing_else() -> None:
+    assert [field.name for field in fields(FederatedClient)] == ["name"]
 
 
 def test_strategy_state_round_trips_through_save_and_load() -> None:

@@ -25,7 +25,7 @@ never leaves the server.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 # A plain provider record: JSON-friendly values, or metrics returned by an
@@ -43,19 +43,11 @@ type StrategyState = Mapping[str, Any]
 class FederatedClient:
     """One client of a federated run, identified by its chosen name.
 
-    ``split_file`` is accepted for the platform's in-process runner, which
-    still passes the path it uses locally; a room client has no shared split
-    file, so the value is not stored and never travels to the server.
+    A client's dataset never leaves the client, so the server knows a client
+    by nothing but its name.
     """
 
     name: str
-    split_file: InitVar[str] = ""
-
-
-# A dataclass stores an InitVar's default as a plain class attribute because it
-# has no slot.  Remove it so a client object has no ``split_file`` attribute at
-# all; only the constructor still accepts the in-process runner's argument.
-del FederatedClient.split_file
 
 
 @dataclass(frozen=True, slots=True)
