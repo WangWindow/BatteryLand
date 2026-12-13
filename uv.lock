@@ -342,10 +342,13 @@ name = "batteryland-federated"
 version = "0.1.0"
 source = { editable = "src/batteryland_federated" }
 dependencies = [
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "pydantic" },
+    { name = "python-multipart" },
     { name = "safetensors" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -355,11 +358,14 @@ torch = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "numpy", specifier = ">=2.3.3,<3" },
     { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "python-multipart", specifier = ">=0.0.20,<1" },
     { name = "safetensors", specifier = ">=0.8,<1" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.10,<3", index = "https://download.pytorch.org/whl/cu130" },
+    { name = "uvicorn", specifier = ">=0.34,<1" },
 ]
 provides-extras = ["torch"]
 

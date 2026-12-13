@@ -91,6 +91,8 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+# The pinned DeepPlatform provider is a submodule, not this project's source.
+extend-exclude = ["src/deeplatform"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

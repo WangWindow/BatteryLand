@@ -31,7 +31,7 @@ class Trainer:
         samples: int = 4,
         objective_gradient=None,
     ) -> None:
-        self._client = FederatedClient(name=name, split_file="/tmp/split.json")
+        self._client = FederatedClient(name=name)
         self.global_parameters = {"w": np.array([0.0], dtype=np.float64)}
         self.target = target
         self.steps = steps
@@ -92,6 +92,13 @@ def test_all_algorithms_expose_both_halves() -> None:
         server, client = create_strategy(name, parameters)
         assert isinstance(server, ServerStrategy)
         assert isinstance(client, ClientStrategy)
+
+
+def test_federated_client_accepts_a_split_path_without_storing_it() -> None:
+    client = FederatedClient("client-a", "/tmp/a.json")
+
+    assert client.name == "client-a"
+    assert not hasattr(client, "split_file")
 
 
 def test_strategy_state_round_trips_through_save_and_load() -> None:
@@ -158,8 +165,8 @@ def test_fedopt_server_optimizer_step_matches_the_scalar_reference() -> None:
     import math
 
     clients = [
-        FederatedClient(name="client-1", split_file="/tmp/1.json"),
-        FederatedClient(name="client-2", split_file="/tmp/2.json"),
+        FederatedClient(name="client-1"),
+        FederatedClient(name="client-2"),
     ]
 
     def update(value: float) -> ClientUpdate:
@@ -247,8 +254,8 @@ def test_fedopt_state_round_trips() -> None:
 def test_scaffold_client_context_contains_no_other_clients_control_variate() -> None:
     server, _client = create_strategy("scaffold", {"scaffold_server_lr": 0.5})
     clients = [
-        FederatedClient("client-a", "/tmp/a.json"),
-        FederatedClient("client-b", "/tmp/b.json"),
+        FederatedClient("client-a"),
+        FederatedClient("client-b"),
     ]
     state = dict(server.initialize({"w": np.array([0.0])}, clients, {}))
     state["client_controls"] = {
@@ -272,8 +279,8 @@ def test_scaffold_start_and_finish_reproduce_the_hand_computation() -> None:
     pair = create_strategy("scaffold", {"scaffold_server_lr": 0.5})
     server, client = pair
     clients = [
-        FederatedClient("client-a", "/tmp/a.json"),
-        FederatedClient("client-b", "/tmp/b.json"),
+        FederatedClient("client-a"),
+        FederatedClient("client-b"),
     ]
     state = server.initialize({"w": np.array([0.0])}, clients, {})
 

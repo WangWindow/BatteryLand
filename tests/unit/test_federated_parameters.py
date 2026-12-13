@@ -54,6 +54,8 @@ def test_codec_rejects_empty_and_malformed_payloads() -> None:
     with pytest.raises(ValueError):
         encode({})
     with pytest.raises(ValueError):
+        encode({"__batteryland_zero_dim_shapes__": np.zeros(1, dtype=np.uint8)})
+    with pytest.raises(ValueError):
         decode(b"")
     with pytest.raises(ValueError):
         decode(b"not a safetensors file", prefer_torch=False)
@@ -125,4 +127,20 @@ def test_context_codec_round_trips_a_nested_column_parameter_name() -> None:
 
     np.testing.assert_array_equal(
         np.asarray(restored["client_control"]["layer.weight"]), np.array([1.0])
+    )
+
+
+def test_context_codec_round_trips_tensors_inside_nested_values() -> None:
+    context = {
+        "round": 2,
+        "names": ["site-a", "site-b"],
+        "nested": [{"value": 1.5, "tensor": np.zeros(2, dtype=np.float32)}],
+    }
+
+    restored = decode_context(encode_context(context))
+
+    assert restored["round"] == 2
+    assert restored["names"] == ["site-a", "site-b"]
+    np.testing.assert_array_equal(
+        np.asarray(restored["nested"][0]["tensor"]), np.zeros(2, dtype=np.float32)
     )

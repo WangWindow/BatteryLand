@@ -1,17 +1,23 @@
 [project]
 name = "batteryland-federated"
 version = "0.1.0"
-description = "Federated learning client library for BatteryLand"
+description = "Federated learning client library and coordination server for BatteryLand"
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "numpy>=2.3.3,<3",
     "pydantic>=2.10,<3",
+    "python-multipart>=0.0.20,<1",
     "safetensors>=0.8,<1",
+    "uvicorn>=0.34,<1",
 ]
 
 [project.optional-dependencies]
 torch = ["torch>=2.10,<3"]
+
+[project.scripts]
+batteryland-server = "batteryland_federated.server.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -25,6 +31,8 @@ build-backend = "setuptools.build_meta"
 packages = [
     "batteryland_federated",
     "batteryland_federated.client",
+    "batteryland_federated.rooms",
+    "batteryland_federated.server",
     "batteryland_federated.strategies",
 ]
 package-dir = {batteryland_federated = "."}

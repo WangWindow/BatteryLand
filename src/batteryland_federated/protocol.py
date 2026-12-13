@@ -1,16 +1,16 @@
-"""The client's model of the federated wire protocol.
+"""The federated wire protocol shared by the server application and clients.
 
-The separate ``BatteryLand-server`` project owns the authoritative protocol.
-This module mirrors the client-facing subset until the server project publishes
-its own package:
+The server owns the room endpoints and the operator controls; a client library
+imports the same models, so both ends validate one definition of every request
+and response.  Success and failure both use the platform's envelope shape::
 
-* success: ``{"code": 0, "message": "ok", "data": ...}``
-* failure: ``{"code": <int>, "message": <Chinese>, "data": {"error": <symbol>,
-  "details": ...}}``
+    {"code": 0, "message": "ok", "data": ...}
+    {"code": <int>, "message": <Chinese>, "data": {"error": <symbol>,
+     "details": ...}}
 
-All request models forbid unknown fields and non-finite numbers.  Error symbols
-are stable and listed in :data:`ERRORS`; the numeric ``code`` is the server
-project's own, not the platform's.
+Every request and response model forbids unknown fields and non-finite numbers.
+Error symbols are stable and listed in :data:`ERRORS`; the numeric ``code`` is
+this protocol's own, not the platform's.
 """
 
 from __future__ import annotations
@@ -31,10 +31,11 @@ ERRORS: dict[str, tuple[int, int, str]] = {
 }
 
 type FailureReason = Literal["join_timeout", "too_few_updates", "aborted", "error"]
+type RoomStatus = Literal["waiting", "training", "completed", "failed"]
 
 
 class StrictModel(BaseModel):
-    """Base class for every request and response model in this project."""
+    """Base class for every request and response model in this protocol."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -74,6 +75,9 @@ def _clean_name(value: str) -> str:
     if any(ord(character) < 32 or ord(character) == 127 for character in name):
         raise ValueError("客户端名称不能包含控制字符")
     return name
+
+
+# ---- client-facing models ----
 
 
 class JoinRequest(StrictModel):
@@ -163,3 +167,123 @@ class UpdateMeta(StrictModel):
 class UpdateResponse(StrictModel):
     accepted: bool = True
     round: int
+
+
+# ---- operator models ----
+
+
+class RoomSpec(StrictModel):
+    """The operator-provided description of one room.
+
+    ``min_updates`` and ``max_concurrent`` default to every expected client.
+    ``evaluation`` is opaque to the room: it is handed to the configured
+    evaluator factory when the room is created.
+    """
+
+    name: str = ""
+    rounds: int = Field(ge=1)
+    local_epochs: int = Field(ge=1)
+    expected_clients: int = Field(ge=1)
+    min_updates: int | None = Field(default=None, gt=0)
+    max_concurrent: int | None = Field(default=None, gt=0)
+    join_timeout_seconds: float = Field(default=120.0, gt=0)
+    round_timeout_seconds: float = Field(default=300.0, gt=0)
+    poll_seconds: float = Field(default=1.0, gt=0)
+    strategy: StrategyWire
+    evaluation: dict[str, Any] = Field(default_factory=dict)
+    best_metric: str = Field(default="loss", min_length=1, max_length=128)
+    best_mode: Literal["min", "max"] = "min"
+
+
+class RoomCreatedResponse(StrictModel):
+    """The only response that ever carries the join secret."""
+
+    room_id: str
+    join_secret: str
+    status: RoomStatus
+    rounds: int
+    expected_clients: int
+
+
+class JoinedClient(StrictModel):
+    """A client that joined the room.  Tokens are never exposed."""
+
+    client_id: str
+    name: str
+
+
+class UploadRejection(StrictModel):
+    """One refused upload, kept so an operator can see retries."""
+
+    client: str
+    round: int
+    symbol: str
+    message: str
+    details: Any = None
+
+
+class FailureInfo(StrictModel):
+    """Why a failed room stopped."""
+
+    reason: FailureReason
+    detail: str = ""
+
+
+class RoomProgress(StrictModel):
+    """The operator's view of a room at one moment."""
+
+    room_id: str
+    name: str
+    status: RoomStatus
+    round: int
+    rounds: int
+    expected_clients: int
+    min_updates: int
+    max_concurrent: int
+    joined: list[JoinedClient]
+    uploads: int
+    permits: int
+    rejections: list[UploadRejection]
+    best_round: int | None = None
+    failure: FailureInfo | None = None
+    join_seconds_remaining: float | None = None
+    round_seconds_remaining: float | None = None
+
+
+class RoundResult(StrictModel):
+    """One finished round: who uploaded what and how the model scored."""
+
+    round: int
+    clients: list[str]
+    samples: int
+    client_metrics: dict[str, dict[str, float]]
+    validation: dict[str, float]
+    test: dict[str, float]
+
+
+class RoomResult(StrictModel):
+    """The room's result, available while running and after it stops."""
+
+    room_id: str
+    name: str
+    status: RoomStatus
+    strategy: str
+    rounds: int
+    completed_rounds: int
+    best_round: int | None
+    failure: FailureInfo | None
+    round_results: list[RoundResult]
+
+
+class RoomSummary(StrictModel):
+    """A compact entry for the operator's room list."""
+
+    room_id: str
+    name: str
+    status: RoomStatus
+    round: int
+    rounds: int
+    expected_clients: int
+    joined: int
+    best_round: int | None = None
+    failure: FailureInfo | None = None

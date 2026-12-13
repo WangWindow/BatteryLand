@@ -1,14 +1,11 @@
 """The strategy registry: parameter schemas and paired server/client halves.
 
-One algorithm name selects both plugins.  The client half is what this
-repository runs against a remote server.  Both halves stay in this project for
-now because the legacy in-process runner still composes them; the server half of
-each algorithm lives in its own module and will move to the separate
-``BatteryLand-server`` project once that project replaces the legacy runner.
-
-The JSON Schemas are the same objects the platform exposes for federated
-experiment parameters.  The small validator here keeps the in-process runner and
-the remote handshake from starting with parameters a constructor would refuse.
+One algorithm name selects both plugins.  Each algorithm's server and client
+halves live side by side in its own module, so the room and the client library
+run the same implementation of the algorithm.  The JSON Schemas are the same
+objects the platform exposes for federated experiment parameters.  The small
+validator here keeps room creation and the client handshake from starting with
+parameters a constructor would refuse.
 """
 
 from __future__ import annotations

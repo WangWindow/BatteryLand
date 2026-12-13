@@ -45,6 +45,11 @@ def test_signature_rejects_values_without_shape_or_dtype() -> None:
         signature({})
 
 
+def test_signature_rejects_empty_parameter_names() -> None:
+    with pytest.raises(ValueError):
+        signature({"": np.zeros(1)})
+
+
 def test_fingerprint_is_canonical_and_changes_with_the_model() -> None:
     first = {
         "weight": {"shape": [2], "dtype": "float32"},
