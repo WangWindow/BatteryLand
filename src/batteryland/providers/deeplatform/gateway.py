@@ -11,6 +11,7 @@ DeepPlatform integration.
 import logging
 import os
 import threading
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
@@ -37,7 +38,7 @@ from batteryland.providers.deeplatform.validation import policy
 from batteryland.providers.deeplatform.validation.control import ControlChannel
 from batteryland.providers.deeplatform.validation.provider_validation import ProviderValidation
 from batteryland.providers.deeplatform.validation_worker import ValidationWorker
-from batteryland.providers.federated import FederatedSupport
+from batteryland.providers.federated import FederatedServer, FederatedSupport
 from batteryland.providers.records import (
     Decision,
     PreparedRun,
@@ -74,6 +75,7 @@ class DeeplatformGateway:
         self._closed = False
         self._runtime_ready = False
         self._startup_notes: list[str] = []
+        self._federated_server: Callable[[], FederatedServer | None] = lambda: None
 
         self._seeder = RuntimeSeeder(
             provider_root=settings.provider_root,
@@ -132,6 +134,7 @@ class DeeplatformGateway:
             ensure_runtime=lambda: self._ensure_runtime(),
             components=lambda: self.components(),
             environment=lambda: self.environment(),
+            federated_server=lambda: self._federated_server(),
         )
         self._model_features = DeeplatformModelFeatures(settings.training_python)
 
@@ -350,6 +353,9 @@ class DeeplatformGateway:
 
     def prepare(self, materialized: Record) -> PreparedRun:
         return self._execution.prepare(materialized)
+
+    def attach_federated_server(self, server: Callable[[], FederatedServer | None]) -> None:
+        self._federated_server = server
 
     def prepare_federated_client(self, request: Record) -> Record:
         return self._execution.prepare_federated_client(request)

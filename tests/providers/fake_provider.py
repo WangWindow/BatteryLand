@@ -17,6 +17,7 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,11 @@ from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
 from batteryland.db.contracts import Record
 from batteryland.providers.data_formats import SplitManifest
-from batteryland.providers.federated import FederatedStrategySupport, FederatedSupport
+from batteryland.providers.federated import (
+    FederatedServer,
+    FederatedStrategySupport,
+    FederatedSupport,
+)
 from batteryland.providers.records import (
     Decision,
     PreparedRun,
@@ -515,6 +520,10 @@ class FakeProvider:
             "checkpoint": checkpoint,
             "federated": federated is not None,
         }
+
+    def attach_federated_server(self, server: Callable[[], FederatedServer | None]) -> None:
+        """Accept the platform's server; the fake provider starts no controller."""
+        self.federated_server = server
 
     def prepare_federated_client(self, request: Record) -> Record:
         """Write one client directory as the reference provider would stage it."""

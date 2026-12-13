@@ -1,10 +1,10 @@
 """Framework-agnostic federated provider capability for the platform core.
 
-The federated algorithms and their runtime contract now live in the standalone
-``batteryland_federated`` client project.  The platform core only needs the
-provider's declared capability: which strategies exist, their JSON parameter
-schemas and the runner identity.  This module therefore imports no training
-framework and no strategy implementation.
+The federated algorithms and their runtime contract live in the
+``batteryland_federated`` library of this repository, next to the server.  The
+platform core only needs the provider's declared capability: which strategies
+exist, their JSON parameter schemas and the runner identity.  This module
+therefore imports no training framework and no strategy implementation.
 
 ``Record`` comes from :mod:`batteryland.common.types`, which imports nothing
 outside the standard library.  That keeps this contract importable in the
@@ -15,8 +15,18 @@ dependency.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
 from batteryland.common.types import Record
+
+
+@runtime_checkable
+class FederatedServer(Protocol):
+    """What the provider needs from the platform's federated server process."""
+
+    def connection(self) -> tuple[str, str] | None:
+        """Return the server URL and operator token while the server is usable."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,8 +51,9 @@ class FederatedSupport:
     ``runner`` identifies the worker entry point and its protocol revision, for
     example ``deeplatform/federated-runner/v1``.  ``task_type`` is the provider
     task name the runner installs, and ``parameters`` is the JSON Schema of that
-    task's ``params`` (strategy, rounds and local epochs).  A provider with no
-    federated runner returns ``None`` from ``TrainingProvider.federated_support``.
+    task's ``params``; the federated task takes none, because the room settings
+    travel in the experiment envelope.  A provider with no federated runner
+    returns ``None`` from ``TrainingProvider.federated_support``.
     """
 
     runner: str

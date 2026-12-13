@@ -346,28 +346,3 @@ class FederatedServerProcess:
         message = f"联邦服务端在 {START_TIMEOUT_SECONDS:g} 秒内未就绪"
         tail = self._log_tail()
         return f"{message}\n{tail}" if tail else message
-
-
-_current: FederatedServerProcess | None = None
-_current_lock = threading.Lock()
-
-
-def set_current_server(server: FederatedServerProcess) -> None:
-    """Make ``server`` the platform's single managed server for this process."""
-    global _current
-    with _current_lock:
-        _current = server
-
-
-def current_server() -> FederatedServerProcess | None:
-    """Return the managed server installed by the composition root, if any."""
-    with _current_lock:
-        return _current
-
-
-def clear_current_server(server: FederatedServerProcess | None = None) -> None:
-    """Forget the managed server, but only if it is still the installed one."""
-    global _current
-    with _current_lock:
-        if server is None or _current is server:
-            _current = None

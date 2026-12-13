@@ -13,7 +13,6 @@ import json
 import os
 import socket
 import subprocess
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -34,7 +33,6 @@ PROVIDER = Path(__file__).resolve().parents[2] / "src" / "deeplatform"
 TRAINING_PYTHON = Path(
     os.environ.get("BATTERYLAND_TRAINING_PYTHON", str(DEFAULT_TRAINING_PYTHON))
 ).expanduser()
-OPERATOR_TOKEN = "room-acceptance-operator-token"
 ROUNDS = 2
 
 CONFIG = {
@@ -88,55 +86,6 @@ CONFIG = {
 }
 
 pytestmark = [pytest.mark.training, pytest.mark.gpu]
-
-
-# ---- server helpers (a parallel lane will swap these for a managed process) ----
-
-
-def _start_federated_server(
-    artifact_root: Path, operator_token: str
-) -> tuple[Any, threading.Thread, str]:
-    """Start the in-repo federated server on a free local port in a thread."""
-    import uvicorn
-
-    from batteryland_federated.rooms.manager import ServerSettings
-    from batteryland_federated.server.app import create_app as create_room_app
-
-    port = _free_port()
-    server = uvicorn.Server(
-        uvicorn.Config(
-            create_room_app(
-                ServerSettings(
-                    operator_token=operator_token,
-                    artifact_root=artifact_root,
-                    max_poll_seconds=2.0,
-                )
-            ),
-            host="127.0.0.1",
-            port=port,
-            log_level="warning",
-            access_log=False,
-        )
-    )
-    thread = threading.Thread(
-        target=server.run,
-        daemon=True,
-        name="federated-platform-acceptance-server",
-    )
-    thread.start()
-    deadline = time.monotonic() + 20
-    while not server.started:
-        assert thread.is_alive(), "Federated server exited before startup"
-        assert time.monotonic() < deadline, "Federated server did not start"
-        time.sleep(0.05)
-    return server, thread, f"http://127.0.0.1:{port}"
-
-
-def _stop_federated_server(server: Any, thread: threading.Thread) -> None:
-    """Stop the in-repo federated server and join its thread."""
-    server.should_exit = True
-    thread.join(timeout=15)
-    assert not thread.is_alive(), "Federated server did not stop"
 
 
 # ---- platform helpers ----
@@ -242,7 +191,6 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
         pytest.skip("Room acceptance requires an available GPU")
 
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", gpu)
-    monkeypatch.setenv("BATTERYLAND_FEDERATED_OPERATOR_TOKEN", OPERATOR_TOKEN)
     monkeypatch.setenv("BATTERYLAND_ENV_FILE", str(tmp_path / "absent.env"))
     settings = Settings(
         data_dir=tmp_path / "state",
@@ -250,15 +198,22 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
         training_python=TRAINING_PYTHON,
         validation_secret="room-acceptance-secret",
         auto_index_catalog=False,
+        federated_server_port=_free_port(),
     )
     calce = _register_dataset(settings, "CALCE")
     hnei = _register_dataset(settings, "HNEI")
-    server, thread, base_url = _start_federated_server(tmp_path / "server", OPERATOR_TOKEN)
-    monkeypatch.setenv("BATTERYLAND_FEDERATED_SERVER_URL", base_url)
     receipt: dict | None = None
     try:
         app = create_app(settings, start_monitor=False)
+        container = app.state.container
+        # The platform owns the server process: start it the way the page does.
+        container.federated_server_process.start()
+        running = container.federated_server_process.status()
+        assert running.state == "running", running.error
         with TestClient(app) as client:
+            server_status = client.get("/api/v1/federated/server")
+            assert server_status.status_code == 200, server_status.text
+            assert server_status.json()["data"]["status"] == "running"
             config_text = yaml.safe_dump(
                 {
                     "batteryland": {
@@ -304,6 +259,10 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
             status = _wait_for_phase(room_directory, "waiting")
             assert status["expected_clients"] == 2
             assert status["rounds"] == ROUNDS
+            server_status = client.get("/api/v1/federated/server").json()["data"]
+            assert [(room["status"], room["joined"]) for room in server_status["rooms"]] == [
+                ("waiting", 0)
+            ]
 
             for name, split, dataset in (
                 ("calce-client", calce, "CALCE"),
@@ -382,10 +341,12 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
             )
             assert any(item["role"] == "weights" for item in last_bundle["files"])
             assert last_bundle["weights_sha256"]
+        # Leaving the client's context closes the platform, which stops its server.
+        assert container.federated_server_process.status().state == "stopped"
     finally:
         if receipt is not None:
             try:
                 ProcessSupervisor().signal(receipt, "kill")
             except DomainError, OSError, ValueError:
                 pass
-        _stop_federated_server(server, thread)
+        container.federated_server_process.stop()

@@ -9,13 +9,14 @@ from :mod:`batteryland.providers.records`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from batteryland.common.types import Record
 from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.features import ModelFeatures
-from batteryland.providers.federated import FederatedSupport
+from batteryland.providers.federated import FederatedServer, FederatedSupport
 from batteryland.providers.records import (
     Decision,
     PreparedRun,
@@ -122,6 +123,14 @@ class TrainingProvider(Protocol):
         The request names the room's prepared directory, the client's own
         directory and the platform's resolved resources for the client's split.
         The result carries the data environment the client process receives.
+        """
+        ...
+
+    def attach_federated_server(self, server: Callable[[], FederatedServer | None]) -> None:
+        """Hand over the platform's federated server process.
+
+        A federated spawn reads the server address and the operator token from
+        it when it starts a room controller.
         """
         ...
 

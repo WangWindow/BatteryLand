@@ -35,11 +35,7 @@ from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
-from batteryland.federated_server.manager import (
-    FederatedServerProcess,
-    clear_current_server,
-    set_current_server,
-)
+from batteryland.federated_server.manager import FederatedServerProcess
 from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.registry import load_provider
 from batteryland.scheduler.core import RuntimeLease
@@ -114,12 +110,9 @@ class Container:
     def _compose_core(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
-        # The server is platform-owned: one manager per process, shared with the
-        # coordinator that spawns room controllers.
+        # The server is platform-owned: one manager per process.
         self.federated_server = build_federated_server(self)
         self.federated_server_process: FederatedServerProcess = self.federated_server.process
-        set_current_server(self.federated_server_process)
-        self._startup_cleanups.append(lambda: clear_current_server(self.federated_server_process))
 
     def _compose_data(self, settings: Settings) -> tuple[Settings, Path, ProviderDataFormats]:
         training_settings = replace(settings, data_dir=self.roots.training)
@@ -131,6 +124,9 @@ class Container:
         )
         # Stop provider background work if any later composition step fails.
         self._startup_cleanups.append(self.provider.close)
+        # The provider's room controllers take the server address from the
+        # platform's managed server; the provider never looks for it itself.
+        self.provider.attach_federated_server(lambda: self.federated_server_process)
         formats = self.provider.data_formats()
         self.dataset_descriptors = DatasetDescriptors(settings.source_roots, formats)
         self.resources = ResourceService(
@@ -299,4 +295,3 @@ class Container:
         with ExitStack() as stack:
             for callback in reversed(callbacks):
                 stack.callback(callback)
-        clear_current_server(self.federated_server_process)

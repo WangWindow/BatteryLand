@@ -10,13 +10,7 @@ from pathlib import Path
 import pytest
 
 from batteryland.app.config import Settings
-from batteryland.federated_server.manager import (
-    FederatedServerProcess,
-    RoomSnapshot,
-    clear_current_server,
-    current_server,
-    set_current_server,
-)
+from batteryland.federated_server.manager import FederatedServerProcess, RoomSnapshot
 
 
 class _Process:
@@ -199,15 +193,6 @@ def test_status_reports_a_process_that_died_after_starting(tmp_path: Path) -> No
     assert "fatal: worker crashed" in status.error
     assert manager.connection() is None
     assert manager.status().state == "failed"
-
-
-def test_current_server_is_installed_and_cleared(tmp_path: Path) -> None:
-    manager, _, _ = _manager(tmp_path, _Process())
-    set_current_server(manager)
-    assert current_server() is manager
-    assert manager.status().state == "stopped"
-    clear_current_server(manager)
-    assert current_server() is None
 
 
 def test_server_address_reads_environment(monkeypatch, tmp_path: Path) -> None:

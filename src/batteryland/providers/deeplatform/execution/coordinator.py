@@ -5,7 +5,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import yaml
 
@@ -38,10 +38,8 @@ from batteryland.providers.deeplatform.runtime.workspace import (
     stage_workspace_labels,
 )
 from batteryland.providers.deeplatform.validation import policy
+from batteryland.providers.federated import FederatedServer
 from batteryland.storage.roots import StorageRoots
-
-if TYPE_CHECKING:
-    from batteryland.federated_server.manager import FederatedServerProcess
 
 _SERVER_NOT_RUNNING_MESSAGE = "联邦服务端未启动：请先到 联邦学习 → 服务端 启动服务端"
 
@@ -126,7 +124,7 @@ class ExecutionCoordinator:
         ensure_runtime: Callable[[], None],
         components: Callable[[], list[Record]],
         environment: Callable[[], dict[str, str]],
-        federated_server: Callable[[], FederatedServerProcess | None] | None = None,
+        federated_server: Callable[[], FederatedServer | None] | None = None,
     ) -> None:
         self.settings = settings
         self.storage_root = storage_root
@@ -141,11 +139,9 @@ class ExecutionCoordinator:
         self.ensure_runtime = ensure_runtime
         self.components = components
         self.environment = environment
-        if federated_server is None:
-            from batteryland.federated_server.manager import current_server
-
-            federated_server = current_server
-        self.federated_server = federated_server
+        self.federated_server: Callable[[], FederatedServer | None] = federated_server or (
+            lambda: None
+        )
 
     def preflight(
         self,

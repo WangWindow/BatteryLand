@@ -34,6 +34,7 @@ FORBIDDEN_PLUGIN_ROOTS = (
     "batteryland.app.composition",
     "batteryland.app.container",
     "batteryland.db",
+    "batteryland.federated_server",
     "fastapi",
     "starlette",
     "sqlalchemy",
