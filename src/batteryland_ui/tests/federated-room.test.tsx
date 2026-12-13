@@ -12,6 +12,7 @@ vi.mock("../src/api/client", () => ({
     federatedRoom: vi.fn(),
     joinFederatedClient: vi.fn(),
     splits: vi.fn(),
+    federatedServerStatus: vi.fn(),
   },
 }))
 
@@ -66,14 +67,21 @@ const joined: FederatedRoom = {
   ],
 }
 
-function renderPanel() {
-  return renderWithProviders(<FederatedRoomPanel experimentId={experimentId} refetchWhileRunning />, {
-    router: false,
-  })
+function renderPanel(refetchWhileRunning = true) {
+  return renderWithProviders(
+    <FederatedRoomPanel experimentId={experimentId} refetchWhileRunning={refetchWhileRunning} />,
+  )
 }
 
 beforeEach(() => {
   vi.mocked(api.splits).mockResolvedValue(datasets)
+  vi.mocked(api.federatedServerStatus).mockResolvedValue({
+    status: "stopped",
+    url: null,
+    error: null,
+    rooms: [],
+    strategies: [],
+  })
   vi.mocked(api.federatedRoom).mockResolvedValue(waiting)
   vi.mocked(api.joinFederatedClient).mockResolvedValue({
     name: "客户端1",
@@ -100,6 +108,20 @@ describe("federated room panel", () => {
     expect(screen.getByText("第 1 / 3 轮")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "加入客户端" })).toBeDisabled()
     expect(screen.getByText("房间已满。")).toBeInTheDocument()
+  })
+
+  it("points at the server page until the room exists and the experiment is not running", async () => {
+    vi.mocked(api.federatedRoom).mockResolvedValue({
+      room: null,
+      join_allowed: false,
+      join_blocked_reason: null,
+      clients: [],
+    })
+    renderPanel(false)
+
+    expect(await screen.findByText("联邦服务端未启动，启动实验前请先启动服务端。")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "前往服务端" })).toHaveAttribute("href", "/federated/server")
+    expect(screen.getByText("尚未创建房间，启动实验后创建。")).toBeInTheDocument()
   })
 
   it("shows the room before it is created and the other terminal states", async () => {

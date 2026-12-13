@@ -99,7 +99,8 @@ export const qk = {
   componentSchema: (scope: string, type: string) => ["component-schema", scope, type] as const,
   componentSource: (scope: string, type: string) => ["component-source", scope, type] as const,
 
-  // Federated room and its joined clients, polled while the room is active.
+  // Federated server process and the room of one experiment.
+  federatedServer: () => ["federated-server"] as const,
   federatedRoom: (id: string | null | undefined) => ["federated-room", id] as const,
 
   // Experiment editor and model analysis.

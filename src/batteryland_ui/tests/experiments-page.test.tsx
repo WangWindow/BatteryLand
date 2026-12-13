@@ -10,6 +10,7 @@ vi.mock("../src/api/client", () => ({
     experiments: vi.fn(),
     stop: vi.fn(),
     deleteExperiment: vi.fn(),
+    federatedServerStatus: vi.fn(),
   },
 }))
 
@@ -90,6 +91,13 @@ describe("federated experiments page", () => {
       page: 1,
       page_size: 30,
     })
+    vi.mocked(api.federatedServerStatus).mockResolvedValue({
+      status: "stopped",
+      url: null,
+      error: null,
+      rooms: [],
+      strategies: [],
+    })
   })
 
   it("lists only federated experiments and creates them from here", async () => {
@@ -104,6 +112,8 @@ describe("federated experiments page", () => {
       expect.anything(),
     )
     expect(await screen.findByText("还没有联邦实验")).toBeInTheDocument()
+    expect(await screen.findByText("联邦服务端未启动，启动实验前请先启动服务端。")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "前往服务端" })).toHaveAttribute("href", "/federated/server")
     const createLinks = screen.getAllByRole("link", { name: "新建联邦实验" })
     expect(createLinks).toHaveLength(2)
     for (const link of createLinks) expect(link).toHaveAttribute("href", "/experiments/new?task=federated")

@@ -2,6 +2,7 @@ import { analysisApi } from "./client/analysis"
 import { componentsApi } from "./client/components"
 import { datasetsApi } from "./client/datasets"
 import { experimentsApi } from "./client/experiments"
+import { federatedServerApi } from "./client/federated-server"
 import { schedulerApi } from "./client/scheduler"
 import { splitsApi } from "./client/splits"
 import { systemApi } from "./client/system"
@@ -23,6 +24,7 @@ export const api = {
   ...splitsApi,
   ...datasetsApi,
   ...experimentsApi,
+  ...federatedServerApi,
   ...componentsApi,
   ...schedulerApi,
   ...analysisApi,

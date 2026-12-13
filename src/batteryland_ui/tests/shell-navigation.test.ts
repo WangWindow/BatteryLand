@@ -10,7 +10,7 @@ describe("sidebar groups", () => {
     expect(nav.map((group) => group.label)).toEqual(["数据", "实验", "联邦学习", "分析", "系统"])
     expect(pages("数据")).toEqual(["电池与数据集", "数据概览", "多曲线对比"])
     expect(pages("实验")).toEqual(["实验", "模型权重", "组件库"])
-    expect(pages("联邦学习")).toEqual(["联邦实验"])
+    expect(pages("联邦学习")).toEqual(["服务端", "联邦实验"])
     expect(pages("分析")).toEqual(["域差异分析", "单模型预测", "多模型对比"])
   })
 
@@ -37,6 +37,13 @@ describe("sidebar highlighting", () => {
     expect(navActive("/data/trends", "/data/overview")).toBe(false)
     expect(navActive("/data", "/data/overview")).toBe(false)
     expect(navActive("/data", "/data/trends")).toBe(false)
+  })
+
+  it("highlights the server entry independently from the federated experiment list", () => {
+    expect(navActive("/federated/server", "/federated/server")).toBe(true)
+    expect(navActive("/federated/server", "/federated/experiments")).toBe(false)
+    expect(navActive("/federated/experiments", "/federated/server")).toBe(false)
+    expect(navActive("/federated/experiments", "/federated/experiments")).toBe(true)
   })
 
   it("highlights the federated entry on its list and on a federated experiment detail", () => {

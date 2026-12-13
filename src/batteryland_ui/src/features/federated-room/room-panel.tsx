@@ -23,6 +23,7 @@ import { Input } from "../../components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table"
 import { invalidateQueries, qk } from "../../lib/query-keys"
 import { cn } from "../../lib/utils"
+import { FederatedServerNotice } from "../federated-server/notice"
 
 /**
  * The server room of a federated experiment and the clients that joined it.
@@ -246,6 +247,7 @@ export function FederatedRoomPanel({
           {blockedReason && <span className="text-xs text-muted-foreground">{blockedReason}</span>}
         </div>
       </div>
+      {!room.isPending && !data?.room && !refetchWhileRunning && <FederatedServerNotice />}
       {notice && (
         <p className="rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">
           {notice}

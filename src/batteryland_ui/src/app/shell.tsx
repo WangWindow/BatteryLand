@@ -14,6 +14,7 @@ import {
   Package,
   Palette,
   ScrollText,
+  Server,
   Sun,
   Weight,
 } from "lucide-react"
@@ -51,7 +52,10 @@ export const nav: NavGroup[] = [
   },
   {
     label: "联邦学习",
-    pages: [{ to: "/federated/experiments", name: "联邦实验", icon: Network }],
+    pages: [
+      { to: "/federated/server", name: "服务端", icon: Server },
+      { to: "/federated/experiments", name: "联邦实验", icon: Network },
+    ],
   },
   {
     label: "分析",

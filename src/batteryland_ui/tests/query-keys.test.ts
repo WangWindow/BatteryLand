@@ -81,6 +81,7 @@ describe("query keys", () => {
       componentSchema: qk.componentSchema("model", "CPMLP"),
       componentSource: qk.componentSource("model", "CPMLP"),
 
+      federatedServer: qk.federatedServer(),
       federatedRoom: qk.federatedRoom("experiment-1"),
 
       trainingTasks: qk.trainingTasks(),
@@ -293,6 +294,9 @@ describe("query keys", () => {
         "federatedRoom": [
           "federated-room",
           "experiment-1",
+        ],
+        "federatedServer": [
+          "federated-server",
         ],
         "logicalDataset": [
           "logical-dataset",
