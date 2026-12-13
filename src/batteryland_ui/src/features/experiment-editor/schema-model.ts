@@ -457,6 +457,22 @@ export function taskForDeepLink(tasks: TrainingTask[], value: string): TrainingT
   return tasks.find((task) => task.kind === kind)
 }
 
+/**
+ * Whether the editor is working on a federated experiment. The document decides
+ * once a task type is present or the workspace is ready; before that, the
+ * `?task=federated` deep link keeps the page context stable while declarations
+ * and the skeleton load.
+ */
+export function isFederatedEditor(
+  tasks: TrainingTask[],
+  context: { taskType: string; taskParam: string; documentReady: boolean },
+): boolean {
+  const selected = findTask(tasks, context.taskType)
+  if (selected) return selected.kind === "federated"
+  if (context.documentReady) return false
+  return taskForDeepLink(tasks, context.taskParam)?.kind === "federated"
+}
+
 export function deviceOptions(devices: string[]): string[] {
   return ["auto", ...devices]
 }

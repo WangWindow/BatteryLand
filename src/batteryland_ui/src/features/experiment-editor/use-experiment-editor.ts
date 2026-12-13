@@ -24,6 +24,7 @@ import {
   collectComponentPairs,
   componentKey,
   componentTypeOptions,
+  isFederatedEditor,
   type JsonSchema,
   readEnvelope,
   skeletonFromSchema,
@@ -170,6 +171,15 @@ export function useExperimentEditor() {
   const taskDescriptor = useMemo(
     () => tasks.find((task) => task.type.toLowerCase() === envelope.taskType.toLowerCase()),
     [envelope.taskType, tasks],
+  )
+  const federated = useMemo(
+    () =>
+      isFederatedEditor(tasks, {
+        taskType: envelope.taskType,
+        taskParam: params.get("task") ?? "",
+        documentReady,
+      }),
+    [documentReady, envelope.taskType, params, tasks],
   )
   const checkpointNeeded =
     Boolean(envelope.checkpoint) ||
@@ -622,6 +632,7 @@ export function useExperimentEditor() {
   return {
     editId,
     templateId,
+    federated,
     queries: {
       configSchemaQuery,
       tasksQuery,

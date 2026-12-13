@@ -12717,6 +12717,7 @@ export interface operations {
                 state?: string | null;
                 model_type?: string | null;
                 task_type?: string | null;
+                federated?: boolean | null;
                 requested_device?: string | null;
                 created_from?: string | null;
                 created_to?: string | null;

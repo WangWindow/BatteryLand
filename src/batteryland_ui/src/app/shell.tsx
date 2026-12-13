@@ -11,12 +11,14 @@ import {
   type LucideIcon,
   Monitor,
   Moon,
+  Network,
   Package,
   Palette,
   ScrollText,
   Sun,
   Weight,
 } from "lucide-react"
+import { createContext, useContext, useEffect, useState } from "react"
 import { Link, Outlet, useLocation } from "react-router-dom"
 import { useTheme } from "@/app/theme"
 import { Button } from "@/components/ui/button"
@@ -49,6 +51,10 @@ export const nav: NavGroup[] = [
     ],
   },
   {
+    label: "联邦学习",
+    pages: [{ to: "/federated/experiments", name: "联邦实验", icon: Network }],
+  },
+  {
     label: "分析",
     pages: [
       { to: "/analysis/domain-shift", name: "域差异分析", icon: GitCompareArrows },
@@ -67,9 +73,33 @@ export const nav: NavGroup[] = [
 ]
 
 /** The one active navigation entry for a pathname, with the old /data aliases. */
-export function navActive(pathname: string, to: string): boolean {
+export function navActive(pathname: string, to: string, federatedExperiment = false): boolean {
+  if (to === "/federated/experiments") {
+    return (
+      pathname.startsWith("/federated/experiments") ||
+      (federatedExperiment && pathname.startsWith("/experiments/"))
+    )
+  }
+  if (to === "/experiments" && federatedExperiment && pathname.startsWith("/experiments/")) {
+    return false
+  }
   if (to === "/data") return ["/data", "/batteries", "/splits"].includes(pathname)
   return pathname === to || pathname.startsWith(`${to}/`)
+}
+
+/**
+ * Lets the shared experiment editor and detail page say whether the experiment
+ * they hold is federated, so the sidebar highlights the independent entry.
+ */
+const FederatedExperimentContext = createContext<((active: boolean) => void) | null>(null)
+
+export function useFederatedExperimentHighlight(active: boolean): void {
+  const setActive = useContext(FederatedExperimentContext)
+  useEffect(() => {
+    if (!setActive) return
+    setActive(active)
+    return () => setActive(false)
+  }, [active, setActive])
 }
 
 const navItem =
@@ -80,7 +110,8 @@ export function Shell() {
   const location = useLocation()
   const { colorMode, followsSystem, setColorMode } = useTheme()
   const isDark = colorMode === "night"
-  const isActive = (to: string) => navActive(location.pathname, to)
+  const [federatedExperiment, setFederatedExperiment] = useState(false)
+  const isActive = (to: string) => navActive(location.pathname, to, federatedExperiment)
 
   return (
     <div className="workbench grid min-h-dvh grid-cols-[218px_minmax(0,1fr)] bg-background text-foreground max-md:grid-cols-[64px_minmax(0,1fr)]">
@@ -181,7 +212,9 @@ export function Shell() {
         tabIndex={-1}
         className="mx-auto w-full max-w-[1500px] px-6 py-8 pb-16 outline-none lg:px-10 max-md:px-4 max-md:py-6"
       >
-        <Outlet />
+        <FederatedExperimentContext.Provider value={setFederatedExperiment}>
+          <Outlet />
+        </FederatedExperimentContext.Provider>
       </main>
     </div>
   )

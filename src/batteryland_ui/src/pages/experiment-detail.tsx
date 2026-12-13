@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom"
 import { PageHeader, PageShell, Panel, Section } from "@/components/layout"
 import { api, download } from "../api/client"
 import type { Artifact, Experiment, FederatedSplit, Metric } from "../api/types"
+import { useFederatedExperimentHighlight } from "../app/shell"
 import { ChartFrame } from "../components/chart-frame"
 import { ChartView, type ViewChart } from "../components/chart-view"
 import { Empty, ErrorNotice, Loading, Modal, StateTag } from "../components/common"
@@ -361,6 +362,7 @@ export default function ExperimentDetailPage() {
     enabled: Boolean(row?.federated_split_id),
   })
   const isFederated = Boolean(row?.federated_split_id)
+  useFederatedExperimentHighlight(isFederated)
   const metrics = useQuery({
     queryKey: qk.experimentMetrics(id),
     queryFn: async ({ signal }) => {
@@ -595,8 +597,11 @@ export default function ExperimentDetailPage() {
   return (
     <PageShell>
       <PageHeader
-        back={{ to: "/experiments", label: "返回实验列表" }}
-        title={row?.name ?? "实验详情"}
+        back={{
+          to: isFederated ? "/federated/experiments" : "/experiments",
+          label: isFederated ? "返回联邦实验" : "返回实验列表",
+        }}
+        title={row?.name ?? (isFederated ? "联邦实验详情" : "实验详情")}
         description={
           row
             ? row.state === "draft"

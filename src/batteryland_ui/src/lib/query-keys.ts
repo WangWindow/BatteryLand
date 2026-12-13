@@ -16,7 +16,8 @@ export const qk = {
     ["operation-logs", search, category, page] as const,
 
   // Experiments.
-  experiments: (search: string, state: string, page: number) => ["experiments", search, state, page] as const,
+  experiments: (federated: boolean, search: string, state: string, page: number) =>
+    ["experiments", federated, search, state, page] as const,
   experimentsPrefix: () => ["experiments"] as const,
   experimentsSucceeded: (task: string) => ["experiments", task, "succeeded"] as const,
   experimentSources: () => ["experiments", "checkpoint-sources"] as const,

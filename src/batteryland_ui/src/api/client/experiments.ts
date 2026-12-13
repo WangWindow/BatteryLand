@@ -17,7 +17,7 @@ const artifacts = resource("/artifacts")
 
 export const experimentsApi = {
   experiments: (
-    params: { page?: number; page_size?: number; q?: string; state?: string } = {},
+    params: { page?: number; page_size?: number; q?: string; state?: string; federated?: boolean } = {},
     signal?: AbortSignal,
   ) => get<Page<ExperimentSummary>>(`${experiments.list}${qs({ page_size: 50, ...params })}`, signal),
   experiment: (id: string, signal?: AbortSignal) => get<Experiment>(experiments.one(id), signal),

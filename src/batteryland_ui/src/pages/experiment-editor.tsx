@@ -1,4 +1,5 @@
 import { PageHeader, PageShell } from "@/components/layout"
+import { useFederatedExperimentHighlight } from "../app/shell"
 import { ErrorNotice, Modal } from "../components/common"
 import { Button } from "../components/ui/button"
 import { useExperimentEditor } from "../features/experiment-editor/use-experiment-editor"
@@ -6,13 +7,21 @@ import { YamlWorkspace } from "../features/experiment-editor/yaml-workspace"
 
 export default function ExperimentEditorPage() {
   const editor = useExperimentEditor()
+  useFederatedExperimentHighlight(editor.federated)
   const { blocker } = editor
+  const title = editor.federated
+    ? editor.editId
+      ? "编辑联邦实验"
+      : "新建联邦实验"
+    : editor.editId
+      ? "编辑实验配置"
+      : "新建实验"
+  const back = editor.federated
+    ? { to: "/federated/experiments", label: "返回联邦实验" }
+    : { to: "/experiments", label: "返回实验列表" }
   return (
     <PageShell>
-      <PageHeader
-        back={{ to: "/experiments", label: "返回实验列表" }}
-        title={editor.editId ? "编辑实验配置" : "新建实验"}
-      />
+      <PageHeader back={back} title={title} />
       <ErrorNotice error={editor.queries.existingQuery.error} />
       {editor.editId && editor.queries.existingQuery.isError ? null : <YamlWorkspace editor={editor} />}
 

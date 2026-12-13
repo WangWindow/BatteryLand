@@ -11,7 +11,7 @@ describe("query keys", () => {
       operationLogMeta: qk.operationLogMeta(),
       operationLogs: qk.operationLogs("dataset", "dataset", 3),
 
-      experiments: qk.experiments("calce", "succeeded", 2),
+      experiments: qk.experiments(true, "calce", "succeeded", 2),
       experimentsPrefix: qk.experimentsPrefix(),
       experimentsSucceeded: qk.experimentsSucceeded("single-model"),
       experimentSources: qk.experimentSources(),
@@ -298,6 +298,7 @@ describe("query keys", () => {
         ],
         "experiments": [
           "experiments",
+          true,
           "calce",
           "succeeded",
           2,

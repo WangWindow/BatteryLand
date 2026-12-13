@@ -59,6 +59,12 @@ const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import("./pages/experiments")).default }),
       },
       {
+        path: "federated/experiments",
+        lazy: async () => ({
+          Component: (await import("./pages/federated-experiments")).default,
+        }),
+      },
+      {
         path: "experiments/new",
         lazy: async () => ({ Component: (await import("./pages/experiment-editor")).default }),
       },

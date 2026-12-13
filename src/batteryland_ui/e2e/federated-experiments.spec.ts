@@ -218,6 +218,21 @@ const succeeded = {
   revision: 2,
 }
 
+const federatedSummary = {
+  id: experimentId,
+  name: "联邦演示 实验",
+  kind: "train",
+  state: "draft",
+  revision: 1,
+  created_at: now,
+  requested_device: "auto",
+  effective_device: null,
+  actual_device: null,
+  actual_gpu_uuid: null,
+  execution: null,
+  collection: { status: "unavailable", error: null },
+}
+
 const computedValidation = {
   valid: true,
   execution_supported: true,
@@ -400,6 +415,15 @@ test("a computed federated experiment is validated, saved and summarised", async
   await page.goto(`/experiments/new?task=federated&split=${splitId}`)
   const yaml = yamlEditor(page)
   await yaml.waitFor()
+  await expect(page.getByRole("heading", { level: 1, name: "新建联邦实验" })).toBeVisible()
+  await expect(page).toHaveTitle("新建联邦实验 · BatteryLand")
+  await expect(page.getByRole("link", { name: "返回联邦实验" })).toHaveAttribute(
+    "href",
+    "/federated/experiments",
+  )
+  const editorNav = page.locator('nav[aria-label="主导航"] a[aria-current="page"]')
+  await expect(editorNav).toHaveCount(1)
+  await expect(editorNav).toHaveText(/联邦实验/)
   await expect(editorContent(page)).toContainText("type: BatteryLifeFederated")
   await setYaml(
     page,
@@ -473,6 +497,13 @@ test("a computed federated experiment is validated, saved and summarised", async
   expect(state.submits).toBe(0)
 
   await expect(page).toHaveURL(new RegExp(`/experiments/${experimentId}$`))
+  await expect(page).toHaveTitle("联邦演示 实验 · BatteryLand")
+  const activeNav = page.locator('nav[aria-label="主导航"] a[aria-current="page"]')
+  await expect(activeNav).toHaveText(/联邦实验/)
+  await expect(page.getByRole("link", { name: "返回联邦实验" })).toHaveAttribute(
+    "href",
+    "/federated/experiments",
+  )
   const partitionCell = page.locator("dt", { hasText: "联邦划分" }).locator("..")
   await expect(partitionCell.getByText("CALCE", { exact: false })).toBeVisible()
   await expect(partitionCell.getByText(/基础划分 v3/)).toBeVisible()
@@ -487,6 +518,59 @@ test("a computed federated experiment is validated, saved and summarised", async
   await expect(page.getByRole("heading", { name: "实验结果" })).toBeVisible()
   await expect(page.getByText("validation · mape")).toBeVisible()
   await expect(page.getByRole("img", { name: "validation · mape" })).toBeVisible()
+})
+
+test("federated experiments have their own list and detail back link", async ({ page }) => {
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname.replace("/api/v1", "")
+    const method = request.method()
+    const success = (data: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 0, message: "ok", data }),
+      })
+    if (method === "GET" && path === "/validated-experiments") {
+      const filtered = url.searchParams.get("federated") === "true"
+      const items = filtered ? [federatedSummary] : []
+      return success({ items, total: items.length, page: 1, page_size: 30 })
+    }
+    if (method === "GET" && path === `/validated-experiments/${experimentId}`) {
+      return success(experiment)
+    }
+    if (method === "GET" && path === `/experiments/${experimentId}/artifacts`) return success([])
+    if (method === "GET" && path === `/federated-splits/${federatedSplitId}`) return success(federatedRow)
+    return success({ items: [], total: 0, page: 1, page_size: 50 })
+  })
+
+  await page.goto("/federated/experiments")
+  await expect(page.getByRole("heading", { level: 1, name: "联邦实验" })).toBeVisible()
+  await expect(page.getByText("把基础数据集分给多个客户端，在这一页新建、提交和管理联邦实验。")).toBeVisible()
+  const activeNav = page.locator('nav[aria-label="主导航"] a[aria-current="page"]')
+  await expect(activeNav).toHaveText(/联邦实验/)
+  const create = page.getByRole("link", { name: "新建联邦实验" }).first()
+  await expect(create).toHaveAttribute("href", "/experiments/new?task=federated")
+  await expect(page.getByRole("link", { name: /联邦演示 实验/ })).toBeVisible()
+
+  await page.getByRole("link", { name: /联邦演示 实验/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/experiments/${experimentId}$`))
+  await expect(page.getByRole("link", { name: "返回联邦实验" })).toHaveAttribute(
+    "href",
+    "/federated/experiments",
+  )
+  await expect(activeNav).toHaveText(/联邦实验/)
+  await page.getByRole("link", { name: "返回联邦实验" }).click()
+  await expect(page).toHaveURL("/federated/experiments")
+
+  await page.goto("/experiments")
+  await expect(page.getByText("还没有实验")).toBeVisible()
+  await expect(page.getByRole("link", { name: "前往联邦实验" })).toHaveAttribute(
+    "href",
+    "/federated/experiments",
+  )
+  await expect(page.getByText("联邦演示 实验")).toHaveCount(0)
 })
 
 test("a legacy draft keeps its stored YAML and federated_split_id request", async ({ page }) => {
