@@ -31,6 +31,7 @@ from batteryland.experiments.components.service import ComponentService
 from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
+from batteryland.federated_server.service import FederatedServerService
 from batteryland.scheduler.core import SchedulerCore
 
 __all__ = [
@@ -44,6 +45,7 @@ __all__ = [
     "get_components",
     "get_container",
     "get_domain_shift",
+    "get_federated_server",
     "get_live_scheduler",
     "get_logical_datasets",
     "get_model_exports",
@@ -122,6 +124,10 @@ def get_model_exports(request: Request) -> ModelExportService:
 
 def get_components(request: Request) -> ComponentService:
     return get_container(request).components
+
+
+def get_federated_server(request: Request) -> FederatedServerService:
+    return get_container(request).federated_server
 
 
 def get_results(request: Request) -> ResultService:

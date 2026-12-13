@@ -1,4 +1,4 @@
-"""A federated run always starts the server room controller."""
+"""A federated run always starts the room controller with the managed server."""
 
 from __future__ import annotations
 
@@ -17,10 +17,7 @@ RUNTIME = {"executable": "/python", "prefix": "/", "python_version": "3"}
 SERVER_URL = "BATTERYLAND_FEDERATED_SERVER_URL"
 OPERATOR_TOKEN = "BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
 JOIN_SECRET = "BATTERYLAND_FEDERATED_JOIN_SECRET"
-MESSAGE = (
-    "Federated training needs the server: set BATTERYLAND_FEDERATED_SERVER_URL "
-    "and BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
-)
+MESSAGE = "联邦服务端未启动：请先到 联邦学习 → 服务端 启动服务端"
 
 
 class _Worker:
@@ -33,6 +30,14 @@ class _Worker:
         # Match TrainingRuntime.environment: the child starts from the API's
         # own environment, so ambient secrets are present unless removed.
         return os.environ | overrides
+
+
+class _Server:
+    def __init__(self, connection: tuple[str, str] | None) -> None:
+        self._connection = connection
+
+    def connection(self) -> tuple[str, str] | None:
+        return self._connection
 
 
 @dataclass
@@ -69,7 +74,9 @@ class _Supervisor:
         return {"pid": 1000, "directory": str(directory)}
 
 
-def _coordinator(tmp_path: Path) -> tuple[ExecutionCoordinator, _Supervisor]:
+def _coordinator(
+    tmp_path: Path, server: _Server | None
+) -> tuple[ExecutionCoordinator, _Supervisor]:
     settings = Settings(
         data_dir=tmp_path / "state",
         provider_root=tmp_path / "provider",
@@ -88,6 +95,7 @@ def _coordinator(tmp_path: Path) -> tuple[ExecutionCoordinator, _Supervisor]:
         ensure_runtime=lambda: None,
         components=lambda: [],
         environment=lambda: {"PYTHONDONTWRITEBYTECODE": "1"},
+        federated_server=lambda: server,
     )
     return coordinator, supervisor
 
@@ -126,13 +134,15 @@ def _controller_arguments(tmp_path: Path) -> list[str]:
     ]
 
 
-def test_federated_run_starts_the_controller_with_credentials_only_in_its_environment(
+def test_federated_run_starts_the_controller_with_managed_credentials(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv(SERVER_URL, "  http://127.0.0.1:8317  ")
-    monkeypatch.setenv(OPERATOR_TOKEN, "  room-operator-token  ")
     monkeypatch.setenv(JOIN_SECRET, "ambient-join-secret")
-    coordinator, supervisor = _coordinator(tmp_path)
+    # Ambient values must never be the source of a room connection.
+    monkeypatch.setenv(SERVER_URL, "http://ambient.invalid:1")
+    monkeypatch.setenv(OPERATOR_TOKEN, "ambient-operator-token")
+    server = _Server(("http://127.0.0.1:8317", "room-operator-token"))
+    coordinator, supervisor = _coordinator(tmp_path, server)
 
     coordinator.spawn(_prepared(tmp_path))
 
@@ -145,24 +155,11 @@ def test_federated_run_starts_the_controller_with_credentials_only_in_its_enviro
     assert JOIN_SECRET not in start.environment
 
 
-@pytest.mark.parametrize(
-    ("url", "token"),
-    [
-        (None, "operator-token"),
-        ("   ", "operator-token"),
-        ("http://127.0.0.1:8317", None),
-        ("http://127.0.0.1:8317", "   "),
-        (None, None),
-    ],
-)
-def test_federated_run_refuses_missing_or_blank_server_settings(
-    tmp_path: Path, monkeypatch, url: str | None, token: str | None
+@pytest.mark.parametrize("server", [None, _Server(None)])
+def test_federated_run_refuses_when_the_managed_server_is_stopped(
+    tmp_path: Path, server: _Server | None
 ) -> None:
-    if url is not None:
-        monkeypatch.setenv(SERVER_URL, url)
-    if token is not None:
-        monkeypatch.setenv(OPERATOR_TOKEN, token)
-    coordinator, supervisor = _coordinator(tmp_path)
+    coordinator, supervisor = _coordinator(tmp_path, server)
 
     with pytest.raises(DomainError) as error:
         coordinator.spawn(_prepared(tmp_path))
@@ -178,7 +175,9 @@ def test_an_ordinary_run_keeps_the_provider_command_without_credentials(
     monkeypatch.setenv(SERVER_URL, "http://127.0.0.1:8317")
     monkeypatch.setenv(OPERATOR_TOKEN, "ambient-token")
     monkeypatch.setenv(JOIN_SECRET, "ambient-join-secret")
-    coordinator, supervisor = _coordinator(tmp_path)
+    coordinator, supervisor = _coordinator(
+        tmp_path, _Server(("http://127.0.0.1:8317", "managed-token"))
+    )
 
     coordinator.spawn(_prepared(tmp_path, federated=False))
 

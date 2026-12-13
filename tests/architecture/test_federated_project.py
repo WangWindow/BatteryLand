@@ -16,6 +16,7 @@ FEDERATED = SOURCE / "batteryland_federated"
 # task and room model adapter use the client protocol and safetensors codec. Keep
 # those imports at the provider boundary, not in platform core.
 ALLOWED_FEDERATED_IMPORTERS = {
+    "federated_server/manager.py",
     "providers/deeplatform/federated/base.py",
     "providers/deeplatform/federated/client.py",
     "providers/deeplatform/federated/room/room_model.py",

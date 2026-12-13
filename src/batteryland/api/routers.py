@@ -23,6 +23,7 @@ from batteryland.experiments.components.routes import router as components_route
 from batteryland.experiments.results.routes import router as results_router
 from batteryland.experiments.routes import router as validated_experiments_router
 from batteryland.experiments.training.routes import router as training_router
+from batteryland.federated_server.routes import router as federated_server_router
 
 API_PREFIX = "/api/v1"
 
@@ -50,6 +51,7 @@ ROUTERS = (
     validated_experiments_router,
     exports_router,
     training_router,
+    federated_server_router,
     service_router,
 )
 

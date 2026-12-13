@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from batteryland.analysis.runs.index_jobs import AnalysisIndexService
 from batteryland.analysis.runs.service import AnalysisRunService
 from batteryland.analysis.single_model.service import SingleModelService
-from batteryland.app.composition import build_scheduler
+from batteryland.app.composition import build_federated_server, build_scheduler
 from batteryland.app.config import Settings
 from batteryland.audit.service import OperationLogService
 from batteryland.common.storage import LocalSourceFiles, ManagedArtifacts
@@ -35,6 +35,11 @@ from batteryland.experiments.results.service import ResultService
 from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
+from batteryland.federated_server.manager import (
+    FederatedServerProcess,
+    clear_current_server,
+    set_current_server,
+)
 from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.registry import load_provider
 from batteryland.scheduler.core import RuntimeLease
@@ -100,15 +105,21 @@ class Container:
                 logging.getLogger(__name__).exception("Startup cleanup failed")
 
     def _compose(self, settings: Settings) -> None:
-        self._compose_core()
+        self._compose_core(settings)
         training_settings, experiment_root, formats = self._compose_data(settings)
         self._compose_analysis(settings, formats)
         self._compose_experiments(settings, training_settings, experiment_root)
         self._compose_scheduler()
 
-    def _compose_core(self) -> None:
+    def _compose_core(self, settings: Settings) -> None:
         self.documents = SQLiteDocumentStore(self.database.unit_of_work)
         self.operation_logs = OperationLogService(self.database.unit_of_work)
+        # The server is platform-owned: one manager per process, shared with the
+        # coordinator that spawns room controllers.
+        self.federated_server = build_federated_server(self)
+        self.federated_server_process: FederatedServerProcess = self.federated_server.process
+        set_current_server(self.federated_server_process)
+        self._startup_cleanups.append(lambda: clear_current_server(self.federated_server_process))
 
     def _compose_data(self, settings: Settings) -> tuple[Settings, Path, ProviderDataFormats]:
         training_settings = replace(settings, data_dir=self.roots.training)
@@ -274,6 +285,7 @@ class Container:
 
     def close(self) -> None:
         callbacks: list[Callable[[], None]] = [
+            self.federated_server_process.stop,
             self.provider.close,
             self.battery_analysis.close,
             self.model_exports.close,
@@ -287,3 +299,4 @@ class Container:
         with ExitStack() as stack:
             for callback in reversed(callbacks):
                 stack.callback(callback)
+        clear_current_server(self.federated_server_process)

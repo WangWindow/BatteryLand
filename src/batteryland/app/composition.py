@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 from batteryland.datasets.batteries.pipeline.jobs import AnalysisIndexExecutor, AnalysisIndexStore
 from batteryland.experiments.training.training_executor import TrainingJobExecutor
 from batteryland.experiments.training.training_store import TrainingJobStore
+from batteryland.federated_server.manager import FederatedServerProcess
+from batteryland.federated_server.service import FederatedServerService
 from batteryland.scheduler.contract import JobBackend, JobExecutor, ResourceProbe
 from batteryland.scheduler.core import (
     LocalJobStore,
@@ -73,6 +75,12 @@ def _validate_adapters(
         backends.append(backend)
         executors.append(executor)
     return backends, executors
+
+
+def build_federated_server(container: Container) -> FederatedServerService:
+    """Build the platform-owned server manager and its strategy view."""
+    process = FederatedServerProcess(container.settings)
+    return FederatedServerService(process, lambda: container.provider.federated_support())
 
 
 def build_scheduler(

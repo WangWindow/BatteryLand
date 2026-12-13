@@ -1,12 +1,11 @@
 """Preflight materialised inputs, prepare one experiment and control its process."""
 
 import json
-import os
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import yaml
 
@@ -41,18 +40,10 @@ from batteryland.providers.deeplatform.runtime.workspace import (
 from batteryland.providers.deeplatform.validation import policy
 from batteryland.storage.roots import StorageRoots
 
-_ROOM_CREDENTIALS_MESSAGE = (
-    "Federated training needs the server: set BATTERYLAND_FEDERATED_SERVER_URL "
-    "and BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
-)
+if TYPE_CHECKING:
+    from batteryland.federated_server.manager import FederatedServerProcess
 
-
-def _room_setting(environment: dict[str, str], name: str) -> str:
-    """Read one room-mode setting without letting an empty value mask the host's."""
-    value = environment.get(name)
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return os.environ.get(name, "").strip()
+_SERVER_NOT_RUNNING_MESSAGE = "联邦服务端未启动：请先到 联邦学习 → 服务端 启动服务端"
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +126,7 @@ class ExecutionCoordinator:
         ensure_runtime: Callable[[], None],
         components: Callable[[], list[Record]],
         environment: Callable[[], dict[str, str]],
+        federated_server: Callable[[], FederatedServerProcess | None] | None = None,
     ) -> None:
         self.settings = settings
         self.storage_root = storage_root
@@ -149,6 +141,11 @@ class ExecutionCoordinator:
         self.ensure_runtime = ensure_runtime
         self.components = components
         self.environment = environment
+        if federated_server is None:
+            from batteryland.federated_server.manager import current_server
+
+            federated_server = current_server
+        self.federated_server = federated_server
 
     def preflight(
         self,
@@ -571,12 +568,10 @@ class ExecutionCoordinator:
             )
         directory = Path(prepared["directory"])
         environment = self.worker.environment(self.environment())
-        server_url = _room_setting(environment, FEDERATED_SERVER_URL_ENV)
-        operator_token = _room_setting(environment, FEDERATED_OPERATOR_TOKEN_ENV)
-        # The training interpreter merges the API's environment, so the room
-        # credentials are still present here.  Never hand them to an ordinary
-        # training process; a federated run below adds back only what the
-        # controller explicitly needs.
+        # The training interpreter merges the API's environment, so ambient room
+        # credentials may still be present here.  Never hand them to an ordinary
+        # training process; a federated run below adds back only what the managed
+        # server provides.
         for name in FEDERATED_CREDENTIAL_VARIABLES:
             environment.pop(name, None)
         environment.pop("BATTERYLAND_ALLOWED_SOURCE_ROOTS", None)
@@ -588,8 +583,11 @@ class ExecutionCoordinator:
             )
         )
         if prepared.get("federated"):
-            if not server_url or not operator_token:
-                raise DomainError("provider_unavailable", _ROOM_CREDENTIALS_MESSAGE)
+            server = self.federated_server()
+            connection = server.connection() if server is not None else None
+            if connection is None:
+                raise DomainError("provider_unavailable", _SERVER_NOT_RUNNING_MESSAGE)
+            server_url, operator_token = connection
             # The controller reads both values from its environment; the token
             # must never appear in argv.
             environment[FEDERATED_SERVER_URL_ENV] = server_url

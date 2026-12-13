@@ -27,6 +27,8 @@ DEFAULT_BACKEND_HOST = "127.0.0.1"
 DEFAULT_BACKEND_PORT = 8000
 DEFAULT_UI_HOST = "0.0.0.0"
 DEFAULT_UI_PORT = 5173
+DEFAULT_FEDERATED_SERVER_HOST = "127.0.0.1"
+DEFAULT_FEDERATED_SERVER_PORT = 8317
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_BACKUPS = 5
 DEFAULT_PROVIDER = "deeplatform"
@@ -297,6 +299,8 @@ class Settings:
     backend_port: int = DEFAULT_BACKEND_PORT
     ui_host: str = DEFAULT_UI_HOST
     ui_port: int = DEFAULT_UI_PORT
+    federated_server_host: str = DEFAULT_FEDERATED_SERVER_HOST
+    federated_server_port: int = DEFAULT_FEDERATED_SERVER_PORT
     ui_dist: Path = DEFAULT_UI_DIST
     log_level: str = DEFAULT_LOG_LEVEL
     log_dir: Path | None = None
@@ -362,7 +366,7 @@ class Settings:
             raise SettingsError(f"export_ttl_seconds must be >= 0; got {self.export_ttl_seconds}")
         if self.export_max_bytes < 0:
             raise SettingsError(f"export_max_bytes must be >= 0; got {self.export_max_bytes}")
-        for field_name in ("backend_port", "ui_port"):
+        for field_name in ("backend_port", "ui_port", "federated_server_port"):
             port = getattr(self, field_name)
             if not 1 <= port <= 65535:
                 raise SettingsError(f"{field_name} must be between 1 and 65535; got {port}")
@@ -407,6 +411,8 @@ class Settings:
             "backend_port",
             "ui_host",
             "ui_port",
+            "federated_server_host",
+            "federated_server_port",
             "ui_dist",
             "log_level",
             "log_dir",
@@ -471,6 +477,16 @@ class Settings:
             backend_port=_int(values, "backend_port", DEFAULT_BACKEND_PORT, 1, 65535),
             ui_host=_text(values, "ui_host", DEFAULT_UI_HOST),
             ui_port=_int(values, "ui_port", DEFAULT_UI_PORT, 1, 65535),
+            federated_server_host=_text(
+                values, "federated_server_host", DEFAULT_FEDERATED_SERVER_HOST
+            ),
+            federated_server_port=_int(
+                values,
+                "federated_server_port",
+                DEFAULT_FEDERATED_SERVER_PORT,
+                1,
+                65535,
+            ),
             ui_dist=_path(values, "ui_dist", DEFAULT_UI_DIST, base=path_base("ui_dist")),
             log_level=_text(values, "log_level", DEFAULT_LOG_LEVEL),
             log_dir=_optional_path(values, "log_dir", base=path_base("log_dir")),

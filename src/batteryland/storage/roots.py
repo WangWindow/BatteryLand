@@ -109,6 +109,12 @@ ROOTS: tuple[StorageRoot, ...] = (
         "Scheduler node identity and short-lived lease files.",
     ),
     StorageRoot(
+        "federated_server",
+        "federated-server",
+        "blob",
+        "Rooms and result artefacts written by the local federated server.",
+    ),
+    StorageRoot(
         "cache",
         "cache",
         "cache",
@@ -235,6 +241,10 @@ class StorageRoots:
     @property
     def scheduler(self) -> Path:
         return self.path("scheduler")
+
+    @property
+    def federated_server(self) -> Path:
+        return self.path("federated_server")
 
     @property
     def scheduler_node_id(self) -> Path:
