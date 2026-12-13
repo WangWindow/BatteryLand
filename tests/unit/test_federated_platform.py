@@ -333,6 +333,7 @@ def test_prepare_writes_only_the_room_plan_and_forces_mate_epochs(tmp_path: Path
     plan = json.loads((directory / "federated.json").read_text(encoding="utf-8"))
     assert plan == {
         "version": 1,
+        "name": None,
         "strategy": {"name": "fedavg", "parameters": {}},
         "rounds": 2,
         "local_epochs": 1,
@@ -341,3 +342,17 @@ def test_prepare_writes_only_the_room_plan_and_forces_mate_epochs(tmp_path: Path
     }
     assert not (directory / "federated").exists()
     assert not (directory / "split.json").exists()
+
+
+def test_the_room_plan_carries_the_experiment_name(tmp_path: Path) -> None:
+    from batteryland.providers.deeplatform.execution.federated_inputs import (
+        federated_settings,
+        write_room_plan,
+    )
+
+    named = federated_settings(SETTINGS | {"name": "联邦演示"})
+    assert named["name"] == "联邦演示"
+    write_room_plan(tmp_path, named, None)
+    plan = json.loads((tmp_path / "federated.json").read_text(encoding="utf-8"))
+    assert plan["name"] == "联邦演示"
+    assert federated_settings(SETTINGS)["name"] is None

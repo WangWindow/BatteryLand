@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
 import yaml
 
@@ -26,22 +26,32 @@ from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
 from batteryland.common.types import Record
 from batteryland.datasets.splits.service import SplitService
+from batteryland.experiments.federated_room_files import (
+    CLIENT_ROOT_NAME,
+    CLIENT_SUMMARY_NAME,
+    END_STATES,
+    ROOM_STATES,
+    ROOM_STATUS_NAME,
+    client_final,
+    client_rounds,
+    client_samples,
+    read_client_summary,
+    read_room_result,
+    room_directory,
+    room_rounds,
+)
 from batteryland.experiments.service import ValidatedExperimentService
 from batteryland.experiments.training.runs import TrainingRunService
 from batteryland.providers.interface import TrainingProvider
 
-CLIENT_ROOT_NAME = "federated-clients"
-ROOM_STATUS_NAME = "status.json"
 CLIENT_CONTRACT_NAME = "federated.json"
 JOIN_REQUEST_NAME = "federated-join.json"
-CLIENT_SUMMARY_NAME = "federated-client.json"
 MAX_NAME_LENGTH = 64
 
 CLIENT_STATES = frozenset(
     {"preparing", "joining", "training", "completed", "failed", "interrupted"}
 )
-ROOM_STATES = frozenset({"creating", "waiting", "training", "completed", "failed", "interrupted"})
-_END_STATES = frozenset({"completed", "failed", "interrupted"})
+_END_STATES = END_STATES
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +67,12 @@ class _JoinFile:
     dataset: Record
 
 
+class RoomResultSource(Protocol):
+    """The operator data the managed server offers while a room trains."""
+
+    def room_result(self, room_id: str) -> Record | None: ...
+
+
 class FederatedClientService:
     """Prepare one client's private run directory and read the room's files back."""
 
@@ -67,11 +83,13 @@ class FederatedClientService:
         training_runs: TrainingRunService,
         splits: SplitService,
         provider: TrainingProvider,
+        server: RoomResultSource | None = None,
     ) -> None:
         self.experiments = experiments
         self.training_runs = training_runs
         self.splits = splits
         self.provider = provider
+        self.server = server
 
     # ---- joining ----
 
@@ -165,33 +183,65 @@ class FederatedClientService:
     # ---- reading ----
 
     def status(self, experiment_id: str) -> Record:
-        """Return the room and its clients from files only."""
-        self._require_federated(experiment_id)
+        """Return the room, its metrics rows and its clients."""
+        value = self.experiments.get(experiment_id)
+        if value.get("federated") is None:
+            raise DomainError("conflict", "该实验不是联邦实验")
         directory = self._room_directory(experiment_id)
         if directory is None:
             return {
                 "room": None,
                 "join_allowed": False,
                 "join_blocked_reason": "实验尚未启动",
+                "rounds": [],
                 "clients": [],
             }
         status = _read_status(directory)
-        room = _room_state(status)
+        room = _room_state(status, value)
         root = directory.parent / CLIENT_ROOT_NAME
         requests = _join_requests(root)
         started = set(_strings((status or {}).get("clients")))
-        clients = [
-            _client_state(request, root / request.name, room, started)
-            for request in requests
-            if _same_room(request.room, directory)
-        ]
+        result = self._result(room, directory)
+        clients: list[Record] = []
+        for request in requests:
+            if not _same_room(request.room, directory):
+                continue
+            client = _client_state(request, root / request.name, room, started)
+            summary = read_client_summary(root / request.name)
+            rounds = client_rounds(request.name, result, summary)
+            client["samples"] = client_samples(rounds)
+            client["final"] = client_final(summary)
+            client["rounds"] = rounds
+            clients.append(client)
         allowed, reason = _join_policy(room, status, len(clients))
         return {
             "room": room,
             "join_allowed": allowed,
             "join_blocked_reason": reason,
+            "rounds": room_rounds(result),
             "clients": clients,
         }
+
+    def _result(self, room: Record | None, directory: Path) -> Record | None:
+        """Prefer the archived result; while running, ask the managed server."""
+        if room is None:
+            return None
+        phase = room["status"]
+        archived = read_room_result(directory)
+        if phase in _END_STATES:
+            return archived
+        if phase not in {"waiting", "training"}:
+            return None
+        if archived is not None:
+            return archived
+        room_id = room.get("id")
+        if not isinstance(room_id, str) or not room_id or self.server is None:
+            return None
+        try:
+            value = self.server.room_result(room_id)
+        except Exception:
+            return None
+        return value if isinstance(value, dict) else None
 
     # ---- room and files ----
 
@@ -210,16 +260,7 @@ class FederatedClientService:
         return _Room(directory=directory, status=status)
 
     def _room_directory(self, experiment_id: str) -> Path | None:
-        receipt = self.training_runs.process_receipt(experiment_id)
-        if receipt is None:
-            return None
-        value = receipt.get("directory")
-        if not isinstance(value, str) or not value.strip():
-            return None
-        directory = Path(value).expanduser()
-        if not directory.is_absolute() or directory.is_symlink() or not directory.is_dir():
-            return None
-        return directory.resolve()
+        return room_directory(self.training_runs, experiment_id)
 
     @staticmethod
     def _require_waiting(status: Record) -> None:
@@ -409,7 +450,7 @@ def _read_status(directory: Path) -> Record | None:
 # ---- response shapes ----
 
 
-def _room_state(status: Record | None) -> Record | None:
+def _room_state(status: Record | None, experiment: Record) -> Record | None:
     if status is None:
         return None
     phase = status.get("phase")
@@ -418,9 +459,21 @@ def _room_state(status: Record | None) -> Record | None:
         phase = declared if declared in ROOM_STATES else "creating"
     error = status.get("error")
     room_id = status.get("room_id")
+    settings = experiment.get("federated")
+    settings = settings if isinstance(settings, dict) else {}
+    strategy = settings.get("strategy")
+    strategy = strategy if isinstance(strategy, dict) else {}
+    parameters = strategy.get("parameters")
+    name = strategy.get("name")
     return {
         "id": room_id if isinstance(room_id, str) and room_id else None,
+        "name": experiment["name"],
         "status": phase,
+        "strategy": {
+            "name": name if isinstance(name, str) else "",
+            "parameters": parameters if isinstance(parameters, dict) else {},
+        },
+        "local_epochs": _integer(settings.get("local_epochs")),
         "joined": _integer(status.get("joined")),
         "expected_clients": _integer(status.get("expected_clients")),
         "rounds": _integer(status.get("rounds")),
@@ -525,4 +578,5 @@ __all__ = [
     "MAX_NAME_LENGTH",
     "ROOM_STATES",
     "ROOM_STATUS_NAME",
+    "RoomResultSource",
 ]

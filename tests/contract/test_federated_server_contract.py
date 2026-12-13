@@ -38,7 +38,7 @@ def test_server_status_model_fields_are_the_frontend_contract(settings) -> None:
 
 
 def test_room_summary_model_fields_are_the_frontend_contract(settings) -> None:
-    summary = _schemas(settings)["FederatedRoomSummary"]
+    summary = _schemas(settings)["FederatedServerRoomSummary"]
 
     assert set(summary["properties"]) == {
         "room_id",

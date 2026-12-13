@@ -179,6 +179,7 @@ def test_a_federated_room_is_null_and_closed_before_start(settings):
             "room": None,
             "join_allowed": False,
             "join_blocked_reason": "实验尚未启动",
+            "rounds": [],
             "clients": [],
         }
 
@@ -270,7 +271,10 @@ def test_join_writes_the_four_files_and_the_room_plan_waits(settings):
         room_data = status.json()["data"]
         assert room_data["room"] == {
             "id": "room-1",
+            "name": "联邦演示",
             "status": "waiting",
+            "strategy": {"name": "fedavg", "parameters": {}},
+            "local_epochs": 1,
             "joined": 0,
             "expected_clients": 2,
             "rounds": 2,
@@ -279,12 +283,16 @@ def test_join_writes_the_four_files_and_the_room_plan_waits(settings):
         }
         assert room_data["join_allowed"] is True
         assert room_data["join_blocked_reason"] is None
+        assert room_data["rounds"] == []
         assert room_data["clients"] == [
             {
                 "name": "calce-client",
                 "dataset": {"id": split["split"]["id"], "version": 1, "name": "other"},
                 "status": "preparing",
                 "detail": None,
+                "samples": None,
+                "final": None,
+                "rounds": [],
             }
         ]
 

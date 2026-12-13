@@ -24,7 +24,7 @@ class FederatedRoomFailure(RequestModel):
     detail: str
 
 
-class FederatedRoomSummary(RequestModel):
+class FederatedServerRoomSummary(RequestModel):
     room_id: str
     name: str
     status: Literal["waiting", "training", "completed", "failed"]
@@ -45,7 +45,7 @@ class FederatedServerStatus(RequestModel):
     status: Literal["stopped", "starting", "running", "failed"]
     url: str | None
     error: str | None
-    rooms: list[FederatedRoomSummary]
+    rooms: list[FederatedServerRoomSummary]
     strategies: list[FederatedServerStrategy]
 
 

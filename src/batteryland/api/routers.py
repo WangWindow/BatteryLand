@@ -19,6 +19,7 @@ from batteryland.experiments.artifacts.export.routes import router as exports_ro
 from batteryland.experiments.artifacts.routes import router as artifacts_router
 from batteryland.experiments.checkpoints.routes import router as checkpoints_router
 from batteryland.experiments.components.routes import router as components_router
+from batteryland.experiments.federated_rooms_routes import router as federated_rooms_router
 from batteryland.experiments.results.routes import router as results_router
 from batteryland.experiments.routes import router as validated_experiments_router
 from batteryland.experiments.training.routes import router as training_router
@@ -50,6 +51,7 @@ ROUTERS = (
     exports_router,
     training_router,
     federated_server_router,
+    federated_rooms_router,
     service_router,
 )
 

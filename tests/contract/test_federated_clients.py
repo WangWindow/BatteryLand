@@ -47,10 +47,44 @@ def test_join_request_and_response_shapes_are_frozen(settings):
         "interrupted",
     }
 
+    room_client = schemas["FederatedRoomClient"]
+    assert set(room_client["properties"]) == {
+        "name",
+        "dataset",
+        "status",
+        "detail",
+        "samples",
+        "final",
+        "rounds",
+    }
+    assert set(room_client["required"]) == set(room_client["properties"])
+
+    room_round = schemas["FederatedClientRound"]
+    assert set(room_round["properties"]) == {
+        "round",
+        "samples",
+        "loss",
+        "validation",
+        "test",
+        "seconds",
+    }
+    assert set(room_round["required"]) == set(room_round["properties"])
+
+    final = schemas["FederatedClientFinal"]
+    assert set(final["properties"]) == {"round", "validation", "test"}
+    assert set(final["required"]) == set(final["properties"])
+
+    metrics = schemas["FederatedRoomRound"]
+    assert set(metrics["properties"]) == {"round", "train", "validation", "test"}
+    assert set(metrics["required"]) == set(metrics["properties"])
+
     room = schemas["FederatedRoomState"]
     assert set(room["properties"]) == {
         "id",
+        "name",
         "status",
+        "strategy",
+        "local_epochs",
         "joined",
         "expected_clients",
         "rounds",
@@ -72,6 +106,7 @@ def test_join_request_and_response_shapes_are_frozen(settings):
         "room",
         "join_allowed",
         "join_blocked_reason",
+        "rounds",
         "clients",
     }
     assert set(envelope["required"]) == set(envelope["properties"])

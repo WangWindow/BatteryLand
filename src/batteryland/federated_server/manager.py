@@ -24,12 +24,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
+from urllib.parse import quote
 
 import httpx
 
 from batteryland.app.config import Settings
+from batteryland.common.types import Record
 from batteryland.storage.roots import StorageRoots
-from batteryland_federated.protocol import Envelope, RoomStatus, RoomSummary
+from batteryland_federated.protocol import Envelope, RoomResult, RoomStatus, RoomSummary
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,7 @@ class ProcessHandle(Protocol):
 type ProcessStarter = Callable[[Sequence[str], Path, Mapping[str, str]], ProcessHandle]
 type HttpProbe = Callable[[str, str], bool]
 type RoomLister = Callable[[str, str], Sequence["RoomSnapshot"]]
+type RoomResultReader = Callable[[str, str, str], Record | None]
 type GroupSignal = Callable[[int, int], None]
 
 
@@ -126,6 +129,23 @@ def _default_rooms(url: str, token: str) -> list[RoomSnapshot]:
     ]
 
 
+def _default_room_result(url: str, token: str, room_id: str) -> Record | None:
+    """Read one room's result with the operator token; absence is not an error."""
+    try:
+        with httpx.Client(trust_env=False, timeout=2.0) as client:
+            response = client.get(
+                f"{url}/api/v1/operator/rooms/{quote(room_id, safe='')}/result",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        envelope = Envelope[RoomResult].model_validate(response.json())
+    except httpx.HTTPError, ValueError:
+        return None
+    return envelope.data.model_dump(mode="json")
+
+
 class FederatedServerProcess:
     """Start, stop and observe the platform's federated server subprocess."""
 
@@ -136,6 +156,7 @@ class FederatedServerProcess:
         starter: ProcessStarter | None = None,
         probe: HttpProbe | None = None,
         list_rooms: RoomLister | None = None,
+        room_result: RoomResultReader | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         group_signal: GroupSignal = os.killpg,
@@ -160,6 +181,7 @@ class FederatedServerProcess:
         self._starter = starter or self._spawn
         self._probe = probe or _default_probe
         self._list_rooms = list_rooms or _default_rooms
+        self._read_room_result = room_result or _default_room_result
         self._clock = clock
         self._sleep = sleep
         self._group_signal = group_signal
@@ -292,6 +314,20 @@ class FederatedServerProcess:
             ):
                 return None
             return self._url, token
+
+    def room_result(self, room_id: str) -> Record | None:
+        """Fetch one room's result while running; unavailable degrades to empty."""
+        connection = self.connection()
+        if connection is None:
+            return None
+        url, token = connection
+        try:
+            return self._read_room_result(url, token, room_id)
+        except Exception:
+            # A transient read failure must not turn a status request into an
+            # error; the next request tries again.
+            logger.warning("Could not read federated room %s result", room_id, exc_info=True)
+            return None
 
     def _child_environment(self, token: str) -> dict[str, str]:
         environment = dict(self._environment() if self._environment is not None else os.environ)

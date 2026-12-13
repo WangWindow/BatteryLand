@@ -194,6 +194,7 @@ def test_federated_start_writes_the_room_plan_and_no_split(settings):
         plan = json.loads((directory / "federated.json").read_text(encoding="utf-8"))
         assert plan == {
             "version": 1,
+            "name": "联邦演示",
             "strategy": {"name": "fedavg", "parameters": {}},
             "rounds": 2,
             "local_epochs": 1,

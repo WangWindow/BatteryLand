@@ -347,6 +347,12 @@ class ValidatedExperimentService:
             return None
         return federated_rules.room_settings(envelope)
 
+    def is_federated_config(self, config_text: str) -> bool:
+        """Whether the provider resolves this document's task as federated."""
+        config, _ = parse_document(config_text)
+        config = self.provider.normalize_config(config)
+        return self.provider.task_for(config).kind == "federated"
+
     def delete(self, identity: str) -> Record:
         with self.units() as unit:
             header = unit.experiments.get(identity)

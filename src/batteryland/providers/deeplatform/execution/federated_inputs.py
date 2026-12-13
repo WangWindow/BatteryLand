@@ -49,7 +49,14 @@ def federated_settings(value: object) -> Record:
             "integration_precondition_failed",
             "Federated local_epochs must be a positive integer",
         )
+    name = value.get("name")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise DomainError(
+            "integration_precondition_failed",
+            "Federated room name must be a non-empty string or null",
+        )
     return {
+        "name": name,
         "expected_clients": expected_clients,
         "rounds": rounds,
         "local_epochs": local_epochs,
@@ -94,6 +101,7 @@ def write_room_plan(
     """Write ``federated.json`` v1 for one prepared room."""
     document = {
         "version": PLAN_VERSION,
+        "name": settings.get("name"),
         "strategy": settings["strategy"],
         "rounds": settings["rounds"],
         "local_epochs": settings["local_epochs"],

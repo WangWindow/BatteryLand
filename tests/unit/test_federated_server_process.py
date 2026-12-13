@@ -72,6 +72,7 @@ def _manager(
     *,
     probe: bool = True,
     rooms=_rooms,
+    room_result=None,
 ) -> tuple[FederatedServerProcess, _Starter, list[tuple[int, int]]]:
     starter = _Starter(process)
     signals: list[tuple[int, int]] = []
@@ -80,6 +81,7 @@ def _manager(
         starter=starter,
         probe=lambda url, token: probe,
         list_rooms=rooms,
+        room_result=room_result,
         clock=lambda: 0.0,
         sleep=lambda seconds: None,
         group_signal=lambda pid, signum: signals.append((pid, signum)),
@@ -125,6 +127,36 @@ def test_start_runs_the_server_module_and_becomes_running(tmp_path: Path) -> Non
 
     manager.start()
     assert len(starter.calls) == 1
+
+
+def test_room_result_reads_one_room_with_the_operator_token(tmp_path: Path) -> None:
+    calls: list[tuple[str, str, str]] = []
+    result = {"room_id": "room-1", "status": "training", "round_results": []}
+
+    def read(url: str, token: str, room_id: str) -> dict:
+        calls.append((url, token, room_id))
+        return result
+
+    manager, starter, _ = _manager(tmp_path, _Process(), room_result=read)
+    manager.start()
+    token = starter.calls[0][2]["BATTERYLAND_SERVER_OPERATOR_TOKEN"]
+
+    assert manager.room_result("room-1") == result
+    assert calls == [("http://127.0.0.1:8317", token, "room-1")]
+
+    manager.stop()
+    assert manager.room_result("room-1") is None
+    assert len(calls) == 1
+
+
+def test_room_result_failure_degrades_to_none(tmp_path: Path) -> None:
+    def read(url: str, token: str, room_id: str) -> dict:
+        raise RuntimeError("server disappeared")
+
+    manager, _, _ = _manager(tmp_path, _Process(), room_result=read)
+    manager.start()
+
+    assert manager.room_result("room-1") is None
 
 
 def test_a_server_that_exits_during_start_fails_with_the_log_tail(tmp_path: Path) -> None:

@@ -173,10 +173,9 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
             )
         if federated:
             assert settings is not None
-            resources: dict[str, Any] = {
-                "kind": "train",
-                "federated": settings.as_record(),
-            }
+            room = settings.as_record()
+            room["name"] = envelope["name"] if envelope is not None else None
+            resources: dict[str, Any] = {"kind": "train", "federated": room}
         else:
             assert binding is not None
             resources = service._resources(binding, identity, config)

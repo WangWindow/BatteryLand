@@ -137,6 +137,7 @@ def get_federated_clients(request: Request) -> FederatedClientService:
         training_runs=container.training_runs,
         splits=container.splits,
         provider=container.provider,
+        server=container.federated_server_process,
     )
 
 
