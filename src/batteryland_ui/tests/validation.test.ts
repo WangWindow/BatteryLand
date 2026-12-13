@@ -90,13 +90,46 @@ describe("limitation messages", () => {
       ...validation,
       valid: false,
       execution_supported: false,
-      limitations: ["federated_split_missing", "federated_rounds_invalid"],
+      limitations: ["federated_settings_missing", "federated_rounds_invalid"],
       limitation_details: [],
     }
 
     expect(limitationLines(result)).toEqual([
-      { code: "federated_split_missing", text: "所选联邦划分已不存在，请重新选择。" },
-      { code: "federated_rounds_invalid", text: "轮数必须是正整数。" },
+      {
+        code: "federated_settings_missing",
+        text: "联邦任务需要在 batteryland.federated 里写服务端房间设置。",
+      },
+      { code: "federated_rounds_invalid", text: "联邦轮数必须是正整数。" },
+    ])
+  })
+
+  it("keeps the redesigned federated limitation texts", () => {
+    const result = {
+      ...validation,
+      valid: false,
+      execution_supported: false,
+      limitations: [
+        "federated_unsupported",
+        "federated_settings_unexpected",
+        "federated_parameters_invalid",
+        "federated_strategy_unknown",
+        "federated_strategy_parameters_invalid",
+        "federated_local_epochs_invalid",
+        "federated_expected_clients_invalid",
+        "federated_split_not_allowed",
+      ],
+      limitation_details: [],
+    }
+
+    expect(limitationLines(result).map((line) => line.text)).toEqual([
+      "当前训练插件不支持联邦训练。",
+      "batteryland.federated 只能用于联邦训练任务。",
+      "服务端房间设置不完整或有未知字段；联邦任务的 task 不需要参数。",
+      "所选聚合策略不可用。",
+      "聚合策略的参数不正确。",
+      "每轮本地训练轮数必须是正整数。",
+      "需要加入的客户端数量必须是大于 1 的整数。",
+      "联邦实验不选择数据集；每个客户端加入时自己选择数据集。",
     ])
   })
 
@@ -126,12 +159,14 @@ describe("limitation targets", () => {
   it("maps each known limitation to the editor control it concerns", () => {
     expect(limitationTargets(["federated_rounds_invalid"])).toEqual(["rounds"])
     expect(limitationTargets(["federated_local_epochs_invalid"])).toEqual(["localEpochs"])
+    expect(limitationTargets(["federated_expected_clients_invalid"])).toEqual(["expectedClients"])
     expect(limitationTargets(["checkpoint_required", "checkpoint_model_mismatch"])).toEqual(["checkpoint"])
     expect(limitationTargets(["federated_strategy_unknown"])).toEqual(["strategy"])
     expect(limitationTargets(["federated_strategy_parameters_invalid"])).toEqual(["strategyParams"])
-    expect(limitationTargets(["federated_split_missing", "federated_split_unusable"])).toEqual([
-      "federatedSplit",
+    expect(limitationTargets(["federated_settings_missing", "federated_parameters_invalid"])).toEqual([
+      "federated",
     ])
+    expect(limitationTargets(["federated_split_not_allowed"])).toEqual(["split"])
     expect(limitationTargets(["empty_training_partition"])).toEqual(["dataset"])
   })
 

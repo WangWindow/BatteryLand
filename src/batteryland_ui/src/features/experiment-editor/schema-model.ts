@@ -84,15 +84,16 @@ export type TaskTypeOption = {
 export type ExperimentEnvelope = {
   name: string
   split: { id: string; version: number | null } | null
+  /** True when the YAML has a `batteryland.split` key, even of the wrong shape. */
+  hasSplit: boolean
   federated: Record<string, unknown> | null
   /** True when the YAML has a `batteryland.federated` key, even of the wrong shape. */
   hasFederated: boolean
-  federatedSplit: string
   checkpoint: string
   taskType: string
 }
 
-const envelopeKeys = ["name", "split", "federated_split", "checkpoint"] as const
+const envelopeKeys = ["name", "split", "federated", "checkpoint"] as const
 
 export function envelopeKeyDescription(key: string): string {
   switch (key) {
@@ -100,8 +101,8 @@ export function envelopeKeyDescription(key: string): string {
       return "实验名称；保存时写入实验记录"
     case "split":
       return "普通数据划分引用（id 与 version）"
-    case "federated_split":
-      return "联邦数据划分 ID"
+    case "federated":
+      return "服务端房间设置：聚合策略、轮数和需要加入的客户端数量"
     case "checkpoint":
       return "源模型权重 ID"
     default:
@@ -253,12 +254,14 @@ function scopeFromPattern(pattern: string): string | null {
 }
 
 /**
- * The new-experiment document.  `batteryland` and its empty split binding are
- * platform envelope rules; `mate` and `task` come from the Draft-7 root
- * requirements.  Nothing else is injected.
+ * The new-experiment document.  `batteryland` and (for an ordinary experiment)
+ * its empty split binding are platform envelope rules; a federated experiment
+ * names no dataset, so its skeleton omits the split.  `mate` and `task` come
+ * from the Draft-7 root requirements.  Nothing else is injected.
  */
-export function skeletonFromSchema(schema: JsonSchema): string {
-  const lines: string[] = ["batteryland:", '  name: ""', "  split:", "    id:", "    version:"]
+export function skeletonFromSchema(schema: JsonSchema, federated = false): string {
+  const lines: string[] = ["batteryland:", '  name: ""']
+  if (!federated) lines.push("  split:", "    id:", "    version:")
   const required = schema.required ?? []
   if (required.includes("mate")) {
     lines.push("mate:")
@@ -279,9 +282,9 @@ export function readEnvelope(text: string): ExperimentEnvelope {
   const empty: ExperimentEnvelope = {
     name: "",
     split: null,
+    hasSplit: false,
     federated: null,
     hasFederated: false,
-    federatedSplit: "",
     checkpoint: "",
     taskType: "",
   }
@@ -306,9 +309,9 @@ export function readEnvelope(text: string): ExperimentEnvelope {
     return {
       name: typeof raw.name === "string" ? raw.name : "",
       split,
+      hasSplit: raw.split !== undefined,
       federated: isRecord(raw.federated) ? raw.federated : null,
       hasFederated: raw.federated !== undefined,
-      federatedSplit: typeof raw.federated_split === "string" ? raw.federated_split.trim() : "",
       checkpoint: typeof raw.checkpoint === "string" ? raw.checkpoint.trim() : "",
       taskType: isRecord(value.task) && typeof value.task.type === "string" ? value.task.type.trim() : "",
     }

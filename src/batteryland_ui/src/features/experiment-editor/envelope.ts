@@ -1,6 +1,6 @@
-import type { FederatedSplitGenerate, TrainingTask } from "../../api/types"
+import type { TrainingTask } from "../../api/types"
 import { isRecord } from "../../lib/record"
-import type { ExperimentEnvelope, JsonSchema } from "./schema-model"
+import type { JsonSchema } from "./schema-model"
 
 /**
  * Draft-7 traversal for the platform-owned experiment envelope.  The federated
@@ -237,42 +237,4 @@ export function validateSchema(schema: JsonSchema, value: unknown, path: string[
   const issues: SchemaIssue[] = []
   appendIssues(schema, value, path, issues)
   return issues
-}
-
-/** The settings object as the preview endpoint expects it, or null when it is not valid. */
-export function federatedPreviewBody(
-  settingsSchema: JsonSchema | null,
-  envelope: ExperimentEnvelope,
-): FederatedSplitGenerate | null {
-  if (!settingsSchema || !envelope.hasFederated || !isRecord(envelope.federated)) return null
-  if (!envelope.split) return null
-  if (validateSchema(settingsSchema, envelope.federated, ["batteryland", "federated"]).length > 0) {
-    return null
-  }
-  const settings = envelope.federated
-  const method = typeof settings.method === "string" ? settings.method : ""
-  const seed = typeof settings.seed === "number" ? settings.seed : null
-  if (!method || seed === null) return null
-  const body: FederatedSplitGenerate = {
-    base_split_id: envelope.split.id,
-    base_split_version: envelope.split.version ?? 1,
-    method: method as FederatedSplitGenerate["method"],
-    seed,
-  }
-  if (typeof settings.client_count === "number") body.client_count = settings.client_count
-  if (typeof settings.ratio === "number") body.ratio = settings.ratio
-  if (typeof settings.alpha === "number") body.alpha = settings.alpha
-  return body
-}
-
-/** A preview response rendered as one short paragraph for the federated hover. */
-export function federatedPreviewSummary(preview: {
-  clients: Array<{ name: string; member_count: number }>
-  val_count: number
-  test_count: number
-}): string {
-  const clients = preview.clients
-    .map((client) => `${client.name} ${client.member_count.toLocaleString("zh-CN")} 个成员`)
-    .join("；")
-  return `已计算：${clients}。验证集 ${preview.val_count.toLocaleString("zh-CN")} · 测试集 ${preview.test_count.toLocaleString("zh-CN")}。`
 }

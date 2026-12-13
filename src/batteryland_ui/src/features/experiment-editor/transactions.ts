@@ -89,12 +89,6 @@ export function setScalarAtPath(text: string, path: Array<string | number>, valu
   return [{ from: text.length, to: text.length, insert: `\n${key}: ${yamlScalar(value)}\n` }]
 }
 
-function removeEntry(text: string, path: Array<string | number>): TextEdit | null {
-  const entry = findPathEntry(text, path)
-  if (!entry) return null
-  return { from: entry.keyLine, to: entry.blockEnd, insert: "" }
-}
-
 export type SplitBinding = {
   split: Pick<Split, "id" | "name" | "version">
   /** When false the version field is left untouched (deep links may not know it yet). */
@@ -103,8 +97,6 @@ export type SplitBinding = {
 
 export type BindingEdits = {
   edits: TextEdit[]
-  /** The edit removes an existing federated split binding. */
-  replacesFederated: boolean
   /** The edit updates an existing datafactory.params.dataset scalar. */
   setsDataset: boolean
 }
@@ -122,8 +114,6 @@ function insertMappingBlock(
 /** Write split id/version, plus an existing datafactory.params.dataset only. */
 export function bindSplit(text: string, binding: SplitBinding): BindingEdits {
   const edits: TextEdit[] = []
-  const federated = removeEntry(text, ["batteryland", "federated_split"])
-  if (federated) edits.push(federated)
   const version = binding.version === undefined ? binding.split.version : binding.version
   const splitEntry = findPathEntry(text, ["batteryland", "split"])
   if (splitEntry && splitEntry.token.value.trim() !== "") {
@@ -178,7 +168,7 @@ export function bindSplit(text: string, binding: SplitBinding): BindingEdits {
     if (listDataset) dataset = listDataset
   }
   if (dataset) edits.push(scalarEdit(text, dataset.token, binding.split.name))
-  return { edits, replacesFederated: Boolean(federated), setsDataset: Boolean(dataset) }
+  return { edits, setsDataset: Boolean(dataset) }
 }
 
 /** Insert missing batteryland.federated keys with empty values; never a value. */

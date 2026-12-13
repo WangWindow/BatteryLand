@@ -15,6 +15,72 @@ const training = resource("/training")
 const experimentArtifacts = resource("/experiments")
 const artifacts = resource("/artifacts")
 
+/**
+ * The server room settings a federated experiment stores under
+ * `batteryland.federated`.  The strategy is configured for the server and
+ * executed by the server; a client is told it when it joins.
+ *
+ * The backend contract is documented in docs/architecture/federated-learning.md.
+ * These local types stand in until the generated schema carries them.
+ */
+export type RoomSettings = {
+  expected_clients: number
+  rounds: number
+  local_epochs: number
+  strategy: { name: string; parameters: Record<string, unknown> }
+}
+
+export type FederatedRoomStatus = "creating" | "waiting" | "training" | "completed" | "failed" | "interrupted"
+
+/** The server-side room of one federated experiment. */
+export type FederatedRoomInfo = {
+  id: string | null
+  status: FederatedRoomStatus
+  joined: number
+  expected_clients: number
+  rounds: number
+  completed_rounds: number
+  error: string | null
+}
+
+export type FederatedClientStatus =
+  | "preparing"
+  | "joining"
+  | "training"
+  | "completed"
+  | "failed"
+  | "interrupted"
+
+/**
+ * One joined client.  Only the client knows the dataset it picked; the server
+ * stores just the reference so it can say which logical dataset it is.
+ */
+export type FederatedClient = {
+  name: string
+  dataset: { id: string; version: number; name: string }
+  status: FederatedClientStatus
+  detail: string | null
+}
+
+/**
+ * `GET /validated-experiments/{id}/federated-clients`.  `room` is null until
+ * the experiment has been started; `join_allowed` and `join_blocked_reason`
+ * drive the join control.
+ */
+export type FederatedRoom = {
+  room: FederatedRoomInfo | null
+  join_allowed: boolean
+  join_blocked_reason: string | null
+  clients: FederatedClient[]
+}
+
+/** The body of a join: the client's own logical dataset choice. */
+export type JoinFederatedClient = {
+  name: string
+  split_id: string
+  split_version: number
+}
+
 export const experimentsApi = {
   experiments: (
     params: { page?: number; page_size?: number; q?: string; state?: string; federated?: boolean } = {},
@@ -23,10 +89,10 @@ export const experimentsApi = {
   experiment: (id: string, signal?: AbortSignal) => get<Experiment>(experiments.one(id), signal),
   experimentStatus: (id: string, signal?: AbortSignal) =>
     get<Schema["ExperimentStatus"]>(experiments.under(id, "status"), signal),
-  validateFederated: (config_text: string, federated_split_id: string, checkpoint_id?: string | null) =>
+  /** A federated experiment names no dataset, so validation sends no split fields. */
+  validateFederated: (config_text: string, checkpoint_id?: string | null) =>
     send<Validation>(training.under("validation"), {
       config_text,
-      federated_split_id,
       checkpoint_id: checkpoint_id || null,
     }),
   validate: (config_text: string, split_id: string, split_version: number, checkpoint_id?: string | null) =>
@@ -42,6 +108,10 @@ export const experimentsApi = {
   deleteExperiment: (id: string) => request<{ deleted: boolean }>(experiments.one(id), { method: "DELETE" }),
   submit: (id: string) => send<Experiment>(experiments.under(id, "submit")),
   stop: (id: string) => send<Experiment>(experiments.under(id, "stop")),
+  federatedRoom: (id: string, signal?: AbortSignal) =>
+    get<FederatedRoom>(experiments.under(id, "federated-clients"), signal),
+  joinFederatedClient: (id: string, body: JoinFederatedClient) =>
+    send<FederatedClient>(experiments.under(id, "federated-clients"), body),
   results: (id: string, signal?: AbortSignal) =>
     get<Result>(experimentArtifacts.under(id, "results"), signal),
   metrics: (

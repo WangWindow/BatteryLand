@@ -46,7 +46,6 @@ function experimentDetail(id: string, model: string, splitSha = "same-split") {
     split_text: "",
     split_id: "split-a",
     split_version: 1,
-    federated_split_id: null,
     config_sha256: `config-${id}`,
     split_sha256: splitSha,
     config: {

@@ -97,7 +97,7 @@ describe("federated experiments page", () => {
 
     expect(await screen.findByRole("heading", { name: "联邦实验" })).toBeInTheDocument()
     expect(
-      screen.getByText("把基础数据集分给多个客户端，在这一页新建、提交和管理联邦实验。"),
+      screen.getByText("创建联邦实验，客户端加入时各自选择数据集；服务端负责协调和聚合。"),
     ).toBeInTheDocument()
     expect(api.experiments).toHaveBeenCalledWith(
       expect.objectContaining({ federated: true, page: 1, page_size: 30 }),

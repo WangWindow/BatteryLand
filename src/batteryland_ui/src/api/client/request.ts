@@ -2,7 +2,7 @@ import type { AnalysisResponse, PendingAnalysis } from "./analysis-types"
 
 const root = "/api/v1"
 
-/** A field-level request error, addressed by the dotted request path (e.g. "body.client_count"). */
+/** A field-level request error, addressed by the dotted request path (e.g. "body.name"). */
 export type ApiFieldError = { path: string; message: string }
 
 /** A failed API response, retaining the status and validation fields for retry and form decisions. */

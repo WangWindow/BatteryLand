@@ -4,6 +4,7 @@ import {
   applyCodeAction,
   editorContent,
   editorLines,
+  editorValue,
   expectHoverText,
   hoverRange,
   pickSuggestion,
@@ -13,7 +14,6 @@ import {
 } from "./monaco"
 
 const splitId = "22222222-2222-4222-8222-222222222222"
-const fedSplitId = "44444444-4444-4444-8444-444444444444"
 const now = "2026-10-25T10:00:00Z"
 
 const split = {
@@ -75,13 +75,34 @@ const tasks = [
     kind: "federated",
     requires_checkpoint: false,
     evaluation_only: false,
-    schema: {
-      params: [
-        { name: "strategy", required: true, configurable: true },
-        { name: "rounds", annotation: "int", required: true, configurable: true },
-      ],
-      required: ["strategy", "rounds"],
-      accepts_extra_params: false,
+    schema: { type: "object", properties: {}, required: [], accepts_extra_params: false },
+    envelope: {
+      title: "BatteryLand 实验信封",
+      type: "object",
+      required: ["name"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", description: "实验名称。" },
+        federated: {
+          title: "服务端房间设置",
+          type: "object",
+          required: ["strategy", "rounds", "local_epochs", "expected_clients"],
+          additionalProperties: false,
+          properties: {
+            strategy: {
+              type: "object",
+              required: ["name", "parameters"],
+              properties: {
+                name: { type: "string", description: "聚合策略名称。" },
+                parameters: { type: "object", description: "聚合策略参数。" },
+              },
+            },
+            rounds: { type: "integer", minimum: 1, description: "联邦轮数。" },
+            local_epochs: { type: "integer", minimum: 1, description: "每轮本地训练轮数。" },
+            expected_clients: { type: "integer", minimum: 2, description: "需要加入的客户端数量。" },
+          },
+        },
+      },
     },
   },
 ]
@@ -126,7 +147,7 @@ test("choosing a task writes task.type only and leaves the document structure al
   await expect(editorLines(page).filter({ hasText: /^\s*seed:\s+7/ })).toHaveCount(1)
 })
 
-test("missing task parameters become a diagnostic with an insert fix", async ({ page }) => {
+test("federated room settings are inserted as empty keys and task params are rejected", async ({ page }) => {
   await mockEditor(page, { tasks, components: [], split, splitId })
   await page.goto("/experiments/new")
   const yaml = yamlEditor(page)
@@ -136,13 +157,18 @@ test("missing task parameters become a diagnostic with an insert fix", async ({ 
     [
       "batteryland:",
       "  name: 联邦实验",
-      `  federated_split: ${fedSplitId}`,
       "mate:",
       "  seed: 42",
       "  experiment: fed",
       "  device: auto",
       "task:",
       "  type: BatteryLifeFederated",
+      "  params:",
+      "    strategy:",
+      "      name: fedavg",
+      "      parameters: {}",
+      "    rounds: 2",
+      "    local_epochs: 1",
       "",
     ].join("\n"),
   )
@@ -150,16 +176,22 @@ test("missing task parameters become a diagnostic with an insert fix", async ({ 
   const marker = page.locator(".squiggly-error").first()
   await expect(marker).toBeVisible()
   await hoverRange(page, marker)
-  await expectHoverText(page, "BatteryLifeFederated 缺少 2 项必填参数")
-  await expectHoverText(page, "来自任务声明：strategy、rounds。只补键名，不猜参数值。")
+  await expectHoverText(page, "联邦任务需要在 batteryland.federated 里写服务端房间设置。")
   await editorLines(page)
-    .filter({ hasText: /^\s*type:\s+BatteryLifeFederated/ })
+    .filter({ hasText: /^batteryland:/ })
     .first()
     .click()
-  await applyCodeAction(page, "插入 2 个必填项")
-  await expect(editorContent(page)).toContainText("task:")
-  await expect(editorLines(page).filter({ hasText: /^\s*strategy:\s*$/ })).toHaveCount(1)
-  await expect(editorLines(page).filter({ hasText: /^\s*rounds:\s*$/ })).toHaveCount(1)
+  await applyCodeAction(page, "插入 4 个设置项")
+  await expect(editorContent(page)).toContainText("federated:")
+  const value = await editorValue(page)
+  expect(value).toContain(
+    "  federated:\n    strategy:\n    rounds:\n    local_epochs:\n    expected_clients:",
+  )
+
+  // The federated task itself carries no parameters, so the existing block is
+  // reported and left untouched.
+  await expect(editorContent(page)).toContainText("params:")
+  await expect(page.getByText(/本地检查 \d+ 项/)).toBeVisible()
 })
 
 test("unknown task types stay editable and are only warned about", async ({ page }) => {

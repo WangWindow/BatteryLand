@@ -43,7 +43,6 @@ function experiment(id: string, state: string) {
     receipt: { execution_supported: true },
     provider_commit: "provider-commit",
     checkpoint_id: null,
-    federated_split_id: null,
   }
 }
 

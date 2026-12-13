@@ -24,6 +24,13 @@ const split = {
   created_at: now,
 }
 
+const roomSettings = {
+  expected_clients: 2,
+  rounds: 2,
+  local_epochs: 1,
+  strategy: { name: "fedavg", parameters: {} },
+}
+
 const tasks = [
   { type: "BatteryLifeRun", kind: "train", requires_checkpoint: false, evaluation_only: false, schema: {} },
   {
@@ -32,6 +39,42 @@ const tasks = [
     requires_checkpoint: true,
     evaluation_only: false,
     schema: {},
+  },
+  {
+    type: "BatteryLifeFederated",
+    kind: "federated",
+    requires_checkpoint: false,
+    evaluation_only: false,
+    schema: { type: "object", properties: {}, required: [], accepts_extra_params: false },
+    envelope: {
+      title: "BatteryLand 实验信封",
+      type: "object",
+      required: ["name"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", description: "实验名称。" },
+        federated: {
+          title: "服务端房间设置",
+          type: "object",
+          required: ["strategy", "rounds", "local_epochs", "expected_clients"],
+          additionalProperties: false,
+          properties: {
+            strategy: {
+              type: "object",
+              required: ["name", "parameters"],
+              properties: {
+                name: { type: "string" },
+                parameters: { type: "object" },
+              },
+            },
+            rounds: { type: "integer", minimum: 1 },
+            local_epochs: { type: "integer", minimum: 1 },
+            expected_clients: { type: "integer", minimum: 2 },
+          },
+        },
+      },
+    },
+    federated: { runner: "federated", strategies: [] },
   },
 ]
 
@@ -50,7 +93,6 @@ const savedExperiment = {
   split_text: "{}",
   split_id: splitId,
   split_version: 3,
-  federated_split_id: null,
   config_sha256: "a",
   split_sha256: "b",
   config: {},
@@ -211,6 +253,20 @@ test("applies split, task and checkpoint deep links as insertions into the untou
 test("shows one retry line when the template experiment is missing", async ({ page }) => {
   await mockEditor(page, {
     ...editorOptions,
+    validations: [
+      {
+        valid: true,
+        execution_supported: true,
+        split: {},
+        split_text: "",
+        split_id: null,
+        split_version: null,
+        federated: roomSettings,
+        receipt: { execution_supported: true },
+        limitations: [],
+        checkpoint: null,
+      },
+    ],
     extraRoutes: async (route: Route, path: string, method: string) => {
       if (method === "GET" && path === "/validated-experiments/missing-template") {
         await route.fulfill({ status: 404, contentType: "application/json", body: "{}" })
@@ -231,7 +287,13 @@ test("loads a new experiment from ?template and never edits the original", async
   const templateText = [
     "batteryland:",
     '  name: "模板实验"',
-    "  federated_split: fed-legacy",
+    "  federated:",
+    "    strategy:",
+    "      name: fedavg",
+    "      parameters: {}",
+    "    rounds: 2",
+    "    local_epochs: 1",
+    "    expected_clients: 2",
     "mate:",
     "  seed: 42",
     "  experiment: templated",
@@ -247,8 +309,8 @@ test("loads a new experiment from ?template and never edits the original", async
     config_text: templateText,
     split_id: null,
     split_version: null,
-    split_counts: { train: 0, val: 0, test: 0, clients: 4, members: 4 },
-    federated_split_id: "fed-legacy",
+    split_counts: {},
+    federated: roomSettings,
   }
   const copy = {
     ...savedExperiment,
@@ -257,14 +319,28 @@ test("loads a new experiment from ?template and never edits the original", async
     config_text: templateText,
     split_id: null,
     split_version: null,
-    split_counts: { train: 0, val: 0, test: 0, clients: 4, members: 4 },
-    federated_split_id: "fed-legacy",
+    split_counts: {},
+    federated: roomSettings,
   }
   const captured: { creation: Record<string, unknown> | null } = { creation: null }
   const updates: Array<{ id: string; body: Record<string, unknown> }> = []
 
   await mockEditor(page, {
     ...editorOptions,
+    validations: [
+      {
+        valid: true,
+        execution_supported: true,
+        split: {},
+        split_text: "",
+        split_id: null,
+        split_version: null,
+        federated: roomSettings,
+        receipt: { execution_supported: true },
+        limitations: [],
+        checkpoint: null,
+      },
+    ],
     extraRoutes: async (route: Route, path: string, method: string) => {
       if (method === "GET" && path === `/validated-experiments/${templateId}`) {
         await route.fulfill(envelope(template))
@@ -292,14 +368,9 @@ test("loads a new experiment from ?template and never edits the original", async
         await route.fulfill(envelope([]))
         return true
       }
-      if (method === "GET" && path === "/federated-splits/fed-legacy") {
+      if (method === "GET" && path === `/validated-experiments/${copyId}/federated-clients`) {
         await route.fulfill(
-          envelope({
-            id: "fed-legacy",
-            name: "Legacy federation",
-            dataset: "CALCE",
-            counts: { clients: 4, members: 4, val: 1, test: 1 },
-          }),
+          envelope({ room: null, join_allowed: false, join_blocked_reason: null, clients: [] }),
         )
         return true
       }
@@ -310,23 +381,29 @@ test("loads a new experiment from ?template and never edits the original", async
   await page.goto(
     `/experiments/new?template=${templateId}&split=${splitId}&checkpoint=${checkpointId}&task=finetune`,
   )
-  await expect(page).toHaveTitle("新建实验 · BatteryLand")
-  await expect(page.getByRole("link", { name: "返回实验列表" })).toHaveAttribute("href", "/experiments")
+  await expect(page).toHaveTitle("新建联邦实验 · BatteryLand")
+  await expect(page.getByRole("link", { name: "返回联邦实验" })).toHaveAttribute(
+    "href",
+    "/federated/experiments",
+  )
   const yaml = page.getByRole("textbox", { name: "YAML 配置编辑器" })
   await yaml.waitFor()
   await expect(editorContent(page)).toContainText('name: "模板实验"')
-  await expect(editorContent(page)).toContainText("federated_split: fed-legacy")
+  await expect(editorContent(page)).toContainText("federated:")
+  await expect(editorContent(page)).toContainText("expected_clients: 2")
   await expect(editorContent(page)).toContainText("type: BatteryLifeFederated")
   await expect(editorContent(page)).not.toContainText(`id: ${splitId}`)
   await expect(editorContent(page)).not.toContainText("checkpoint:")
+  await expect(editorContent(page)).not.toContainText("federated_split:")
   await expect(page.getByText("服务端校验通过", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "保存草稿", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/experiments/${copyId}$`))
 
   expect(captured.creation?.name).toBe("模板实验")
   expect(captured.creation?.config_text).toBe(templateText)
-  expect(captured.creation?.federated_split_id).toBe("fed-legacy")
+  expect(captured.creation?.federated).toEqual(roomSettings)
   expect(captured.creation?.split_id ?? null).toBeNull()
+  expect(Object.hasOwn(captured.creation ?? {}, "federated_split_id")).toBe(false)
   expect(updates).toHaveLength(0)
 })
 

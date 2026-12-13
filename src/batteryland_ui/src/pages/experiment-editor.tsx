@@ -25,29 +25,6 @@ export default function ExperimentEditorPage() {
       <ErrorNotice error={editor.queries.existingQuery.error} />
       {editor.editId && editor.queries.existingQuery.isError ? null : <YamlWorkspace editor={editor} />}
 
-      {editor.pendingBinding && (
-        <Modal
-          title="替换数据划分绑定？"
-          onClose={editor.cancelPendingBinding}
-          footer={
-            <>
-              <Button variant="outline" onClick={editor.cancelPendingBinding}>
-                保留当前绑定
-              </Button>
-              <Button variant="destructive" onClick={editor.confirmPendingBinding}>
-                替换绑定
-              </Button>
-            </>
-          }
-        >
-          <p>
-            选择「{editor.pendingBinding.split.name} · v{editor.pendingBinding.split.version}
-            」会移除现有 batteryland.federated_split，并写入 batteryland.split.id 与 version。 其他 YAML
-            内容保持不变。
-          </p>
-        </Modal>
-      )}
-
       {editor.guardOpen && blocker.state === "blocked" && (
         <Modal
           title="离开实验编辑？"

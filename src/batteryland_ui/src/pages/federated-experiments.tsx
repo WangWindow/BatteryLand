@@ -6,10 +6,10 @@ export default function FederatedExperimentsPage() {
       federated
       title="联邦实验"
       noun="联邦实验"
-      description="把基础数据集分给多个客户端，在这一页新建、提交和管理联邦实验。"
+      description="创建联邦实验，客户端加入时各自选择数据集；服务端负责协调和聚合。"
       createLabel="新建联邦实验"
       createHref="/experiments/new?task=federated"
-      emptyDescription="创建一个联邦实验，保存后在这里管理提交和训练状态。"
+      emptyDescription="创建一个联邦实验，启动后由客户端加入并各自选择数据集。"
     />
   )
 }

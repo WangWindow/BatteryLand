@@ -81,9 +81,7 @@ describe("query keys", () => {
       componentSchema: qk.componentSchema("model", "CPMLP"),
       componentSource: qk.componentSource("model", "CPMLP"),
 
-      federatedPreview: qk.federatedPreview("preview-key"),
-      federatedSplit: qk.federatedSplit("federated-1"),
-      federatedSplitMembers: qk.federatedSplitMembers("federated-1", "client-1", 2, "B1"),
+      federatedRoom: qk.federatedRoom("experiment-1"),
 
       trainingTasks: qk.trainingTasks(),
       trainingConfigSchema: qk.trainingConfigSchema(),
@@ -292,20 +290,9 @@ describe("query keys", () => {
           "single-model",
           "succeeded",
         ],
-        "federatedPreview": [
-          "federated-preview",
-          "preview-key",
-        ],
-        "federatedSplit": [
-          "federated-split",
-          "federated-1",
-        ],
-        "federatedSplitMembers": [
-          "federated-split-members",
-          "federated-1",
-          "client-1",
-          2,
-          "B1",
+        "federatedRoom": [
+          "federated-room",
+          "experiment-1",
         ],
         "logicalDataset": [
           "logical-dataset",

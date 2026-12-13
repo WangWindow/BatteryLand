@@ -224,14 +224,6 @@ describe("candidates at the cursor", () => {
     expect(next).toContain("    dataset: CALCE")
   })
 
-  it("keeps the legacy federated confirmation instead of editing the text", () => {
-    const text = ["batteryland:", "  name: CALCE", "  federated_split: fed-1", "  split:"].join("\n")
-    const offset = text.indexOf("  split:") + "  split:".length
-    const result = candidatesAt(createTextDocument(text), offset, catalog)
-    expect(result.items[0]?.item.action).toMatchObject({ kind: "bindSplit" })
-    expect(completionItemEdits(result.items[0]?.item)).toEqual([])
-  })
-
   it("offers missing required keys at the component entry and inserts one key safely", () => {
     const text = "model:\n  type: CPMLP\n"
     const offset = text.indexOf("model:") + 2

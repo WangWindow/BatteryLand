@@ -1,9 +1,9 @@
 import { parseDocument } from "yaml"
-import type { FederatedSplitPreview, TrainingTask, Validation } from "../../api/types"
+import type { TrainingTask, Validation } from "../../api/types"
+import { federatedStrategies, strategyDescription } from "../../lib/federated"
 import { limitationLines, limitationTargets, type ValidationTarget } from "../../lib/validation"
 import { parameterHover, undeclaredRequiredHint } from "./annotations"
 import {
-  federatedPreviewSummary,
   federatedSettingsSchema,
   schemaAtPath,
   schemaDescription,
@@ -39,25 +39,26 @@ export type HoverCatalog = {
   tasks: TrainingTask[]
   componentSchemas: Record<string, ComponentDescriptor>
   validation?: Validation | null
-  federatedPreview?: FederatedSplitPreview | null
 }
 
 function targetPath(target: ValidationTarget): Array<string | number> {
   switch (target) {
     case "split":
       return ["batteryland", "split"]
-    case "federatedSplit":
-      return ["batteryland", "federated_split"]
+    case "federated":
+      return ["batteryland", "federated"]
     case "checkpoint":
       return ["batteryland", "checkpoint"]
     case "strategy":
-      return ["task", "params", "strategy"]
+      return ["batteryland", "federated", "strategy"]
     case "strategyParams":
-      return ["task", "params", "strategy", "parameters"]
+      return ["batteryland", "federated", "strategy", "parameters"]
     case "rounds":
-      return ["task", "params", "rounds"]
+      return ["batteryland", "federated", "rounds"]
     case "localEpochs":
-      return ["task", "params", "local_epochs"]
+      return ["batteryland", "federated", "local_epochs"]
+    case "expectedClients":
+      return ["batteryland", "federated", "expected_clients"]
     case "dataset":
       return ["datafactory"]
   }
@@ -140,12 +141,20 @@ export function hoverAt(text: string, position: number, catalog: HoverCatalog): 
       ].filter(Boolean)
       if (path.length === 2) {
         title = "batteryland.federated"
-        facts.unshift("由平台按基础划分生成客户端分配；设置随实验 YAML 保存。")
+        facts.unshift(
+          "服务端房间设置：聚合策略、轮数和需要加入的客户端数量；数据集由每个客户端加入时自己选择。",
+        )
+      } else if (path[2] === "strategy" && path[3] === "name") {
+        title = "batteryland.federated.strategy.name"
+        const task = catalog.tasks.find(
+          (item) => item.type.trim().toLowerCase() === selectedTaskType.toLowerCase(),
+        )
+        const strategies = federatedStrategies(task)
+          .map((strategy) => `${strategy.name}：${strategyDescription(strategy.name, strategy) ?? ""}`)
+          .filter(Boolean)
+        if (strategies.length > 0) facts.push(`可选策略：${strategies.join("；")}`)
       } else {
-        title = `batteryland.federated.${String(path[2])}`
-      }
-      if (catalog.federatedPreview) {
-        facts.push(federatedPreviewSummary(catalog.federatedPreview))
+        title = `batteryland.federated.${path.slice(2).map(String).join(".")}`
       }
       body = facts.join("\n")
     } else {

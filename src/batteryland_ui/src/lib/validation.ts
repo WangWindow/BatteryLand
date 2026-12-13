@@ -25,15 +25,15 @@ const limitationLabels: Record<string, string> = {
   source_files_missing_or_unreadable: "数据集中的电池文件缺失或不可读。",
   ambiguous_member_file_names: "数据集存在同名文件，无法确定唯一来源。",
   federated_unsupported: "当前训练插件不支持联邦训练。",
-  federated_parameters_invalid: "联邦任务参数不完整：需要算法、轮数和本地轮数。",
-  federated_strategy_unknown: "所选联邦算法不可用。",
-  federated_strategy_parameters_invalid: "联邦算法的参数不正确。",
-  federated_rounds_invalid: "轮数必须是正整数。",
-  federated_local_epochs_invalid: "本地轮数必须是正整数。",
-  federated_split_missing: "所选联邦划分已不存在，请重新选择。",
-  federated_split_unusable: "所选联邦划分不能用于训练：成员文件缺失或不可读。",
-  federated_split_requires_federated_task: "联邦划分只能用于联邦训练任务。",
-  federated_task_requires_federated_split: "联邦训练需要基础划分与 batteryland.federated 设置。",
+  federated_settings_missing: "联邦任务需要在 batteryland.federated 里写服务端房间设置。",
+  federated_settings_unexpected: "batteryland.federated 只能用于联邦训练任务。",
+  federated_parameters_invalid: "服务端房间设置不完整或有未知字段；联邦任务的 task 不需要参数。",
+  federated_strategy_unknown: "所选聚合策略不可用。",
+  federated_strategy_parameters_invalid: "聚合策略的参数不正确。",
+  federated_rounds_invalid: "联邦轮数必须是正整数。",
+  federated_local_epochs_invalid: "每轮本地训练轮数必须是正整数。",
+  federated_expected_clients_invalid: "需要加入的客户端数量必须是大于 1 的整数。",
+  federated_split_not_allowed: "联邦实验不选择数据集；每个客户端加入时自己选择数据集。",
 }
 
 export function validationFingerprint(configText: string, splitReference: string, checkpointId = ""): string {
@@ -129,12 +129,13 @@ export function limitationLines(validation: Validation): ValidationLimitationLin
  */
 export type ValidationTarget =
   | "split"
-  | "federatedSplit"
+  | "federated"
   | "checkpoint"
   | "strategy"
   | "strategyParams"
   | "rounds"
   | "localEpochs"
+  | "expectedClients"
   | "dataset"
 
 const targetByCode: Record<string, ValidationTarget> = {
@@ -146,15 +147,15 @@ const targetByCode: Record<string, ValidationTarget> = {
   source_files_missing_or_unreadable: "dataset",
   ambiguous_member_file_names: "dataset",
   federated_unsupported: "strategy",
-  federated_parameters_invalid: "rounds",
+  federated_settings_missing: "federated",
+  federated_settings_unexpected: "federated",
+  federated_parameters_invalid: "federated",
   federated_strategy_unknown: "strategy",
   federated_strategy_parameters_invalid: "strategyParams",
   federated_rounds_invalid: "rounds",
   federated_local_epochs_invalid: "localEpochs",
-  federated_split_missing: "federatedSplit",
-  federated_split_unusable: "federatedSplit",
-  federated_split_requires_federated_task: "federatedSplit",
-  federated_task_requires_federated_split: "federatedSplit",
+  federated_expected_clients_invalid: "expectedClients",
+  federated_split_not_allowed: "split",
 }
 
 /** Targets named by a validation result, first mentioned first, deduplicated. */

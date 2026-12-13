@@ -93,9 +93,8 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
       tasks: editor.tasks,
       componentSchemas: editor.componentSchemas,
       validation: editor.validation,
-      federatedPreview: editor.federatedPreview,
     }),
-    [editor.schema, editor.tasks, editor.componentSchemas, editor.validation, editor.federatedPreview],
+    [editor.schema, editor.tasks, editor.componentSchemas, editor.validation],
   )
 
   const editingPending = Boolean(editor.editId && editor.queries.existingQuery.isPending)

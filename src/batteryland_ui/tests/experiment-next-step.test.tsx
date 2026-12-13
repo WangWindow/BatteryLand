@@ -52,7 +52,6 @@ function experiment(state: string, patch: Record<string, unknown> = {}) {
     receipt: { execution_supported: true },
     provider_commit: "commit",
     checkpoint_id: null,
-    federated_split_id: null,
     ...patch,
   }
 }

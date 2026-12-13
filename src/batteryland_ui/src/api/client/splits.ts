@@ -1,17 +1,7 @@
-import type {
-  Battery,
-  FederatedSplit,
-  FederatedSplitGenerate,
-  FederatedSplitPreview,
-  Page,
-  Schema,
-  Split,
-  SplitWrite,
-} from "../types"
+import type { Battery, Page, Schema, Split, SplitWrite } from "../types"
 import { file, get, qs, request, resource, send } from "./request"
 
 const splits = resource("/splits")
-const federatedSplits = resource("/federated-splits")
 
 export const splitsApi = {
   splits: (
@@ -46,12 +36,4 @@ export const splitsApi = {
     form.set("member_bindings", JSON.stringify(bindings))
     return file<Split>(splits.under("import"), form)
   },
-  federatedSplit: (id: string, signal?: AbortSignal) => get<FederatedSplit>(federatedSplits.one(id), signal),
-  previewFederatedSplit: (body: FederatedSplitGenerate, signal?: AbortSignal) =>
-    send<FederatedSplitPreview>(federatedSplits.under("preview"), body, "POST", signal),
-  federatedSplitMembers: (id: string, client: string, page = 1, q?: string, signal?: AbortSignal) =>
-    get<Page<Battery>>(
-      `${federatedSplits.under(id, "members")}${qs({ client, q, page, page_size: 100 })}`,
-      signal,
-    ),
 }

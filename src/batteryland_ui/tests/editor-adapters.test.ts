@@ -7,7 +7,6 @@ import {
   createTextDocument,
   hoverContentAt,
   markersForDiagnostics,
-  quickFixesAt,
   quickFixForDiagnostic,
 } from "../src/features/experiment-editor/editor-adapters"
 import { validationPayload } from "../src/features/experiment-editor/requests"
@@ -17,7 +16,7 @@ import {
   type JsonSchema,
   readEnvelope,
 } from "../src/features/experiment-editor/schema-model"
-import { applyEdits, bindSplit } from "../src/features/experiment-editor/transactions"
+import { applyEdits } from "../src/features/experiment-editor/transactions"
 
 const configSchema: JsonSchema = {
   type: "object",
@@ -40,7 +39,7 @@ const configSchema: JsonSchema = {
     "component:task": {
       oneOf: [
         taskSchema("BatteryLifeRun", {}),
-        taskSchema("BatteryLifeFederated", { strategy: {}, rounds: {} }, ["strategy", "rounds"]),
+        taskSchema("BatteryLifeFederated", {}),
         taskSchema("BatteryLifeFinetune", {}),
       ],
     },
@@ -98,25 +97,30 @@ function taskSchema(type: string, params: Record<string, JsonSchema>, required: 
 }
 
 const federatedEnvelope: JsonSchema = {
+  title: "BatteryLand 实验信封",
   type: "object",
   required: ["name"],
   properties: {
     name: { type: "string", description: "实验名称。" },
-    split: {
-      type: "object",
-      properties: { id: { type: "string" }, version: { type: "integer" } },
-    },
     federated: {
+      title: "服务端房间设置",
       type: "object",
-      required: ["method", "seed"],
+      required: ["strategy", "rounds", "local_epochs", "expected_clients"],
       additionalProperties: false,
       properties: {
-        method: { type: "string", enum: ["random", "dirichlet"], description: "划分方法。" },
-        client_count: { type: ["integer", "null"] },
-        seed: { type: "integer", description: "随机种子。" },
+        strategy: {
+          type: "object",
+          required: ["name", "parameters"],
+          properties: {
+            name: { type: "string", description: "聚合策略名称。" },
+            parameters: { type: "object", description: "策略参数。" },
+          },
+        },
+        rounds: { type: "integer", minimum: 1 },
+        local_epochs: { type: "integer", minimum: 1 },
+        expected_clients: { type: "integer", minimum: 2 },
       },
     },
-    federated_split: { type: "string" },
     checkpoint: { type: "string" },
   },
 }
@@ -134,14 +138,7 @@ const tasks: TrainingTask[] = [
     kind: "federated",
     requires_checkpoint: false,
     evaluation_only: false,
-    schema: {
-      params: [
-        { name: "strategy", required: true, configurable: true },
-        { name: "rounds", annotation: "int", required: true, configurable: true },
-      ],
-      required: ["strategy", "rounds"],
-      accepts_extra_params: false,
-    },
+    schema: { type: "object", properties: {}, required: [], accepts_extra_params: false },
     envelope: federatedEnvelope as unknown as { [key: string]: unknown },
   },
   {
@@ -220,7 +217,7 @@ describe("completion adapter", () => {
     expect(finetune).toMatchObject({ kind: "task", insertText: " BatteryLifeFinetune" })
     expect(finetune?.detail).toBe("微调 · 需权重")
     const federated = list?.items[1]
-    expect(federated?.documentation).toContain("strategy")
+    expect(federated?.detail).toBe("联邦训练")
     expect(federated?.range).toEqual({ from: 13, to: 13 })
   })
 
@@ -259,25 +256,6 @@ describe("completion adapter", () => {
     expect(next).toContain("dataset: CALCE # keep")
     expect(next).toContain('name: "CALCE 基线"')
     expect(next).not.toContain("BatteryLifeRun")
-  })
-
-  it("keeps a legacy federated binding as an explicit action", () => {
-    const text = [
-      "batteryland:",
-      "  name: CALCE",
-      "  federated_split: fed-1",
-      "  split:",
-      "task:",
-      "  type: BatteryLifeFederated",
-      "",
-    ].join("\n")
-    const document = createTextDocument(text)
-    const offset = text.indexOf("  split:") + "  split:".length
-    const list = completionItemsAt(document, offset, catalog)
-    const item = list?.items.find((candidate) => candidate.label === "CALCE")
-    expect(item?.action).toMatchObject({ kind: "bindSplit" })
-    expect(item?.secondaryEdits).toBeUndefined()
-    expect(bindSplit(text, { split, version: split.version }).replacesFederated).toBe(true)
   })
 })
 
@@ -339,36 +317,10 @@ describe("marker adapter", () => {
 })
 
 describe("quick-fix adapter", () => {
-  it("inserts only missing task parameter key names", () => {
-    const text = [
-      "batteryland:",
-      "  name: 联邦实验",
-      "  federated_split: fed-1",
-      "mate:",
-      "  seed: 1",
-      "  experiment: x",
-      "task:",
-      "  type: BatteryLifeFederated",
-      "",
-    ].join("\n")
-    const document = createTextDocument(text)
-    const diagnostics = diagnose(text)
-    const fixes = quickFixesAt(document, text.indexOf("BatteryLifeFederated"), diagnostics)
-    const fix = fixes.find((action) => action.title === "插入 2 个必填项")
-    expect(fix?.edits).toHaveLength(1)
-    const next = applyEdits(text, fix?.edits ?? [])
-    expect(next).toContain("task:\n  type: BatteryLifeFederated\n  params:\n    strategy:\n    rounds:")
-    expect(next).not.toContain("strategy: ")
-    expect(next).not.toContain("rounds: ")
-  })
-
   it("inserts federated setting keys without guessing a value", () => {
     const text = [
       "batteryland:",
       "  name: 联邦实验",
-      "  split:",
-      "    id: split-1",
-      "    version: 3",
       "mate:",
       "  seed: 1",
       "  experiment: x",
@@ -380,48 +332,32 @@ describe("quick-fix adapter", () => {
     if (!diagnostic) throw new Error("expected a federated insert fix")
     const fix = quickFixForDiagnostic(text, diagnostic)
     const next = applyEdits(text, fix?.edits ?? [])
-    expect(next).toContain("  federated:\n    method:\n    seed:")
-    expect(next).not.toContain("method: random")
-    expect(next).not.toMatch(/federated:\n {4}method:\n {4}seed: \d/)
+    expect(next).toContain("  federated:\n    strategy:\n    rounds:\n    local_epochs:")
+    expect(next).toContain("expected_clients:")
+    expect(next).not.toContain("fedavg")
+    expect(next).not.toMatch(/rounds: \d/)
   })
 })
 
 describe("federated request shapes", () => {
-  it("uses the computed mode when batteryland.federated is present", () => {
+  it("sends only the document and checkpoint for a federated experiment", () => {
     const text = [
       "batteryland:",
       "  name: 联邦实验",
-      "  split:",
-      "    id: split-1",
-      "    version: 3",
       "  federated:",
-      "    method: random",
-      "    seed: 42",
+      "    strategy:",
+      "      name: fedavg",
+      "      parameters: {}",
+      "    rounds: 2",
+      "    local_epochs: 1",
+      "    expected_clients: 2",
       "task:",
       "  type: BatteryLifeFederated",
       "",
     ].join("\n")
-    expect(validationPayload(readEnvelope(text), text)).toEqual({
+    expect(validationPayload(readEnvelope(text), text, true)).toEqual({
       config_text: text,
       checkpoint_id: null,
-      split_id: "split-1",
-      split_version: 3,
-    })
-  })
-
-  it("uses the stored row id for a legacy federated_split only", () => {
-    const text = [
-      "batteryland:",
-      "  name: 旧联邦实验",
-      "  federated_split: fed-1",
-      "task:",
-      "  type: BatteryLifeFederated",
-      "",
-    ].join("\n")
-    expect(validationPayload(readEnvelope(text), text)).toEqual({
-      config_text: text,
-      checkpoint_id: null,
-      federated_split_id: "fed-1",
     })
   })
 })

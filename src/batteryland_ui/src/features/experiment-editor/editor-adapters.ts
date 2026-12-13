@@ -143,15 +143,6 @@ export function completionItemsAt(
         split: option.action.split,
         version: option.action.split.version,
       })
-      if (binding.replacesFederated) {
-        // Removing a legacy federated binding needs the explicit confirmation.
-        return {
-          ...base,
-          insertText: "",
-          range: { from: offset, to: offset },
-          action: option.action,
-        }
-      }
       return {
         ...base,
         insertText: "",

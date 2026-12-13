@@ -2,22 +2,12 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate, useSearchParams } from "react-router-dom"
 import { api } from "../../api/client"
-import type {
-  CheckpointBundle,
-  Experiment,
-  FederatedSplitGenerate,
-  FederatedSplitPreview,
-  Page,
-  Split,
-  Validation,
-} from "../../api/types"
+import type { CheckpointBundle, Experiment, Page, Split, Validation } from "../../api/types"
 import { normalizeConfigText, parseYamlDocument } from "../../lib/config-document"
 import { invalidateQueries, qk } from "../../lib/query-keys"
-import { useDebouncedValue } from "../../lib/use-debounced-value"
 import { limitationTargets, type ValidationTarget } from "../../lib/validation"
 import type { CompletionOption } from "./completion"
 import { localDiagnostics } from "./diagnostics"
-import { federatedPreviewBody, federatedSettingsSchema } from "./envelope"
 import { experimentWritePayload, type ValidationPayload, validationPayload } from "./requests"
 import {
   type ComponentDescriptor,
@@ -46,8 +36,6 @@ type ValidationRequest = {
   payload: ValidationPayload
   fingerprint: string
 }
-
-export type PendingBinding = { kind: "split"; split: Split }
 
 async function allPages<T>(
   fetchPage: (page: number, signal?: AbortSignal) => Promise<Page<T>>,
@@ -79,18 +67,20 @@ function limitationPath(target: ValidationTarget): Array<string | number> {
     case "split":
     case "dataset":
       return ["batteryland", "split"]
-    case "federatedSplit":
-      return ["batteryland", "federated_split"]
+    case "federated":
+      return ["batteryland", "federated"]
     case "checkpoint":
       return ["batteryland", "checkpoint"]
     case "strategy":
-      return ["task", "params", "strategy"]
+      return ["batteryland", "federated", "strategy"]
     case "strategyParams":
-      return ["task", "params", "strategy", "parameters"]
+      return ["batteryland", "federated", "strategy", "parameters"]
     case "rounds":
-      return ["task", "params", "rounds"]
+      return ["batteryland", "federated", "rounds"]
     case "localEpochs":
-      return ["task", "params", "local_epochs"]
+      return ["batteryland", "federated", "local_epochs"]
+    case "expectedClients":
+      return ["batteryland", "federated", "expected_clients"]
   }
 }
 
@@ -112,7 +102,6 @@ export function useExperimentEditor() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importError, setImportError] = useState<unknown>(null)
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
-  const [pendingBinding, setPendingBinding] = useState<PendingBinding | null>(null)
   const [reveal, setReveal] = useState<RevealRequest | null>(null)
   const [cursorPath, setCursorPath] = useState<Array<string | number>>([])
   const [checkpointRequested, setCheckpointRequested] = useState(false)
@@ -232,28 +221,6 @@ export function useExperimentEditor() {
     return localDiagnostics(configText, { schema, tasks, componentSchemas })
   }, [componentSchemas, configText, declarationsReady, schema, tasks])
 
-  const settingsSchema = useMemo(
-    () => federatedSettingsSchema(tasks, envelope.taskType),
-    [envelope.taskType, tasks],
-  )
-  const previewBody = useMemo(
-    () => federatedPreviewBody(settingsSchema, envelope),
-    [envelope, settingsSchema],
-  )
-  const debouncedPreviewBody = useDebouncedValue(previewBody, 500)
-  const previewKey = previewBody ? JSON.stringify(previewBody) : ""
-  const debouncedPreviewKey = debouncedPreviewBody ? JSON.stringify(debouncedPreviewBody) : ""
-  const previewQuery = useQuery({
-    queryKey: qk.federatedPreview(debouncedPreviewKey),
-    queryFn: ({ signal }) =>
-      api.previewFederatedSplit(debouncedPreviewBody as FederatedSplitGenerate, signal),
-    enabled: Boolean(debouncedPreviewBody),
-    staleTime: 60_000,
-    retry: 0,
-  })
-  const federatedPreview: FederatedSplitPreview | null =
-    debouncedPreviewBody && previewKey === debouncedPreviewKey ? (previewQuery.data ?? null) : null
-
   // New documents are created only after every declaration request settles
   // successfully; deep links are precise insertions into that skeleton.
   useEffect(() => {
@@ -262,7 +229,7 @@ export function useExperimentEditor() {
     const linkedTask = taskForDeepLink(tasks, taskParam)
     const splitId = params.get("split") ?? ""
     const checkpointId = params.get("checkpoint") ?? ""
-    let text = skeletonFromSchema(schema)
+    let text = skeletonFromSchema(schema, linkedTask?.kind === "federated")
     if (linkedTask) text = applyTransactions(text, setScalarAtPath(text, ["task", "type"], linkedTask.type))
     if (checkpointId) text = applyTransactions(text, bindCheckpoint(text, checkpointId))
     if (splitId) {
@@ -324,8 +291,8 @@ export function useExperimentEditor() {
     setDraftBaseline(next)
   }, [configText, documentReady, draftBaseline, editId, envelope.split, params, splitsQuery.data])
 
-  const splitReference = envelope.federatedSplit
-    ? `federated:${envelope.federatedSplit}`
+  const splitReference = federated
+    ? `federated:${envelope.hasFederated ? "room" : ""}`
     : `split:${envelope.split?.id ?? ""}:${envelope.split?.version ?? 0}`
   const fingerprint = fingerprintFor(configText, splitReference, envelope.checkpoint)
   const fingerprintRef = useRef(fingerprint)
@@ -349,7 +316,7 @@ export function useExperimentEditor() {
 
   const templatePending = Boolean(templateId && templateQuery.isPending)
   const templateError = templateId ? templateQuery.error : null
-  const validateBlocked = templatePending
+  const baseBlocked = templatePending
     ? "模板实验正在加载"
     : templateError
       ? "模板实验暂不可用"
@@ -363,28 +330,30 @@ export function useExperimentEditor() {
               ? "请先选择任务类型"
               : !envelope.name.trim()
                 ? "请在 batteryland.name 填写实验名称"
-                : !envelope.split && !envelope.federatedSplit
-                  ? "请选择数据划分"
-                  : envelope.split && envelope.split.version === null
-                    ? "请补全 batteryland.split.version"
-                    : undefined
+                : undefined
+  const bindingBlocked = federated
+    ? !envelope.hasFederated
+      ? "请在 batteryland.federated 填写服务端房间设置"
+      : undefined
+    : !envelope.split
+      ? "请选择数据划分"
+      : envelope.split.version === null
+        ? "请补全 batteryland.split.version"
+        : undefined
+  const validateBlocked = baseBlocked ?? bindingBlocked
 
   const validationRequest = useMemo<ValidationRequest>(
     () => ({
-      payload: validationPayload(envelope, configText),
+      payload: validationPayload(envelope, configText, federated),
       fingerprint,
     }),
-    [configText, envelope, fingerprint],
+    [configText, envelope, federated, fingerprint],
   )
 
   const validate = useMutation({
     mutationFn: (request: ValidationRequest) =>
-      request.payload.federated_split_id
-        ? api.validateFederated(
-            request.payload.config_text,
-            request.payload.federated_split_id,
-            request.payload.checkpoint_id,
-          )
+      federated
+        ? api.validateFederated(request.payload.config_text, request.payload.checkpoint_id)
         : api.validate(
             request.payload.config_text,
             request.payload.split_id ?? "",
@@ -421,12 +390,7 @@ export function useExperimentEditor() {
   }
 
   function chooseSplit(split: Split) {
-    const binding = bindSplit(configText, { split, version: split.version })
-    if (binding.replacesFederated) {
-      setPendingBinding({ kind: "split", split })
-      return
-    }
-    applyEdit(binding.edits)
+    applyEdit(bindSplit(configText, { split, version: split.version }).edits)
   }
 
   function chooseCheckpoint(bundle: CheckpointBundle) {
@@ -436,14 +400,6 @@ export function useExperimentEditor() {
   function onAction(action: NonNullable<CompletionOption["action"]>) {
     if (action.kind === "bindSplit") chooseSplit(action.split)
     else chooseCheckpoint(action.checkpoint)
-  }
-
-  function confirmPendingBinding() {
-    if (!pendingBinding) return
-    applyEdit(
-      bindSplit(configText, { split: pendingBinding.split, version: pendingBinding.split.version }).edits,
-    )
-    setPendingBinding(null)
   }
 
   function requestAsset(kind: "checkpoint") {
@@ -468,9 +424,11 @@ export function useExperimentEditor() {
       ? ["task", "type"]
       : !envelope.name.trim()
         ? ["batteryland", "name"]
-        : !envelope.split
-          ? ["batteryland", "split"]
-          : ["batteryland"]
+        : federated
+          ? ["batteryland", "federated"]
+          : !envelope.split
+            ? ["batteryland", "split"]
+            : ["batteryland"]
     setReveal({ nonce: Date.now() + Math.random(), path })
   }
 
@@ -486,31 +444,18 @@ export function useExperimentEditor() {
     setReveal({ nonce: Date.now() + Math.random(), position })
   }
 
-  const saveBlocked = templatePending
-    ? "模板实验正在加载"
-    : templateError
-      ? "模板实验暂不可用"
-      : !declarationsReady
-        ? "训练声明尚未就绪"
-        : !envelope.taskType
-          ? "请先选择任务类型"
-          : !envelope.name.trim()
-            ? "请在 batteryland.name 填写实验名称"
-            : !envelope.split && !envelope.federatedSplit
-              ? "请先选择数据划分"
-              : envelope.split && envelope.split.version === null
-                ? "请补全 batteryland.split.version"
-                : !validation
-                  ? "配置需先通过服务端校验"
-                  : !validation.valid
-                    ? "配置未通过服务端校验"
-                    : undefined
+  const saveBlocked =
+    validateBlocked ??
+    (!validation ? "配置需先通过服务端校验" : !validation.valid ? "配置未通过服务端校验" : undefined)
 
   async function writeDraft(result: Validation): Promise<Experiment> {
     if (!envelope.name.trim()) throw new Error("请在 batteryland.name 填写实验名称")
-    if (!envelope.federatedSplit && !envelope.split) throw new Error("请在 YAML 中选择数据划分")
+    if (federated && !envelope.hasFederated) {
+      throw new Error("请在 batteryland.federated 填写服务端房间设置")
+    }
+    if (!federated && !envelope.split) throw new Error("请在 YAML 中选择数据划分")
     if (!result.valid) throw new Error("请先通过配置校验")
-    const body = experimentWritePayload(envelope, configText, result)
+    const body = experimentWritePayload(envelope, configText, result, federated)
     const saved = savedDraft.current
     if (saved) return api.updateExperiment(saved.id, { ...body, expected_revision: saved.revision })
     if (editId && existingQuery.data) {
@@ -567,8 +512,8 @@ export function useExperimentEditor() {
         name: importedEnvelope.name,
         split: importedEnvelope.split
           ? `${importedEnvelope.split.id} · v${importedEnvelope.split.version}`
-          : importedEnvelope.federatedSplit
-            ? `联邦：${importedEnvelope.federatedSplit}`
+          : importedEnvelope.hasFederated
+            ? "联邦实验（客户端各自选择数据集）"
             : "未设置数据划分",
         checkpoint: importedEnvelope.checkpoint,
         taskType: importedEnvelope.taskType,
@@ -641,7 +586,6 @@ export function useExperimentEditor() {
       resourcesQuery,
       existingQuery,
       templateQuery,
-      previewQuery,
       checkpointsQuery,
     },
     retryDeclarations: () => {
@@ -663,7 +607,6 @@ export function useExperimentEditor() {
     splits: splitOptions,
     checkpoints,
     devices,
-    federatedPreview,
     configText,
     updateConfig,
     documentReady,
@@ -695,9 +638,6 @@ export function useExperimentEditor() {
     onEditApplied: (nonce: number) => {
       setPendingEdit((current) => (current?.nonce === nonce ? null : current))
     },
-    pendingBinding,
-    confirmPendingBinding,
-    cancelPendingBinding: () => setPendingBinding(null),
     onAction,
     requestAsset,
     onContextChange: (context: { path: Array<string | number> }) => {

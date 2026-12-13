@@ -338,7 +338,6 @@ test("single-model prediction preselects the experiment from the URL", async ({ 
       split_text: "",
       split_id: null,
       split_version: null,
-      federated_split_id: null,
       config_sha256: "c",
       split_sha256: "s",
       config: {},

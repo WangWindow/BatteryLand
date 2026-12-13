@@ -1,18 +1,20 @@
+import type { RoomSettings } from "../../api/client/experiments"
 import type { Validation } from "../../api/types"
 import type { ExperimentEnvelope } from "./schema-model"
 
 /**
- * Request bodies for the two server calls the editor makes.  The YAML decides
- * the partition mode: batteryland.federated always means the computed mode,
- * even when the edited experiment already stores a federated row id.
+ * Request bodies for the server calls the editor makes.  A federated
+ * experiment names no dataset: its YAML only carries the server room settings,
+ * so validation sends the document and an optional checkpoint.  The contract
+ * is documented in docs/architecture/federated-learning.md.
  */
 
 export type ValidationPayload = {
   config_text: string
   checkpoint_id: string | null
+  /** Absent for a federated experiment. */
   split_id?: string | null
   split_version?: number | null
-  federated_split_id?: string | null
 }
 
 export type ExperimentWritePayload = {
@@ -21,26 +23,22 @@ export type ExperimentWritePayload = {
   split_text: string
   receipt: Record<string, unknown>
   checkpoint_id: string | null
+  /** Null for a federated experiment; every client picks its own dataset. */
   split_id?: string | null
   split_version?: number | null
-  federated_split_id?: string | null
+  federated: RoomSettings | null
 }
 
-export function validationPayload(envelope: ExperimentEnvelope, configText: string): ValidationPayload {
+export function validationPayload(
+  envelope: ExperimentEnvelope,
+  configText: string,
+  federated = envelope.hasFederated,
+): ValidationPayload {
   const base: ValidationPayload = {
     config_text: configText,
     checkpoint_id: envelope.checkpoint || null,
   }
-  if (envelope.hasFederated) {
-    return {
-      ...base,
-      split_id: envelope.split?.id ?? null,
-      split_version: envelope.split?.version ?? null,
-    }
-  }
-  if (envelope.federatedSplit) {
-    return { ...base, federated_split_id: envelope.federatedSplit }
-  }
+  if (federated) return base
   return {
     ...base,
     split_id: envelope.split?.id ?? null,
@@ -52,6 +50,7 @@ export function experimentWritePayload(
   envelope: ExperimentEnvelope,
   configText: string,
   result: Validation,
+  federated = envelope.hasFederated,
 ): ExperimentWritePayload {
   const base: ExperimentWritePayload = {
     name: envelope.name,
@@ -59,16 +58,15 @@ export function experimentWritePayload(
     split_text: result.split_text,
     receipt: result.receipt,
     checkpoint_id: envelope.checkpoint || null,
+    federated: null,
   }
-  if (envelope.hasFederated) {
+  if (federated) {
     return {
       ...base,
-      split_id: envelope.split?.id ?? null,
-      split_version: envelope.split?.version ?? null,
+      split_id: null,
+      split_version: null,
+      federated: result.federated ?? null,
     }
-  }
-  if (envelope.federatedSplit) {
-    return { ...base, federated_split_id: envelope.federatedSplit }
   }
   return {
     ...base,

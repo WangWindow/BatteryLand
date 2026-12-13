@@ -1,3 +1,4 @@
+import type { RoomSettings } from "./client/experiments"
 import type { components } from "./schema"
 
 export type Schema = components["schemas"]
@@ -5,14 +6,18 @@ export type Battery = Schema["Battery"]
 export type DataSource = Schema["DataSource"]
 export type Split = Schema["Split"]
 export type SplitWrite = Schema["SplitWrite"]
-export type FederatedSplit = Schema["FederatedSplit"]
-export type FederatedSplitGenerate = Schema["FederatedSplitGenerate"]
-export type FederatedSplitPreview = Schema["FederatedSplitPreview"]
-export type FederatedPreviewClient = Schema["FederatedPreviewClient"]
 export type SelectionRow = Schema["SplitSourceSelection"]
 export type Component = Schema["Component"]
 export type TrainingTask = Schema["TaskDescriptor"]
-export type Experiment = Schema["ValidatedExperiment"]
+/**
+ * A validated experiment row.  The generated schema still describes the
+ * retired federated partition fields; the new backend contract carries the
+ * server room settings in `federated` instead.  The contract is documented in
+ * docs/architecture/federated-learning.md.
+ */
+export type Experiment = Omit<Schema["ValidatedExperiment"], "federated" | "federated_split_id"> & {
+  federated?: RoomSettings | null
+}
 export type ExperimentSummary = Schema["ExperimentSummary"]
 export type Artifact = Schema["Artifact"]
 export type CheckpointBundle = Schema["CheckpointBundle"]
@@ -38,7 +43,15 @@ export type Chart = {
   warnings: string[]
 }
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number }
-export type Validation = Schema["ValidationResult"]
+/**
+ * A server validation result.  The generated schema still describes the
+ * retired federated partition preview; the new contract returns the validated
+ * server room settings instead.  Documented in
+ * docs/architecture/federated-learning.md.
+ */
+export type Validation = Omit<Schema["ValidationResult"], "federated" | "federated_split_id"> & {
+  federated?: RoomSettings | null
+}
 export type NodeResources = Schema["SchedulerNode"]
 
 /** Request context for cache/build calls; server defaults may be omitted. */

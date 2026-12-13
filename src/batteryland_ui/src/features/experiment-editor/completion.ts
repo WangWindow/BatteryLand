@@ -1,15 +1,15 @@
 import { parseDocument } from "yaml"
 import type { CheckpointBundle, Component, Split, TrainingTask } from "../../api/types"
+import {
+  federatedStrategies,
+  fieldDescription,
+  strategyDescription,
+  strategyFields,
+  strategyLabel,
+} from "../../lib/federated"
 import { isRecord } from "../../lib/record"
 import { annotationInfo, parameterDetail, undeclaredRequiredHint } from "./annotations"
-import {
-  schemaAtPath,
-  schemaDescription,
-  schemaEnum,
-  schemaProperties,
-  schemaRequired,
-  taskEnvelope,
-} from "./envelope"
+import { schemaAtPath, schemaDescription, schemaProperties, schemaRequired, taskEnvelope } from "./envelope"
 import {
   type ComponentDescriptor,
   componentEntryKeys,
@@ -291,6 +291,11 @@ function mateKeyOptions(
     }))
 }
 
+function recordAtPath(root: unknown, path: Array<string | number>): Record<string, unknown> | null {
+  const value = valueAtPath(root, path)
+  return isRecord(value) ? value : null
+}
+
 function firstSentence(text: string): string {
   return text.split(/[。\n]/)[0]?.trim() ?? ""
 }
@@ -332,13 +337,92 @@ function federatedKeyOptions(
     .filter(([key]) => !(raw && Object.hasOwn(raw, key)))
     .map(([key, schema]) => ({
       label: key,
-      detail: firstSentence(schemaDescription(schema)) || (required.has(key) ? "必填设置" : "划分设置"),
+      detail: firstSentence(schemaDescription(schema)) || (required.has(key) ? "必填设置" : "房间设置"),
       info: schemaDescription(schema) || undefined,
       kind: "key" as const,
       required: required.has(key),
       boost: required.has(key) ? 2 : 0,
       insert: `${key}: `,
     }))
+}
+
+function federatedStrategyKeyOptions(settingsSchema: JsonSchema): Array<[string, JsonSchema]> {
+  const declared = schemaAtPath(settingsSchema, ["strategy"])
+  const properties = schemaProperties(declared)
+  if (properties.length > 0) return properties
+  return [
+    ["name", { type: "string", description: "聚合策略名称；来自训练任务的策略列表。" }],
+    ["parameters", { type: "object", description: "聚合策略参数；来自所选策略的参数声明。" }],
+  ]
+}
+
+function federatedStrategyNameOptions(catalog: CompletionCatalog, taskType: string): CompletionOption[] {
+  return federatedStrategies(findTask(catalog.tasks, taskType)).map((strategy) => ({
+    label: strategy.name,
+    detail: strategyLabel(strategy.name),
+    info: strategyDescription(strategy.name, strategy) ?? undefined,
+    kind: "value",
+  }))
+}
+
+function strategyFieldDetail(field: ReturnType<typeof strategyFields>[number], strategyName: string): string {
+  const parts: string[] = []
+  if (field.required) parts.push("必填")
+  parts.push(
+    field.kind === "integer"
+      ? "整数"
+      : field.kind === "number"
+        ? "数字"
+        : field.kind === "boolean"
+          ? "true 或 false"
+          : "字符串",
+  )
+  if (field.minimum !== null && field.maximum !== null) parts.push(`${field.minimum}–${field.maximum}`)
+  else if (field.minimum !== null) parts.push(`≥ ${field.minimum}`)
+  else if (field.maximum !== null) parts.push(`≤ ${field.maximum}`)
+  const description = fieldDescription(strategyName, field)
+  if (description) parts.push(firstSentence(description))
+  return parts.join(" · ")
+}
+
+function federatedStrategyParameterKeyOptions(
+  catalog: CompletionCatalog,
+  taskType: string,
+  strategyName: string,
+  existing: Record<string, unknown> | null,
+): CompletionOption[] {
+  const strategy = federatedStrategies(findTask(catalog.tasks, taskType)).find(
+    (item) => item.name.toLowerCase() === strategyName.toLowerCase(),
+  )
+  return strategyFields(strategy)
+    .filter((field) => !(existing && Object.hasOwn(existing, field.name)))
+    .map((field) => ({
+      label: field.name,
+      detail: strategyFieldDetail(field, strategyName),
+      info: fieldDescription(strategyName, field) ?? undefined,
+      kind: "param" as const,
+      required: field.required,
+      boost: field.required ? 2 : 0,
+      insert: `${field.name}: `,
+    }))
+}
+
+function federatedStrategyParameterValueOptions(
+  catalog: CompletionCatalog,
+  taskType: string,
+  strategyName: string,
+  name: string,
+): CompletionOption[] {
+  const strategy = federatedStrategies(findTask(catalog.tasks, taskType)).find(
+    (item) => item.name.toLowerCase() === strategyName.toLowerCase(),
+  )
+  const field = strategyFields(strategy).find((item) => item.name === name)
+  return (field?.values ?? []).map((value) => ({
+    label: value,
+    detail: "可选值",
+    info: field ? (fieldDescription(strategyName, field) ?? undefined) : undefined,
+    kind: "value" as const,
+  }))
 }
 
 function componentEntryKeyOptions(
@@ -381,6 +465,7 @@ export function completionAt(
   const taskType = isRecord(root.task) && typeof root.task.type === "string" ? root.task.type.trim() : ""
   const envelope = taskEnvelope(catalog.tasks, taskType)
   const settingsSchema = envelope?.properties?.federated
+  const federatedTask = findTask(catalog.tasks, taskType)?.kind === "federated"
 
   if (atKey) {
     if (path.length === 0) {
@@ -409,6 +494,41 @@ export function completionAt(
           from: token.keyStart,
           to: position,
           options: federatedKeyOptions(raw, settingsSchema),
+        }
+      }
+      if (path[1] === "federated" && path[2] === "strategy" && path.length === 3 && settingsSchema) {
+        const required = new Set(schemaRequired(schemaAtPath(settingsSchema, ["strategy"])))
+        const raw = recordAtPath(root, ["batteryland", "federated", "strategy"])
+        return {
+          from: token.keyStart,
+          to: position,
+          options: federatedStrategyKeyOptions(settingsSchema)
+            .filter(([key]) => !(raw && Object.hasOwn(raw, key)))
+            .map(([key, schema]) => ({
+              label: key,
+              detail:
+                firstSentence(schemaDescription(schema)) || (required.has(key) ? "必填设置" : "策略设置"),
+              info: schemaDescription(schema) || undefined,
+              kind: "key" as const,
+              required: required.has(key),
+              boost: required.has(key) ? 2 : 0,
+              insert: `${key}: `,
+            })),
+        }
+      }
+      if (
+        path[1] === "federated" &&
+        path[2] === "strategy" &&
+        path[3] === "parameters" &&
+        path.length === 4
+      ) {
+        const strategy = recordAtPath(root, ["batteryland", "federated", "strategy"])
+        const name = strategy && typeof strategy.name === "string" ? strategy.name : ""
+        const existing = recordAtPath(root, ["batteryland", "federated", "strategy", "parameters"])
+        return {
+          from: token.keyStart,
+          to: position,
+          options: federatedStrategyParameterKeyOptions(catalog, taskType, name, existing),
         }
       }
       return null
@@ -489,25 +609,22 @@ export function completionAt(
   }
   if (first === "batteryland") {
     if (path[1] === "split") {
+      // A federated experiment names no dataset; each client picks one when it joins.
+      if (federatedTask) return null
       const at = path.length === 2 ? "split" : path[2] === "version" ? "version" : "id"
       return { from, to, options: splitOptions(catalog, text, at) }
     }
-    if (path[1] === "federated" && path[2] === "method" && settingsSchema) {
-      const node = schemaAtPath(settingsSchema, ["method"])
+    if (path[1] === "federated" && path[2] === "strategy" && path[3] === "name") {
+      return { from, to, options: federatedStrategyNameOptions(catalog, taskType) }
+    }
+    if (path[1] === "federated" && path[2] === "strategy" && path[3] === "parameters" && path.length >= 5) {
+      const strategy = recordAtPath(root, ["batteryland", "federated", "strategy"])
+      const name = strategy && typeof strategy.name === "string" ? strategy.name : ""
       return {
         from,
         to,
-        options: valueOptions(
-          schemaEnum(node).map((value) => ({
-            label: value,
-            detail: "可选值",
-            info: schemaDescription(node) || undefined,
-          })),
-        ),
+        options: federatedStrategyParameterValueOptions(catalog, taskType, name, String(path.at(-1))),
       }
-    }
-    if (path[1] === "federated_split") {
-      return null
     }
     if (path[1] === "checkpoint") {
       return { from, to, options: checkpointOptions(catalog) }

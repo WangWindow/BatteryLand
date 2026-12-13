@@ -99,11 +99,8 @@ export const qk = {
   componentSchema: (scope: string, type: string) => ["component-schema", scope, type] as const,
   componentSource: (scope: string, type: string) => ["component-source", scope, type] as const,
 
-  // Federated partitions (preview during editing; stored rows for the detail page).
-  federatedPreview: (key: string) => ["federated-preview", key] as const,
-  federatedSplit: (id: string | null | undefined) => ["federated-split", id] as const,
-  federatedSplitMembers: (id: string, selected: string | null, page: number, search: string) =>
-    ["federated-split-members", id, selected, page, search] as const,
+  // Federated room and its joined clients, polled while the room is active.
+  federatedRoom: (id: string | null | undefined) => ["federated-room", id] as const,
 
   // Experiment editor and model analysis.
   trainingTasks: () => ["training", "tasks"] as const,
