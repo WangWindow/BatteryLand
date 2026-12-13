@@ -351,6 +351,9 @@ class DeeplatformGateway:
     def prepare(self, materialized: Record) -> PreparedRun:
         return self._execution.prepare(materialized)
 
+    def prepare_federated_client(self, request: Record) -> Record:
+        return self._execution.prepare_federated_client(request)
+
     def spawn(self, prepared: PreparedRun) -> ProcessReceipt:
         return self._execution.spawn(prepared)
 

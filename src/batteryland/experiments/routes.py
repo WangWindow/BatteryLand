@@ -4,12 +4,18 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 
-from batteryland.api.deps import get_validated_experiments
+from batteryland.api.deps import get_container, get_validated_experiments
 from batteryland.api.schemas import Envelope, FederatedRoomSettings, Page, RequestModel
-from batteryland.experiments.schemas import ExperimentStatus, ExperimentSummary
+from batteryland.experiments.federated_clients import FederatedClientService
+from batteryland.experiments.schemas import (
+    ExperimentStatus,
+    ExperimentSummary,
+    FederatedClient,
+    FederatedRoom,
+)
 from batteryland.experiments.service import ValidatedExperimentService
 
 router = APIRouter(prefix="/validated-experiments", tags=["validated experiments"])
@@ -116,6 +122,46 @@ def status(
     workflow: Annotated[ValidatedExperimentService, Depends(get_validated_experiments)],
 ) -> dict[str, Any]:
     return {"data": workflow.status(str(experiment_id))}
+
+
+class FederatedClientJoin(RequestModel):
+    name: str
+    split_id: str = Field(min_length=1)
+    split_version: int = Field(ge=1)
+
+
+def get_federated_clients(request: Request) -> FederatedClientService:
+    container = get_container(request)
+    return FederatedClientService(
+        experiments=container.validated_experiments,
+        training_runs=container.training_runs,
+        splits=container.splits,
+        provider=container.provider,
+    )
+
+
+@router.post(
+    "/{experiment_id}/federated-clients",
+    status_code=202,
+    response_model=Envelope[FederatedClient],
+)
+def join_federated_client(
+    experiment_id: UUID,
+    body: FederatedClientJoin,
+    clients: Annotated[FederatedClientService, Depends(get_federated_clients)],
+) -> dict[str, Any]:
+    return {"data": clients.join(str(experiment_id), body.name, body.split_id, body.split_version)}
+
+
+@router.get(
+    "/{experiment_id}/federated-clients",
+    response_model=Envelope[FederatedRoom],
+)
+def list_federated_clients(
+    experiment_id: UUID,
+    clients: Annotated[FederatedClientService, Depends(get_federated_clients)],
+) -> dict[str, Any]:
+    return {"data": clients.status(str(experiment_id))}
 
 
 @router.delete("/{experiment_id}", response_model=Envelope[dict[str, bool]])

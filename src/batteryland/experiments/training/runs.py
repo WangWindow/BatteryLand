@@ -137,6 +137,19 @@ class TrainingRunService:
     ) -> dict[str, Any]:
         return validation.resolve_resources(self, binding, experiment_id, config)
 
+    def client_resources(
+        self,
+        binding: dict[str, Any],
+        experiment_id: str,
+        config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Resolve the ordinary data resources one federated client will read."""
+        return self._resources(binding, experiment_id, config)
+
+    def process_receipt(self, experiment_id: str) -> dict[str, Any] | None:
+        """Read the process receipt, or ``None`` before the experiment started."""
+        return self._stored_receipt(experiment_id, "process")
+
     def start(self, body: StartCommand) -> dict[str, Any]:
         return execution.start(self, body)
 

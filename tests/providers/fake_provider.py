@@ -21,6 +21,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from batteryland.app.config import Settings
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
@@ -167,6 +169,38 @@ _FEDERATED_SUPPORT = FederatedSupport(
 
 def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def _required_directory(value: object, label: str) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise DomainError(
+            "integration_precondition_failed", f"Federated client {label} directory is missing"
+        )
+    path = Path(value).expanduser()
+    if not path.is_absolute() or path.is_symlink() or not path.is_dir():
+        raise DomainError(
+            "integration_precondition_failed", f"Federated client {label} directory is unsafe"
+        )
+    return path
+
+
+def _single_factory(config: Record) -> Record:
+    raw = config.get("datafactory")
+    if isinstance(raw, list):
+        if len(raw) != 1:
+            raise DomainError(
+                "invalid_input", "A federated client requires exactly one data factory"
+            )
+        raw = raw[0]
+    if not isinstance(raw, dict) or not isinstance(raw.get("type"), str):
+        raise DomainError("invalid_input", "A federated client requires a data factory")
+    parameters = raw.get("params")
+    if parameters is None:
+        parameters = {}
+    if not isinstance(parameters, dict):
+        raise DomainError("invalid_input", "Federated client data factory params must be an object")
+    raw["params"] = parameters
+    return raw
 
 
 def _task_type(config: Record) -> str:
@@ -481,6 +515,65 @@ class FakeProvider:
             "checkpoint": checkpoint,
             "federated": federated is not None,
         }
+
+    def prepare_federated_client(self, request: Record) -> Record:
+        """Write one client directory as the reference provider would stage it."""
+        room_directory = _required_directory(request.get("room_directory"), "room")
+        client_directory = _required_directory(request.get("client_directory"), "client")
+        resources = request.get("resources")
+        if not isinstance(resources, dict):
+            raise DomainError(
+                "integration_precondition_failed", "Federated client resources are missing"
+            )
+        splits = resources.get("splits")
+        selected = splits.get("split") if isinstance(splits, dict) else None
+        if not isinstance(selected, dict) or not isinstance(selected.get("provider_split"), dict):
+            raise DomainError(
+                "integration_precondition_failed", "Federated client split is missing"
+            )
+        split = selected["provider_split"]
+        dataset = split.get("dataset") if isinstance(split, dict) else None
+        if not isinstance(dataset, str) or not dataset.strip():
+            raise DomainError("invalid_input", "Client split must name its dataset")
+        config_path = room_directory / "config.yaml"
+        if config_path.is_symlink() or not config_path.is_file():
+            raise DomainError(
+                "integration_precondition_failed", "The federated room config.yaml is unavailable"
+            )
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        if not isinstance(config, dict):
+            raise DomainError(
+                "integration_precondition_failed",
+                "The federated room config.yaml must be an object",
+            )
+        factory = _single_factory(config)
+        parameters = factory.setdefault("params", {})
+        assert isinstance(parameters, dict)
+        parameters["dataset"] = dataset
+        data_root = selected.get("workspace") or selected.get("data_pool")
+        if isinstance(data_root, str):
+            parameters["root_path"] = data_root
+        publish_file(
+            client_directory / "config.yaml",
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode(),
+        )
+        publish_file(
+            client_directory / "split.json",
+            json.dumps(split, ensure_ascii=False, allow_nan=False).encode(),
+        )
+        environment: dict[str, str] = {}
+        if isinstance(data_root, str):
+            environment["BATTERYLAND_DATA_ROOT"] = data_root
+            allowed: list[str] = []
+            aliases = selected.get("source_roots")
+            for alias in aliases if isinstance(aliases, list) else []:
+                root = self.settings.source_roots.get(alias) if isinstance(alias, str) else None
+                if root is not None:
+                    allowed.append(str(root.resolve()))
+            environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed)
+            if str(factory.get("type", "")).casefold() == "batterylifexqdateset":
+                environment["BATTERYLAND_XQ_RAW_ROOT"] = data_root
+        return {"environment": environment}
 
     def spawn(self, prepared: PreparedRun) -> ProcessReceipt:
         if self.identity() != prepared.get("provider_commit"):

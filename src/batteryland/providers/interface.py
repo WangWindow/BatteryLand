@@ -116,6 +116,15 @@ class TrainingProvider(Protocol):
         """Prepare one materialized experiment inside the provider runtime."""
         ...
 
+    def prepare_federated_client(self, request: Record) -> Record:
+        """Prepare one federated client's private run directory.
+
+        The request names the room's prepared directory, the client's own
+        directory and the platform's resolved resources for the client's split.
+        The result carries the data environment the client process receives.
+        """
+        ...
+
     def spawn(self, prepared: PreparedRun) -> ProcessReceipt:
         """Start the prepared process and return its ownership receipt."""
         ...

@@ -4,6 +4,7 @@ import json
 import os
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -54,6 +55,68 @@ def _room_setting(environment: dict[str, str], name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
+@dataclass(frozen=True, slots=True)
+class _StagedData:
+    """The data root one run reads plus the environment that points at it."""
+
+    selected: Record
+    workspace: Path | None
+    shared: bool
+    data_source_root: str | None
+    xq_raw_root: Path | None
+
+
+def _required_directory(value: object, label: str) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise DomainError(
+            "integration_precondition_failed", f"Federated client {label} directory is missing"
+        )
+    path = Path(value).expanduser()
+    if not path.is_absolute() or path.is_symlink() or not path.is_dir():
+        raise DomainError(
+            "integration_precondition_failed", f"Federated client {label} directory is unsafe"
+        )
+    return path
+
+
+def _read_room_config(directory: Path) -> Record:
+    path = directory / "config.yaml"
+    if path.is_symlink() or not path.is_file():
+        raise DomainError(
+            "integration_precondition_failed", "The federated room config.yaml is unavailable"
+        )
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError, yaml.YAMLError:
+        raise DomainError(
+            "integration_precondition_failed", "The federated room config.yaml cannot be read"
+        ) from None
+    if not isinstance(value, dict):
+        raise DomainError(
+            "integration_precondition_failed", "The federated room config.yaml must be an object"
+        )
+    return cast(Record, value)
+
+
+def _client_factory(config: Record) -> Record:
+    raw = config.get("datafactory")
+    if isinstance(raw, list):
+        if len(raw) != 1:
+            raise DomainError(
+                "invalid_input", "A federated client requires exactly one data factory"
+            )
+        raw = raw[0]
+    if not isinstance(raw, dict) or not isinstance(raw.get("type"), str):
+        raise DomainError("invalid_input", "A federated client requires a data factory")
+    parameters = raw.get("params")
+    if parameters is None:
+        parameters = {}
+    if not isinstance(parameters, dict):
+        raise DomainError("invalid_input", "Federated client data factory params must be an object")
+    raw["params"] = parameters
+    return cast(Record, raw)
+
+
 class ExecutionCoordinator:
     """Everything that happens after a validated input is committed to a run."""
 
@@ -94,6 +157,7 @@ class ExecutionCoordinator:
         *,
         expected_split_path: Path | None = None,
         expected_experiment_id: str | None = None,
+        federated_client: bool = False,
     ) -> None:
         verify_preflight(
             PreflightContext(
@@ -102,6 +166,7 @@ class ExecutionCoordinator:
                 provider_data_root=self._provider_data_root(),
                 expected_split_path=expected_split_path,
                 expected_experiment_id=expected_experiment_id,
+                federated_client=federated_client,
             ),
             config,
             resources,
@@ -240,15 +305,74 @@ class ExecutionCoordinator:
         if is_federated_config(config):
             return self._prepare_federated(materialized, config, resources, checkpoint_info)
         split_info = materialized.get("splits", {}).get("split")
-        selected_factory = policy.battery_factory(snapshot["native_config"])
-        managed_split = (
-            selected_factory is not None
-            and str(selected_factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
-        )
+        managed_split = self._managed_split(config)
         if managed_split and not split_info:
             raise DomainError(
                 "integration_precondition_failed", "BatteryLand training split was not materialized"
             )
+        staged = self._stage_data(
+            config=config,
+            resources=resources,
+            experiment_id=materialized["experiment_id"],
+            expected_split_path=Path(split_info["path"]) if managed_split else None,
+        )
+        self._verify_components(snapshot)
+        config["mate"]["experiment"] = materialized["experiment_id"]
+        config["mate"]["experiment_root"] = str(self.roots.runs(materialized["experiment_id"]))
+        path = Path(materialized["config_path"]).with_name("provider-input.yaml")
+        publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
+        prepared = cast(
+            Record,
+            self.control(
+                operations.PREPARE,
+                {
+                    "config_path": str(path),
+                    "experiment_id": materialized["experiment_id"],
+                },
+            ),
+        )
+        directory = Path(prepared["directory"]).resolve()
+        if not directory.is_relative_to(self.experiment_root):
+            raise DomainError(
+                "needs_reconciliation", "Provider output directory is outside the managed root"
+            )
+        return prepared | {
+            "intent_id": materialized["intent_id"],
+            "input_manifest_sha256": materialized["input_manifest_sha256"],
+            "provider_config_sha256": prepared["config_sha256"],
+            "directory_ref": storage_key(self.storage_root, directory),
+            "requested_device": config["mate"]["device"],
+            "provider_commit": self.provider_commit,
+            "workspace": str(staged.workspace) if staged.shared and staged.workspace else None,
+            "data_source_root": staged.data_source_root,
+            "allowed_source_roots": self._allowed_source_roots(staged.selected),
+            "xq_raw_root": str(staged.xq_raw_root) if staged.xq_raw_root is not None else None,
+            "checkpoint": checkpoint_info,
+            "federated": False,
+        }
+
+    def _managed_split(self, config: Record) -> bool:
+        factory = policy.battery_factory(config)
+        return (
+            factory is not None
+            and str(factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
+        )
+
+    def _stage_data(
+        self,
+        *,
+        config: Record,
+        resources: Record,
+        experiment_id: str,
+        expected_split_path: Path | None,
+        federated_client: bool = False,
+    ) -> _StagedData:
+        """Stage one run's data root, then verify it with the ordinary preflight.
+
+        Ordinary runs and federated clients both call this one function so the
+        workspace/data-pool choice, source allowlist and XQ raw root cannot drift.
+        """
+        managed_split = self._managed_split(config)
         splits = resources.get("splits")
         selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
         if not isinstance(selected, dict):
@@ -269,19 +393,17 @@ class ExecutionCoordinator:
             # workspace; stage the member links and labels before preflight so the
             # factory's ``root_path/data`` exists and is what preflight verifies.
             workspace = stage_experiment_workspace(
-                self.roots.experiment_workspace(materialized["experiment_id"]),
+                self.roots.experiment_workspace(experiment_id),
                 selected,
                 self._provider_data_root(),
             )
         self.preflight(
-            snapshot["native_config"],
-            snapshot["resources"],
-            expected_split_path=Path(split_info["path"]) if managed_split else None,
-            expected_experiment_id=materialized["experiment_id"],
+            config,
+            resources,
+            expected_split_path=expected_split_path,
+            expected_experiment_id=experiment_id,
+            federated_client=federated_client,
         )
-        self._verify_components(snapshot)
-        config["mate"]["experiment"] = materialized["experiment_id"]
-        config["mate"]["experiment_root"] = str(self.roots.runs(materialized["experiment_id"]))
         xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
         for factory in factories if isinstance(factories, list) else [factories]:
@@ -307,55 +429,135 @@ class ExecutionCoordinator:
                     assert workspace is not None
                     xq_raw_root = workspace
                 else:
-                    xq_raw_root = self._materialize_xq_raw(materialized["experiment_id"], selected)
-        path = Path(materialized["config_path"]).with_name("provider-input.yaml")
-        publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
-        prepared = cast(
-            Record,
-            self.control(
-                operations.PREPARE,
-                {
-                    "config_path": str(path),
-                    "experiment_id": materialized["experiment_id"],
-                },
-            ),
+                    xq_raw_root = self._materialize_xq_raw(experiment_id, selected)
+        if isinstance(shared_workspace, str):
+            assert workspace is not None
+            data_source_root: str | None = str(workspace)
+        else:
+            data_pool = selected.get("data_pool")
+            data_source_root = data_pool if isinstance(data_pool, str) else None
+        return _StagedData(
+            selected=selected,
+            workspace=workspace,
+            shared=isinstance(shared_workspace, str),
+            data_source_root=data_source_root,
+            xq_raw_root=xq_raw_root,
         )
-        directory = Path(prepared["directory"]).resolve()
-        if not directory.is_relative_to(self.experiment_root):
-            raise DomainError(
-                "needs_reconciliation", "Provider output directory is outside the managed root"
-            )
+
+    def _allowed_source_roots(self, selected: Record) -> list[str]:
         source_aliases = selected.get("source_roots")
         if not isinstance(source_aliases, list) or not source_aliases:
             raise DomainError(
                 "integration_precondition_failed", "Training split has no configured data source"
             )
-        allowed_source_roots = []
+        allowed: list[str] = []
         for alias in source_aliases:
             root = self.settings.source_roots.get(alias) if isinstance(alias, str) else None
             if root is None:
                 raise DomainError(
                     "integration_precondition_failed", "Training split source is not configured"
                 )
-            allowed_source_roots.append(str(root.resolve()))
-        return prepared | {
-            "intent_id": materialized["intent_id"],
-            "input_manifest_sha256": materialized["input_manifest_sha256"],
-            "provider_config_sha256": prepared["config_sha256"],
-            "directory_ref": storage_key(self.storage_root, directory),
-            "requested_device": config["mate"]["device"],
-            "provider_commit": self.provider_commit,
-            "workspace": str(workspace) if workspace is not None and shared_workspace else None,
-            "data_source_root": (
-                str(workspace)
-                if workspace is not None and shared_workspace
-                else selected["data_pool"]
-            ),
-            "allowed_source_roots": allowed_source_roots,
-            "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
-            "checkpoint": checkpoint_info,
-            "federated": False,
-        }
+            allowed.append(str(root.resolve()))
+        return allowed
+
+    def _data_environment(
+        self,
+        *,
+        data_source_root: object,
+        allowed_source_roots: object,
+        xq_raw_root: object,
+    ) -> dict[str, str]:
+        """Build the data variables an ordinary run and a federated client share."""
+        environment: dict[str, str] = {}
+        if data_source_root:
+            if not isinstance(data_source_root, str):
+                raise DomainError(
+                    "integration_precondition_failed", "Training data source is invalid"
+                )
+            if not isinstance(allowed_source_roots, list) or not all(
+                isinstance(root, str) for root in allowed_source_roots
+            ):
+                raise DomainError(
+                    "integration_precondition_failed", "Training data source allowlist is invalid"
+                )
+            environment["BATTERYLAND_DATA_ROOT"] = data_source_root
+            environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed_source_roots)
+        if xq_raw_root:
+            xq_root = Path(str(xq_raw_root)).resolve()
+            workspace_root = self.roots.workspaces.resolve()
+            if (
+                not (
+                    xq_root.is_relative_to(self.experiment_root)
+                    or xq_root.is_relative_to(workspace_root)
+                )
+                or xq_root.is_symlink()
+                or not xq_root.is_dir()
+            ):
+                raise DomainError(
+                    "integration_precondition_failed",
+                    "BatteryLifeXQDateset raw pool is outside its managed root",
+                )
+            environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
+        return environment
+
+    def prepare_federated_client(self, request: Record) -> Record:
+        """Prepare one federated client's private directory and data environment."""
+        self.ensure_runtime()
+        room_directory = _required_directory(request.get("room_directory"), "room")
+        client_directory = _required_directory(request.get("client_directory"), "client")
+        experiment_id = request.get("experiment_id")
+        if not isinstance(experiment_id, str) or not experiment_id.strip():
+            raise DomainError(
+                "integration_precondition_failed", "Federated client has no experiment"
+            )
+        resources = request.get("resources")
+        if not isinstance(resources, dict):
+            raise DomainError(
+                "integration_precondition_failed", "Federated client resources are missing"
+            )
+        selected = resources.get("splits")
+        selected = selected.get("split") if isinstance(selected, dict) else None
+        if not isinstance(selected, dict) or not isinstance(selected.get("provider_split"), dict):
+            raise DomainError(
+                "integration_precondition_failed", "Federated client split is missing"
+            )
+        split = cast(Record, selected["provider_split"])
+        dataset = split.get("dataset")
+        if not isinstance(dataset, str) or not dataset.strip():
+            raise DomainError("invalid_input", "Client split must name its dataset")
+        config = _read_room_config(room_directory)
+        factory = _client_factory(config)
+        parameters = factory.setdefault("params", {})
+        assert isinstance(parameters, dict)
+        # The room's values for these two settings never apply to a client.
+        parameters["dataset"] = dataset
+        staged = self._stage_data(
+            config=config,
+            resources=resources,
+            experiment_id=experiment_id,
+            expected_split_path=None,
+            federated_client=True,
+        )
+        root_path = staged.workspace if staged.workspace is not None else staged.data_source_root
+        if not isinstance(root_path, (str, Path)):
+            raise DomainError(
+                "integration_precondition_failed", "Federated client data root is missing"
+            )
+        parameters["root_path"] = str(root_path)
+        publish_file(
+            client_directory / "config.yaml",
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode(),
+        )
+        publish_file(
+            client_directory / "split.json",
+            json.dumps(split, ensure_ascii=False, allow_nan=False).encode(),
+        )
+        environment = self._data_environment(
+            data_source_root=staged.data_source_root,
+            allowed_source_roots=self._allowed_source_roots(staged.selected),
+            xq_raw_root=staged.xq_raw_root,
+        )
+        return {"environment": environment}
 
     def spawn(self, prepared: Record) -> Record:
         if self.identity() != prepared["provider_commit"]:
@@ -378,32 +580,13 @@ class ExecutionCoordinator:
         for name in FEDERATED_CREDENTIAL_VARIABLES:
             environment.pop(name, None)
         environment.pop("BATTERYLAND_ALLOWED_SOURCE_ROOTS", None)
-        if prepared.get("data_source_root"):
-            environment["BATTERYLAND_DATA_ROOT"] = prepared["data_source_root"]
-            allowed_source_roots = prepared.get("allowed_source_roots")
-            if not isinstance(allowed_source_roots, list) or not all(
-                isinstance(root, str) for root in allowed_source_roots
-            ):
-                raise DomainError(
-                    "integration_precondition_failed", "Training data source allowlist is invalid"
-                )
-            environment["BATTERYLAND_ALLOWED_SOURCE_ROOTS"] = json.dumps(allowed_source_roots)
-        if prepared.get("xq_raw_root"):
-            xq_root = Path(str(prepared["xq_raw_root"])).resolve()
-            workspace_root = self.roots.workspaces.resolve()
-            if (
-                not (
-                    xq_root.is_relative_to(self.experiment_root)
-                    or xq_root.is_relative_to(workspace_root)
-                )
-                or xq_root.is_symlink()
-                or not xq_root.is_dir()
-            ):
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "BatteryLifeXQDateset raw pool is outside its managed root",
-                )
-            environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
+        environment.update(
+            self._data_environment(
+                data_source_root=prepared.get("data_source_root"),
+                allowed_source_roots=prepared.get("allowed_source_roots"),
+                xq_raw_root=prepared.get("xq_raw_root"),
+            )
+        )
         if prepared.get("federated"):
             if not server_url or not operator_token:
                 raise DomainError("provider_unavailable", _ROOM_CREDENTIALS_MESSAGE)

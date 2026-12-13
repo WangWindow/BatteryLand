@@ -31,6 +31,7 @@ from batteryland.providers.deeplatform.federated.room.room_contract import (
 )
 
 _FINAL_METRIC_NAME = re.compile(r"(?:val|test)_[A-Za-z0-9_.-]+")
+_JOIN_REQUEST_NAME = "federated-join.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +163,7 @@ def build_final_results(
         clients.append(
             {
                 "name": name,
+                "dataset": _client_dataset(client_directories[name]),
                 "samples": summary.samples,
                 "train": {"loss": _summary_loss(summary.metrics, name)},
                 "evaluation": _evaluation(summary.final),
@@ -359,6 +361,19 @@ def _read_client_summary(
         raise RoomRunError(f"Client {client!r} did not report its final evaluation")
     final = _client_final(raw["final"], client=client, round_number=round_number)
     return _ClientSummary(samples=samples, metrics=metrics, final=final)
+
+
+def _client_dataset(directory: Path) -> dict[str, Any] | None:
+    """Read the dataset the client named in its own join request, if still present."""
+    path = directory / _JOIN_REQUEST_NAME
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    dataset = raw.get("dataset") if isinstance(raw, dict) else None
+    return dataset if isinstance(dataset, dict) else None
 
 
 def _client_final(value: Any, *, client: str, round_number: int) -> dict[str, float] | None:

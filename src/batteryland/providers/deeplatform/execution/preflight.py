@@ -30,6 +30,9 @@ class PreflightContext:
     provider_data_root: Path
     expected_split_path: Path | None = None
     expected_experiment_id: str | None = None
+    # A federated client keeps the room's federated task type but trains on its
+    # own split, so its preflight must check the data the room preflight skips.
+    federated_client: bool = False
 
 
 def verify_preflight(context: PreflightContext, config: Record, resources: Record) -> None:
@@ -44,7 +47,7 @@ def verify_preflight(context: PreflightContext, config: Record, resources: Recor
             "Dedicated evaluation and transfer tasks are not yet declared by this provider",
         )
     _preflight_checkpoint(context, config, resources)
-    if is_federated_config(config):
+    if is_federated_config(config) and not context.federated_client:
         # A federated room holds no data yet: every client chooses its own
         # logical dataset when it joins, so there is no split to verify.
         return

@@ -962,6 +962,7 @@ def test_two_client_happy_path_archives_the_last_round(tmp_path: Path) -> None:
                 "clients": [
                     {
                         "name": "client-1",
+                        "dataset": {"id": "dataset-1", "version": 1, "name": "demo"},
                         "samples": 4,
                         "train": {"loss": 0.5},
                         "evaluation": {
@@ -971,6 +972,7 @@ def test_two_client_happy_path_archives_the_last_round(tmp_path: Path) -> None:
                     },
                     {
                         "name": "client-2",
+                        "dataset": {"id": "dataset-1", "version": 1, "name": "demo"},
                         "samples": 6,
                         "train": {"loss": 0.4},
                         "evaluation": {
