@@ -221,10 +221,6 @@ def _prepare_run_directory(
     config = deepcopy(CONFIG)
     config["mate"]["experiment"] = f"federated-client-{name}"
     config["datafactory"]["params"]["root_path"] = str(workspace)
-    (directory / "config.yaml").write_text(
-        yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
-    )
-
     split_path = directory / "split.json"
     _write_json(
         split_path,
@@ -234,6 +230,12 @@ def _prepare_run_directory(
             "val": val,
             "test": test,
         },
+    )
+    # The framework builds the configured factory before the task runs; it must
+    # read this client's own split, exactly as the platform binds it.
+    config["datafactory"]["params"]["split_file"] = str(split_path)
+    (directory / "config.yaml").write_text(
+        yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
     _write_json(
         directory / "federated.json",
@@ -321,7 +323,9 @@ def test_two_real_clients_complete_a_real_room(tmp_path: Path) -> None:
     test = list(provider_split["test"])
     if len(train) < 2 or not val or not test:
         pytest.skip("CALCE split is too small for a two-client acceptance run")
-    selected = [train[0], train[1], val[0], test[0]]
+    # Each client's split names its own training member and the shared validation
+    # and test members; every member a client's split names must be staged.
+    selected = [train[0], train[1], *val, *test]
 
     model_path = tmp_path / "initial.safetensors"
     _build_initial_model(training_python, model_path, CONFIG["model"]["params"])

@@ -82,7 +82,13 @@ CONFIG = {
         "params": {"train_epochs": "@epochs", "max_lr": 0.001},
     },
     "loss": {"type": "mse"},
-    "metric": [{"type": "mape"}],
+    "metric": [{"type": "mape"}, {"type": "rmse"}],
+    # Each client measures the global model on its own validation and test lists,
+    # so the document declares how to validate exactly like an ordinary experiment.
+    "validate": {
+        "type": "batteryLifeValidate",
+        "params": {"used_metric": {"mape": "@mape", "rmse": "@rmse"}},
+    },
 }
 
 pytestmark = [pytest.mark.training, pytest.mark.gpu]
@@ -129,12 +135,15 @@ def _provider_split(name: str) -> dict:
 def _register_dataset(settings: Settings, name: str) -> dict:
     """Create one logical dataset from a few real battery files."""
     split = _provider_split(name)
-    selected = {partition: split[partition][0] for partition in ("train", "val", "test")}
+    selected = {partition: split[partition][0] for partition in ("val", "test")}
+    # Two training batteries with different lives: one battery alone has a single
+    # life label, and a scaler fitted on it leaves every evaluation at exactly 0.
+    training = tuple(split["train"][:2])
     registered = register_split(
         settings,
         split["dataset"],
-        tuple(selected.values()),
-        {partition: (selected[partition],) for partition in ("train", "val", "test")},
+        (*training, *selected.values()),
+        {"train": training, **{key: (value,) for key, value in selected.items()}},
         root_alias="battery-life",
     )
     return registered["split"]
@@ -203,14 +212,15 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
     calce = _register_dataset(settings, "CALCE")
     hnei = _register_dataset(settings, "HNEI")
     receipt: dict | None = None
+    container = None
     try:
         app = create_app(settings, start_monitor=False)
-        container = app.state.container
-        # The platform owns the server process: start it the way the page does.
-        container.federated_server_process.start()
-        running = container.federated_server_process.status()
-        assert running.state == "running", running.error
         with TestClient(app) as client:
+            # The platform owns the server process: start it the way the page does.
+            container = app.state.container
+            container.federated_server_process.start()
+            running = container.federated_server_process.status()
+            assert running.state == "running", running.error
             server_status = client.get("/api/v1/federated/server")
             assert server_status.status_code == 200, server_status.text
             assert server_status.json()["data"]["status"] == "running"
@@ -349,4 +359,5 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
                 ProcessSupervisor().signal(receipt, "kill")
             except DomainError, OSError, ValueError:
                 pass
-        container.federated_server_process.stop()
+        if container is not None:
+            container.federated_server_process.stop()

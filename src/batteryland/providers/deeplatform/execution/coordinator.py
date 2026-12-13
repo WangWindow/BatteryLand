@@ -537,13 +537,14 @@ class ExecutionCoordinator:
                 "integration_precondition_failed", "Federated client data root is missing"
             )
         parameters["root_path"] = str(root_path)
+        split_path = client_directory / "split.json"
+        publish_file(split_path, json.dumps(split, ensure_ascii=False, allow_nan=False).encode())
+        # The framework builds the configured data factory before the task runs.
+        # A client trains on its own split only when that factory reads this file.
+        config = policy.bind_managed_split(config, split_path)
         publish_file(
             client_directory / "config.yaml",
             yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode(),
-        )
-        publish_file(
-            client_directory / "split.json",
-            json.dumps(split, ensure_ascii=False, allow_nan=False).encode(),
         )
         environment = self._data_environment(
             data_source_root=staged.data_source_root,

@@ -562,13 +562,12 @@ class FakeProvider:
         data_root = selected.get("workspace") or selected.get("data_pool")
         if isinstance(data_root, str):
             parameters["root_path"] = data_root
+        split_path = client_directory / "split.json"
+        publish_file(split_path, json.dumps(split, ensure_ascii=False, allow_nan=False).encode())
+        parameters["split_file"] = str(split_path.resolve())
         publish_file(
             client_directory / "config.yaml",
             yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode(),
-        )
-        publish_file(
-            client_directory / "split.json",
-            json.dumps(split, ensure_ascii=False, allow_nan=False).encode(),
         )
         environment: dict[str, str] = {}
         if isinstance(data_root, str):

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import types
 from pathlib import Path
 
 import pytest
+import yaml
 
 from batteryland.providers.deeplatform.federated import connection, registry, runner
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
@@ -154,3 +156,39 @@ def test_install_for_config_only_installs_the_federated_task(monkeypatch) -> Non
     assert registry.install_federated_client_task_for({"task": {"type": "Other"}}) is False
     assert registry.install_federated_client_task_for({}) is False
     assert calls == ["client"]
+
+
+def _client_directory(tmp_path: Path, bound: object) -> Path:
+    directory = tmp_path / "client"
+    directory.mkdir()
+    split = directory / "split.json"
+    split.write_text('{"dataset": "CALCE", "train": [], "val": [], "test": []}', encoding="utf-8")
+    config = {
+        "task": {"type": TASK_TYPE},
+        "datafactory": {
+            "type": "BatteryLifeDatasetFactory",
+            "params": {"dataset": "CALCE", "root_path": str(tmp_path), "split_file": bound},
+        },
+    }
+    (directory / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    (directory / "federated.json").write_text(
+        json.dumps({"version": 1, "client": {"name": "client-1", "split_file": str(split)}}),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_startup_accepts_a_config_that_reads_the_clients_own_split(tmp_path: Path) -> None:
+    directory = _client_directory(tmp_path, str(tmp_path / "client" / "split.json"))
+
+    runner._verify_experiment(directory)
+
+
+@pytest.mark.parametrize("bound", [None, "/tmp/another-split.json"])
+def test_startup_refuses_a_config_not_bound_to_the_clients_own_split(
+    tmp_path: Path, bound: object
+) -> None:
+    directory = _client_directory(tmp_path, bound)
+
+    with pytest.raises(SystemExit, match="must name its own split file"):
+        runner._verify_experiment(directory)

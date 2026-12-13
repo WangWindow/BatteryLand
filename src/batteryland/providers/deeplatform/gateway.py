@@ -12,7 +12,6 @@ import logging
 import os
 import threading
 from collections.abc import Callable
-from copy import deepcopy
 from pathlib import Path
 
 from batteryland.app.config import Settings
@@ -184,14 +183,7 @@ class DeeplatformGateway:
         return constants.with_pretrain_placeholder(config)
 
     def bind_managed_split(self, config: Record, split_file: Path) -> Record:
-        bound = deepcopy(config)
-        factory = policy.battery_factory(bound)
-        if (
-            factory is not None
-            and str(factory.get("type", "")).casefold() in policy.MANAGED_SPLIT_FACTORIES
-        ):
-            factory.setdefault("params", {})["split_file"] = str(Path(split_file).resolve())
-        return bound
+        return policy.bind_managed_split(config, split_file)
 
     def normalize_claimed_versions(
         self, versions: list[str], components: list[Record]

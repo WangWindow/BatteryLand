@@ -94,6 +94,7 @@ def test_client_preparation_reuses_the_operating_system_staging_path(tmp_path: P
     assert written["datafactory"]["params"] == {
         "dataset": "demo",
         "root_path": str(workspace),
+        "split_file": str((client / "split.json").resolve()),
     }
     assert written["task"] == CONFIG["task"]
     assert written["mate"] == CONFIG["mate"]

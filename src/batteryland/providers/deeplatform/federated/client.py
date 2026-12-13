@@ -132,10 +132,15 @@ class LocalWorker:
             {name: _on_device(value, device) for name, value in parameters.items()}
         )
         evaluation: dict[str, float] = {}
+        validator = getattr(context, "validate", None)
+        if validator is None:
+            # The config declares no validate component: nothing measures the
+            # model locally, so the client reports no evaluation figures.
+            return evaluation
         for stage, stage_data in (("val", self.data.validation), ("test", self.data.test)):
             if stage_data is None:
                 continue
-            raw = context.validate.validate(
+            raw = validator.validate(
                 context.accelerator,
                 model,
                 stage_data.data,

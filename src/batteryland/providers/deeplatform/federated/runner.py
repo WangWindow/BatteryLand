@@ -137,11 +137,29 @@ def _verify_experiment(directory: Path) -> None:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     task = config.get("task") if isinstance(config, dict) else None
     declared = task.get("type") if isinstance(task, dict) else None
-    from batteryland.providers.deeplatform.federated.config import TASK_TYPE
+    from batteryland.providers.deeplatform.federated.config import (
+        TASK_TYPE,
+        load_client_contract,
+    )
+    from batteryland.providers.deeplatform.validation import policy
 
     if not isinstance(declared, str) or declared.casefold() != TASK_TYPE.casefold():
         raise SystemExit(
             f"Federated experiments require task.type = {TASK_TYPE!r}; got {declared!r}"
+        )
+    try:
+        contract = load_client_contract(federated_path)
+    except ValueError as exc:
+        raise SystemExit(f"The client contract is invalid: {exc}") from None
+    # The framework builds the configured data factory before this task runs.  It
+    # must read this client's own split file; unbound, the provider would fall back
+    # to its built-in split and the client would train on data it never chose.
+    factory = policy.battery_factory(config)
+    bound = factory.get("params", {}).get("split_file") if isinstance(factory, dict) else None
+    if not isinstance(bound, str) or Path(bound).resolve() != contract.split_file:
+        raise SystemExit(
+            "The client config must name its own split file: datafactory.params.split_file "
+            "has to be the split_file of federated.json"
         )
 
 

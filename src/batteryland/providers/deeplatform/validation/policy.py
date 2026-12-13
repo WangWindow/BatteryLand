@@ -7,6 +7,7 @@ exist in exactly one place.
 """
 
 import json
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +56,21 @@ def battery_factory(config: Record) -> Record | None:
     if len(matches) > 1:
         raise DomainError("invalid_input", "Configure only one BatteryLife data factory")
     return matches[0] if matches else None
+
+
+def bind_managed_split(config: Record, split_file: Path) -> Record:
+    """Return a copy of ``config`` whose managed battery factory reads ``split_file``.
+
+    The framework builds the configured data factory before any task runs.  A
+    managed factory takes its train, validation and test members from the
+    platform's split file; without this binding it would fall back to the
+    provider's built-in split and write into the workspace.
+    """
+    bound = deepcopy(config)
+    factory = battery_factory(bound)
+    if factory is not None and str(factory.get("type", "")).casefold() in MANAGED_SPLIT_FACTORIES:
+        factory.setdefault("params", {})["split_file"] = str(Path(split_file).resolve())
+    return bound
 
 
 def normalize_claimed_versions(versions: list[str], components: list[Record]) -> list[str]:

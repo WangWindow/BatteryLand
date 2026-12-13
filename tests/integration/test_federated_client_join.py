@@ -224,6 +224,11 @@ def test_join_writes_the_four_files_and_the_room_plan_waits(settings):
         assert config["datafactory"]["params"]["root_path"] == (
             str(configured.data_dir / "experiments" / saved["id"] / "data-pool")
         )
+        # The framework builds this factory before the task runs: it must read the
+        # client's own split, or it would fall back to the provider's built-in one.
+        assert config["datafactory"]["params"]["split_file"] == str(
+            (directory / "split.json").resolve()
+        )
         assert config["task"] == {"type": "FakeFederated"}
         assert config["mate"]["device"] == "cuda:0"
         assert config["mate"]["epochs"] == 1
