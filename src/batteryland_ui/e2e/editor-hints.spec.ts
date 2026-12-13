@@ -1,8 +1,10 @@
 import { expect, type Route, test } from "@playwright/test"
 import { envelope, mockEditor } from "./fixtures"
 import {
+  candidatesPanel,
   editorContent,
   editorLines,
+  editorValue,
   expectHoverText,
   hoverRange,
   setYaml,
@@ -82,6 +84,42 @@ test("waits for the three declarations and opens the task completion on the skel
   await expect(suggestions(page)).toBeVisible()
   await expect(suggestions(page)).toContainText("BatteryLifeRun")
   await expect(page.getByText("保存不可用：请先选择任务类型")).toBeVisible()
+})
+
+test("clicking a line shows what can be filled and inserts the candidate", async ({ page }) => {
+  await mockEditor(page, { tasks, components: [], split, splitId })
+  await page.goto("/experiments/new")
+  const content = yaml(page)
+  await content.waitFor()
+  const startingText = [
+    "batteryland:",
+    '  name: ""',
+    "  split:",
+    "    id:",
+    "    version:",
+    "mate:",
+    "  seed:",
+    "  experiment:",
+    "  device: auto",
+    "task:",
+    "  type:",
+    "",
+  ].join("\n")
+  await setYaml(page, startingText)
+  await page.keyboard.press("Escape")
+  await editorLines(page)
+    .filter({ hasText: /^\s*type:\s*$/ })
+    .first()
+    .click()
+  await page.keyboard.press("End")
+
+  const panel = candidatesPanel(page)
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole("button", { name: /BatteryLifeRun/ })).toBeVisible()
+  await expect(panel.getByRole("button", { name: /BatteryLifeFinetune/ })).toBeVisible()
+  await panel.getByRole("button", { name: /BatteryLifeRun/ }).click()
+
+  expect(await editorValue(page)).toBe(startingText.replace("  type:\n", "  type: BatteryLifeRun\n"))
 })
 
 test("shows one retry line and no editable document when a declaration request fails", async ({ page }) => {

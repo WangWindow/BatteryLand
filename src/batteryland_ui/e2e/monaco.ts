@@ -54,6 +54,20 @@ export function suggestionRows(page: Page): Locator {
   return suggestions(page).locator(".monaco-list-row")
 }
 
+export function candidatesPanel(page: Page): Locator {
+  return page.getByRole("complementary", { name: "此处可填" })
+}
+
+export async function editorValue(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const api = window.__batterylandMonaco
+    const editor = api?.editor
+      .getEditors()
+      .find((candidate) => !candidate.getOption(api.editor.EditorOption.readOnly))
+    return editor?.getValue() ?? ""
+  })
+}
+
 export async function pickSuggestion(page: Page, text: string | RegExp): Promise<void> {
   const row = suggestionRows(page).filter({ hasText: text }).first()
   await expect(row).toBeVisible()

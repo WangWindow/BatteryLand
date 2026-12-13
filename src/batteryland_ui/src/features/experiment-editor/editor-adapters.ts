@@ -99,6 +99,10 @@ export type AdapterCompletionItem = {
   kind: CompletionOption["kind"]
   detail?: string
   documentation?: string
+  /** Compact first-sentence description for the candidates panel. */
+  summary?: string
+  /** The declaration marks this key as required. */
+  required?: boolean
   /** Exact text replacing `range`; empty when accepting only runs a follow-up. */
   insertText: string
   range: DocRange
@@ -130,6 +134,8 @@ export function completionItemsAt(
       kind: option.kind,
       detail: option.detail,
       documentation: option.info,
+      summary: option.summary,
+      required: option.required,
       sortText: String(index).padStart(4, "0"),
     }
     if (option.action?.kind === "bindSplit") {
@@ -169,6 +175,18 @@ export function completionItemsAt(
     }
   })
   return { items }
+}
+
+/**
+ * The edits an accepted completion item applies.  A plain item replaces its
+ * range with the insert text; a follow-up item has exact multi-range edits.  A
+ * binding that removes a legacy federated split has no edits: it asks for the
+ * confirmation dialog first, exactly like the completion popup.
+ */
+export function completionItemEdits(item: AdapterCompletionItem): TextEdit[] {
+  if (item.action) return []
+  if (item.secondaryEdits?.length) return item.secondaryEdits
+  return [{ from: item.range.from, to: item.range.to, insert: item.insertText }]
 }
 
 export type AdapterHover = {

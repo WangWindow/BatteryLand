@@ -1,10 +1,13 @@
 import { FileCode2, Loader2, Search, Upload } from "lucide-react"
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { ErrorNotice } from "../../components/common"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
 import { cn } from "../../lib/utils"
+import type { CandidateControls, CursorCandidates } from "./candidates"
+import { CandidatesPanel } from "./candidates-panel"
 import type { CompletionCatalog } from "./completion"
+import type { AdapterCodeAction, AdapterCompletionItem } from "./editor-adapters"
 import type { EditorController } from "./use-experiment-editor"
 import { lineStartForNumber, topLevelTargets } from "./yaml-context"
 import { YamlPane } from "./yaml-pane"
@@ -61,6 +64,8 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
   const [jumpOpen, setJumpOpen] = useState(false)
   const [lineJumpOpen, setLineJumpOpen] = useState(false)
   const [lineNumber, setLineNumber] = useState("")
+  const [candidates, setCandidates] = useState<CursorCandidates | null>(null)
+  const controlsRef = useRef<CandidateControls | null>(null)
   const jumpTargets = useMemo(() => topLevelTargets(editor.configText), [editor.configText])
   const catalog = useMemo<CompletionCatalog>(
     () => ({
@@ -99,6 +104,16 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
   const showSkeleton =
     !editor.documentReady && (editor.declarationsPending || editingPending || templatePending)
   const showRetry = !editor.documentReady && (templateError || Boolean(editor.declarationsError))
+
+  const handleControlsReady = useCallback((controls: CandidateControls | null) => {
+    controlsRef.current = controls
+  }, [])
+  const acceptCandidate = useCallback((item: AdapterCompletionItem) => {
+    controlsRef.current?.accept(item)
+  }, [])
+  const applyCandidateFix = useCallback((action: AdapterCodeAction) => {
+    controlsRef.current?.applyFix(action)
+  }, [])
 
   function jumpToLine() {
     const parsed = Number.parseInt(lineNumber, 10)
@@ -183,96 +198,104 @@ export function YamlWorkspace({ editor }: { editor: EditorController }) {
         <LoadRetry label="训练声明暂不可用" onRetry={editor.retryDeclarations} />
       )}
 
-      <div className="relative">
-        {editor.documentReady ? (
-          <YamlPane
-            value={editor.configText}
-            onChange={editor.updateConfig}
-            readOnly={editor.readOnly}
-            diagnostics={editor.diagnostics}
-            catalog={catalog}
-            hoverCatalog={hoverCatalog}
-            initialFocusPath={editor.initialFocusPath}
-            initialComplete={editor.initialComplete}
-            ariaLabel="YAML 配置编辑器"
-            reveal={editor.reveal}
-            pendingEdit={editor.pendingEdit}
-            onEditApplied={editor.onEditApplied}
-            onContextChange={editor.onContextChange}
-            onAction={editor.onAction}
-            onAssetNeeded={editor.requestAsset}
-            onJumpRequest={() => setJumpOpen(true)}
-            onLineJumpRequest={() => setLineJumpOpen(true)}
-          />
-        ) : showSkeleton ? (
-          <SkeletonRows />
-        ) : showRetry ? (
-          templateError ? (
-            <LoadRetry label="模板实验暂不可用" onRetry={editor.retryTemplate} />
-          ) : (
-            <LoadRetry label="训练声明暂不可用" onRetry={editor.retryDeclarations} />
-          )
-        ) : (
-          <SkeletonRows />
-        )}
-
-        {jumpOpen && (
-          <div
-            className="absolute top-2 right-2 z-30 w-64 rounded-lg border border-border bg-popover p-1.5 shadow-lg"
-            role="menu"
-            aria-label="跳转到配置项"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setJumpOpen(false)
-            }}
-          >
-            <div className="px-2 py-1 text-[11px] text-muted-foreground">跳转到配置项</div>
-            {jumpTargets.length === 0 ? (
-              <p className="px-2 py-1.5 text-xs text-muted-foreground">YAML 暂不可解析。</p>
-            ) : (
-              jumpTargets.map((target) => (
-                <button
-                  key={`${target.key}:${target.position}`}
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                  onClick={() => {
-                    editor.jumpToPosition(target.position)
-                    setJumpOpen(false)
-                  }}
-                >
-                  <span>{target.key}</span>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-
-        {lineJumpOpen && (
-          <form
-            className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-lg border border-border bg-popover p-2 shadow-lg"
-            aria-label="跳转到行号"
-            onSubmit={(event) => {
-              event.preventDefault()
-              jumpToLine()
-            }}
-          >
-            <input
-              ref={(node) => node?.focus()}
-              className="h-7 w-24 rounded border border-input bg-background px-2 font-mono text-xs"
-              aria-label="行号"
-              value={lineNumber}
-              onChange={(event) => setLineNumber(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  setLineJumpOpen(false)
-                  setLineNumber("")
-                }
-              }}
+      <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="relative min-w-0">
+          {editor.documentReady ? (
+            <YamlPane
+              value={editor.configText}
+              onChange={editor.updateConfig}
+              readOnly={editor.readOnly}
+              diagnostics={editor.diagnostics}
+              catalog={catalog}
+              hoverCatalog={hoverCatalog}
+              initialFocusPath={editor.initialFocusPath}
+              initialComplete={editor.initialComplete}
+              ariaLabel="YAML 配置编辑器"
+              reveal={editor.reveal}
+              pendingEdit={editor.pendingEdit}
+              onEditApplied={editor.onEditApplied}
+              onContextChange={editor.onContextChange}
+              onCandidatesChange={setCandidates}
+              onControlsReady={handleControlsReady}
+              onAction={editor.onAction}
+              onAssetNeeded={editor.requestAsset}
+              onJumpRequest={() => setJumpOpen(true)}
+              onLineJumpRequest={() => setLineJumpOpen(true)}
             />
-            <Button size="sm" type="submit">
-              跳转
-            </Button>
-          </form>
+          ) : showSkeleton ? (
+            <SkeletonRows />
+          ) : showRetry ? (
+            templateError ? (
+              <LoadRetry label="模板实验暂不可用" onRetry={editor.retryTemplate} />
+            ) : (
+              <LoadRetry label="训练声明暂不可用" onRetry={editor.retryDeclarations} />
+            )
+          ) : (
+            <SkeletonRows />
+          )}
+
+          {jumpOpen && (
+            <div
+              className="absolute top-2 right-2 z-30 w-64 rounded-lg border border-border bg-popover p-1.5 shadow-lg"
+              role="menu"
+              aria-label="跳转到配置项"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setJumpOpen(false)
+              }}
+            >
+              <div className="px-2 py-1 text-[11px] text-muted-foreground">跳转到配置项</div>
+              {jumpTargets.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">YAML 暂不可解析。</p>
+              ) : (
+                jumpTargets.map((target) => (
+                  <button
+                    key={`${target.key}:${target.position}`}
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    onClick={() => {
+                      editor.jumpToPosition(target.position)
+                      setJumpOpen(false)
+                    }}
+                  >
+                    <span>{target.key}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {lineJumpOpen && (
+            <form
+              className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-lg border border-border bg-popover p-2 shadow-lg"
+              aria-label="跳转到行号"
+              onSubmit={(event) => {
+                event.preventDefault()
+                jumpToLine()
+              }}
+            >
+              <input
+                ref={(node) => node?.focus()}
+                className="h-7 w-24 rounded border border-input bg-background px-2 font-mono text-xs"
+                aria-label="行号"
+                value={lineNumber}
+                onChange={(event) => setLineNumber(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setLineJumpOpen(false)
+                    setLineNumber("")
+                  }
+                }}
+              />
+              <Button size="sm" type="submit">
+                跳转
+              </Button>
+            </form>
+          )}
+        </div>
+
+        {editor.documentReady && (
+          <CandidatesPanel candidates={candidates} onAccept={acceptCandidate} onFix={applyCandidateFix} />
         )}
       </div>
 

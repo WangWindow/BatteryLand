@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml"
 import type { CheckpointBundle, Component, Split, TrainingTask } from "../../api/types"
 import { isRecord } from "../../lib/record"
-import { annotationInfo, undeclaredRequiredHint } from "./annotations"
+import { annotationInfo, parameterDetail, undeclaredRequiredHint } from "./annotations"
 import {
   schemaAtPath,
   schemaDescription,
@@ -38,7 +38,11 @@ export type CompletionOption = {
   label: string
   detail?: string
   info?: string
+  /** One-sentence declaration description for compact discoverability panels. */
+  summary?: string
   kind: "scope" | "type" | "task" | "param" | "value" | "key"
+  /** A required key whose value still has to be supplied. */
+  required?: boolean
   boost?: number
   /** Text inserted in place of the current key/value; defaults to label. */
   insert?: string
@@ -148,9 +152,11 @@ function parameterKeyOptions(
     const description = row ? parameterDescription(schema, scope, type, name) : ""
     result.push({
       label: name,
-      detail: row ? undefined : undeclaredRequiredHint,
+      detail: row ? parameterDetail(row) || undefined : undeclaredRequiredHint,
       info: [row ? annotationInfo(row.annotation).description : "", description].filter(Boolean).join("\n"),
+      summary: firstSentence(description) || undefined,
       kind: "param",
+      required: true,
       boost: 2,
       insert: `${name}: `,
     })
@@ -161,8 +167,9 @@ function parameterKeyOptions(
     const description = parameterDescription(schema, scope, type, row.name)
     result.push({
       label: row.name,
-      detail: annotationInfo(row.annotation).description.replace(/。$/, "") || undefined,
+      detail: parameterDetail(row) || undefined,
       info: description,
+      summary: firstSentence(description) || undefined,
       kind: "param",
       boost: row.required === true ? 1 : 0,
       insert: `${row.name}: `,
@@ -175,6 +182,7 @@ function parameterKeyOptions(
       label: name,
       detail: undeclaredRequiredHint,
       kind: "param",
+      required: true,
       boost: 2,
       insert: `${name}: `,
     })
@@ -238,8 +246,9 @@ function taskParameterKeyOptions(
     const row = rows.find((item) => item.name === name)
     result.push({
       label: name,
-      detail: row ? annotationInfo(row.annotation).description.replace(/。$/, "") : undeclaredRequiredHint,
+      detail: row ? parameterDetail(row) || undefined : undeclaredRequiredHint,
       kind: "param",
+      required: true,
       boost: 2,
       insert: `${name}: `,
     })
@@ -249,7 +258,7 @@ function taskParameterKeyOptions(
     if (existing && Object.hasOwn(existing, row.name)) continue
     result.push({
       label: row.name,
-      detail: annotationInfo(row.annotation).description.replace(/。$/, "") || undefined,
+      detail: parameterDetail(row) || undefined,
       kind: "param",
       insert: `${row.name}: `,
     })
@@ -277,6 +286,7 @@ function mateKeyOptions(
       label: key,
       detail: key === "device" ? "计算设备；可选 auto 或资源列表中的 cuda:N" : "运行标识",
       kind: "key",
+      required: required.has(key),
       insert: `${key}: `,
     }))
 }
@@ -325,6 +335,7 @@ function federatedKeyOptions(
       detail: firstSentence(schemaDescription(schema)) || (required.has(key) ? "必填设置" : "划分设置"),
       info: schemaDescription(schema) || undefined,
       kind: "key" as const,
+      required: required.has(key),
       boost: required.has(key) ? 2 : 0,
       insert: `${key}: `,
     }))

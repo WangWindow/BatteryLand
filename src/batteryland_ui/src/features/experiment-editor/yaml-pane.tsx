@@ -1,12 +1,15 @@
 import type * as MonacoApi from "monaco-editor/editor/editor.api"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { MonacoEditor, type MonacoHandle } from "../../components/monaco/monaco-editor"
+import type { CandidateControls, CursorCandidates } from "./candidates"
+import { candidatesAt } from "./candidates"
 import type { CompletionCatalog } from "./completion"
 import type { EditorDiagnostic } from "./diagnostics"
 import {
   type AdapterCodeAction,
   type AdapterCompletionItem,
   type AdapterMarker,
+  completionItemEdits,
   completionItemsAt,
   createTextDocument,
   type DocPosition,
@@ -133,6 +136,8 @@ export function YamlPane({
   pendingEdit,
   onEditApplied,
   onContextChange,
+  onCandidatesChange,
+  onControlsReady,
   onAction,
   onAssetNeeded,
   onJumpRequest,
@@ -151,6 +156,8 @@ export function YamlPane({
   pendingEdit: PendingEdit | null
   onEditApplied: (nonce: number) => void
   onContextChange?: (context: { path: Array<string | number>; atValue: boolean }) => void
+  onCandidatesChange?: (candidates: CursorCandidates | null) => void
+  onControlsReady?: (controls: CandidateControls | null) => void
   onAction: (action: NonNullable<import("./completion").CompletionOption["action"]>) => void
   onAssetNeeded: (kind: "checkpoint") => void
   onJumpRequest: () => void
@@ -161,6 +168,9 @@ export function YamlPane({
   const initialAppliedRef = useRef(false)
   const appliedEditRef = useRef<number | null>(null)
   const pendingSuggestRef = useRef(false)
+  const reportCandidatesRef = useRef<
+    ((catalog?: CompletionCatalog, diagnostics?: EditorDiagnostic[]) => void) | null
+  >(null)
 
   const catalogRef = useRef(catalog)
   const hoverCatalogRef = useRef(hoverCatalog)
@@ -169,6 +179,8 @@ export function YamlPane({
     onChange,
     onEditApplied,
     onContextChange,
+    onCandidatesChange,
+    onControlsReady,
     onAction,
     onAssetNeeded,
     onJumpRequest,
@@ -181,6 +193,8 @@ export function YamlPane({
     onChange,
     onEditApplied,
     onContextChange,
+    onCandidatesChange,
+    onControlsReady,
     onAction,
     onAssetNeeded,
     onJumpRequest,
@@ -203,28 +217,46 @@ export function YamlPane({
       commandSequence += 1
       const providers = providersRef.current
 
+      const applyCompletionItem = (item: AdapterCompletionItem) => {
+        if (item.action) {
+          handlersRef.current.onAction(item.action)
+          return
+        }
+        applyTextEdits(handle, completionItemEdits(item))
+        if (!item.secondaryEdits?.length) {
+          const current = editor.getModel()
+          if (current) {
+            const end = Math.max(
+              0,
+              Math.min(current.getValueLength(), item.range.from + item.insertText.length),
+            )
+            editor.setPosition(current.getPositionAt(end))
+          }
+        }
+        editor.focus()
+      }
+
+      const applyFix = (action: AdapterCodeAction) => {
+        if (action.requestAsset) handlersRef.current.onAssetNeeded(action.requestAsset)
+        applyTextEdits(handle, action.edits)
+        if (action.focusPath) focusPath(handle, action.focusPath, Boolean(action.complete))
+        else if (!action.complete) editor.focus()
+        if (action.complete && action.requestAsset && catalogRef.current.checkpoints.length === 0) {
+          pendingSuggestRef.current = true
+        }
+      }
+
+      const runCommand = (payload: EditorCommandPayload) => {
+        if (payload.kind === "completion") applyCompletionItem(payload.item)
+        else applyFix(payload.action)
+      }
+
       providers.push(
         monaco.editor.addCommand({
           id: commandId,
           run: (_accessor: unknown, ...args: unknown[]) => {
             const payload = args[0] as EditorCommandPayload | undefined
-            if (!payload) return
-            if (payload.kind === "completion") {
-              const { item } = payload
-              if (item.action) {
-                handlersRef.current.onAction(item.action)
-                return
-              }
-              if (item.secondaryEdits) applyTextEdits(handle, item.secondaryEdits)
-              return
-            }
-            const { action } = payload
-            if (action.requestAsset) handlersRef.current.onAssetNeeded(action.requestAsset)
-            applyTextEdits(handle, action.edits)
-            if (action.focusPath) focusPath(handle, action.focusPath, Boolean(action.complete))
-            if (action.complete && action.requestAsset && catalogRef.current.checkpoints.length === 0) {
-              pendingSuggestRef.current = true
-            }
+            if (payload) runCommand(payload)
           },
         }),
       )
@@ -321,6 +353,23 @@ export function YamlPane({
         }),
       )
 
+      const reportCandidates = (
+        nextCatalog: CompletionCatalog = catalogRef.current,
+        nextDiagnostics: EditorDiagnostic[] = diagnosticsRef.current,
+      ) => {
+        const current = editor.getModel()
+        const position = editor.getPosition()
+        if (!current || !position) return
+        handlersRef.current.onCandidatesChange?.(
+          candidatesAt(
+            createTextDocument(current.getValue()),
+            current.getOffsetAt(position),
+            nextCatalog,
+            nextDiagnostics,
+          ),
+        )
+      }
+      reportCandidatesRef.current = reportCandidates
       const reportCursor = () => {
         const current = editor.getModel()
         const position = editor.getPosition()
@@ -328,9 +377,12 @@ export function YamlPane({
         handlersRef.current.onContextChange?.(
           cursorContext(current.getValue(), current.getOffsetAt(position)),
         )
+        reportCandidates()
       }
       providers.push(editor.onDidChangeCursorPosition(reportCursor))
       providers.push(editor.onDidChangeModelContent(reportCursor))
+
+      handlersRef.current.onControlsReady?.({ accept: applyCompletionItem, applyFix })
 
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyO, () =>
         handlersRef.current.onJumpRequest(),
@@ -388,6 +440,7 @@ export function YamlPane({
 
   const handleDispose = useCallback(() => {
     disposeProviders()
+    reportCandidatesRef.current = null
     setRuntime(null)
   }, [disposeProviders])
 
@@ -433,6 +486,13 @@ export function YamlPane({
       requestSuggest(runtime)
     }
   }, [catalog, runtime])
+
+  // Declarations and component schemas arrive after the editor is mounted;
+  // refresh the discovery rail for the unchanged cursor position.
+  useEffect(() => {
+    if (!runtime) return
+    reportCandidatesRef.current?.(catalog, diagnostics)
+  }, [catalog, diagnostics, runtime])
 
   useEffect(() => {
     if (!runtime) return
