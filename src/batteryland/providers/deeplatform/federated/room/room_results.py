@@ -32,6 +32,7 @@ from batteryland.providers.deeplatform.federated.room.room_contract import (
 
 _FINAL_METRIC_NAME = re.compile(r"(?:val|test)_[A-Za-z0-9_.-]+")
 _JOIN_REQUEST_NAME = "federated-join.json"
+CLIENT_SCALER_NAMES = ("label_scaler", "life_class_scaler")
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +183,39 @@ def build_final_results(
         },
     }
     return best, detail
+
+
+def copy_client_scalers(
+    *,
+    experiment_dir: Path,
+    client_directories: Mapping[str, Path],
+    client_names: Sequence[str],
+) -> str | None:
+    """Publish the first complete client scaler pair beside the last weights.
+
+    Every client writes the same room-wide scalers under its own checkpoint
+    directory.  The last global model's bundle expects both files in the same
+    directory as ``model.safetensors``, so copy them from the first started
+    client that has the complete pair.  A room whose clients wrote none keeps
+    the old weight-only checkpoint.
+    """
+    for name in client_names:
+        directory = client_directories.get(name)
+        if directory is None:
+            continue
+        sources = [directory / "checkpoint" / scaler for scaler in CLIENT_SCALER_NAMES]
+        if any(source.is_symlink() or not source.is_file() for source in sources):
+            continue
+        target_dir = experiment_dir / LAST_WEIGHTS.parent
+        if target_dir.exists() and (target_dir.is_symlink() or not target_dir.is_dir()):
+            raise RoomRunError("The last-checkpoint directory is unsafe")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        if target_dir.is_symlink() or not target_dir.is_dir():
+            raise RoomRunError("The last-checkpoint directory is unsafe")
+        for source, scaler in zip(sources, CLIENT_SCALER_NAMES, strict=True):
+            replace_bytes(target_dir / scaler, source.read_bytes(), mode=0o600, fsync=True)
+        return name
+    return None
 
 
 def write_last_weights(experiment_dir: Path, content: bytes) -> None:

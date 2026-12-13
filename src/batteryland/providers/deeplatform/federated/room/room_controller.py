@@ -105,6 +105,7 @@ from batteryland.providers.deeplatform.federated.room.room_preparation import (
 from batteryland.providers.deeplatform.federated.room.room_results import (
     archive_room_result,
     build_final_results,
+    copy_client_scalers,
     emit_rounds,
     last_round_record,
     sync_metrics,
@@ -666,6 +667,11 @@ class RoomController:
             plan=plan,
             record=record,
             room_id=self._room_id or "",
+        )
+        copy_client_scalers(
+            experiment_dir=self._experiment_dir,
+            client_directories=self._client_directories,
+            client_names=self._started,
         )
         write_last_weights(self._experiment_dir, last_weights)
         write_best_result(self._experiment_dir, best)

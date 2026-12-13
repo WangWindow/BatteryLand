@@ -25,6 +25,7 @@ from batteryland.providers.deeplatform.federated.base import (
     LocalTrainer,
     build_client_data,
     optimizer_learning_rate,
+    write_client_scalers,
 )
 from batteryland.providers.deeplatform.federated.connection import (
     current as current_connection,
@@ -196,6 +197,7 @@ class FederatedClientTask(FederatedRun):
         model = context.model
         model.to(context.accelerator.device)
         data = build_client_data(context, self.config, self.contract.split_file)
+        write_client_scalers(Path(self.checkpoint_path), data)
         worker = LocalWorker(context, self.config, self.contract, data)
         session = FederatedSession(
             base_url=connection.server,

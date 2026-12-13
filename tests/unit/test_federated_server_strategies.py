@@ -8,9 +8,26 @@ import pytest
 from batteryland_federated.contract import ClientUpdate, FederatedClient
 from batteryland_federated.strategies import fedopt, fedprox, scaffold
 from batteryland_federated.strategies.base import FedAvgServer, weighted_average
-from batteryland_federated.strategies.registry import create_strategy, find_strategy
+from batteryland_federated.strategies.registry import (
+    STRATEGIES,
+    create_strategy,
+    find_strategy,
+)
 
 CLIENTS = [FederatedClient("site-a"), FederatedClient("site-b")]
+
+STRATEGY_DESCRIPTIONS = {
+    "fedavg": "按样本数加权平均各客户端的模型。",
+    "fedprox": "在 FedAvg 上加近端项，本地训练时向全局模型靠拢，强度由 mu 控制。",
+    "fedopt": "服务端用自适应优化器（Adam、带动量的 SGD、Yogi 或 Adagrad）聚合各客户端的更新。",
+    "scaffold": "用控制变量校正各客户端的梯度偏差。",
+}
+
+
+def test_every_strategy_has_its_chinese_description() -> None:
+    assert {strategy.name: strategy.description for strategy in STRATEGIES} == (
+        STRATEGY_DESCRIPTIONS
+    )
 
 
 def _updates(*, samples: tuple[int, int] = (1, 1)) -> list[ClientUpdate]:

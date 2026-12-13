@@ -82,7 +82,10 @@ def prepare_plan(
         else directory.name
     )
     execution_id = environment.get("BATTERYLAND_EXECUTION_ID", "").strip() or "execution"
-    room_name = f"{_label(experiment_id)}-{_label(execution_id)}-{uuid.uuid4().hex}"
+    if plan.name is not None:
+        room_name = f"{_label(plan.name)}-{uuid.uuid4().hex[:8]}"
+    else:
+        room_name = f"{_label(experiment_id)}-{_label(execution_id)}-{uuid.uuid4().hex}"
     return RoomPlan(
         plan=plan,
         config=native,

@@ -21,12 +21,14 @@ TASK_TYPE = "BatteryLifeFederated"
 
 _ROOM_FIELDS = {
     "version",
+    "name",
     "strategy",
     "rounds",
     "local_epochs",
     "expected_clients",
     "initial_weights",
 }
+_ROOM_REQUIRED_FIELDS = _ROOM_FIELDS - {"name"}
 _STRATEGY_FIELDS = {"name", "parameters"}
 _CONTRACT_FIELDS = {"version", "client"}
 _CLIENT_FIELDS = {"name", "split_file"}
@@ -45,6 +47,7 @@ class RoomPlanConfig:
     """The validated room plan the controller owns."""
 
     version: int
+    name: str | None
     strategy: StrategySpec
     rounds: int
     local_epochs: int
@@ -150,8 +153,15 @@ def load_room_plan(path: Path) -> RoomPlanConfig:
             references a missing initial-weights file.
     """
     document = _read_json(path, "federated.json")
-    _strict_fields(document, _ROOM_FIELDS, "federated.json")
+    unknown = set(document) - _ROOM_FIELDS
+    missing = _ROOM_REQUIRED_FIELDS - set(document)
+    if unknown:
+        raise ValueError(f"federated.json has unknown fields: {', '.join(sorted(unknown))}")
+    if missing:
+        raise ValueError(f"federated.json is missing fields: {', '.join(sorted(missing))}")
     version = _version(document, "federated.json")
+    raw_name = document.get("name")
+    name = None if raw_name is None else _string(raw_name, "name")
 
     strategy_raw = _object(document["strategy"], "strategy")
     _strict_fields(strategy_raw, _STRATEGY_FIELDS, "strategy")
@@ -170,6 +180,7 @@ def load_room_plan(path: Path) -> RoomPlanConfig:
     initial_weights = None if initial is None else _path(initial, "initial_weights")
     return RoomPlanConfig(
         version=version,
+        name=name,
         strategy=strategy,
         rounds=rounds,
         local_epochs=local_epochs,

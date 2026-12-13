@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import signal
 import stat
 import subprocess
@@ -19,11 +20,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import joblib
 import numpy as np
 import pytest
 import yaml
 from safetensors.numpy import save as save_safetensors
+from sklearn.preprocessing import StandardScaler
 
+from batteryland.experiments.checkpoints.service import CheckpointService
+from batteryland.experiments.results.storage import LocalResultFiles
 from batteryland.providers.deeplatform import operations
 from batteryland.providers.deeplatform.federated.config import TASK_TYPE
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
@@ -166,6 +171,15 @@ def prepare_client(
     if join:
         write_join_request(inputs, directory, environment=environment)
     return directory
+
+
+def write_client_scalers(directory: Path, *, mean: float) -> None:
+    checkpoint = directory / "checkpoint"
+    checkpoint.mkdir(exist_ok=True)
+    label_scaler = StandardScaler().fit(np.array([[mean - 1.0], [mean + 1.0]]))
+    life_class_scaler = StandardScaler().fit(np.array([[1.0], [3.0]]))
+    joblib.dump(label_scaler, checkpoint / "label_scaler")
+    joblib.dump(life_class_scaler, checkpoint / "life_class_scaler")
 
 
 def write_join_request(
@@ -869,6 +883,9 @@ def test_duplicate_join_request_names_are_rejected(tmp_path: Path) -> None:
         lambda plan: plan.__setitem__("initial_weights", "relative.pt"),
         lambda plan: plan.__setitem__("initial_weights", "/missing/model.pt"),
         lambda plan: plan["strategy"].__setitem__("parameters", []),
+        lambda plan: plan.__setitem__("name", ""),
+        lambda plan: plan.__setitem__("name", "   "),
+        lambda plan: plan.__setitem__("name", 7),
     ],
 )
 def test_invalid_room_plan_fails_before_create(tmp_path: Path, mutate) -> None:
@@ -1001,6 +1018,78 @@ def test_two_client_happy_path_archives_the_last_round(tmp_path: Path) -> None:
         content = path.read_bytes()
         assert TOKEN.encode() not in content
         assert SECRET.encode() not in content
+
+
+def test_plan_name_names_the_room_with_a_clean_label_and_eight_hex(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    rewrite_plan(inputs, lambda plan: plan.__setitem__("name", "Tongji room/2026"))
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    controller, operator, _bridge, _spawns, _commands = make_controller(inputs)
+
+    assert run_controller(controller) == 0
+
+    spec, _model = operator.create_calls[0]
+    assert re.fullmatch(r"Tongji-room-2026-[0-9a-f]{8}", spec.name)
+
+
+@pytest.mark.parametrize("name", [None, "absent", "  "])
+def test_plan_name_must_be_a_non_blank_string_or_absent(tmp_path: Path, name: str | None) -> None:
+    inputs = make_inputs(tmp_path)
+    if name != "absent":
+        rewrite_plan(inputs, lambda plan: plan.__setitem__("name", name))
+    controller, operator, bridge, _spawns, _commands = make_controller(inputs)
+
+    if name != "  ":
+        prepare_client(inputs, "client-1")
+        prepare_client(inputs, "client-2")
+        assert run_controller(controller) == 0
+        spec, _model = operator.create_calls[0]
+        assert re.fullmatch(r"federated-room-execution-1-[0-9a-f]{32}", spec.name)
+    else:
+        assert run_controller(controller) == 1
+        assert bridge.calls == []
+        assert operator.create_calls == []
+
+
+@pytest.mark.parametrize("scalers_on", [("client-1",), ("client-1", "client-2")])
+def test_room_copies_client_scalers_and_the_last_bundle_selects_them(
+    tmp_path: Path, scalers_on: tuple[str, ...]
+) -> None:
+    inputs = make_inputs(tmp_path)
+    clients = {name: prepare_client(inputs, name) for name in ("client-1", "client-2")}
+    means = {"client-1": 10.0, "client-2": 20.0}
+    for name in scalers_on:
+        write_client_scalers(clients[name], mean=means[name])
+    controller, _operator, _bridge, _spawns, _commands = make_controller(inputs)
+
+    assert run_controller(controller) == 0
+
+    source = clients[scalers_on[0]]
+    last_dir = inputs.run / LAST_WEIGHTS.parent
+    for scaler in ("label_scaler", "life_class_scaler"):
+        assert (last_dir / scaler).read_bytes() == (source / "checkpoint" / scaler).read_bytes()
+    assert joblib.load(last_dir / "label_scaler").mean_[0] == pytest.approx(means[scalers_on[0]])
+
+    scanned = LocalResultFiles(tmp_path).scan("run", terminal=True)
+    assert scanned
+    for artifact in scanned:
+        artifact["origin"] = "provider_process"
+    service = CheckpointService(
+        units=object(),  # type: ignore[arg-type]
+        root=tmp_path / "checkpoints",
+        storage_root=tmp_path,
+        limit=1024 * 1024,
+    )
+
+    selected = service._run_checkpoint_files(scanned)
+
+    assert selected is not None
+    assert {item["role"] for item in selected} == {
+        "weights",
+        "label_scaler",
+        "life_class_scaler",
+    }
 
 
 def test_status_reports_phase_and_counts_during_training(tmp_path: Path) -> None:

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import joblib
 import torch  # ty: ignore[unresolved-import]
 import yaml
 from core.builder.builder import resolve_params
@@ -25,6 +26,7 @@ from batteryland.providers.deeplatform.federated.config import (
     ClientContract,
     load_client_contract,
 )
+from batteryland.providers.deeplatform.federated.labels import fit_life_scalers
 from batteryland.providers.federated import Record
 from batteryland_federated.contract import (
     LocalObjective,
@@ -75,6 +77,8 @@ class ClientData:
     train_loader: Any
     validation: StageData | None
     test: StageData | None
+    label_scaler: Any
+    life_class_scaler: Any
 
 
 def factory_spec(config: Record) -> Record:
@@ -109,17 +113,23 @@ def build_factory(context: Any, config: Record, split_file: Path) -> Any:
 def build_client_data(context: Any, config: Record, split_file: Path) -> ClientData:
     """Build the train, validation and test loaders for one client split.
 
-    The scalers are fitted on the train set exactly as the ordinary BatteryLife
-    task does.  An empty validation or test list simply reports nothing for that
-    stage.
+    The label scalers are fitted on the provider's public life-label table, not
+    on this client's private training split.  Every client in the room loads the
+    same shared table, so the fit is deterministic and each client optimises the
+    same target scale.  An empty validation or test list simply reports nothing
+    for that stage.
     """
     members = _split_members(split_file)
     factory = build_factory(context, config, split_file)
-    train_data, train_loader = factory.get_dataset_loader("train")
-    label_scaler = train_data.return_label_scaler()
-    life_class_scaler = train_data.return_life_class_scaler()
-    if label_scaler is None or life_class_scaler is None:
-        raise ValueError("The training data factory did not fit the client scalers")
+    label_scaler, life_class_scaler = fit_life_scalers(
+        factory.all_file_life_labels,
+        factory.life_classes,
+    )
+    train_data, train_loader = factory.get_dataset_loader(
+        "train",
+        label_scaler=label_scaler,
+        life_class_scaler=life_class_scaler,
+    )
     validation = _stage(
         factory,
         "val",
@@ -140,7 +150,17 @@ def build_client_data(context: Any, config: Record, split_file: Path) -> ClientD
         train_loader=train_loader,
         validation=validation,
         test=test,
+        label_scaler=label_scaler,
+        life_class_scaler=life_class_scaler,
     )
+
+
+def write_client_scalers(checkpoint_path: Path, data: ClientData) -> None:
+    """Persist the client's room scalers under the ordinary checkpoint names."""
+    target = Path(checkpoint_path)
+    target.mkdir(parents=True, exist_ok=True)
+    joblib.dump(data.label_scaler, target / "label_scaler")
+    joblib.dump(data.life_class_scaler, target / "life_class_scaler")
 
 
 def _stage(
@@ -306,4 +326,5 @@ __all__ = [
     "factory_spec",
     "optimizer_learning_rate",
     "require_task_type",
+    "write_client_scalers",
 ]

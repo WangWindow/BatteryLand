@@ -128,28 +128,27 @@ STRATEGIES: tuple[StrategyDefinition, ...] = (
     StrategyDefinition(
         name="fedavg",
         parameters=FEDAVG_PARAMETERS,
-        description="Sample-weighted Federated Averaging.",
+        description="按样本数加权平均各客户端的模型。",
         factory=_fedavg,
     ),
     StrategyDefinition(
         name="fedprox",
         parameters=FEDPROX_PARAMETERS,
-        description="FedAvg with a per-step proximal term controlled by mu.",
+        description="在 FedAvg 上加近端项，本地训练时向全局模型靠拢，强度由 mu 控制。",
         factory=_fedprox,
     ),
     StrategyDefinition(
         name="fedopt",
         parameters=FEDOPT_PARAMETERS,
         description=(
-            "FedAvg local steps plus an Adam, SGD-with-momentum, Yogi or Adagrad "
-            "server optimizer over client pseudo-gradients."
+            "服务端用自适应优化器（Adam、带动量的 SGD、Yogi 或 Adagrad）聚合各客户端的更新。"
         ),
         factory=_fedopt,
     ),
     StrategyDefinition(
         name="scaffold",
         parameters=SCAFFOLD_PARAMETERS,
-        description="SCAFFOLD with per-client control variates and a server control variate.",
+        description="用控制变量校正各客户端的梯度偏差。",
         factory=_scaffold,
     ),
 )

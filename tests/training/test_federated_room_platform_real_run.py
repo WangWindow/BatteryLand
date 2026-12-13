@@ -136,8 +136,9 @@ def _register_dataset(settings: Settings, name: str) -> dict:
     """Create one logical dataset from a few real battery files."""
     split = _provider_split(name)
     selected = {partition: split[partition][0] for partition in ("val", "test")}
-    # Two training batteries with different lives: one battery alone has a single
-    # life label, and a scaler fitted on it leaves every evaluation at exactly 0.
+    # Keep two distinct training batteries so each client trains on a real local
+    # split.  The room-wide scalers no longer depend on these lives, but two
+    # batteries still make the local round meaningful.
     training = tuple(split["train"][:2])
     registered = register_split(
         settings,
@@ -339,8 +340,11 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
                 "hnei-client": "HNEI",
             }
 
-            last_weights = room_directory / "checkpoint" / "last" / "model.safetensors"
+            last_dir = room_directory / "checkpoint" / "last"
+            last_weights = last_dir / "model.safetensors"
             assert last_weights.is_file() and last_weights.stat().st_size > 0
+            assert (last_dir / "label_scaler").is_file()
+            assert (last_dir / "life_class_scaler").is_file()
             bundles = client.get(
                 "/api/v1/checkpoints",
                 params={"source_experiment_id": identity},
@@ -349,7 +353,8 @@ def test_the_platform_runs_two_clients_with_their_own_datasets(tmp_path: Path, m
             last_bundle = next(
                 item for item in bundles.json()["data"]["items"] if "最后一轮" in item["name"]
             )
-            assert any(item["role"] == "weights" for item in last_bundle["files"])
+            roles = {item["role"] for item in last_bundle["files"]}
+            assert roles == {"weights", "label_scaler", "life_class_scaler"}
             assert last_bundle["weights_sha256"]
         # Leaving the client's context closes the platform, which stops its server.
         assert container.federated_server_process.status().state == "stopped"
