@@ -330,3 +330,58 @@ def test_analysis_run_detail_and_archive_are_not_found_when_missing(client: Test
     assert client.post("/api/v1/analysis-runs/does-not-exist/rerun").status_code == 404
     assert client.delete("/api/v1/analysis-runs/does-not-exist").status_code == 404
     assert client.get("/api/v1/analysis-runs", params={"kind": "unknown"}).status_code == 422
+
+
+def test_a_backfilled_index_record_is_listed_and_opens_with_its_summary(
+    client: TestClient,
+) -> None:
+    coverage = {"analyzed": 2, "failed": 1, "pending": 1, "total": 4}
+    sources = [
+        {
+            "source_id": "source",
+            "name": "demo",
+            "total": 4,
+            "analyzed": 2,
+            "failed": 1,
+            "pending": 1,
+        }
+    ]
+    with client.app.state.container.database.unit_of_work() as unit:
+        created = unit.analysis_runs.create(
+            kind="battery_index",
+            title="分析索引（补录）",
+            state="succeeded",
+            params={"source_ids": None, "force": False, "backfilled": True},
+            progress_done=2,
+            progress_total=4,
+            progress_unit="块电池",
+            summary="分析索引完成：已分析 2 / 4 块电池",
+            result={"coverage": coverage, "sources": sources, "job": {"total": 4, "done": 2}},
+            started_at="2026-12-05T02:19:38.510061+00:00",
+            finished_at="2026-12-05T02:59:31.401959+00:00",
+        )
+
+    listed = client.get("/api/v1/analysis-runs").json()["data"]
+    assert listed["total"] == 1
+    item = listed["items"][0]
+    assert item["id"] == created["id"]
+    assert item["kind"] == "battery_index"
+    assert item["title"] == "分析索引（补录）"
+    assert item["state"] == "succeeded"
+    assert item["progress_done"] == 2
+    assert item["progress_total"] == 4
+    assert item["progress_unit"] == "块电池"
+    assert item["summary"] == "分析索引完成：已分析 2 / 4 块电池"
+    assert item["scheduler_job_id"] is None
+    assert item["created_at"]
+    assert "result" not in item
+
+    detail = client.get(f"/api/v1/analysis-runs/{created['id']}").json()["data"]
+    assert detail["params"] == {"source_ids": None, "force": False, "backfilled": True}
+    assert detail["started_at"] == "2026-12-05T02:19:38.510061+00:00"
+    assert detail["finished_at"] == "2026-12-05T02:59:31.401959+00:00"
+    assert detail["result"] == {
+        "coverage": coverage,
+        "sources": sources,
+        "job": {"total": 4, "done": 2},
+    }
