@@ -20,7 +20,7 @@ router = APIRouter(prefix="/federated/server", tags=["federated server"])
 
 
 class FederatedRoomFailure(RequestModel):
-    reason: str
+    reason: Literal["join_timeout", "too_few_updates", "aborted", "error"]
     detail: str
 
 

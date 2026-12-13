@@ -151,7 +151,6 @@ export default function DataPage() {
     <PageShell>
       <PageHeader
         title="电池与数据集"
-        description="浏览物理数据集（电池文件），管理逻辑数据集（带训练/验证/测试划分）。"
         actions={
           <ViewSwitch
             value={datasetView ? "datasets" : "batteries"}
