@@ -81,8 +81,6 @@ function useSample(id: string, index: number | null, enabled: boolean) {
   })
 }
 
-const EMPTY_PICKER_DESCRIPTION = "选择数据来源和一块电池。"
-
 export default function BatteryDetailPage() {
   const [params, setParams] = useSearchParams()
   const batteryId = params.get("battery")?.trim() || null
@@ -100,7 +98,7 @@ export default function BatteryDetailPage() {
   if (!batteryId) {
     return (
       <PageShell>
-        <PageHeader title="电池详情" description={EMPTY_PICKER_DESCRIPTION} />
+        <PageHeader title="电池详情" />
         <ErrorNotice error={sources.error} />
         {sources.isPending ? (
           <Loading label="正在读取数据来源" />
@@ -294,13 +292,6 @@ function BatteryDetailView({
     <PageShell>
       <PageHeader
         title={headerName ? stripPkl(headerName) : "电池详情"}
-        description={
-          headerName
-            ? `${sourceName} · ${headerName}`
-            : analysisPending
-              ? "正在读取电池信息…"
-              : `${sourceName} · 电池详情`
-        }
         actions={
           <Button variant="outline" onClick={() => setPickerOpen(true)}>
             <BatteryMedium aria-hidden="true" />

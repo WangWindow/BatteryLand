@@ -39,7 +39,7 @@ export default function OperationLogsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="操作日志" description="尚未接入登录，操作不关联执行人。" />
+      <PageHeader title="操作日志" />
       <Toolbar>
         <SearchField
           label="搜索操作日志"

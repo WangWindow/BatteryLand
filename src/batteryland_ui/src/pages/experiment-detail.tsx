@@ -402,13 +402,6 @@ export default function ExperimentDetailPage() {
           label: isFederated ? "返回联邦实验" : "返回实验列表",
         }}
         title={row?.name ?? (isFederated ? "联邦实验详情" : "实验详情")}
-        description={
-          row
-            ? row.state === "draft"
-              ? `配置版本 v${row.version} · 草稿`
-              : `配置版本 v${row.version} · 只读；调整请新建实验。`
-            : "查看实验配置、运行日志和产物。"
-        }
         actions={
           <>
             {row?.state === "draft" && (

@@ -116,10 +116,7 @@ export default function FederatedServerPage() {
 
   return (
     <PageShell>
-      <PageHeader
-        title="服务端"
-        description="建房间、下发全局模型、聚合各客户端的更新；由平台在本机启动和管理。"
-      />
+      <PageHeader title="服务端" />
       <ErrorNotice error={status.error ?? start.error ?? stop.error} onRetry={() => void status.refetch()} />
       {status.isPending ? (
         <Loading />

@@ -46,9 +46,6 @@ test("starts and stops the federated server from its page", async ({ page }) => 
   await page.goto("/federated/server")
   await expect(page).toHaveTitle("服务端 · BatteryLand")
   await expect(page.getByRole("heading", { level: 1, name: "服务端" })).toBeVisible()
-  await expect(
-    page.getByText("建房间、下发全局模型、聚合各客户端的更新；由平台在本机启动和管理。"),
-  ).toBeVisible()
   const activeNav = page.locator('nav[aria-label="主导航"] a[aria-current="page"]')
   await expect(activeNav).toHaveText(/服务端/)
   await expect(page.getByText("未启动", { exact: true })).toBeVisible()

@@ -543,9 +543,6 @@ test("federated experiments have their own list and detail back link", async ({ 
 
   await page.goto("/federated/experiments")
   await expect(page.getByRole("heading", { level: 1, name: "联邦实验" })).toBeVisible()
-  await expect(
-    page.getByText("创建联邦实验，客户端加入时各自选择数据集；服务端负责协调和聚合。"),
-  ).toBeVisible()
   const activeNav = page.locator('nav[aria-label="主导航"] a[aria-current="page"]')
   await expect(activeNav).toHaveText(/联邦实验/)
   const create = page.getByRole("link", { name: "新建联邦实验" }).first()

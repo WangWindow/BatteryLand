@@ -204,7 +204,6 @@ export function FeatureAnalysis({
       <PageHeader
         back={{ label: "返回特征选择", onClick: onBack }}
         title={featureSpace === "model" ? "模型特征对比与可视化" : "物理特征对比"}
-        description="选择源域和目标域后开始分析。"
       />
       <ErrorNotice error={error} />
       {sources.isPending ? (

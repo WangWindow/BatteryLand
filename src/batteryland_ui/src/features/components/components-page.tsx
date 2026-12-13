@@ -77,7 +77,6 @@ export default function ComponentsPage() {
     <PageShell>
       <PageHeader
         title="组件库"
-        description="按用途浏览训练组件；可禁用、恢复或上传自定义组件。"
         actions={
           <Button onClick={openUpload}>
             <Plus aria-hidden="true" />

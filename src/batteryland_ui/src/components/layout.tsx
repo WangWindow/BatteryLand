@@ -36,16 +36,14 @@ export function BackLink({ label, to, onClick }: BackTarget) {
   )
 }
 
-/** Page title block: optional back link above, title, meta, description, actions. */
+/** Page title block: optional back link above, title, meta, actions. */
 export function PageHeader({
   title,
-  description,
   actions,
   back,
   meta,
 }: {
   title: string
-  description?: string
   actions?: ReactNode
   back?: BackTarget
   meta?: ReactNode
@@ -62,7 +60,6 @@ export function PageHeader({
               {meta}
             </div>
           )}
-          {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>

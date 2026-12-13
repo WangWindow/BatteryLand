@@ -104,7 +104,6 @@ export default function WeightsPage() {
     <PageShell>
       <PageHeader
         title="模型权重"
-        description="微调、评估和联邦实验使用的权重文件。"
         actions={
           <Button onClick={() => setUploadOpen(true)}>
             <Plus aria-hidden="true" />

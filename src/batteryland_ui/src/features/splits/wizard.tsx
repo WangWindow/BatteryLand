@@ -192,11 +192,6 @@ export function SplitWizard({
       <PageHeader
         back={{ to: "/data?view=datasets", label: "返回数据集" }}
         title={editSplitId ? "编辑数据集" : "新建数据集"}
-        description={
-          editSplitId
-            ? "调整已有数据集的分组并保存为新版本。"
-            : "选择电池、设定分组并查看后端计算的实际数量。"
-        }
       />
       <nav aria-label="创建划分步骤" className="flex flex-wrap items-center gap-1">
         {steps.map((label, index) => (

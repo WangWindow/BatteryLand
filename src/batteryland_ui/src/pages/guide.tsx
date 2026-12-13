@@ -214,7 +214,7 @@ function GuideArticle({ meta }: { meta: GuidePageMeta }) {
 
   return (
     <PageShell>
-      <PageHeader title={meta.title} description="按任务查阅；左侧选择章节，底部翻页。" />
+      <PageHeader title={meta.title} />
       <GuidePageSelect meta={meta} />
       <div className="grid justify-center gap-8 lg:grid-cols-[200px_minmax(0,760px)] xl:grid-cols-[200px_minmax(0,760px)_200px]">
         <div className="hidden self-start lg:sticky lg:top-8 lg:block">

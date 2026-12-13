@@ -45,7 +45,6 @@ export type ExperimentsListProps = {
   title: string
   /** Used in the empty-state titles: 还没有{noun} / 没有匹配的{noun}. */
   noun: string
-  description?: string
   createLabel: string
   createHref: string
   emptyDescription: string
@@ -57,7 +56,6 @@ export default function ExperimentsList({
   federated,
   title,
   noun,
-  description,
   createLabel,
   createHref,
   emptyDescription,
@@ -101,7 +99,6 @@ export default function ExperimentsList({
     <PageShell>
       <PageHeader
         title={title}
-        description={description}
         actions={
           <Button asChild>
             <Link to={createHref}>

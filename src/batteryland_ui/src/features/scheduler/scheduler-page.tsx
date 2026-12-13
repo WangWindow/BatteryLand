@@ -137,7 +137,6 @@ export default function SchedulerPage() {
     <PageShell>
       <PageHeader
         title="调度与资源"
-        description="训练与分析索引共用一个队列。"
         actions={
           <Button variant="outline" disabled={refreshing} onClick={() => void refresh()}>
             {refreshing ? (

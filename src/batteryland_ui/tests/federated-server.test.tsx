@@ -110,9 +110,6 @@ describe("federated server page", () => {
     renderPage()
 
     expect(await screen.findByRole("heading", { level: 1, name: "服务端" })).toBeInTheDocument()
-    expect(
-      screen.getByText("建房间、下发全局模型、聚合各客户端的更新；由平台在本机启动和管理。"),
-    ).toBeInTheDocument()
     expect(await screen.findByText("未启动")).toBeInTheDocument()
     expect(screen.queryByText("地址")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "启动服务端" })).toBeEnabled()

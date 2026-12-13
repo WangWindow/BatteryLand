@@ -255,11 +255,7 @@ export default function TrendsPage() {
 
   return (
     <PageShell>
-      <PageHeader
-        title="多曲线对比"
-        description="跨来源选择电池，对比放电容量随实际 Cycle 的变化。"
-        actions={<AnalysisIndexControl compact />}
-      />
+      <PageHeader title="多曲线对比" actions={<AnalysisIndexControl compact />} />
 
       <div className="flex flex-col gap-6">
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,1fr)]">

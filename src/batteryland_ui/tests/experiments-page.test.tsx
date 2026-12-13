@@ -104,9 +104,6 @@ describe("federated experiments page", () => {
     renderWithProviders(<FederatedExperimentsPage />, { entry: "/federated/experiments" })
 
     expect(await screen.findByRole("heading", { name: "联邦实验" })).toBeInTheDocument()
-    expect(
-      screen.getByText("创建联邦实验，客户端加入时各自选择数据集；服务端负责协调和聚合。"),
-    ).toBeInTheDocument()
     expect(api.experiments).toHaveBeenCalledWith(
       expect.objectContaining({ federated: true, page: 1, page_size: 30 }),
       expect.anything(),
