@@ -7,10 +7,11 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from batteryland.audit.record import OperationLogEntry, record_operation
 from batteryland.common.errors import DomainError
 from batteryland.common.file_contracts import SourceFiles
+from batteryland.datasets.splits import merge as merge_rules
 from batteryland.datasets.splits import payload as payload_builder
 from batteryland.datasets.splits import resolution
 from batteryland.datasets.splits.rules import PARTITIONS
-from batteryland.db.contracts import Record, UnitOfWorkFactory
+from batteryland.db.contracts import Record, UnitOfWork, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
 from batteryland.providers.data_formats import ProviderDataFormats, SplitManifest
 
@@ -43,32 +44,62 @@ class SplitService:
                 resolution=resolution_value,
             )
             statistics = payload_builder.statistics(unit, payload)
+        return self._publish_new(
+            identity,
+            body["name"],
+            payload,
+            counts,
+            resolution_value,
+            ready,
+            statistics,
+            action="创建数据集",
+            summary=f"创建数据集「{body['name']}」",
+            detail={"revision": 1, "counts": counts},
+        )
+
+    def _publish_new(
+        self,
+        identity: str,
+        display_name: str,
+        payload: Record,
+        counts: Record,
+        resolution_value: Record,
+        execution_ready: bool,
+        statistics: Record,
+        *,
+        action: str,
+        summary: str,
+        detail: Record,
+    ) -> Record:
+        """Persist a new split version shared by creation and merging."""
         with self.documents.write_lock():
             document = self.documents.publish("split", identity, 1, payload)
             with self.units() as unit:
                 unit.documents.add(document)
                 header = unit.splits.add(
                     identity,
-                    body["name"],
+                    display_name,
                     document.id,
                     payload["sources"],
                     counts,
                     resolution_value,
-                    execution_ready=ready,
+                    execution_ready=execution_ready,
                     logical_dataset_id=payload.get("logical_dataset_id"),
                 )
-                unit.splits.add_members(document.id, {name: payload[name] for name in PARTITIONS})
+                unit.splits.add_members(
+                    document.id, {partition: payload[partition] for partition in PARTITIONS}
+                )
                 unit.splits.add_statistics(document.id, statistics)
                 record_operation(
                     unit,
                     OperationLogEntry(
                         category="dataset",
-                        action="创建数据集",
+                        action=action,
                         target_kind="split",
                         target_id=identity,
-                        target_name=body["name"],
-                        summary=f"创建数据集「{body['name']}」",
-                        detail={"revision": 1, "counts": counts},
+                        target_name=display_name,
+                        summary=summary,
+                        detail=detail,
                     ),
                 )
         return payload_builder.view(header, 1, payload, statistics)
@@ -89,6 +120,169 @@ class SplitService:
             "resolution": resolution_value,
         }
 
+    def preview_merge(self, body: Record) -> Record:
+        with self.units() as unit:
+            plan = self._merge_plan(unit, body["sources"])
+        counts = plan["counts"]
+        return {
+            "sources": plan["sources"],
+            "counts": {"all": sum(counts.values()), **counts},
+            "conflicts": plan["conflicts"],
+            "execution_ready": plan["execution_ready"],
+            "resolution": plan["resolution"],
+        }
+
+    def merge(self, body: Record) -> Record:
+        identity = str(uuid4())
+        with self.units() as unit:
+            plan = self._merge_plan(unit, body["sources"])
+            counts = plan["counts"]
+            payload = {
+                "dataset_name": body["name"],
+                "logical_dataset_id": None,
+                "sources": plan["source_snapshots"],
+                **plan["partitions"],
+                "method": "manual",
+                "seed": None,
+                "algorithm_version": "merge-v1",
+                "parameters": {},
+                "origin": "created",
+                "execution_ready": plan["execution_ready"],
+                "counts": counts,
+                "resolution": plan["resolution"],
+                "merged_from": plan["merged_from"],
+            }
+            statistics = payload_builder.statistics(unit, payload)
+        return self._publish_new(
+            identity,
+            body["name"],
+            payload,
+            counts,
+            plan["resolution"],
+            plan["execution_ready"],
+            statistics,
+            action="合并数据集",
+            summary=f"合并数据集「{body['name']}」",
+            detail={"revision": 1, "counts": counts, "merged_from": plan["merged_from"]},
+        )
+
+    def _merge_plan(self, unit: UnitOfWork, specifications: Sequence[Record]) -> Record:
+        if not specifications:
+            raise DomainError("invalid_input", "Select at least one dataset to merge")
+        if len(specifications) > merge_rules.MERGE_SOURCE_LIMIT:
+            raise DomainError(
+                "invalid_input", f"Merge at most {merge_rules.MERGE_SOURCE_LIMIT} datasets"
+            )
+        identities = [specification["id"] for specification in specifications]
+        if len(set(identities)) != len(identities):
+            raise DomainError("invalid_input", "A dataset can only be merged once")
+
+        resolved: list[Record] = []
+        for specification in specifications:
+            identity = specification["id"]
+            header = unit.splits.get(identity)
+            version = specification.get("version")
+            document = (
+                unit.documents.get(header["head_document_id"])
+                if version is None
+                else unit.documents.find("split", identity, version)
+            )
+            payload = unit.documents.read(document)["payload"]
+            partitions = {partition: list(payload.get(partition, [])) for partition in PARTITIONS}
+            resolved.append(
+                {
+                    "id": identity,
+                    "version": document.version,
+                    "name": payload["dataset_name"],
+                    "counts": {partition: len(partitions[partition]) for partition in PARTITIONS},
+                    "partitions": partitions,
+                    "document_sources": list(payload.get("sources", [])),
+                }
+            )
+
+        member_ids = [
+            member
+            for item in resolved
+            for partition in PARTITIONS
+            for member in item["partitions"][partition]
+        ]
+        records = {record["id"]: record for record in unit.resources.get_batteries(member_ids)}
+        if any(identity not in records for identity in member_ids):
+            raise DomainError(
+                "storage_corrupt", "Merged dataset references missing battery records"
+            )
+        source_details: dict[str, Record] = {}
+        for record in records.values():
+            source_id = record["source_id"]
+            if source_id not in source_details:
+                source_details[source_id] = unit.resources.get_source(source_id)
+
+        source_documents: list[merge_rules.MergeSourceDocument] = []
+        for item in resolved:
+            source_documents.append(
+                merge_rules.MergeSourceDocument(
+                    id=item["id"],
+                    version=item["version"],
+                    name=item["name"],
+                    partitions={
+                        partition: [
+                            merge_rules.MergeMember(
+                                id=member,
+                                file_name=records[member]["file_name"],
+                                source_id=records[member]["source_id"],
+                                source_name=source_details[records[member]["source_id"]]["name"],
+                            )
+                            for member in item["partitions"][partition]
+                        ]
+                        for partition in PARTITIONS
+                    },
+                )
+            )
+
+        merged = merge_rules.merge_sources(source_documents)
+        partitions: Record = {
+            partition: list(merged["partitions"][partition]) for partition in PARTITIONS
+        }
+        counts = {partition: len(partitions[partition]) for partition in PARTITIONS}
+        ready, resolution_value = payload_builder.readiness(
+            counts, payload_builder.duplicate_name_resolution(unit, partitions)
+        )
+
+        snapshots: dict[str, Record] = {}
+        for item in resolved:
+            for snapshot in item["document_sources"]:
+                snapshots.setdefault(snapshot["source_id"], snapshot)
+        for source_id, source in source_details.items():
+            snapshots.setdefault(
+                source_id,
+                {
+                    "source_id": source_id,
+                    "source_revision": source["revision"],
+                    "include_all": False,
+                },
+            )
+        return {
+            "sources": [
+                {
+                    "id": item["id"],
+                    "version": item["version"],
+                    "name": item["name"],
+                    "counts": item["counts"],
+                }
+                for item in resolved
+            ],
+            "merged_from": [
+                {"id": item["id"], "version": item["version"], "name": item["name"]}
+                for item in resolved
+            ],
+            "partitions": partitions,
+            "conflicts": merged["conflicts"],
+            "counts": counts,
+            "execution_ready": ready,
+            "resolution": resolution_value,
+            "source_snapshots": list(snapshots.values()),
+        }
+
     def update(self, identity: str, body: Record, revision: int) -> Record:
         with self.units() as unit:
             old = unit.splits.get(identity)
@@ -96,7 +290,10 @@ class SplitService:
                 raise DomainError("conflict", "Split revision has changed")
             if old["read_only"]:
                 raise DomainError("conflict", "Built-in training datasets are read-only")
+            previous = unit.documents.read(unit.documents.get(old["head_document_id"]))["payload"]
             payload = payload_builder.build(unit, body)
+            if previous.get("merged_from"):
+                payload["merged_from"] = previous["merged_from"]
             counts = {name: len(payload[name]) for name in PARTITIONS}
             ready, resolution_value = payload_builder.readiness(
                 counts, payload_builder.duplicate_name_resolution(unit, payload)

@@ -42,6 +42,21 @@ DataSource（物理目录）
 从已经保存的逻辑数据集创建时，Dataset 仍会记录 `logical_dataset_id`。该字段现在持久化在
 `splits` 表上，而不是只存在于文档 JSON 中，因此可以按选择集查询数据集。
 
+## 合并数据集
+
+已有数据集可以按版本作为来源，把各自的 train/val/test 成员合并成一个新数据集，而不是重新
+选择电池文件再划分：
+
+- 请求只需来源数据集 id；版本省略时取最新版本，指定版本时读取该历史版本。
+- 同一块电池（同一个 Battery 记录）如果出现在多个分组，结果中归入 train，并在预览的
+  `conflicts` 中列出文件名、物理来源以及每个来源的数据集、版本和原分组。同一分组在多个来源
+  重复出现时只保留一次，不算冲突。
+- 预览不写库；创建后的数据集是普通的 v1 数据集，可继续编辑，并沿用现有的 readiness 规则。
+  两份不同电池文件同名时，合并仍会保存，但 `execution_ready` 为 false 并给出
+  `duplicate_member` 问题，由用户处理。
+- 来源写入新数据集文档的 `merged_from`（`{id, version, name}`），详情接口原样返回；审计日志
+  记为「合并数据集」。
+
 ## 关键接口
 
 - `POST /api/v1/selections/preview`：解析来源/电池选择，返回真实成员；数据集的创建和手动分组
@@ -50,6 +65,8 @@ DataSource（物理目录）
 - `GET /api/v1/data-sources`：新增 `dataset_count`，用于在来源卡片上显示数据集数量。
 - `GET /api/v1/splits/{id}/members`：读取指定版本的分区成员。
 - `POST /api/v1/splits`、`POST /api/v1/splits/preview`：沿用现有版本化数据集接口。
+- `POST /api/v1/splits/merge/preview`、`POST /api/v1/splits/merge`：按来源数据集的现有分组
+  合并，前者只预览数量、冲突和 readiness，后者创建新数据集。
 
 ## 迁移与演进
 

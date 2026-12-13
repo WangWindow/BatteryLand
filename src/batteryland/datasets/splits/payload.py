@@ -247,6 +247,7 @@ def view(header: Record, version: int, payload: Record, statistics: Record | Non
             else payload.get("resolution", header.get("resolution", {}))
         ),
         "counts": payload.get("counts", {name: len(payload[name]) for name in PARTITIONS}),
+        "merged_from": payload.get("merged_from"),
         "payload": payload,
         "statistics": statistics,
     }

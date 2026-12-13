@@ -10,6 +10,7 @@ from batteryland.api.schemas import Envelope, Page, RequestModel
 from batteryland.common.errors import DomainError
 from batteryland.common.serialization import load_json
 from batteryland.datasets.assets.schemas import Battery
+from batteryland.datasets.splits.merge import MERGE_SOURCE_LIMIT
 from batteryland.datasets.splits.service import SplitService
 
 router = APIRouter(prefix="/splits", tags=["splits"])
@@ -139,6 +140,69 @@ class DatasetStatistics(RequestModel):
     scopes: StatisticsScopes
 
 
+class MergedFrom(RequestModel):
+    id: str
+    version: int
+    name: str
+
+
+class MergeSourceRef(RequestModel):
+    id: UUID
+    version: int | None = Field(default=None, ge=1)
+
+
+class MergePreviewWrite(RequestModel):
+    sources: list[MergeSourceRef] = Field(min_length=1, max_length=MERGE_SOURCE_LIMIT)
+
+    @model_validator(mode="after")
+    def unique_sources(self) -> MergePreviewWrite:
+        identities = [source.id for source in self.sources]
+        if len(identities) != len(set(identities)):
+            raise ValueError("A dataset can only be merged once")
+        return self
+
+
+class SplitMergeWrite(MergePreviewWrite):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class MergeSourceCounts(RequestModel):
+    train: int = Field(ge=0)
+    val: int = Field(ge=0)
+    test: int = Field(ge=0)
+
+
+class MergeSourceView(RequestModel):
+    id: str
+    version: int
+    name: str
+    counts: MergeSourceCounts
+
+
+class MergeConflictSource(RequestModel):
+    id: str
+    version: int
+    name: str
+    partition: Literal["train", "val", "test"]
+
+
+class MergeConflict(RequestModel):
+    battery_id: str
+    file_name: str
+    source_id: str
+    source_name: str
+    partitions: list[Literal["train", "val", "test"]]
+    sources: list[MergeConflictSource]
+
+
+class MergePreview(RequestModel):
+    sources: list[MergeSourceView]
+    counts: SplitPreviewCounts
+    conflicts: list[MergeConflict]
+    execution_ready: bool
+    resolution: ImportResolution
+
+
 class Split(RequestModel):
     id: str
     name: str
@@ -153,6 +217,7 @@ class Split(RequestModel):
     head_version: int
     version: int
     counts: dict[str, int]
+    merged_from: list[MergedFrom] | None = None
     payload: dict[str, Any] | None = None
     statistics: DatasetStatistics | None = None
     created_at: str
@@ -197,6 +262,27 @@ def preview_split(
     body: SplitWrite, splits: Annotated[SplitService, Depends(get_splits)]
 ) -> dict[str, Any]:
     return {"data": splits.preview(body.model_dump(mode="json", exclude_none=True))}
+
+
+@router.post(
+    "/merge/preview",
+    response_model=Envelope[MergePreview],
+)
+def preview_merge(
+    body: MergePreviewWrite, splits: Annotated[SplitService, Depends(get_splits)]
+) -> dict[str, Any]:
+    return {"data": splits.preview_merge(body.model_dump(mode="json"))}
+
+
+@router.post(
+    "/merge",
+    status_code=201,
+    response_model=Envelope[Split],
+)
+def merge_splits(
+    body: SplitMergeWrite, splits: Annotated[SplitService, Depends(get_splits)]
+) -> dict[str, Any]:
+    return {"data": splits.merge(body.model_dump(mode="json"))}
 
 
 def _read_import(file: UploadFile) -> bytes:
