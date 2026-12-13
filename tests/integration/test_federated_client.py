@@ -100,6 +100,7 @@ class ScriptedServer:
         fail_after_join: bool = False,
         reject_tokens: bool = False,
         expected_signature: dict[str, object] | None = None,
+        fail_final_download: bool = False,
     ) -> None:
         self.rounds = rounds
         self.strategy = strategy
@@ -109,6 +110,7 @@ class ScriptedServer:
         self.fail_after_join = fail_after_join
         self.reject_tokens = reject_tokens
         self.expected_signature = expected_signature or MODEL_SIGNATURE
+        self.fail_final_download = fail_final_download
         self.tokens: dict[str, str] = {}
         self.joined: dict[str, str] = {}
         self.round = 1
@@ -117,6 +119,7 @@ class ScriptedServer:
         self.uploads: list[dict[str, object]] = []
         self.upload_attempts = 0
         self.training_order: dict[int, list[str]] = {}
+        self.model_versions: list[int] = []
 
     # ---- request dispatch ----
 
@@ -221,6 +224,9 @@ class ScriptedServer:
         if self._client(request) is None:
             return _error(401, "unauthorized", "客户端令牌无效")
         version = int(query["version"][0])
+        self.model_versions.append(version)
+        if self.fail_final_download and version == self.rounds:
+            return _error(500, "internal", "最终模型不可用")
         data = encode(
             {
                 "w": np.array([version], dtype=np.float32),
@@ -265,6 +271,7 @@ class ScriptedServer:
                 "client": name,
                 "round": round_number,
                 "samples": meta["samples"],
+                "metrics": meta["metrics"],
                 "context": meta["context"],
             }
         )
@@ -337,6 +344,31 @@ class LinearWorker:
         )
 
 
+class FinalWorker(LinearWorker):
+    """A worker that reports prefixed validation metrics and a final evaluation."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.final_parameters: dict[str, object] | None = None
+
+    def train(self, objective, local_epochs: int) -> LocalTrainingResult:
+        result = super().train(objective, local_epochs)
+        metrics = {
+            **result.metrics,
+            "val_mape": 0.1,
+            "test_mape": 0.2,
+        }
+        return LocalTrainingResult(
+            parameters=result.parameters,
+            samples=result.samples,
+            metrics=metrics,
+        )
+
+    def final_eval(self, parameters: Parameters) -> dict[str, float]:
+        self.final_parameters = dict(parameters)
+        return {"val_mape": 0.05, "test_mape": 0.15}
+
+
 def _workers() -> list[LinearWorker]:
     return [
         LinearWorker("site-a", [0.0, 1.0, 2.0], [0.1, 1.1, 2.1]),
@@ -393,6 +425,70 @@ def test_two_rounds_with_three_different_workers() -> None:
     assert [record.round for record in outcome.rounds] == [1, 2]
     assert all(record.samples == 3 and "loss" in record.metrics for record in outcome.rounds)
     assert all(record.seconds >= 0 for record in outcome.rounds)
+
+
+def test_upload_carries_loss_and_prefixed_evaluation_metrics() -> None:
+    server = ScriptedServer(rounds=1, expected_clients=1)
+    worker = FinalWorker("site-a", [0.0, 1.0, 2.0], [0.1, 1.1, 2.1])
+    session = FederatedSession(
+        base_url=BASE_URL,
+        room_id=ROOM_ID,
+        join_secret=SECRET,
+        worker=worker,
+        transport=httpx.MockTransport(server.handle),
+        poll_seconds=0.01,
+    )
+
+    outcome = asyncio.run(session.run())
+
+    assert outcome.status == "completed"
+    [upload] = server.uploads
+    assert set(upload["metrics"]) == {"loss", "val_mape", "test_mape"}
+    assert outcome.final_round == 1
+    assert outcome.final_metrics == {"val_mape": 0.05, "test_mape": 0.15}
+    assert server.model_versions[-1] == 1
+    assert worker.final_parameters is not None
+    assert _scalar(worker.final_parameters["w"]) == 1.0
+
+
+def test_final_evaluation_is_requested_after_completion() -> None:
+    server = ScriptedServer(rounds=2, expected_clients=1)
+    worker = FinalWorker("site-a", [0.0, 1.0, 2.0], [0.1, 1.1, 2.1])
+    session = FederatedSession(
+        base_url=BASE_URL,
+        room_id=ROOM_ID,
+        join_secret=SECRET,
+        worker=worker,
+        transport=httpx.MockTransport(server.handle),
+        poll_seconds=0.01,
+    )
+
+    outcome = asyncio.run(session.run())
+
+    assert outcome.status == "completed"
+    assert outcome.final_round == 2
+    assert server.model_versions[-1] == 2
+    assert _scalar(worker.final_parameters["w"]) == 2.0
+
+
+def test_failing_final_download_leaves_the_session_completed() -> None:
+    server = ScriptedServer(rounds=1, expected_clients=1, fail_final_download=True)
+    worker = FinalWorker("site-a", [0.0, 1.0, 2.0], [0.1, 1.1, 2.1])
+    session = FederatedSession(
+        base_url=BASE_URL,
+        room_id=ROOM_ID,
+        join_secret=SECRET,
+        worker=worker,
+        transport=httpx.MockTransport(server.handle),
+        poll_seconds=0.01,
+    )
+
+    outcome = asyncio.run(session.run())
+
+    assert outcome.status == "completed"
+    assert outcome.final_round is None
+    assert outcome.final_metrics is None
+    assert outcome.detail
 
 
 def test_client_does_not_send_room_tokens_through_environment_proxy(monkeypatch) -> None:

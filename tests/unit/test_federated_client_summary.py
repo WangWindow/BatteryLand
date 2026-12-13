@@ -1,4 +1,4 @@
-"""The local federated client summary: fields, round history and atomic write."""
+"""The local federated client summary: fields, round history and final block."""
 
 from __future__ import annotations
 
@@ -38,8 +38,26 @@ def test_completed_outcome_records_every_local_round(tmp_path: Path) -> None:
             {"round": 1, "samples": 4, "metrics": {"loss": 1.5}, "seconds": 0.25},
             {"round": 2, "samples": 3, "metrics": {"loss": 0.75, "mape": 0.1}, "seconds": 0.5},
         ],
+        "final": None,
     }
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_completed_outcome_records_the_final_evaluation(tmp_path: Path) -> None:
+    outcome = SessionOutcome(
+        "completed",
+        best_round=1,
+        rounds=(RoundRecord(1, 4, {"loss": 1.5}, 0.25),),
+        final_round=2,
+        final_metrics={"val_mape": 0.1, "test_mape": 0.2},
+    )
+
+    document = summary_document(outcome, client="site-a", room="room-1")
+
+    assert document["final"] == {
+        "round": 2,
+        "metrics": {"val_mape": 0.1, "test_mape": 0.2},
+    }
 
 
 def test_failed_outcome_keeps_reason_detail_and_finished_rounds(tmp_path: Path) -> None:
@@ -60,3 +78,4 @@ def test_failed_outcome_keeps_reason_detail_and_finished_rounds(tmp_path: Path) 
     assert document["rounds"] == [
         {"round": 1, "samples": 2, "metrics": {"loss": 3.0}, "seconds": 0.125}
     ]
+    assert document["final"] is None

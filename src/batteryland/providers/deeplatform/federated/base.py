@@ -1,15 +1,16 @@
-"""Shared setup and the local training loop for federated DeepPlatform tasks.
+"""Shared setup and the local training loop for federated DeepPlatform clients.
 
-The in-process task and the room client task both run the same
-framework components and the same local loop.  This module is the one place
-that reads the task type, builds a data factory for one split document and
-executes local epochs, so the two tasks cannot drift apart.
+The room client task runs the framework components and the one local loop in
+this module.  This module is the one place that reads the task type, builds a
+data factory for one client's private split document and executes local epochs.
 """
 
 from __future__ import annotations
 
+import json
 import math
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,10 +22,8 @@ from task.batteryLife_run import BatteryLifeRun as _BatteryLifeRun
 
 from batteryland.providers.deeplatform.federated.config import (
     TASK_TYPE,
-    FederatedConfig,
-)
-from batteryland.providers.deeplatform.federated.config import (
-    load as load_federated_config,
+    ClientContract,
+    load_client_contract,
 )
 from batteryland.providers.federated import Record
 from batteryland_federated.contract import (
@@ -44,59 +43,38 @@ def require_task_type(config: Record) -> None:
         raise ValueError(f"Federated runs require task.type = {TASK_TYPE!r}; got {declared!r}")
 
 
-def check_task_parameters(
-    federated: FederatedConfig,
-    strategy: Record | None,
-    rounds: int | None,
-    local_epochs: int | None,
-) -> None:
-    """Cross-check the framework's ``task.params`` against ``federated.json``.
-
-    ``Frame.check`` binds the task constructor from the config, so a mismatch
-    between the two documents must fail before any training starts.
-    """
-    if strategy is not None:
-        if not isinstance(strategy, dict):
-            raise ValueError("task.params.strategy must be an object")
-        name = strategy.get("name")
-        parameters = strategy.get("parameters", {})
-        if not isinstance(name, str) or not isinstance(parameters, dict):
-            raise ValueError("task.params.strategy requires a name and parameter object")
-        if (
-            name.casefold() != federated.strategy.name
-            or parameters != federated.strategy.parameters
-        ):
-            raise ValueError("task.params.strategy differs from federated.json")
-    if rounds is not None and rounds != federated.rounds:
-        raise ValueError("task.params.rounds differs from federated.json")
-    if local_epochs is not None and local_epochs != federated.local_epochs:
-        raise ValueError("task.params.local_epochs differs from federated.json")
-
-
 class FederatedRun(BatteryLifeRun):
-    """Config loading and split-file data construction shared by both tasks."""
+    """Config loading shared by the federated client task."""
 
-    def __init__(
-        self,
-        context: Any,
-        hook_manager: Any,
-        *,
-        strategy: Record | None = None,
-        rounds: int | None = None,
-        local_epochs: int | None = None,
-    ) -> None:
+    def __init__(self, context: Any, hook_manager: Any) -> None:
         super().__init__(context, hook_manager)
         config_path = Path(self.path) / "config.yaml"
         self.config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         if not isinstance(self.config, dict):
             raise ValueError("Experiment config must be an object")
-        self.federated = load_federated_config(Path(self.path) / "federated.json")
-        if self.federated.version != 1:
-            raise ValueError("Federated configuration version is unsupported")
-        check_task_parameters(self.federated, strategy, rounds, local_epochs)
+        self.contract = load_client_contract(Path(self.path) / "federated.json")
 
     def _require_task_type(self) -> None:
         require_task_type(self.config)
+
+
+@dataclass(frozen=True, slots=True)
+class StageData:
+    """One evaluation stage's dataset object and loader."""
+
+    data: Any
+    loader: Any
+
+
+@dataclass(frozen=True, slots=True)
+class ClientData:
+    """The private data one client builds from its own split document."""
+
+    split_file: Path
+    train_data: Any
+    train_loader: Any
+    validation: StageData | None
+    test: StageData | None
 
 
 def factory_spec(config: Record) -> Record:
@@ -115,7 +93,7 @@ def factory_spec(config: Record) -> Record:
 
 
 def build_factory(context: Any, config: Record, split_file: Path) -> Any:
-    """Build the configured data factory against one managed split document."""
+    """Build the configured data factory against one private split document."""
     spec = factory_spec(config)
     params = deepcopy(spec.get("params") or {})
     params["split_file"] = str(split_file)
@@ -128,11 +106,80 @@ def build_factory(context: Any, config: Record, split_file: Path) -> Any:
         ) from exc
 
 
-def build_train_loader(context: Any, config: Record, split_file: Path) -> Any:
-    """Build one client's training loader from its managed split document."""
+def build_client_data(context: Any, config: Record, split_file: Path) -> ClientData:
+    """Build the train, validation and test loaders for one client split.
+
+    The scalers are fitted on the train set exactly as the ordinary BatteryLife
+    task does.  An empty validation or test list simply reports nothing for that
+    stage.
+    """
+    members = _split_members(split_file)
     factory = build_factory(context, config, split_file)
-    _data, loader = factory.get_dataset_loader("train")
-    return loader
+    train_data, train_loader = factory.get_dataset_loader("train")
+    label_scaler = train_data.return_label_scaler()
+    life_class_scaler = train_data.return_life_class_scaler()
+    if label_scaler is None or life_class_scaler is None:
+        raise ValueError("The training data factory did not fit the client scalers")
+    validation = _stage(
+        factory,
+        "val",
+        members["val"],
+        label_scaler=label_scaler,
+        life_class_scaler=life_class_scaler,
+    )
+    test = _stage(
+        factory,
+        "test",
+        members["test"],
+        label_scaler=label_scaler,
+        life_class_scaler=life_class_scaler,
+    )
+    return ClientData(
+        split_file=split_file,
+        train_data=train_data,
+        train_loader=train_loader,
+        validation=validation,
+        test=test,
+    )
+
+
+def _stage(
+    factory: Any,
+    flag: str,
+    members: list[str],
+    *,
+    label_scaler: Any,
+    life_class_scaler: Any,
+) -> StageData | None:
+    if not members:
+        return None
+    data, loader = factory.get_dataset_loader(
+        flag,
+        label_scaler=label_scaler,
+        life_class_scaler=life_class_scaler,
+    )
+    return StageData(data=data, loader=loader)
+
+
+def _split_members(path: Path) -> dict[str, list[str]]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Client split document cannot be read: {path}: {exc}") from None
+    if not isinstance(raw, dict) or set(raw) != {"dataset", "train", "val", "test"}:
+        raise ValueError(f"Client split document must contain dataset, train, val and test: {path}")
+    dataset = raw["dataset"]
+    if not isinstance(dataset, str) or not dataset.strip():
+        raise ValueError(f"Client split document dataset must be a non-empty string: {path}")
+    members: dict[str, list[str]] = {}
+    for partition in ("train", "val", "test"):
+        value = raw[partition]
+        if not isinstance(value, list) or any(
+            not isinstance(name, str) or not name for name in value
+        ):
+            raise ValueError(f"Client split {partition} must contain file names: {path}")
+        members[partition] = value
+    return members
 
 
 def optimizer_learning_rate(config: Record) -> float | None:
@@ -162,8 +209,7 @@ def optimizer_learning_rate(config: Record) -> float | None:
 class LocalTrainer:
     """Run the framework model for one client and one federated round.
 
-    This is the loop the in-process task and the real client worker share: the
-    model is reset to the round's global parameters, then the configured
+    The model is reset to the round's global parameters, then the configured
     optimizer, scheduler and loss train for ``local_epochs`` passes over the
     client's loader.  Strategy objectives wrap the batch loss in place.
     """
@@ -247,3 +293,17 @@ class LocalTrainer:
             samples=len(self.loader.dataset),
             metrics={"loss": total_loss / max(1, batches)},
         )
+
+
+__all__ = [
+    "ClientContract",
+    "ClientData",
+    "FederatedRun",
+    "LocalTrainer",
+    "StageData",
+    "build_client_data",
+    "build_factory",
+    "factory_spec",
+    "optimizer_learning_rate",
+    "require_task_type",
+]

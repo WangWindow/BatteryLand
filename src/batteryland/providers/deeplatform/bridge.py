@@ -431,7 +431,7 @@ def dispatch(request: dict[str, Any]) -> Any:
         # The federated task is not in the provider task table; the runner and
         # this bridge install it through the same in-process helper.
         registry = importlib.import_module("batteryland.providers.deeplatform.federated.registry")
-        registry.install_federated_task_for(config)
+        registry.install_federated_client_task_for(config)
         frame.check(config)
         torch = importlib.import_module("torch")
         device = config["mate"]["device"]

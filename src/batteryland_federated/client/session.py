@@ -15,12 +15,14 @@ models and devices:
 * ``start_round(global_parameters)`` -> load the downloaded model
 * ``train(objective, local_epochs)`` -> :class:`LocalTrainingResult`
 * optional ``local_learning_rate`` for algorithms that need it (SCAFFOLD)
+* optional ``final_eval(parameters)`` -> the completed model's local metrics
 
-The same :class:`~batteryland_federated.contract.ClientStrategy` code serves this
-remote loop and the platform's transitional in-process runner.  Every accepted
-round is kept in :attr:`FederatedSession.rounds` and returned in the outcome, so
-a caller can log progress or write a local summary without re-implementing the
-loop.
+Every accepted round is kept in :attr:`FederatedSession.rounds` and returned in
+the outcome, so a caller can log progress or write a local summary without
+re-implementing the loop.  When the room completes and the worker offers
+``final_eval``, the session downloads the final model version and records its
+local evaluation in :attr:`SessionOutcome.final_metrics`; a failure there is
+kept as the outcome's detail and never turns a completed room into a failure.
 """
 
 from __future__ import annotations
@@ -142,6 +144,8 @@ class SessionOutcome:
     failure: str | None = None
     detail: str = ""
     rounds: tuple[RoundRecord, ...] = ()
+    final_round: int | None = None
+    final_metrics: dict[str, float] | None = None
 
 
 class FederatedSession:
@@ -196,11 +200,7 @@ class FederatedSession:
                     await asyncio.sleep(poll)
                     continue
                 if isinstance(task, TaskCompleted):
-                    return SessionOutcome(
-                        "completed",
-                        best_round=task.best_round,
-                        rounds=tuple(self.rounds),
-                    )
+                    return await self._completed_outcome(http, token, join, task)
                 if isinstance(task, TaskFailed):
                     return SessionOutcome(
                         "failed",
@@ -219,6 +219,40 @@ class FederatedSession:
                     retries = 0
 
     # ---- protocol steps ----
+
+    async def _completed_outcome(
+        self,
+        http: httpx.AsyncClient,
+        token: str,
+        join: JoinResponse,
+        task: TaskCompleted,
+    ) -> SessionOutcome:
+        """Evaluate the final global model when the worker offers to."""
+        final_round: int | None = None
+        final_metrics: dict[str, float] | None = None
+        detail = ""
+        final_eval = getattr(self.worker, "final_eval", None)
+        if callable(final_eval):
+            try:
+                model_bytes = await self._model(http, token, join.rounds)
+                parameters = await asyncio.to_thread(decode, model_bytes)
+                raw = await asyncio.to_thread(final_eval, parameters)
+                if not isinstance(raw, dict):
+                    raise TypeError("final evaluation must return a metric object")
+                final_metrics = {str(name): float(value) for name, value in raw.items()}
+                final_round = join.rounds
+            except Exception as exc:
+                final_round = None
+                final_metrics = None
+                detail = f"{type(exc).__name__}: {exc}"
+        return SessionOutcome(
+            "completed",
+            best_round=task.best_round,
+            detail=detail,
+            rounds=tuple(self.rounds),
+            final_round=final_round,
+            final_metrics=final_metrics,
+        )
 
     async def _join(self, http: httpx.AsyncClient) -> JoinResponse:
         request = JoinRequest(

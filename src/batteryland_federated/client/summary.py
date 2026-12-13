@@ -24,6 +24,14 @@ def summary_document(
     room: str,
 ) -> dict[str, object]:
     """Return the JSON-ready local summary for one session outcome."""
+    final = None
+    if outcome.final_metrics is not None:
+        if outcome.final_round is None:
+            raise ValueError("A final evaluation must record the model's round")
+        final = {
+            "round": outcome.final_round,
+            "metrics": {name: float(value) for name, value in outcome.final_metrics.items()},
+        }
     return {
         "client": client,
         "room": room,
@@ -41,6 +49,7 @@ def summary_document(
             }
             for record in outcome.rounds
         ],
+        "final": final,
     }
 
 

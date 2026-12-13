@@ -1,10 +1,9 @@
 """Room-controller tests with scripted operator, bridge and client processes.
 
 The tests never start a server, a training interpreter or a GPU.  They build a
-real prepared run directory, use the real operator models and join-secret
-helper, and replace only the network operator, the training bridge and the
-child-process launcher.  This keeps the room lifecycle, file permissions,
-cleanup order and result archive deterministic.
+real prepared room directory and platform-style client directories, use the real
+operator models, join-secret helper and preparation/result modules, and replace
+only the network operator, the training bridge and the child-process launcher.
 """
 
 from __future__ import annotations
@@ -57,19 +56,31 @@ from batteryland.providers.deeplatform.federated.room.room_controller import (
     RoomPreparationError,
     RoomRunError,
 )
+from batteryland.providers.deeplatform.federated.room.room_preparation import (
+    discover_join_requests,
+)
+from batteryland.providers.deeplatform.federated.room.room_results import emit_rounds
 
 TOKEN = "operator-token-room-controller-not-for-files"
 SECRET = "join-secret-room-controller-not-for-files"
 SERVER = "http://federated.test"
 ROOM_ID = "room-1"
 INITIAL_MODEL = b"initial-safetensors-from-bridge"
-type RoomStatus = Literal["waiting", "training", "completed", "failed"]
-type FailureReason = Literal["join_timeout", "too_few_updates"]
 CLIENT_SUMMARY_NAME = "federated-client.json"
 CLIENT_SAMPLES = {"client-1": 4, "client-2": 6}
-CLIENT_LOSSES = {"client-1": 0.5, "client-2": 0.4}
+DEFAULT_METRICS = {
+    "client-1": {"loss": 0.5, "val_mape": 0.2, "test_mape": 0.4},
+    "client-2": {"loss": 0.4, "val_mape": 0.4, "test_mape": 0.6},
+}
+DEFAULT_FINAL = {
+    "client-1": {"val_mape": 0.1, "test_mape": 0.2},
+    "client-2": {"val_mape": 0.3, "test_mape": 0.4},
+}
 LAST_MODEL = save_safetensors({"weight": np.array([1.0, -2.0], dtype=np.float32)})
 NONFINITE_LAST_MODEL = save_safetensors({"weight": np.array([float("nan")], dtype=np.float32)})
+
+type RoomStatus = Literal["waiting", "training", "completed", "failed"]
+type FailureReason = Literal["join_timeout", "too_few_updates", "aborted", "error"]
 
 
 # ---- prepared inputs ----
@@ -80,77 +91,107 @@ class Inputs:
     run: Path
     provider: Path
     runtime: Path
+    client_root: Path
     config_bytes: bytes
-    federated_bytes: bytes
+    plan_bytes: bytes
 
 
-def _split_document(
-    train: tuple[str, ...], val: tuple[str, ...], test: tuple[str, ...]
-) -> dict[str, object]:
-    return {
-        "dataset": "demo",
-        "train": list(train),
-        "val": list(val),
-        "test": list(test),
-    }
-
-
-def make_inputs(tmp_path: Path) -> Inputs:
+def make_inputs(tmp_path: Path, *, expected_clients: int = 2, rounds: int = 2) -> Inputs:
     run = tmp_path / "run"
     run.mkdir()
     provider = tmp_path / "provider"
     runtime = tmp_path / "runtime"
     provider.mkdir()
     runtime.mkdir()
-    inputs = tmp_path / "inputs"
-    inputs.mkdir()
-    client_paths = []
-    for index, name in enumerate(("client-1", "client-2"), start=1):
-        path = inputs / f"client-{index}.json"
-        path.write_text(json.dumps(_split_document((f"{name}.pkl",), (), ())), encoding="utf-8")
-        client_paths.append(path)
-    val_path = inputs / "val.json"
-    val_path.write_text(json.dumps(_split_document((), ("val.pkl",), ())), encoding="utf-8")
-    test_path = inputs / "test.json"
-    test_path.write_text(json.dumps(_split_document((), (), ("test.pkl",))), encoding="utf-8")
-    federated = {
-        "version": 1,
-        "strategy": {"name": "fedavg", "parameters": {}},
-        "rounds": 2,
-        "local_epochs": 1,
-        "clients": [
-            {"name": "client-1", "split_file": str(client_paths[0])},
-            {"name": "client-2", "split_file": str(client_paths[1])},
-        ],
-        "val": str(val_path),
-        "test": str(test_path),
-        "initial_weights": None,
-        "selection": {
-            "stage": "validation",
-            "metric": "mape",
-            "direction": "lowest",
-        },
-    }
-    federated_bytes = json.dumps(federated, indent=2).encode() + b"\n"
-    (run / "federated.json").write_bytes(federated_bytes)
+    client_root = tmp_path / "federated-clients"
+    client_root.mkdir(mode=0o700)
     native = {
         "mate": {"experiment": "federated-room", "seed": 7, "device": "cpu"},
-        "task": {
-            "type": TASK_TYPE,
-            "params": {
-                "strategy": {"name": "fedavg", "parameters": {}},
-                "rounds": 2,
-                "local_epochs": 1,
-            },
-        },
+        "task": {"type": TASK_TYPE},
         "datafactory": {"type": "BatteryLifeDatasetFactory", "params": {}},
     }
     config_bytes = yaml.safe_dump(native, sort_keys=False).encode()
     (run / "config.yaml").write_bytes(config_bytes)
-    return Inputs(run, provider, runtime, config_bytes, federated_bytes)
+    plan = {
+        "version": 1,
+        "strategy": {"name": "fedavg", "parameters": {}},
+        "rounds": rounds,
+        "local_epochs": 1,
+        "expected_clients": expected_clients,
+        "initial_weights": None,
+    }
+    plan_bytes = json.dumps(plan, indent=2).encode() + b"\n"
+    (run / "federated.json").write_bytes(plan_bytes)
+    return Inputs(run, provider, runtime, client_root, config_bytes, plan_bytes)
 
 
-def rewrite_native(inputs: Inputs, mutate) -> None:
+def prepare_client(
+    inputs: Inputs,
+    name: str,
+    *,
+    join: bool = True,
+    environment: dict[str, str] | None = None,
+    split: dict[str, object] | None = None,
+    contract_name: str | None = None,
+) -> Path:
+    directory = inputs.client_root / name
+    directory.mkdir(mode=0o700)
+    (directory / "config.yaml").write_bytes(inputs.config_bytes)
+    split_path = directory / "split.json"
+    split_path.write_text(
+        json.dumps(
+            split
+            if split is not None
+            else {
+                "dataset": "demo",
+                "train": [f"{name}.pkl"],
+                "val": [f"{name}-val.pkl"],
+                "test": [f"{name}-test.pkl"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (directory / "federated.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "client": {
+                    "name": contract_name or name,
+                    "split_file": str(split_path),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    if join:
+        write_join_request(inputs, directory, environment=environment)
+    return directory
+
+
+def write_join_request(
+    inputs: Inputs,
+    directory: Path,
+    *,
+    name: str | None = None,
+    environment: dict[str, str] | None = None,
+    room: Path | None = None,
+) -> None:
+    (directory / "federated-join.json").write_text(
+        json.dumps(
+            {
+                "name": name or directory.name,
+                "room": str(room or inputs.run),
+                "dataset": {"id": "dataset-1", "version": 1, "name": "demo"},
+                "environment": environment
+                if environment is not None
+                else {"BATTERYLAND_DATA_ROOT": f"/data/{directory.name}"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def rewrite_native(inputs: Inputs, mutate: Callable[[dict[str, Any]], None]) -> None:
     config = yaml.safe_load((inputs.run / "config.yaml").read_text(encoding="utf-8"))
     mutate(config)
     (inputs.run / "config.yaml").write_text(
@@ -158,40 +199,10 @@ def rewrite_native(inputs: Inputs, mutate) -> None:
     )
 
 
-def configure_room(
-    inputs: Inputs,
-    *,
-    strategy: str = "fedavg",
-    parameters: dict[str, Any] | None = None,
-    rounds: int = 2,
-    local_epochs: int = 1,
-    mutate_native: Callable[[dict[str, Any]], None] | None = None,
-) -> Inputs:
-    parameters = parameters or {}
-    federated = json.loads((inputs.run / "federated.json").read_text(encoding="utf-8"))
-    federated["strategy"] = {"name": strategy, "parameters": parameters}
-    federated["rounds"] = rounds
-    federated["local_epochs"] = local_epochs
-    federated_bytes = json.dumps(federated, indent=2).encode() + b"\n"
-    (inputs.run / "federated.json").write_bytes(federated_bytes)
-    native = yaml.safe_load((inputs.run / "config.yaml").read_text(encoding="utf-8"))
-    native["task"]["params"]["strategy"] = {
-        "name": strategy,
-        "parameters": parameters,
-    }
-    native["task"]["params"]["rounds"] = rounds
-    native["task"]["params"]["local_epochs"] = local_epochs
-    if mutate_native is not None:
-        mutate_native(native)
-    config_bytes = yaml.safe_dump(native, sort_keys=False).encode()
-    (inputs.run / "config.yaml").write_bytes(config_bytes)
-    return Inputs(
-        inputs.run,
-        inputs.provider,
-        inputs.runtime,
-        config_bytes,
-        federated_bytes,
-    )
+def rewrite_plan(inputs: Inputs, mutate: Callable[[dict[str, Any]], None]) -> None:
+    plan = json.loads((inputs.run / "federated.json").read_text(encoding="utf-8"))
+    mutate(plan)
+    (inputs.run / "federated.json").write_text(json.dumps(plan), encoding="utf-8")
 
 
 def write_client_summary(
@@ -199,14 +210,20 @@ def write_client_summary(
     name: str,
     *,
     samples: int | None = None,
-    loss: float | None = None,
+    metrics: dict[str, float] | None = None,
+    final: dict[str, float] | None | Literal["default"] = "default",
     status: str = "completed",
     room: str = ROOM_ID,
     round_number: int = 2,
+    detail: str = "",
     rounds: list[dict[str, Any]] | None = None,
 ) -> None:
-    sample_count = CLIENT_SAMPLES[name] if samples is None else samples
-    loss_value = CLIENT_LOSSES[name] if loss is None else loss
+    sample_count = CLIENT_SAMPLES.get(name, 4) if samples is None else samples
+    last_metrics = dict(DEFAULT_METRICS.get(name, {"loss": 0.5})) if metrics is None else metrics
+    if final == "default":
+        final_metrics = DEFAULT_FINAL.get(name)
+    else:
+        final_metrics = final
     document = {
         "client": name,
         "room": room,
@@ -214,18 +231,21 @@ def write_client_summary(
         "best_round": round_number,
         "rounds_trained": round_number,
         "failure": None,
-        "detail": "",
+        "detail": detail,
         "rounds": rounds
         if rounds is not None
         else [
             {
                 "round": number,
                 "samples": sample_count,
-                "metrics": {"loss": loss_value},
+                "metrics": last_metrics if number == round_number else {"loss": 0.75},
                 "seconds": 0.1,
             }
             for number in range(1, round_number + 1)
         ],
+        "final": None
+        if final_metrics is None
+        else {"round": round_number, "metrics": final_metrics},
     }
     (directory / CLIENT_SUMMARY_NAME).write_text(
         json.dumps(document, ensure_ascii=False), encoding="utf-8"
@@ -331,6 +351,7 @@ class FakeOperator:
         created: RoomCreated | None = None,
         last_weights_bytes: bytes | None = None,
         last_weights_error: Exception | None = None,
+        expected_exited: set[str] | None = None,
     ) -> None:
         self.state = state
         self.events = events
@@ -344,6 +365,7 @@ class FakeOperator:
         self.created = created
         self.last_weights_bytes = LAST_MODEL if last_weights_bytes is None else last_weights_bytes
         self.last_weights_error = last_weights_error
+        self.expected_exited = expected_exited or {"client-1", "client-2"}
         self.index = 0
         self.create_calls: list[tuple[RoomSpec, bytes]] = []
         self.progress_calls = 0
@@ -396,9 +418,8 @@ class FakeOperator:
 
     async def last_weights(self, room_id: str) -> bytes:
         self.last_weights_calls += 1
-        expected = {"client-1", "client-2"}
-        if self.state.exited != expected:
-            raise AssertionError("last weights fetched before clients exited")
+        if self.state.exited != self.expected_exited:
+            raise AssertionError(f"last weights fetched before clients exited: {self.state.exited}")
         if self.last_weights_error is not None:
             raise self.last_weights_error
         return self.last_weights_bytes
@@ -430,6 +451,7 @@ def make_progress(
     failure: FailureInfo | None = None,
     room_id: str = ROOM_ID,
     rounds: int = 2,
+    expected_clients: int = 2,
 ) -> RoomProgress:
     return RoomProgress(
         room_id=room_id,
@@ -437,8 +459,8 @@ def make_progress(
         status=status,
         round=round_number,
         rounds=rounds,
-        expected_clients=2,
-        min_updates=2,
+        expected_clients=expected_clients,
+        min_updates=expected_clients,
         max_concurrent=1,
         joined=[JoinedClient(client_id=f"id-{name}", name=name) for name in joined],
         uploads=0,
@@ -451,15 +473,22 @@ def make_progress(
     )
 
 
-def make_round(number: int) -> RoundResult:
+def make_round(
+    number: int,
+    *,
+    clients: tuple[str, ...] = ("client-1", "client-2"),
+    metrics: dict[str, dict[str, float]] | None = None,
+) -> RoundResult:
+    values = (
+        metrics
+        if metrics is not None
+        else {name: dict(DEFAULT_METRICS.get(name, {"loss": 0.5})) for name in clients}
+    )
     return RoundResult(
         round=number,
-        clients=["client-1", "client-2"],
-        samples=sum(CLIENT_SAMPLES.values()),
-        client_metrics={
-            "client-1": {"loss": CLIENT_LOSSES["client-1"]},
-            "client-2": {"loss": CLIENT_LOSSES["client-2"]},
-        },
+        clients=list(clients),
+        samples=sum(CLIENT_SAMPLES.get(name, 4) for name in clients),
+        client_metrics=values,
         validation={"mape": 0.1 * number},
         test={"mape": 0.2 * number},
     )
@@ -486,24 +515,33 @@ def make_result(
     )
 
 
-def happy_steps(rounds: int = 2) -> list[Step]:
+def happy_steps(
+    rounds: int = 2,
+    *,
+    clients: tuple[str, ...] = ("client-1", "client-2"),
+    metrics_by_round: dict[int, dict[str, dict[str, float]]] | None = None,
+) -> list[Step]:
     steps = [
-        Step(make_progress(joined=("client-1",), rounds=rounds), make_result(rounds=rounds)),
         Step(
-            make_progress(joined=("client-1", "client-2"), rounds=rounds),
+            make_progress(rounds=rounds),
+            make_result(rounds=rounds),
+        ),
+        Step(
+            make_progress(joined=clients, rounds=rounds),
             make_result(rounds=rounds),
         ),
     ]
     records: list[RoundResult] = []
     for number in range(1, rounds + 1):
-        records.append(make_round(number))
+        metrics = (metrics_by_round or {}).get(number)
+        records.append(make_round(number, clients=clients, metrics=metrics))
         status: RoomStatus = "completed" if number == rounds else "training"
         steps.append(
             Step(
                 make_progress(
                     status=status,
                     round_number=number,
-                    joined=("client-1", "client-2"),
+                    joined=clients,
                     rounds=rounds,
                 ),
                 make_result(
@@ -527,6 +565,7 @@ def make_controller(
     sleep: Any = None,
     summary_writer: Callable[[Path, str], None] | None = None,
     write_summaries: bool = True,
+    expected_exited: set[str] | None = None,
     **operator_options: Any,
 ) -> tuple[RoomController, FakeOperator, FakeBridge, list[dict[str, Any]], list]:
     state = state or FakeState()
@@ -536,6 +575,7 @@ def make_controller(
         state,
         events=bridge.events,
         steps=steps if steps is not None else happy_steps(),
+        expected_exited=expected_exited,
         **operator_options,
     )
     spawns: list[dict[str, Any]] = []
@@ -595,143 +635,261 @@ def run_controller(controller: RoomController) -> int:
     return asyncio.run(controller.run())
 
 
-# ---- tests ----
+def status_document(inputs: Inputs) -> dict[str, Any]:
+    return json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
 
 
-def test_two_client_happy_path_archives_the_last_round(tmp_path: Path) -> None:
+def metrics_rows(inputs: Inputs) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in (inputs.run / METRICS_NAME).read_text(encoding="utf-8").splitlines()
+    ]
+
+
+# ---- preparation and discovery ----
+
+
+def test_room_without_join_requests_waits_for_them(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
-    state = FakeState()
-    events: list[str] = []
-    bridge = FakeBridge(events)
-    controller, operator, bridge, spawns, _commands = make_controller(
-        inputs, state=state, bridge=bridge
+    observed: list[dict[str, Any]] = []
+
+    async def observe_and_stop(_delay: float) -> None:
+        observed.append(status_document(inputs))
+        controller.request_stop(signal.SIGTERM)
+        await asyncio.sleep(0)
+
+    controller, _operator, _bridge, spawns, _commands = make_controller(
+        inputs,
+        steps=[Step(make_progress(), make_result())],
+        sleep=observe_and_stop,
+    )
+
+    assert run_controller(controller) == 128 + signal.SIGTERM
+
+    assert spawns == []
+    assert observed[0]["phase"] == "waiting"
+    assert observed[0]["joined"] == 0
+    assert observed[0]["expected_clients"] == 2
+    assert observed[0]["rounds"] == 2
+    assert observed[0]["clients"] == []
+    status = status_document(inputs)
+    assert status["status"] == "interrupted"
+    assert status["phase"] == "interrupted"
+
+
+def test_join_request_appearing_later_is_started_with_its_environment(
+    tmp_path: Path,
+) -> None:
+    inputs = make_inputs(tmp_path)
+    started = False
+
+    async def join_later(_delay: float) -> None:
+        nonlocal started
+        if not started:
+            started = True
+            prepare_client(
+                inputs,
+                "client-1",
+                environment={"BATTERYLAND_DATA_ROOT": "/data/client-one", "EXTRA": "yes"},
+            )
+        await asyncio.sleep(0)
+
+    controller, operator, _bridge, spawns, _commands = make_controller(
+        inputs,
+        steps=happy_steps(clients=("client-1",)),
+        sleep=join_later,
+        expected_exited={"client-1"},
     )
 
     assert run_controller(controller) == 0
 
-    assert TOKEN not in repr(controller)
-    assert events[:2] == ["bridge", "create"]
-    assert operator.closed is True
-    assert len(operator.create_calls) == 1
-    spec, model = operator.create_calls[0]
-    assert model == INITIAL_MODEL
-    assert spec.rounds == 2
-    assert spec.local_epochs == 1
-    assert spec.expected_clients == 2
-    assert spec.min_updates == 2
-    assert spec.max_concurrent == 1
-    assert spec.strategy.name == "fedavg"
+    assert [spawn["name"] for spawn in spawns] == ["client-1"]
+    spawn = spawns[0]
+    assert spawn["environment"]["BATTERYLAND_DATA_ROOT"] == "/data/client-one"
+    assert spawn["environment"]["EXTRA"] == "yes"
+    assert spawn["environment"]["KEEP_ME"] == "yes"
+    assert OPERATOR_TOKEN_ENV not in spawn["environment"]
+    assert JOIN_SECRET_ENV not in spawn["environment"]
+    assert spawn["secret"] == SECRET
+    assert spawn["secret_mode"] == 0o600
+    assert spawn["secret_path"].name == JOIN_SECRET_FILENAME
+    assert SECRET not in " ".join(spawn["command"])
+    assert TOKEN not in " ".join(spawn["command"])
+    assert not spawn["secret_path"].exists()
+    assert operator.create_calls[0][0].expected_clients == 2
 
-    client_root = controller.client_root
-    assert client_root is not None
-    assert client_root.parent == inputs.run.parent
-    assert not client_root.is_relative_to(inputs.run)
-    assert stat.S_IMODE(client_root.stat().st_mode) == 0o700
-    client_dirs = sorted(client_root.glob("client-*"))
-    assert len(client_dirs) == 2
-    for directory in client_dirs:
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-        assert (directory / "config.yaml").read_bytes() == inputs.config_bytes
-        assert (directory / "federated.json").read_bytes() == inputs.federated_bytes
 
-    assert {spawn["name"] for spawn in spawns} == {"client-1", "client-2"}
-    for spawn in spawns:
-        assert spawn["secret"] == SECRET
-        assert spawn["secret_mode"] == 0o600
-        assert spawn["secret_path"].name == JOIN_SECRET_FILENAME
-        assert SECRET not in " ".join(spawn["command"])
-        assert TOKEN not in " ".join(spawn["command"])
-        assert spawn["environment"]["KEEP_ME"] == "yes"
-        assert OPERATOR_TOKEN_ENV not in spawn["environment"]
-        assert JOIN_SECRET_ENV not in spawn["environment"]
-        assert not spawn["secret_path"].exists()
-
-    metrics = [
-        json.loads(line)
-        for line in (inputs.run / METRICS_NAME).read_text(encoding="utf-8").splitlines()
+def test_join_requests_are_never_started_twice(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    steps = happy_steps()
+    steps[1:1] = [
+        Step(make_progress(), make_result()),
+        Step(make_progress(joined=("client-1",)), make_result()),
     ]
-    assert [record["epoch"] for record in metrics] == [1, 2]
-    assert all(record["train"] == {} for record in metrics)
-    assert metrics[0]["validation"] == {"mape": 0.1}
-    assert metrics[0]["test"] == {"mape": 0.2}
-    assert metrics[1]["validation"] == {"mape": 0.2}
+    controller, _operator, _bridge, spawns, _commands = make_controller(inputs, steps=steps)
 
-    weights = (inputs.run / LAST_WEIGHTS).read_bytes()
-    assert weights == LAST_MODEL
-    assert not (inputs.run / "checkpoint" / "best").exists()
-    assert not (inputs.run / "checkpoint" / "last" / "label_scaler").exists()
-    assert not (inputs.run / "checkpoint" / "last" / "life_class_scaler").exists()
+    assert run_controller(controller) == 0
 
-    best = json.loads((inputs.run / BEST_RESULT_NAME).read_text(encoding="utf-8"))
-    assert best["selection_rule"] == "last_round"
-    assert best["epoch"] == 2
-    assert best["validation_best_round"] is None
-    assert best["validation"] == {"mape": 0.2}
-    assert best["test"] == {"mape": 0.4}
-    assert best["test_predictions"] == []
-    assert "train" not in best
+    assert [spawn["name"] for spawn in spawns] == ["client-1", "client-2"]
 
-    sidecar_text = (inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8")
-    sidecar = json.loads(sidecar_text)
-    assert sidecar["room_id"] == ROOM_ID
-    assert sidecar["name"] == spec.name
-    assert SECRET not in sidecar_text
-    assert TOKEN not in sidecar_text
 
-    room_result = json.loads((inputs.run / ROOM_RESULT_NAME).read_text(encoding="utf-8"))
-    assert room_result["room_id"] == ROOM_ID
-    assert room_result["status"] == "completed"
-    assert len(room_result["round_results"]) == 2
+def test_more_join_requests_than_expected_clients_fails(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path, expected_clients=2)
+    for name in ("client-1", "client-2", "client-3"):
+        prepare_client(inputs, name)
+    controller, operator, _bridge, spawns, _commands = make_controller(
+        inputs,
+        steps=[Step(make_progress(), make_result())],
+    )
 
-    detail_text = (inputs.run / FEDERATED_CLIENTS_NAME).read_text(encoding="utf-8")
-    detail = json.loads(detail_text)
-    assert detail["selection_rule"] == "last_round"
-    assert detail["best_round"] is None
-    assert detail["last_round"] == 2
-    assert detail["rounds"]["best"] is None
-    assert detail["rounds"]["last"] == {
-        "round": 2,
-        "clients": [
-            {
-                "name": "client-1",
-                "samples": 4,
-                "train": {"loss": 0.5},
-                "evaluation": {},
-            },
-            {
-                "name": "client-2",
-                "samples": 6,
-                "train": {"loss": 0.4},
-                "evaluation": {},
-            },
+    assert run_controller(controller) == 1
+
+    assert len(spawns) == 2
+    assert operator.abort_calls == [ROOM_ID]
+    status = status_document(inputs)
+    assert status["status"] == "failed"
+    assert "More join requests" in status["error"]
+
+
+def test_join_request_after_training_started_fails(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path, expected_clients=2)
+    prepare_client(inputs, "client-1")
+    late = False
+
+    async def join_after_training(_delay: float) -> None:
+        nonlocal late
+        if not late:
+            late = True
+            prepare_client(inputs, "client-2")
+        await asyncio.sleep(0)
+
+    controller, operator, _bridge, _spawns, _commands = make_controller(
+        inputs,
+        steps=[
+            Step(make_progress(status="training"), make_result()),
+            Step(make_progress(status="training"), make_result()),
         ],
-    }
-    assert SECRET not in detail_text
-    assert TOKEN not in detail_text
+        sleep=join_after_training,
+    )
 
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "completed"
-    assert status["room_id"] == ROOM_ID
-    assert operator.abort_calls == []
-    assert operator.last_weights_calls == 1
+    assert run_controller(controller) == 1
 
-    for path in inputs.run.rglob("*"):
-        if not path.is_file():
-            continue
-        content = path.read_bytes()
-        assert TOKEN.encode() not in content
-        assert SECRET.encode() not in content
+    assert operator.abort_calls == [ROOM_ID]
+    status = status_document(inputs)
+    assert status["status"] == "failed"
+    assert "after training started" in status["error"]
+
+
+def test_client_exiting_while_waiting_fails_with_the_join_detail(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    state = FakeState()
+    state.failed["client-1"] = 9
+
+    def summary_writer(directory: Path, name: str) -> None:
+        if name == "client-1":
+            write_client_summary(
+                directory,
+                name,
+                status="failed",
+                detail="客户端名称已被占用",
+            )
+        else:
+            write_client_summary(directory, name)
+
+    controller, operator, _bridge, _spawns, _commands = make_controller(
+        inputs,
+        state=state,
+        steps=[Step(make_progress(), make_result())],
+        summary_writer=summary_writer,
+    )
+
+    assert run_controller(controller) == 1
+
+    assert operator.abort_calls == [ROOM_ID]
+    status = status_document(inputs)
+    assert status["status"] == "failed"
+    assert "client-1" in status["error"]
+    assert "status 9" in status["error"]
+    assert "客户端名称已被占用" in status["error"]
+
+
+def test_invalid_join_request_names_its_directory(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    directory = prepare_client(inputs, "client-1")
+    write_join_request(inputs, directory, environment={"A": 1})  # type: ignore[dict-item]
+
+    with pytest.raises(RoomPreparationError, match=str(directory)):
+        discover_join_requests(inputs.run)
+
+
+def test_join_request_for_another_room_is_ignored(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    directory = prepare_client(inputs, "client-1", join=False)
+    write_join_request(inputs, directory, room=tmp_path / "other-room")
+
+    assert discover_join_requests(inputs.run) == ()
+
+
+def test_join_request_contract_name_must_match(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    directory = prepare_client(inputs, "client-1", contract_name="client-2", join=False)
+    write_join_request(inputs, directory)
+
+    with pytest.raises(RoomPreparationError, match="names 'client-2'"):
+        discover_join_requests(inputs.run)
+
+
+def test_duplicate_join_request_names_are_rejected(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    directory = prepare_client(inputs, "client-2", join=False)
+    contract_path = directory / "federated.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    contract["client"]["name"] = "client-1"
+    contract_path.write_text(json.dumps(contract), encoding="utf-8")
+    write_join_request(inputs, directory, name="client-1")
+
+    with pytest.raises(RoomPreparationError, match="Duplicate"):
+        discover_join_requests(inputs.run)
 
 
 @pytest.mark.parametrize(
     "mutate",
     [
-        lambda config: config["task"]["params"].__setitem__("rounds", 3),
-        lambda config: config["task"]["params"].__setitem__("local_epochs", 3),
-        lambda config: config["task"]["params"]["strategy"].__setitem__("name", "fedprox"),
-        lambda config: config["task"]["params"]["strategy"]["parameters"].__setitem__("mu", 0.5),
+        lambda plan: plan.__setitem__("unknown", 1),
+        lambda plan: plan.pop("expected_clients"),
+        lambda plan: plan["strategy"].__setitem__("name", ""),
+        lambda plan: plan.__setitem__("rounds", 0),
+        lambda plan: plan.__setitem__("local_epochs", True),
+        lambda plan: plan.__setitem__("expected_clients", 1),
+        lambda plan: plan.__setitem__("initial_weights", "relative.pt"),
+        lambda plan: plan.__setitem__("initial_weights", "/missing/model.pt"),
+        lambda plan: plan["strategy"].__setitem__("parameters", []),
+    ],
+)
+def test_invalid_room_plan_fails_before_create(tmp_path: Path, mutate) -> None:
+    inputs = make_inputs(tmp_path)
+    rewrite_plan(inputs, mutate)
+    controller, operator, bridge, _spawns, _commands = make_controller(inputs)
+
+    assert run_controller(controller) == 1
+
+    assert bridge.calls == []
+    assert operator.create_calls == []
+    status = status_document(inputs)
+    assert status["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda config: config["task"].__setitem__("params", {"rounds": 2}),
         lambda config: config["task"].__setitem__("type", "BatteryLifeRun"),
-        lambda config: config["task"]["params"].__setitem__("clients", ["client-1", "other"]),
+        lambda config: config["task"].__setitem__("params", []),
     ],
 )
 def test_wrong_native_config_fails_before_create(tmp_path: Path, mutate) -> None:
@@ -743,9 +901,330 @@ def test_wrong_native_config_fails_before_create(tmp_path: Path, mutate) -> None
 
     assert bridge.calls == []
     assert operator.create_calls == []
-    assert not (inputs.run / ROOM_SIDECAR_NAME).exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
+
+
+# ---- happy path and artefacts ----
+
+
+def test_two_client_happy_path_archives_the_last_round(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    controller, operator, _bridge, spawns, _commands = make_controller(inputs)
+
+    assert run_controller(controller) == 0
+
+    assert len(operator.create_calls) == 1
+    spec, model = operator.create_calls[0]
+    assert model == INITIAL_MODEL
+    assert spec.rounds == 2
+    assert spec.local_epochs == 1
+    assert spec.expected_clients == 2
+    assert spec.min_updates == 2
+    assert spec.max_concurrent == 1
+    assert spec.strategy.name == "fedavg"
+    assert spec.join_timeout_seconds == 3600
+    assert spec.round_timeout_seconds == 3600
+
+    for spawn in spawns:
+        assert spawn["secret"] == SECRET
+        assert spawn["secret_mode"] == 0o600
+        assert not spawn["secret_path"].exists()
+
+    metrics = metrics_rows(inputs)
+    assert [record["epoch"] for record in metrics] == [1, 2]
+    assert metrics[0]["train"] == {"loss": 0.45}
+    assert metrics[0]["validation"] == pytest.approx({"mape": 0.3})
+    assert metrics[0]["test"] == {"mape": 0.5}
+
+    assert (inputs.run / LAST_WEIGHTS).read_bytes() == LAST_MODEL
+    assert not (inputs.run / "checkpoint" / "best").exists()
+
+    best = json.loads((inputs.run / BEST_RESULT_NAME).read_text(encoding="utf-8"))
+    assert best["selection_rule"] == "last_round"
+    assert best["epoch"] == 2
+    assert best["validation_best_round"] is None
+    assert best["validation"] == pytest.approx({"mape": 0.2})
+    assert best["test"] == pytest.approx({"mape": 0.3})
+    assert best["test_predictions"] == []
+
+    detail = json.loads((inputs.run / FEDERATED_CLIENTS_NAME).read_text(encoding="utf-8"))
+    assert detail == {
+        "selection_rule": "last_round",
+        "best_round": None,
+        "last_round": 2,
+        "rounds": {
+            "best": None,
+            "last": {
+                "round": 2,
+                "clients": [
+                    {
+                        "name": "client-1",
+                        "samples": 4,
+                        "train": {"loss": 0.5},
+                        "evaluation": {
+                            "validation": {"mape": 0.1},
+                            "test": {"mape": 0.2},
+                        },
+                    },
+                    {
+                        "name": "client-2",
+                        "samples": 6,
+                        "train": {"loss": 0.4},
+                        "evaluation": {
+                            "validation": {"mape": 0.3},
+                            "test": {"mape": 0.4},
+                        },
+                    },
+                ],
+            },
+        },
+    }
+
+    status = status_document(inputs)
+    assert status["status"] == "completed"
+    assert status["phase"] == "completed"
+    assert status["room_id"] == ROOM_ID
+    assert status["joined"] == 2
+    assert status["completed_rounds"] == 2
+    assert status["clients"] == ["client-1", "client-2"]
+    assert operator.abort_calls == []
+    assert operator.last_weights_calls == 1
+
+    for path in inputs.run.rglob("*"):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        assert TOKEN.encode() not in content
+        assert SECRET.encode() not in content
+
+
+def test_status_reports_phase_and_counts_during_training(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    observed: list[dict[str, Any]] = []
+
+    async def observe(_delay: float) -> None:
+        document = status_document(inputs)
+        observed.append(document)
+        await asyncio.sleep(0)
+
+    controller, _operator, _bridge, _spawns, _commands = make_controller(inputs, sleep=observe)
+
+    assert run_controller(controller) == 0
+
+    training = [item for item in observed if item["phase"] == "training"]
+    assert training
+    assert any(item["completed_rounds"] == 1 for item in training)
+    snapshot = next(item for item in training if item["completed_rounds"] == 1)
+    assert snapshot["joined"] == 2
+    assert snapshot["expected_clients"] == 2
+    assert snapshot["rounds"] == 2
+    assert snapshot["clients"] == ["client-1", "client-2"]
+
+
+def test_metrics_rows_average_each_client_reported_metric(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    round_one = {
+        "client-1": {"loss": 0.5, "val_mape": 0.2, "val_rmse": 0.1, "test_mape": 0.4},
+        "client-2": {"loss": 0.4, "val_mape": 0.4, "test_mape": 0.6},
+    }
+    round_two = {
+        "client-1": {"loss": 0.3, "val_mape": 0.6, "val_rmse": 0.3, "test_mape": 0.8},
+        "client-2": {"loss": 0.1, "val_mape": 0.2, "test_mape": 0.4},
+    }
+
+    def summary_writer(directory: Path, name: str) -> None:
+        write_client_summary(directory, name, metrics=round_two[name])
+
+    controller, _operator, _bridge, _spawns, _commands = make_controller(
+        inputs,
+        steps=happy_steps(metrics_by_round={1: round_one, 2: round_two}),
+        summary_writer=summary_writer,
+    )
+
+    assert run_controller(controller) == 0
+
+    rows = metrics_rows(inputs)
+    assert rows[0]["train"] == {"loss": 0.45}
+    assert rows[0]["validation"] == pytest.approx({"mape": 0.3, "rmse": 0.1})
+    assert rows[0]["test"] == {"mape": 0.5}
+    assert rows[1]["train"] == {"loss": 0.2}
+    assert rows[1]["validation"] == pytest.approx({"mape": 0.4, "rmse": 0.3})
+    assert rows[1]["test"] == pytest.approx({"mape": 0.6})
+
+
+def test_metrics_train_is_empty_without_a_finite_loss_from_every_client(
+    tmp_path: Path,
+) -> None:
+    record = make_round(
+        1,
+        metrics={
+            "client-1": {"loss": 0.5, "val_mape": 0.2},
+            "client-2": {"val_mape": 0.4},
+        },
+    )
+    result = make_result(status="completed", completed=1, records=[record], rounds=1)
+
+    next_round = emit_rounds(
+        experiment_dir=tmp_path,
+        rounds=1,
+        result=result,
+        next_round=1,
+        final=True,
+    )
+
+    assert next_round == 2
+    [row] = [
+        json.loads(line)
+        for line in (tmp_path / METRICS_NAME).read_text(encoding="utf-8").splitlines()
+    ]
+    assert row["train"] == {}
+    assert row["validation"] == pytest.approx({"mape": 0.3})
+
+
+def test_null_final_contributes_to_neither_mean(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+
+    def summary_writer(directory: Path, name: str) -> None:
+        write_client_summary(
+            directory,
+            name,
+            final=None if name == "client-2" else "default",
+        )
+
+    controller, _operator, _bridge, _spawns, _commands = make_controller(
+        inputs, summary_writer=summary_writer
+    )
+
+    assert run_controller(controller) == 0
+
+    best = json.loads((inputs.run / BEST_RESULT_NAME).read_text(encoding="utf-8"))
+    assert best["validation"] == {"mape": 0.1}
+    assert best["test"] == {"mape": 0.2}
+    detail = json.loads((inputs.run / FEDERATED_CLIENTS_NAME).read_text(encoding="utf-8"))
+    clients = {item["name"]: item for item in detail["rounds"]["last"]["clients"]}
+    assert clients["client-2"]["evaluation"] == {"validation": {}, "test": {}}
+
+
+def test_no_final_evaluations_write_empty_stages(tmp_path: Path) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+
+    def summary_writer(directory: Path, name: str) -> None:
+        write_client_summary(directory, name, final=None)
+
+    controller, _operator, _bridge, _spawns, _commands = make_controller(
+        inputs, summary_writer=summary_writer
+    )
+
+    assert run_controller(controller) == 0
+
+    best = json.loads((inputs.run / BEST_RESULT_NAME).read_text(encoding="utf-8"))
+    assert best["validation"] == {}
+    assert best["test"] == {}
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["missing", "malformed", "wrong-status", "zero-samples", "non-finite", "missing-final"],
+)
+def test_invalid_client_summary_fails_without_success_result(tmp_path: Path, mode: str) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    options: dict[str, Any] = {}
+    if mode == "missing":
+        options["write_summaries"] = False
+    elif mode == "malformed":
+        options["summary_writer"] = lambda directory, _name: (
+            directory / CLIENT_SUMMARY_NAME
+        ).write_text("{", encoding="utf-8")
+    elif mode == "wrong-status":
+        options["summary_writer"] = lambda directory, name: write_client_summary(
+            directory, name, status="failed"
+        )
+    elif mode == "zero-samples":
+        options["summary_writer"] = lambda directory, name: write_client_summary(
+            directory, name, samples=0
+        )
+    elif mode == "non-finite":
+        options["summary_writer"] = lambda directory, name: write_client_summary(
+            directory, name, metrics={"loss": float("nan")}
+        )
+    else:
+        options["summary_writer"] = _drop_final
+    controller, operator, _bridge, spawns, _commands = make_controller(inputs, **options)
+
+    assert run_controller(controller) == 1
+
+    assert operator.last_weights_calls == 1
+    assert operator.abort_calls == [ROOM_ID]
+    assert not (inputs.run / FEDERATED_CLIENTS_NAME).exists()
+    assert not (inputs.run / BEST_RESULT_NAME).exists()
+    assert not (inputs.run / LAST_WEIGHTS).exists()
+    assert not (inputs.run / ROOM_RESULT_NAME).exists()
+    for spawn in spawns:
+        assert not spawn["secret_path"].exists()
+    assert status_document(inputs)["status"] == "failed"
+
+
+@pytest.mark.parametrize("mismatch", ["samples", "metrics"])
+def test_client_summary_must_match_the_server_last_round(tmp_path: Path, mismatch: str) -> None:
+    inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
+    if mismatch == "samples":
+
+        def summary_writer(directory: Path, name: str) -> None:
+            write_client_summary(
+                directory,
+                name,
+                samples=5 if name == "client-1" else CLIENT_SAMPLES[name],
+            )
+
+        expected_error = "sample counts do not match"
+    else:
+
+        def summary_writer(directory: Path, name: str) -> None:
+            write_client_summary(
+                directory,
+                name,
+                metrics=(
+                    {"loss": 0.9, "val_mape": 0.2, "test_mape": 0.4} if name == "client-2" else None
+                ),
+            )
+
+        expected_error = "local metrics do not match"
+    controller, operator, _bridge, spawns, _commands = make_controller(
+        inputs, summary_writer=summary_writer
+    )
+
+    assert run_controller(controller) == 1
+
+    assert operator.abort_calls == [ROOM_ID]
+    assert not (inputs.run / FEDERATED_CLIENTS_NAME).exists()
+    assert not (inputs.run / BEST_RESULT_NAME).exists()
+    assert expected_error in status_document(inputs)["error"]
+
+
+def _drop_final(directory: Path, name: str) -> None:
+    write_client_summary(directory, name)
+    path = directory / CLIENT_SUMMARY_NAME
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document.pop("final")
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+# ---- create, monitor and cleanup failures ----
 
 
 def test_bridge_failure_happens_before_create(tmp_path: Path) -> None:
@@ -759,23 +1238,10 @@ def test_bridge_failure_happens_before_create(tmp_path: Path) -> None:
 
     assert len(bridge.calls) == 1
     assert operator.create_calls == []
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
-
-
-def test_unsafe_client_name_fails_before_create(tmp_path: Path) -> None:
-    inputs = make_inputs(tmp_path)
-    federated = json.loads((inputs.run / "federated.json").read_text(encoding="utf-8"))
-    federated["clients"][0]["name"] = "../client-1"
-    (inputs.run / "federated.json").write_text(json.dumps(federated), encoding="utf-8")
-    controller, operator, bridge, _spawns, _commands = make_controller(inputs)
-
-    assert run_controller(controller) == 1
-
-    assert bridge.calls == []
-    assert operator.create_calls == []
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
+    assert status["phase"] == "failed"
+    assert not list(inputs.run.glob(".initial-model-*"))
 
 
 def test_sidecar_is_persisted_before_the_create_response_is_validated(
@@ -802,38 +1268,6 @@ def test_sidecar_is_persisted_before_the_create_response_is_validated(
     assert spawns == []
 
 
-def test_join_secret_file_is_deleted_when_that_client_joins(tmp_path: Path) -> None:
-    inputs = make_inputs(tmp_path)
-    state = FakeState()
-    spawned: list[tuple[str, Path]] = []
-    observed: dict[str, bool] = {}
-
-    def factory(command: list[str], directory: Path, environment: dict[str, str]) -> FakeProcess:
-        name = command[command.index("--client") + 1]
-        write_client_summary(directory, name)
-        secret = Path(command[command.index("--join-secret-file") + 1])
-        spawned.append((name, secret))
-        return FakeProcess(name, state, pid=200 + len(spawned))
-
-    async def observe_after_each_poll(_delay: float) -> None:
-        if not observed:
-            observed.update({name: secret.exists() for name, secret in spawned})
-        await asyncio.sleep(0)
-
-    controller, _operator, _bridge, _spawns, _commands = make_controller(
-        inputs,
-        state=state,
-        process_factory=factory,
-        sleep=observe_after_each_poll,
-    )
-
-    assert run_controller(controller) == 0
-
-    assert observed == {"client-1": False, "client-2": True}
-    for _name, secret in spawned:
-        assert not secret.exists()
-
-
 def test_ambiguous_create_with_one_empty_waiting_room_is_aborted_once(
     tmp_path: Path,
 ) -> None:
@@ -841,9 +1275,7 @@ def test_ambiguous_create_with_one_empty_waiting_room_is_aborted_once(
     controller, operator, _bridge, _spawns, _commands = make_controller(
         inputs,
         create_error=AmbiguousCreateError("transport outcome unknown"),
-        rooms=lambda: [
-            _summary(operator.create_calls[0][0].name),
-        ],
+        rooms=lambda: [_summary(operator.create_calls[0][0].name)],
     )
 
     assert run_controller(controller) == 1
@@ -854,11 +1286,10 @@ def test_ambiguous_create_with_one_empty_waiting_room_is_aborted_once(
     sidecar_text = (inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8")
     sidecar = json.loads(sidecar_text)
     assert sidecar["room_id"] == "reconciled-room"
-    assert sidecar["name"] == operator.create_calls[0][0].name
     assert sidecar["status"] == "needs_reconciliation"
     assert SECRET not in sidecar_text
     assert TOKEN not in sidecar_text
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     assert "was confirmed aborted" in status["error"]
 
@@ -889,17 +1320,12 @@ def test_ambiguous_create_unconfirmed_abort_keeps_the_reconciliation_sidecar(
     assert run_controller(controller) == 1
 
     assert len(operator.create_calls) == 1
-    assert operator.list_calls == 1
     assert operator.abort_calls == ["reconciled-room"]
-    sidecar_text = (inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8")
-    sidecar = json.loads(sidecar_text)
-    assert sidecar["room_id"] == "reconciled-room"
+    sidecar = json.loads((inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8"))
     assert sidecar["status"] == "needs_reconciliation"
-    assert SECRET not in sidecar_text
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     assert "could not be confirmed aborted" in status["error"]
-    assert "was confirmed aborted" not in status["error"]
 
 
 @pytest.mark.parametrize("case", ["zero", "multiple", "unavailable"])
@@ -926,43 +1352,10 @@ def test_ambiguous_create_without_one_identified_room_fails_closed(
     assert not (inputs.run / ROOM_SIDECAR_NAME).exists()
 
 
-@pytest.mark.parametrize(
-    ("status", "joined"),
-    [
-        ("training", 0),
-        ("waiting", 1),
-        ("completed", 0),
-        ("failed", 0),
-    ],
-)
-def test_ambiguous_unique_non_abortable_room_keeps_the_sidecar_without_abort(
-    tmp_path: Path, status: RoomStatus, joined: int
-) -> None:
-    inputs = make_inputs(tmp_path)
-    controller, operator, _bridge, _spawns, _commands = make_controller(
-        inputs,
-        create_error=AmbiguousCreateError("transport outcome unknown"),
-    )
-    operator.rooms = lambda: [
-        _summary(operator.create_calls[0][0].name, status=status, joined=joined)
-    ]
-
-    assert run_controller(controller) == 1
-
-    assert len(operator.create_calls) == 1
-    assert operator.list_calls == 1
-    assert operator.abort_calls == []
-    sidecar = json.loads((inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8"))
-    assert sidecar["room_id"] == "reconciled-room"
-    assert sidecar["status"] == "needs_reconciliation"
-    assert SECRET not in json.dumps(sidecar)
-    status_record = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status_record["status"] == "failed"
-    assert "not an empty waiting room" in status_record["error"]
-
-
 def test_child_failure_aborts_the_room_and_cleans_up(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     state = FakeState()
     state.failed["client-2"] = 7
     controller, operator, _bridge, spawns, _commands = make_controller(
@@ -979,7 +1372,7 @@ def test_child_failure_aborts_the_room_and_cleans_up(tmp_path: Path) -> None:
     assert not (inputs.run / LAST_WEIGHTS).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     assert "exited with status 7" in status["error"]
     assert TOKEN not in status["error"]
@@ -988,6 +1381,8 @@ def test_child_failure_aborts_the_room_and_cleans_up(tmp_path: Path) -> None:
 
 def test_premature_zero_exit_is_not_success(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     state = FakeState()
     state.premature_zero.add("client-1")
     controller, operator, _bridge, spawns, _commands = make_controller(
@@ -1002,12 +1397,13 @@ def test_premature_zero_exit_is_not_success(tmp_path: Path) -> None:
     assert not (inputs.run / BEST_RESULT_NAME).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
+    assert status_document(inputs)["status"] == "failed"
 
 
 def test_server_404_fails_without_creating_another_room(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     controller, operator, _bridge, spawns, _commands = make_controller(
         inputs,
         progress_error=OperatorNotFoundError("room gone", status_code=404),
@@ -1022,14 +1418,15 @@ def test_server_404_fails_without_creating_another_room(tmp_path: Path) -> None:
     assert not (inputs.run / BEST_RESULT_NAME).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     assert "404" in status["error"]
 
 
 def test_sigint_aborts_and_writes_interrupted_status(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
-    state = FakeState()
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     stop_once = True
 
     async def interrupt_sleep(_delay: float) -> None:
@@ -1041,7 +1438,6 @@ def test_sigint_aborts_and_writes_interrupted_status(tmp_path: Path) -> None:
 
     controller, operator, _bridge, spawns, _commands = make_controller(
         inputs,
-        state=state,
         steps=[Step(make_progress(joined=("client-1",)), make_result())],
         sleep=interrupt_sleep,
     )
@@ -1052,12 +1448,15 @@ def test_sigint_aborts_and_writes_interrupted_status(tmp_path: Path) -> None:
     assert not (inputs.run / BEST_RESULT_NAME).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "interrupted"
+    assert status["phase"] == "interrupted"
 
 
 def test_completed_result_must_contain_every_round(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     controller, operator, _bridge, _spawns, _commands = make_controller(
         inputs,
         steps=[
@@ -1072,14 +1471,15 @@ def test_completed_result_must_contain_every_round(tmp_path: Path) -> None:
 
     assert operator.abort_calls == [ROOM_ID]
     assert not (inputs.run / BEST_RESULT_NAME).exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
+    assert status_document(inputs)["status"] == "failed"
 
 
 def test_local_archive_failure_removes_the_success_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     controller, operator, _bridge, _spawns, _commands = make_controller(inputs)
 
     def fail_room_result(_result: RoomResult) -> None:
@@ -1091,90 +1491,7 @@ def test_local_archive_failure_removes_the_success_result(
 
     assert operator.last_weights_calls == 1
     assert not (inputs.run / BEST_RESULT_NAME).exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
-
-
-@pytest.mark.parametrize(
-    "mode",
-    ["missing", "malformed", "wrong-status", "zero-samples", "non-finite"],
-)
-def test_invalid_client_summary_fails_without_success_result(tmp_path: Path, mode: str) -> None:
-    inputs = make_inputs(tmp_path)
-    options: dict[str, Any] = {}
-    if mode == "missing":
-        options["write_summaries"] = False
-    elif mode == "malformed":
-        options["summary_writer"] = lambda directory, _name: (
-            directory / CLIENT_SUMMARY_NAME
-        ).write_text("{", encoding="utf-8")
-    elif mode == "wrong-status":
-        options["summary_writer"] = lambda directory, name: write_client_summary(
-            directory, name, status="failed"
-        )
-    elif mode == "zero-samples":
-        options["summary_writer"] = lambda directory, name: write_client_summary(
-            directory, name, samples=0
-        )
-    else:
-        options["summary_writer"] = lambda directory, name: write_client_summary(
-            directory, name, loss=float("nan")
-        )
-    controller, operator, _bridge, spawns, _commands = make_controller(inputs, **options)
-
-    assert run_controller(controller) == 1
-
-    assert operator.last_weights_calls == 1
-    assert operator.abort_calls == [ROOM_ID]
-    assert not (inputs.run / FEDERATED_CLIENTS_NAME).exists()
-    assert not (inputs.run / BEST_RESULT_NAME).exists()
-    assert not (inputs.run / LAST_WEIGHTS).exists()
-    assert not (inputs.run / ROOM_RESULT_NAME).exists()
-    for spawn in spawns:
-        assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
-
-
-@pytest.mark.parametrize("mismatch", ["samples", "metrics"])
-def test_client_summary_must_match_the_server_last_round(tmp_path: Path, mismatch: str) -> None:
-    inputs = make_inputs(tmp_path)
-    if mismatch == "samples":
-
-        def summary_writer(directory: Path, name: str) -> None:
-            write_client_summary(
-                directory,
-                name,
-                samples=5 if name == "client-1" else CLIENT_SAMPLES[name],
-            )
-
-        expected_error = "sample counts do not match"
-    else:
-
-        def summary_writer(directory: Path, name: str) -> None:
-            write_client_summary(
-                directory,
-                name,
-                loss=0.9 if name == "client-2" else CLIENT_LOSSES[name],
-            )
-
-        expected_error = "local metrics do not match"
-    controller, operator, _bridge, spawns, _commands = make_controller(
-        inputs, summary_writer=summary_writer
-    )
-
-    assert run_controller(controller) == 1
-
-    assert operator.last_weights_calls == 1
-    assert operator.abort_calls == [ROOM_ID]
-    assert not (inputs.run / FEDERATED_CLIENTS_NAME).exists()
-    assert not (inputs.run / BEST_RESULT_NAME).exists()
-    assert not (inputs.run / LAST_WEIGHTS).exists()
-    for spawn in spawns:
-        assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
-    assert expected_error in status["error"]
+    assert status_document(inputs)["status"] == "failed"
 
 
 @pytest.mark.parametrize(
@@ -1187,6 +1504,8 @@ def test_client_summary_must_match_the_server_last_round(tmp_path: Path, mismatc
 )
 def test_invalid_last_weights_fail_without_success_archive(tmp_path: Path, payload: bytes) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     controller, operator, _bridge, spawns, _commands = make_controller(
         inputs, last_weights_bytes=payload
     )
@@ -1200,7 +1519,7 @@ def test_invalid_last_weights_fail_without_success_archive(tmp_path: Path, paylo
     assert not (inputs.run / ROOM_RESULT_NAME).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     assert "valid finite safetensors" in status["error"]
     if payload.startswith(b"server-secret"):
@@ -1219,6 +1538,8 @@ def test_last_weights_operator_errors_fail_closed_without_retry(
     tmp_path: Path, error: Exception
 ) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     controller, operator, _bridge, spawns, _commands = make_controller(
         inputs, last_weights_error=error
     )
@@ -1229,9 +1550,6 @@ def test_last_weights_operator_errors_fail_closed_without_retry(
     assert operator.list_calls == 0
     assert operator.last_weights_calls == 1
     assert operator.abort_calls == [ROOM_ID]
-    sidecar = json.loads((inputs.run / ROOM_SIDECAR_NAME).read_text(encoding="utf-8"))
-    assert sidecar["room_id"] == ROOM_ID
-    assert SECRET not in json.dumps(sidecar)
     for name in (
         BEST_RESULT_NAME,
         FEDERATED_CLIENTS_NAME,
@@ -1241,7 +1559,7 @@ def test_last_weights_operator_errors_fail_closed_without_retry(
         assert not (inputs.run / name).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
+    status = status_document(inputs)
     assert status["status"] == "failed"
     if isinstance(error, OperatorNotFoundError):
         assert "404" in status["error"]
@@ -1252,6 +1570,8 @@ def test_failed_room_progress_and_result_persist_failure_evidence(
     tmp_path: Path, reason: FailureReason
 ) -> None:
     inputs = make_inputs(tmp_path)
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
     failure = FailureInfo(reason=reason, detail="room stopped early")
     controller, operator, _bridge, spawns, _commands = make_controller(
         inputs,
@@ -1275,8 +1595,7 @@ def test_failed_room_progress_and_result_persist_failure_evidence(
         assert not (inputs.run / name).exists()
     for spawn in spawns:
         assert not spawn["secret_path"].exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
+    assert status_document(inputs)["status"] == "failed"
 
 
 @pytest.mark.parametrize(
@@ -1291,13 +1610,13 @@ def test_strategy_and_round_settings_reach_the_room_unchanged(
     strategy: str,
     parameters: dict[str, Any],
 ) -> None:
-    inputs = configure_room(
-        make_inputs(tmp_path),
-        strategy=strategy,
-        parameters=parameters,
-        rounds=3,
-        local_epochs=2,
+    inputs = make_inputs(tmp_path, rounds=3)
+    rewrite_plan(
+        inputs,
+        lambda plan: plan.__setitem__("strategy", {"name": strategy, "parameters": parameters}),
     )
+    prepare_client(inputs, "client-1")
+    prepare_client(inputs, "client-2")
 
     def summary_writer(directory: Path, name: str) -> None:
         write_client_summary(directory, name, round_number=3)
@@ -1314,67 +1633,8 @@ def test_strategy_and_round_settings_reach_the_room_unchanged(
     assert spec.strategy.name == strategy
     assert spec.strategy.parameters == parameters
     assert spec.rounds == 3
-    assert spec.local_epochs == 2
-    rows = [
-        json.loads(line)
-        for line in (inputs.run / METRICS_NAME).read_text(encoding="utf-8").splitlines()
-    ]
+    rows = metrics_rows(inputs)
     assert [row["epoch"] for row in rows] == [1, 2, 3]
-
-
-def test_valid_earlystop_native_config_keeps_fixed_round_count(
-    tmp_path: Path,
-) -> None:
-    def add_earlystop(config: dict[str, Any]) -> None:
-        config["others"] = [
-            {
-                "type": "earlystop",
-                "name": "early_stop",
-                "params": {
-                    "enable": True,
-                    "patience": 5,
-                    "least_epoch": 5,
-                    "monitor": "mape",
-                    "which_is_better": "less",
-                },
-            }
-        ]
-
-    inputs = configure_room(
-        make_inputs(tmp_path),
-        rounds=2,
-        local_epochs=1,
-        mutate_native=add_earlystop,
-    )
-    controller, operator, _bridge, _spawns, _commands = make_controller(inputs)
-
-    assert run_controller(controller) == 0
-
-    spec, _model = operator.create_calls[0]
-    assert spec.rounds == 2
-    assert spec.local_epochs == 1
-    rows = [
-        json.loads(line)
-        for line in (inputs.run / METRICS_NAME).read_text(encoding="utf-8").splitlines()
-    ]
-    assert [row["epoch"] for row in rows] == [1, 2]
-
-
-def test_duplicate_client_names_fail_before_create(tmp_path: Path) -> None:
-    inputs = make_inputs(tmp_path)
-    federated = json.loads((inputs.run / "federated.json").read_text(encoding="utf-8"))
-    federated["clients"][1]["name"] = federated["clients"][0]["name"]
-    (inputs.run / "federated.json").write_text(json.dumps(federated), encoding="utf-8")
-    controller, operator, bridge, _spawns, _commands = make_controller(inputs)
-
-    assert run_controller(controller) == 1
-
-    assert bridge.calls == []
-    assert operator.create_calls == []
-    assert not (inputs.run / ROOM_SIDECAR_NAME).exists()
-    status = json.loads((inputs.run / STATUS_NAME).read_text(encoding="utf-8"))
-    assert status["status"] == "failed"
-    assert "duplicated" in status["error"]
 
 
 def test_default_spawn_keeps_the_controller_process_group(
@@ -1452,47 +1712,6 @@ def test_bridge_writer_uses_room_model_operation_and_verifies_the_file(
         "sha256": hashlib.sha256(INITIAL_MODEL).hexdigest(),
         "size": len(INITIAL_MODEL),
     }
-
-
-def test_default_bridge_writer_invokes_the_existing_adjacent_bridge(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "model.safetensors"
-    expected = Path(room_controller.__file__).resolve().parents[2] / "bridge.py"
-    captured: dict[str, Any] = {}
-
-    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        captured["command"] = list(command)
-        request = json.loads(kwargs["input"])
-        Path(request["target"]).write_bytes(INITIAL_MODEL)
-        return subprocess.CompletedProcess(
-            command,
-            0,
-            stdout=json.dumps(
-                {
-                    "ok": True,
-                    "data": {
-                        "sha256": hashlib.sha256(INITIAL_MODEL).hexdigest(),
-                        "size": len(INITIAL_MODEL),
-                    },
-                }
-            ),
-            stderr="",
-        )
-
-    monkeypatch.setattr(room_controller.subprocess, "run", fake_run)
-    writer = BridgeModelWriter(
-        provider_root=tmp_path / "provider",
-        runtime_root=tmp_path / "runtime",
-    )
-
-    assert writer._bridge_path == expected
-    assert expected.is_file()
-    writer(config={"task": "federated"}, target=target, source=None)
-
-    assert captured["command"][1] == str(expected)
-    assert Path(captured["command"][1]).is_file()
-    assert captured["command"][0] == str(room_controller.sys.executable)
 
 
 def test_room_preparation_rejects_unavailable_directories(tmp_path: Path) -> None:

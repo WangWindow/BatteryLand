@@ -1,19 +1,19 @@
 """Shared contract for the room controller's collaborators.
 
 The controller remains the one supervised owner of a room run.  The validated
-plan, the error hierarchy and the artefact names in this module are the narrow
-vocabulary its preparation, model and result collaborators exchange; runtime
-state, signals, secrets and the publication order stay in
+plan, the join request, the error hierarchy and the artefact names in this module
+are the narrow vocabulary its preparation, model and result collaborators
+exchange; runtime state, signals, secrets and the publication order stay in
 :mod:`room_controller`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from batteryland.providers.deeplatform.federated.config import FederatedConfig
+from batteryland.providers.deeplatform.federated.config import RoomPlanConfig
 
 ROOM_SIDECAR_NAME = "federated-room.json"
 ROOM_RESULT_NAME = "federated-room-result.json"
@@ -53,8 +53,17 @@ class RoomInterrupted(RoomControllerError):
 class RoomPlan:
     """Validated inputs for one unique room attempt."""
 
-    federated: FederatedConfig
+    plan: RoomPlanConfig
     config: dict[str, Any]
     experiment_id: str
     execution_id: str
     room_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class JoinRequest:
+    """One client directory that asked to join this exact room."""
+
+    name: str
+    directory: Path
+    environment: dict[str, str] = field(default_factory=dict)

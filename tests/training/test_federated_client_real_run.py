@@ -51,14 +51,7 @@ pytestmark = [pytest.mark.training, pytest.mark.gpu]
 
 CONFIG: dict[str, Any] = {
     "mate": {"seed": 7, "device": "cuda:0", "experiment": "federated-client", "epochs": 1},
-    "task": {
-        "type": "BatteryLifeFederated",
-        "params": {
-            "strategy": {"name": "fedavg", "parameters": {}},
-            "rounds": 1,
-            "local_epochs": 1,
-        },
-    },
+    "task": {"type": "BatteryLifeFederated"},
     "runtime": {
         "type": "accelerator",
         "name": "accelerator",
@@ -231,7 +224,7 @@ def _prepare_run_directory(
     val: list[str],
     test: list[str],
 ) -> None:
-    """Write one run directory exactly as the plugin's prepare leaves it."""
+    """Write one client directory exactly as the platform prepares it."""
     directory.mkdir(parents=True)
     config = deepcopy(CONFIG)
     config["mate"]["experiment"] = f"federated-client-{name}"
@@ -240,39 +233,21 @@ def _prepare_run_directory(
         yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
 
-    folder = directory / "federated"
-    folder.mkdir()
-    splits: dict[str, Path] = {}
-    for client_name, members in (
-        ("client-1", [train[0]]),
-        ("client-2", [train[1]]),
-    ):
-        path = folder / f"{client_name}.json"
-        _write_json(
-            path,
-            {"dataset": "CALCE", "train": members, "val": val, "test": test},
-        )
-        splits[client_name] = path
-    val_path = folder / "val.json"
-    _write_json(val_path, {"dataset": "CALCE", "train": [], "val": val, "test": []})
-    test_path = folder / "test.json"
-    _write_json(test_path, {"dataset": "CALCE", "train": [], "val": [], "test": test})
-
+    split_path = directory / "split.json"
+    _write_json(
+        split_path,
+        {
+            "dataset": "CALCE",
+            "train": [train[int(name.rsplit("-", 1)[1]) - 1]],
+            "val": val,
+            "test": test,
+        },
+    )
     _write_json(
         directory / "federated.json",
         {
             "version": 1,
-            "strategy": {"name": "fedavg", "parameters": {}},
-            "rounds": 1,
-            "local_epochs": 1,
-            "clients": [
-                {"name": client_name, "split_file": str(path)}
-                for client_name, path in splits.items()
-            ],
-            "val": str(val_path),
-            "test": str(test_path),
-            "initial_weights": None,
-            "selection": {"stage": "validation", "metric": "mape", "direction": "lowest"},
+            "client": {"name": name, "split_file": str(split_path)},
         },
     )
 
@@ -546,6 +521,9 @@ def test_two_real_clients_complete_a_real_room(tmp_path: Path) -> None:
             assert record["samples"] > 0
             assert isinstance(record["metrics"]["loss"], (int, float))
             assert record["seconds"] >= 0
+            assert summary["final"]["round"] == 1
+            assert "val_mape" in summary["final"]["metrics"]
+            assert "test_mape" in summary["final"]["metrics"]
             status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
             assert status["status"] == "completed"
     finally:

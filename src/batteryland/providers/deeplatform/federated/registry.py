@@ -1,4 +1,4 @@
-"""Install the federated task into the framework's in-process task registry.
+"""Install the federated client task into the framework's task registry.
 
 The provider's task table stays untouched: the runner and the warm validation
 bridge both call this one helper, so structure validation resolves exactly the
@@ -20,17 +20,8 @@ def is_federated_config(config: Any) -> bool:
     return isinstance(declared, str) and declared.casefold() == TASK_TYPE.casefold()
 
 
-def install_federated_task() -> None:
-    """Register :class:`FederatedTask` as the task type in this interpreter."""
-    from core.register.registryhub import R
-
-    from batteryland.providers.deeplatform.federated.task import FederatedTask
-
-    R.task._store[TASK_TYPE.casefold()] = FederatedTask
-
-
 def install_federated_client_task() -> None:
-    """Register :class:`FederatedClientTask` under the same task type."""
+    """Register :class:`FederatedClientTask` as the task type in this interpreter."""
     from core.register.registryhub import R
 
     from batteryland.providers.deeplatform.federated.client import FederatedClientTask
@@ -38,13 +29,20 @@ def install_federated_client_task() -> None:
     R.task._store[TASK_TYPE.casefold()] = FederatedClientTask
 
 
-def install_federated_task_for(config: Any) -> bool:
-    """Install the federated task only when ``config`` names it.
+def install_federated_client_task_for(config: Any) -> bool:
+    """Install the federated client task only when ``config`` names it.
 
     Returns:
         Whether the task was installed.
     """
     if not is_federated_config(config):
         return False
-    install_federated_task()
+    install_federated_client_task()
     return True
+
+
+__all__ = [
+    "install_federated_client_task",
+    "install_federated_client_task_for",
+    "is_federated_config",
+]

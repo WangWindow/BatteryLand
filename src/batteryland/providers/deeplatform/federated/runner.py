@@ -1,22 +1,14 @@
-"""Entry point for a federated run, executed in the training interpreter.
+"""Entry point for one federated client, executed in the training interpreter.
 
 The plugin's ``spawn`` starts this script instead of DeepPlatform's ``main.py``
-for a federated experiment.  The script only bootstraps import paths and signal
+for a federated client.  The script only bootstraps import paths and signal
 handling; :class:`frame.frame.Frame` still parses the ordinary config, builds
 the model/optimizer/loss/scheduler/data factory, runs hooks and writes
-``status.json``/``train.log``.  The federated task is registered in-process
-under :data:`TASK_TYPE` without changing the upstream provider's task table.
+``status.json``/``train.log``.  The federated client task is registered
+in-process under :data:`TASK_TYPE` without changing the upstream provider's task
+table::
 
-Two modes share the same run directory:
-
-* in-process rounds (the default)::
-
-    python runner.py --experiment-dir RUN_DIR \
-        --provider-root PROVIDER_CHECKOUT --runtime-root RUNTIME_DIR
-
-* one client joining a remote room::
-
-    python runner.py --experiment-dir RUN_DIR \
+    python runner.py --experiment-dir CLIENT_DIR \
         --provider-root PROVIDER_CHECKOUT --runtime-root RUNTIME_DIR \
         --server http://127.0.0.1:8317 --room ROOM_ID --client CLIENT_NAME \
         --join-secret-file SECRET_FILE
@@ -42,7 +34,7 @@ if TYPE_CHECKING:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run one federated DeepPlatform experiment",
+        description="Run one federated DeepPlatform client",
         allow_abbrev=False,
     )
     parser.add_argument("--experiment-dir", type=Path, required=True)
@@ -56,19 +48,13 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="seeded provider runtime; defaults to BATTERYLAND_RUNTIME_ROOT",
     )
-    parser.add_argument(
-        "--server",
-        help="federated server base URL; enables client mode with --room and --client",
-    )
-    parser.add_argument("--room", help="room id to join (client mode)")
-    parser.add_argument(
-        "--client",
-        help="client name declared in federated.json (client mode)",
-    )
+    parser.add_argument("--server", required=True, help="federated server base URL")
+    parser.add_argument("--room", required=True, help="room id to join")
+    parser.add_argument("--client", required=True, help="client name in its contract")
     parser.add_argument(
         "--join-secret-file",
         type=Path,
-        help="file containing the room join secret (client mode)",
+        help="file containing the room join secret",
     )
     return parser
 
@@ -112,17 +98,8 @@ def _join_secret(
 def _client_connection(
     arguments: argparse.Namespace,
     environ: Mapping[str, str] | None = None,
-) -> ClientConnection | None:
-    """Resolve client mode, or return ``None`` for the in-process runner."""
-    values = (arguments.server, arguments.room, arguments.client)
-    if all(value is None for value in values):
-        if arguments.join_secret_file is not None:
-            raise SystemExit(
-                "--join-secret-file requires client mode (--server, --room and --client)"
-            )
-        return None
-    if any(value is None for value in values):
-        raise SystemExit("Client mode requires --server, --room and --client together")
+) -> ClientConnection:
+    """Resolve the one connection this process joins with."""
     from batteryland.providers.deeplatform.federated.connection import ClientConnection
 
     try:
@@ -154,7 +131,7 @@ def _verify_experiment(directory: Path) -> None:
     if not config_path.is_file():
         raise SystemExit(f"Experiment config is missing: {config_path}")
     if not federated_path.is_file():
-        raise SystemExit(f"Federated config is missing: {federated_path}")
+        raise SystemExit(f"Client contract is missing: {federated_path}")
     import yaml
 
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -168,28 +145,22 @@ def _verify_experiment(directory: Path) -> None:
         )
 
 
-def _run(directory: Path, connection: ClientConnection | None) -> None:
+def _run(directory: Path, connection: ClientConnection) -> None:
     from core.register.autodiscover import autodiscover_components
     from frame.frame import Frame
 
     from batteryland.providers.deeplatform.federated.connection import activate
     from batteryland.providers.deeplatform.federated.registry import (
         install_federated_client_task,
-        install_federated_task,
     )
 
     autodiscover_components()
-    # Execution must always use the engine.  The warm validation bridge calls
-    # the same helper, so the class Frame.check resolves is this class.
-    if connection is None:
-        install_federated_task()
-    else:
-        activate(connection)
-        install_federated_client_task()
-        print(
-            f"Joining federated room {connection.room} as client {connection.client} "
-            f"at {connection.server}"
-        )
+    activate(connection)
+    install_federated_client_task()
+    print(
+        f"Joining federated room {connection.room} as client {connection.client} "
+        f"at {connection.server}"
+    )
     Frame().run_prepared(directory)
 
 

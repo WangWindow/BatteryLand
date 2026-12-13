@@ -20,7 +20,6 @@ ALLOWED_FEDERATED_IMPORTERS = {
     "providers/deeplatform/federated/client.py",
     "providers/deeplatform/federated/room/room_model.py",
     "providers/deeplatform/federated/support.py",
-    "providers/deeplatform/federated/task.py",
 }
 
 

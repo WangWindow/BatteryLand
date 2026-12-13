@@ -1,16 +1,18 @@
-"""Opt-in room-mode controller for a local federated experiment.
+"""Room-mode controller for a local federated experiment.
 
 The controller is the one supervised process that owns a room run.  It
-validates the prepared run directory, asks the training interpreter's bridge to
-write the initial model, creates the server room, starts one local runner child
-per client in the controller's own process group, polls the room and archives
-the final server artefacts.
+validates the prepared room directory, asks the training interpreter's bridge to
+write the initial model, creates the server room, waits for the platform to make
+a client directory available, starts one local runner child per joining client
+in the controller's own process group, polls the room and archives the final
+server artefacts.
 
 Only the controller sees the operator token: it is read from
 ``BATTERYLAND_FEDERATED_OPERATOR_TOKEN`` and is never placed in a child
 environment, command line, log or JSON document.  The one-time join secret is
-written to a private ``0600`` file inside each client's directory and removed as
-soon as the operator reports that client joined, or on any failure or exit.
+written to a private ``0600`` file inside the joining client's directory and
+removed as soon as the operator reports that client joined, or on any failure or
+exit.
 
 Preparation, initial/final model handling and result artefact generation live in
 sibling modules and receive explicit inputs.  This module keeps the runtime
@@ -41,6 +43,7 @@ if (_SOURCE_ROOT / "batteryland").is_dir():
 
 import argparse
 import asyncio
+import json
 import os
 import signal
 import subprocess
@@ -59,6 +62,7 @@ from batteryland.common.environment import (
 from batteryland.common.time import utc_now
 from batteryland.providers.deeplatform.federated.connection import JOIN_SECRET_ENV
 from batteryland.providers.deeplatform.federated.room.join_secret import (
+    JoinSecretError,
     JoinSecretFile,
     create_join_secret_file,
 )
@@ -74,6 +78,7 @@ from batteryland.providers.deeplatform.federated.room.operator import (
 )
 from batteryland.providers.deeplatform.federated.room.room_contract import (
     BEST_RESULT_NAME,
+    CLIENT_SUMMARY_NAME,
     FEDERATED_CLIENTS_NAME,
     LAST_WEIGHTS,
     METRICS_NAME,
@@ -93,13 +98,13 @@ from batteryland.providers.deeplatform.federated.room.room_model import (
     validate_room_weights,
 )
 from batteryland.providers.deeplatform.federated.room.room_preparation import (
-    create_client_directories,
+    discover_join_requests,
     prepare_plan,
     write_initial_model,
 )
 from batteryland.providers.deeplatform.federated.room.room_results import (
     archive_room_result,
-    client_round_detail,
+    build_final_results,
     emit_rounds,
     last_round_record,
     sync_metrics,
@@ -109,6 +114,7 @@ from batteryland.providers.deeplatform.federated.room.room_results import (
 )
 
 _JOINED_POLL_SECONDS = 0.05
+_DEFAULT_CLIENT_TIMEOUT_SECONDS = 3600.0
 
 
 class ProcessHandle(Protocol):
@@ -133,7 +139,7 @@ type Sleep = Callable[[float], Awaitable[None]]
 
 
 class RoomController:
-    """Validate, create, supervise and archive one opt-in federated room run."""
+    """Validate, create, supervise and archive one federated room run."""
 
     def __init__(
         self,
@@ -150,8 +156,8 @@ class RoomController:
         environment: Mapping[str, str] | None = None,
         runner_python: str | None = None,
         poll_seconds: float = 1.0,
-        join_timeout_seconds: float = 120.0,
-        round_timeout_seconds: float = 300.0,
+        join_timeout_seconds: float = _DEFAULT_CLIENT_TIMEOUT_SECONDS,
+        round_timeout_seconds: float = _DEFAULT_CLIENT_TIMEOUT_SECONDS,
         client_exit_timeout: float = 60.0,
     ) -> None:
         if not isinstance(server_url, str) or not server_url.strip():
@@ -183,13 +189,20 @@ class RoomController:
         )
         self._operator: Any | None = None
         self._plan: RoomPlan | None = None
-        self._client_root: Path | None = None
         self._secrets: dict[str, JoinSecretFile] = {}
         self._processes: dict[str, ProcessHandle] = {}
+        self._started: list[str] = []
+        self._client_directories: dict[str, Path] = {}
+        self._join_secret: str | None = None
         self._room_id: str | None = None
         self._room_name: str | None = None
         self._started_at: str | None = None
         self._next_round = 1
+        self._joined = 0
+        self._completed_rounds = 0
+        self._phase = "creating"
+        self._training_started = False
+        self._last_status: dict[str, Any] | None = None
         self._signal_number: int | None = None
         self._signal_count = 0
         self._stop_requested = False
@@ -200,11 +213,6 @@ class RoomController:
             f"{type(self).__name__}(server_url={self._server_url!r}, "
             f"experiment_dir={str(self._experiment_dir)!r})"
         )
-
-    @property
-    def client_root(self) -> Path | None:
-        """The private sibling directory holding the per-client run directories."""
-        return self._client_root
 
     @property
     def room_id(self) -> str | None:
@@ -227,8 +235,9 @@ class RoomController:
     async def run(self) -> int:
         """Run one room attempt and return the process exit code."""
         self._started_at = utc_now()
+        self._phase = "creating"
         try:
-            self._write_status("running")
+            self._publish_status("running")
             async with self._operator_factory(self._server_url, self._operator_token) as operator:
                 self._operator = operator
                 try:
@@ -241,7 +250,8 @@ class RoomController:
                     return 1
                 else:
                     try:
-                        self._write_status("completed")
+                        self._phase = "completed"
+                        self._publish_status("completed", force=True)
                     except OSError:
                         self._write_failed_status_after_completion_error()
                         return 1
@@ -268,23 +278,20 @@ class RoomController:
             environment=self._environment,
         )
         self._plan = plan
-        client_root = create_client_directories(self._experiment_dir, plan)
-        self._client_root = client_root
+        self._publish_status("running")
         initial_model = write_initial_model(
-            client_root=client_root,
+            experiment_dir=self._experiment_dir,
             plan=plan,
             bridge_writer=self._bridge_writer,
         )
         self._check_interrupted()
         try:
-            created = await self._create_room(plan, initial_model)
+            await self._create_room(plan, initial_model)
         finally:
             initial_model.unlink(missing_ok=True)
         self._check_interrupted()
-        self._create_join_secret_files(plan, created.join_secret)
-        self._spawn_clients(plan)
         result = await self._monitor(plan)
-        await self._wait_for_clients(plan)
+        await self._wait_for_clients()
         last_weights = await self._fetch_last_weights()
         self._check_interrupted()
         self._archive(plan, result, last_weights)
@@ -293,17 +300,17 @@ class RoomController:
     async def _create_room(self, plan: RoomPlan, model: Path) -> RoomCreated:
         spec = RoomSpec(
             name=plan.room_name,
-            rounds=plan.federated.rounds,
-            local_epochs=plan.federated.local_epochs,
-            expected_clients=len(plan.federated.clients),
-            min_updates=len(plan.federated.clients),
+            rounds=plan.plan.rounds,
+            local_epochs=plan.plan.local_epochs,
+            expected_clients=plan.plan.expected_clients,
+            min_updates=plan.plan.expected_clients,
             max_concurrent=1,
             join_timeout_seconds=self._join_timeout_seconds,
             round_timeout_seconds=self._round_timeout_seconds,
             poll_seconds=self._poll_seconds,
             strategy=StrategySpec(
-                name=plan.federated.strategy.name,
-                parameters=plan.federated.strategy.parameters,
+                name=plan.plan.strategy.name,
+                parameters=plan.plan.strategy.parameters,
             ),
             evaluation={},
         )
@@ -328,6 +335,9 @@ class RoomController:
             raise RoomCreationError("Room creation response does not match the requested room")
         if not isinstance(created.join_secret, str) or not created.join_secret.strip():
             raise RoomCreationError("Room creation did not return a join secret")
+        self._join_secret = created.join_secret
+        self._phase = "waiting"
+        self._publish_status("running")
         return created
 
     async def _reconcile_ambiguous_create(self, room_name: str) -> None:
@@ -403,8 +413,8 @@ class RoomController:
             "name": name,
             "status": "needs_reconciliation",
             "source": "ambiguous_create_room_list",
-            "rounds": plan.federated.rounds if plan is not None else None,
-            "expected_clients": (len(plan.federated.clients) if plan is not None else None),
+            "rounds": plan.plan.rounds if plan is not None else None,
+            "expected_clients": plan.plan.expected_clients if plan is not None else None,
             "created_at": utc_now(),
         }
         replace_json(
@@ -420,8 +430,8 @@ class RoomController:
             "room_id": created.room_id,
             "name": plan.room_name,
             "status": created.status,
-            "rounds": plan.federated.rounds,
-            "expected_clients": len(plan.federated.clients),
+            "rounds": plan.plan.rounds,
+            "expected_clients": plan.plan.expected_clients,
             "created_at": utc_now(),
         }
         replace_json(
@@ -432,36 +442,40 @@ class RoomController:
             fsync=True,
         )
 
-    def _create_join_secret_files(self, plan: RoomPlan, join_secret: str) -> None:
-        if self._client_root is None:
-            raise RoomPreparationError("The private client directory is unavailable")
-        try:
-            for index, client in enumerate(plan.federated.clients, start=1):
-                directory = self._client_root / f"client-{index:04d}"
-                self._secrets[client.name] = create_join_secret_file(directory, join_secret)
-        except Exception:
-            self._cleanup_secrets()
-            raise RoomPreparationError(
-                "The per-client join secret files could not be created"
-            ) from None
-
-    def _spawn_clients(self, plan: RoomPlan) -> None:
-        if self._client_root is None or self._room_id is None:
-            raise RoomRunError("The room or client directory is unavailable")
-        environment = self._scrubbed_environment()
-        runner = Path(__file__).resolve().parent.parent / "runner.py"
-        for index, client in enumerate(plan.federated.clients, start=1):
+    def _start_requested_clients(self) -> None:
+        """Start one runner for every not-yet-started client join request."""
+        if self._plan is None or self._operator is None or self._room_id is None:
+            raise RoomRunError("The room or its plan is unavailable")
+        if self._join_secret is None:
+            raise RoomRunError("The room's join secret is unavailable")
+        expected_clients = self._plan.plan.expected_clients
+        for request in discover_join_requests(self._experiment_dir):
+            if request.name in self._processes:
+                continue
+            if len(self._started) >= expected_clients:
+                raise RoomRunError(
+                    f"More join requests than the room's expected {expected_clients} clients"
+                )
+            if self._training_started:
+                raise RoomRunError(f"Client {request.name!r} asked to join after training started")
             self._check_interrupted()
-            directory = self._client_root / f"client-{index:04d}"
-            secret = self._secrets.get(client.name)
-            if secret is None or not secret.path.is_file():
-                raise RoomRunError(f"The join secret for client {client.name!r} is unavailable")
+            try:
+                secret = create_join_secret_file(request.directory, self._join_secret)
+            except JoinSecretError:
+                raise RoomRunError(
+                    f"The join secret for client {request.name!r} could not be created"
+                ) from None
+            self._secrets[request.name] = secret
+            environment = {**self._scrubbed_environment(), **request.environment}
+            environment.pop(OPERATOR_TOKEN_ENV, None)
+            environment.pop(JOIN_SECRET_ENV, None)
+            runner = Path(__file__).resolve().parent.parent / "runner.py"
             command = [
                 self._runner_python,
                 "-u",
                 str(runner),
                 "--experiment-dir",
-                str(directory),
+                str(request.directory),
                 "--provider-root",
                 str(self._provider_root),
                 "--runtime-root",
@@ -471,15 +485,20 @@ class RoomController:
                 "--room",
                 self._room_id,
                 "--client",
-                client.name,
+                request.name,
                 "--join-secret-file",
                 str(secret.path),
             ]
             try:
-                process = self._process_factory(command, directory, dict(environment))
+                process = self._process_factory(command, request.directory, environment)
             except OSError:
-                raise RoomRunError(f"Client {client.name!r} could not start") from None
-            self._processes[client.name] = process
+                secret.cleanup()
+                self._secrets.pop(request.name, None)
+                raise RoomRunError(f"Client {request.name!r} could not start") from None
+            self._processes[request.name] = process
+            self._started.append(request.name)
+            self._client_directories[request.name] = request.directory
+            self._publish_status("running")
 
     def _scrubbed_environment(self) -> dict[str, str]:
         environment = dict(self._environment)
@@ -496,6 +515,7 @@ class RoomController:
         result: RoomResult | None = None
         while True:
             self._check_interrupted()
+            self._start_requested_clients()
             try:
                 progress = await self._operator.progress(room_id)
             except OperatorNotFoundError:
@@ -506,6 +526,7 @@ class RoomController:
                 raise RoomRunError(f"The federated room progress is unavailable: {exc}") from None
             _require_room_identity(progress, room_id)
             self._release_joined_secrets(progress)
+            self._observe_progress(progress)
             if progress.status == "failed":
                 result = await self._result_best_effort(room_id)
                 if result is not None:
@@ -523,6 +544,8 @@ class RoomController:
             if result.status == "failed":
                 self._archive_room_result(result)
                 raise RoomRunError(_failure_message("Federated room failed", result.failure))
+            self._completed_rounds = result.completed_rounds
+            self._publish_status("running")
             self._emit_rounds(plan, result)
             if progress.status == "completed" and result.status == "completed":
                 break
@@ -532,9 +555,11 @@ class RoomController:
                     raise RoomRunError(
                         "The federated room reported completion without a completed result"
                     )
+                self._completed_rounds = result.completed_rounds
+                self._publish_status("running")
                 self._emit_rounds(plan, result, final=True)
                 break
-            self._check_children()
+            self._check_children(waiting=progress.status == "waiting")
             await self._sleep(self._poll_seconds)
         if result is None or result.status != "completed":
             raise RoomRunError("The federated room did not produce a completed result")
@@ -549,20 +574,37 @@ class RoomController:
         except OperatorError:
             return None
 
+    def _observe_progress(self, progress: RoomProgress) -> None:
+        self._joined = len(progress.joined)
+        if progress.status in {"training", "completed"}:
+            self._training_started = True
+            self._phase = "training"
+        elif progress.status == "waiting":
+            self._phase = "waiting"
+        self._publish_status("running")
+
     def _release_joined_secrets(self, progress: RoomProgress) -> None:
-        expected = self._plan.federated.clients if self._plan is not None else ()
-        expected_names = {client.name for client in expected}
+        expected_names = set(self._started)
         joined_names = {item.name for item in progress.joined if item.name in expected_names}
         for name in joined_names:
             handle = self._secrets.pop(name, None)
             if handle is not None:
                 handle.cleanup()
 
-    def _check_children(self) -> None:
-        for name, process in self._processes.items():
+    def _check_children(self, *, waiting: bool) -> None:
+        for name in list(self._started):
+            process = self._processes.get(name)
+            if process is None:
+                continue
             code = process.poll()
             if code is None:
                 continue
+            if waiting:
+                detail = _client_failure_detail(self._client_directories[name])
+                message = f"Client {name!r} exited with status {code} before training started"
+                if detail:
+                    message = f"{message}: {detail}"
+                raise RoomRunError(message)
             if code == 0:
                 raise RoomRunError(f"Client {name!r} exited before the federated room completed")
             raise RoomRunError(
@@ -572,13 +614,13 @@ class RoomController:
     def _emit_rounds(self, plan: RoomPlan, result: RoomResult, *, final: bool = False) -> None:
         self._next_round = emit_rounds(
             experiment_dir=self._experiment_dir,
-            rounds=plan.federated.rounds,
+            rounds=plan.plan.rounds,
             result=result,
             next_round=self._next_round,
             final=final,
         )
 
-    async def _wait_for_clients(self, plan: RoomPlan) -> None:
+    async def _wait_for_clients(self) -> None:
         pending = set(self._processes)
         deadline = time.monotonic() + self._client_exit_timeout
         while pending:
@@ -618,14 +660,15 @@ class RoomController:
 
     def _archive(self, plan: RoomPlan, result: RoomResult, last_weights: bytes) -> None:
         record = last_round_record(plan, result)
-        client_detail = client_round_detail(
-            client_root=self._client_root,
+        best, client_detail = build_final_results(
+            client_directories=self._client_directories,
+            client_names=self._started,
             plan=plan,
             record=record,
             room_id=self._room_id or "",
         )
         write_last_weights(self._experiment_dir, last_weights)
-        write_best_result(self._experiment_dir, plan, record)
+        write_best_result(self._experiment_dir, best)
         self._archive_room_result(result)
         write_federated_clients(self._experiment_dir, client_detail)
         sync_metrics(self._experiment_dir)
@@ -637,22 +680,25 @@ class RoomController:
 
     async def _finish_failure(self, error: BaseException, status: str) -> None:
         detail = f"{type(error).__name__}: {error}"
+        self._phase = "interrupted" if status == "interrupted" else "failed"
         await self._abort_best_effort()
         self._terminate_and_reap_processes()
         self._cleanup_secrets()
         self._remove_success_result()
         try:
-            self._write_status(status, error=detail)
+            self._publish_status(status, error=detail, force=True)
         except OSError:
             pass
 
     def _write_failed_status_after_completion_error(self) -> None:
         """Never leave a success result behind when the final status write fails."""
         self._remove_success_result()
+        self._phase = "failed"
         try:
-            self._write_status(
+            self._publish_status(
                 "failed",
                 error="The completed status could not be written",
+                force=True,
             )
         except OSError:
             pass
@@ -711,11 +757,24 @@ class RoomController:
                 pass
         self._secrets.clear()
 
-    def _write_status(self, status: str, *, error: str | None = None) -> None:
+    def _publish_status(
+        self,
+        status: str,
+        *,
+        error: str | None = None,
+        force: bool = False,
+    ) -> None:
+        plan = self._plan.plan if self._plan is not None else None
         record: dict[str, Any] = {
             "pid": os.getpid(),
             "status": status,
+            "phase": self._phase,
             "started_at": self._started_at,
+            "joined": self._joined,
+            "expected_clients": plan.expected_clients if plan is not None else None,
+            "rounds": plan.rounds if plan is not None else None,
+            "completed_rounds": self._completed_rounds,
+            "clients": list(self._started),
         }
         if self._room_id is not None:
             record["room_id"] = self._room_id
@@ -725,6 +784,8 @@ class RoomController:
             record["finished_at"] = utc_now()
         if error is not None:
             record["error"] = error
+        if not force and record == self._last_status:
+            return
         replace_json(
             self._experiment_dir / STATUS_NAME,
             record,
@@ -732,6 +793,7 @@ class RoomController:
             mode=0o600,
             fsync=True,
         )
+        self._last_status = record
 
     def _check_interrupted(self) -> None:
         if self._stop_requested:
@@ -739,6 +801,23 @@ class RoomController:
 
     def _handle_signal(self, signum: int, _frame: object) -> None:
         self.request_stop(signum)
+
+
+def _client_failure_detail(directory: Path) -> str | None:
+    """Read the join refusal detail a waiting client left behind, if any."""
+    path = directory / CLIENT_SUMMARY_NAME
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    detail = raw.get("detail")
+    if isinstance(detail, str) and detail.strip():
+        return detail.strip()
+    return None
 
 
 def _default_operator_factory(
@@ -789,7 +868,7 @@ def _failure_message(prefix: str, failure: Any) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run one opt-in federated room controller",
+        description="Run one federated room controller",
         allow_abbrev=False,
     )
     parser.add_argument("--experiment-dir", type=Path, required=True)
@@ -807,8 +886,14 @@ def _startup_failure(directory: Path, error: BaseException) -> None:
             {
                 "pid": os.getpid(),
                 "status": "failed",
+                "phase": "failed",
                 "started_at": utc_now(),
                 "finished_at": utc_now(),
+                "joined": 0,
+                "expected_clients": None,
+                "rounds": None,
+                "completed_rounds": 0,
+                "clients": [],
                 "error": f"{type(error).__name__}: {error}",
             },
             indent=2,
