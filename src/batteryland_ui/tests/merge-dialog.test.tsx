@@ -105,8 +105,8 @@ beforeEach(() => {
 
 describe("merge model", () => {
   it("keeps conflict-only merges creatable and blocks only an empty selection or name", () => {
-    expect(mergeCreateReason(0, "合并")).toBe("请选择至少一个逻辑数据集")
-    expect(mergeCreateReason(2, "   ")).toBe("请填写新逻辑数据集名称")
+    expect(mergeCreateReason(0, "合并")).toBe("请选择至少一个数据集划分")
+    expect(mergeCreateReason(2, "   ")).toBe("请填写新数据集划分名称")
     expect(mergeCreateReason(2, "合并")).toBeNull()
     expect(toggleMergeSource([], first.id)).toEqual([first.id])
     expect(toggleMergeSource([first.id, second.id], first.id)).toEqual([second.id])
@@ -125,16 +125,16 @@ describe("merge dialog", () => {
     renderWithProviders(<MergeDialog onClose={onClose} onCreated={onCreated} />)
 
     const dialog = await screen.findByRole("dialog")
-    const create = within(dialog).getByRole("button", { name: "合并并创建数据集" })
+    const create = within(dialog).getByRole("button", { name: "合并并创建划分" })
     expect(create).toBeDisabled()
-    expect(within(dialog).getByText("请选择至少一个逻辑数据集")).toBeInTheDocument()
+    expect(within(dialog).getByText("请选择至少一个数据集划分")).toBeInTheDocument()
 
     const firstSource = await within(dialog).findByRole("checkbox", { name: `合并 ${first.name} v1` })
     await user.click(firstSource)
     await user.click(within(dialog).getByRole("checkbox", { name: `合并 ${second.name} v1` }))
-    expect(within(dialog).getByText("请填写新逻辑数据集名称")).toBeInTheDocument()
+    expect(within(dialog).getByText("请填写新数据集划分名称")).toBeInTheDocument()
 
-    await user.type(within(dialog).getByRole("textbox", { name: "新逻辑数据集名称" }), "合并后的数据集")
+    await user.type(within(dialog).getByRole("textbox", { name: "新数据集划分名称" }), "合并后的数据集")
 
     await waitFor(() =>
       expect(api.previewSplitMerge).toHaveBeenCalledWith(
@@ -176,7 +176,7 @@ describe("merge dialog", () => {
     renderWithProviders(<MergeDialog onClose={vi.fn()} onCreated={vi.fn()} />)
 
     const dialog = await screen.findByRole("dialog")
-    await user.type(within(dialog).getByRole("textbox", { name: "搜索可合并的逻辑数据集" }), "训练集 B")
+    await user.type(within(dialog).getByRole("textbox", { name: "搜索可合并的数据集划分" }), "训练集 B")
 
     expect(within(dialog).getByRole("checkbox", { name: `合并 ${second.name} v1` })).toBeInTheDocument()
     expect(within(dialog).queryByRole("checkbox", { name: `合并 ${first.name} v1` })).not.toBeInTheDocument()

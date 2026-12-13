@@ -103,7 +103,7 @@ function JoinDialog({
 
   const selected = datasets.data?.items.find((item) => item.id === splitId) ?? null
   const emptyName = name.trim().length === 0
-  const submitReason = emptyName ? "请填写客户端名称。" : !selected ? "请选择一个逻辑数据集。" : null
+  const submitReason = emptyName ? "请填写客户端名称。" : !selected ? "请选择一个数据集划分。" : null
 
   return (
     <Dialog
@@ -140,7 +140,7 @@ function JoinDialog({
           </div>
 
           <fieldset className="flex min-w-0 flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium">逻辑数据集</legend>
+            <legend className="mb-1 text-sm font-medium">数据集划分</legend>
             {datasets.isPending ? (
               <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -149,7 +149,7 @@ function JoinDialog({
             ) : datasets.isError ? (
               <ErrorNotice error={datasets.error} />
             ) : (datasets.data?.items.length ?? 0) === 0 ? (
-              <p className="text-xs text-muted-foreground">还没有逻辑数据集；请先在「数据集」里创建。</p>
+              <p className="text-xs text-muted-foreground">还没有数据集划分；请先在「数据集划分」里创建。</p>
             ) : (
               <div className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-lg border border-border p-1">
                 {datasets.data?.items.map((split) => (

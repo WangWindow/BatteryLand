@@ -70,7 +70,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
   return (
     <>
       <Panel
-        title="逻辑数据集"
+        title="数据集划分"
         actions={
           <span className="text-xs text-muted-foreground">
             {query.data ? `${query.data.total.toLocaleString()} 个数据集` : "— 个数据集"}
@@ -139,7 +139,7 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead>逻辑数据集</TableHead>
+                  <TableHead>数据集划分</TableHead>
                   <TableHead>版本</TableHead>
                   <TableHead title="训练 / 验证 / 测试">训练 / 验证 / 测试</TableHead>
                   {hasCustomDatasets && <TableHead>类型</TableHead>}

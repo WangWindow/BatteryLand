@@ -74,7 +74,7 @@ export function PartitionStep({
         <div>
           <h2 className="text-base font-semibold">{total.toLocaleString()} 个已选电池</h2>
           {logicalDatasetName && (
-            <p className="text-xs text-muted-foreground">来自逻辑数据集：{logicalDatasetName}</p>
+            <p className="text-xs text-muted-foreground">来自数据集划分：{logicalDatasetName}</p>
           )}
         </div>
         <fieldset className="m-0 inline-flex min-w-0 rounded-lg bg-muted p-[3px]">

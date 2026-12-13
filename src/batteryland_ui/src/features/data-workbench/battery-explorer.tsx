@@ -129,7 +129,7 @@ function BatteryExplorerContent({
 
   const createDataset = useMutation({
     mutationFn: () => {
-      if (!datasetName.trim()) throw new Error("请填写逻辑数据集名称")
+      if (!datasetName.trim()) throw new Error("请填写数据集划分名称")
       return api.createLogicalDataset({
         name: datasetName.trim(),
         description: datasetDescription.trim(),
@@ -228,7 +228,7 @@ function BatteryExplorerContent({
   const physicalPanel = (
     <div className="flex flex-col gap-4">
       <Panel
-        title="物理数据集"
+        title="电池"
         actions={
           <span className="text-xs text-muted-foreground">
             {sourceQuery.data?.total.toLocaleString() ?? "—"} 个数据来源
@@ -299,7 +299,7 @@ function BatteryExplorerContent({
         <Alert className="border-success/30 bg-success/10 py-2 [&>svg]:text-success">
           <CircleCheck aria-hidden="true" />
           <AlertDescription className="flex items-start justify-between gap-3 text-success">
-            <span>已保存逻辑数据集“{createdName}”，现在可以在逻辑数据集列表中查看。</span>
+            <span>已保存数据集划分“{createdName}”，可在列表中查看。</span>
             <button
               type="button"
               aria-label="关闭提示"
@@ -315,13 +315,13 @@ function BatteryExplorerContent({
         <Tabs value={mode} onValueChange={(value) => setMode(value as ViewMode)}>
           <TabsList variant="line" aria-label="数据集目录类型" className="mb-1">
             <TabsTrigger value="physical" className="px-2.5">
-              物理数据集
+              电池
               <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
                 {sources.length.toLocaleString()}
               </Badge>
             </TabsTrigger>
             <TabsTrigger value="logical" className="px-2.5">
-              逻辑数据集
+              数据集划分
               <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
                 {logicalQuery.data?.total.toLocaleString() ?? "—"}
               </Badge>
@@ -368,14 +368,14 @@ function BatteryExplorerContent({
 
       {deleteTarget && (
         <ConfirmDialog
-          title="删除逻辑数据集"
+          title="删除数据集划分"
           description={
             <p>
-              确定删除逻辑数据集“{deleteTarget.name}
+              确定删除数据集划分“{deleteTarget.name}
               ”吗？成员清单会移除，原始电池文件不受影响。此操作无法撤销。
             </p>
           }
-          confirmLabel="删除数据集"
+          confirmLabel="删除划分"
           pending={deleteDataset.isPending}
           error={deleteDataset.error}
           onConfirm={() => deleteDataset.mutate(deleteTarget.id)}

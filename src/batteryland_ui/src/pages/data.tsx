@@ -28,7 +28,7 @@ function ViewSwitch({
 }) {
   const options = [
     { value: "batteries" as const, label: "电池", icon: Database },
-    { value: "datasets" as const, label: "数据集", icon: Workflow },
+    { value: "datasets" as const, label: "数据集划分", icon: Workflow },
   ]
   return (
     <fieldset className="m-0 inline-flex min-w-0 rounded-lg bg-muted p-[3px]">
@@ -164,7 +164,7 @@ export default function DataPage() {
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="数据规模">
         <StatCard label="数据来源" value={sourcesQuery.data?.total.toLocaleString() ?? "—"} />
         <StatCard label="可用电池" value={sourcesQuery.isPending ? "—" : batteryTotal.toLocaleString()} />
-        <StatCard label="逻辑数据集" value={splitsQuery.data?.total.toLocaleString() ?? "—"} />
+        <StatCard label="数据集划分" value={splitsQuery.data?.total.toLocaleString() ?? "—"} />
       </section>
       <ErrorNotice error={sourcesQuery.error ?? splitsQuery.error ?? scan.scanQuery.error} />
       <DatasetRootsSection query={rootsQuery} />

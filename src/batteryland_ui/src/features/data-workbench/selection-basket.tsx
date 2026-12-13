@@ -30,7 +30,7 @@ export function SelectionCartBar({
       <div className="min-w-0">
         <p className="text-sm font-medium">选择篮</p>
         <p className="text-xs text-muted-foreground">
-          {count.toLocaleString()} 个电池 · {sourceCount} 个物理数据集
+          {count.toLocaleString()} 个电池 · {sourceCount} 个数据源
         </p>
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -43,7 +43,7 @@ export function SelectionCartBar({
         {onCreateDataset && (
           <Button size="sm" variant="outline" onClick={onCreateDataset}>
             <Plus aria-hidden="true" />
-            保存为逻辑数据集
+            保存为数据集划分
           </Button>
         )}
         {onCreateSplit && (
@@ -99,13 +99,13 @@ export function SelectionBasketDialog({
             <Button variant="outline" onClick={onClose}>
               继续选择
             </Button>
-            {allowLogicalDataset && <Button onClick={onSaveDataset}>保存为逻辑数据集</Button>}
+            {allowLogicalDataset && <Button onClick={onSaveDataset}>保存为数据集划分</Button>}
           </div>
         </div>
       }
     >
       <p className="text-sm text-muted-foreground">
-        这是独立于文件夹的成员清单。保存后会固定当前成员 ID，并记录物理数据集版本。
+        这是独立于文件夹的成员清单。保存后会固定当前成员 ID，并记录数据源版本。
       </p>
       <ErrorNotice error={cartPreview.error} />
       {cartPreview.isPending ? (
@@ -117,7 +117,7 @@ export function SelectionBasketDialog({
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>电池文件</TableHead>
-                  <TableHead>物理数据集</TableHead>
+                  <TableHead>数据源</TableHead>
                   <TableHead className="w-14">
                     <span className="sr-only">操作</span>
                   </TableHead>

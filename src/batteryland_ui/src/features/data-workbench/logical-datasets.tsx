@@ -37,15 +37,13 @@ export function LogicalDatasetList({
   onCreateSplit: (dataset: Schema["LogicalDataset"]) => void
 }) {
   return (
-    <section className="flex flex-col gap-3" aria-label="逻辑数据集">
+    <section className="flex flex-col gap-3" aria-label="数据集划分">
       <ErrorNotice error={query.error} />
       {query.isPending ? (
         <Loading />
       ) : !query.data?.items.length ? (
-        <Empty title="还没有逻辑数据集">
-          <p className="text-sm text-muted-foreground">
-            从物理数据集打开文件夹，选择电池后保存为逻辑数据集。
-          </p>
+        <Empty title="还没有数据集划分">
+          <p className="text-sm text-muted-foreground">打开电池文件夹，选择电池后保存为数据集划分。</p>
         </Empty>
       ) : (
         <div className="overflow-hidden rounded-lg border border-border">
@@ -108,7 +106,7 @@ export function LogicalDatasetList({
                         <DropdownMenuItem onSelect={() => onOpen(dataset.id)}>查看详情</DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={dataset.stale}
-                          title={dataset.stale ? "来源已更新，请重新保存逻辑数据集" : undefined}
+                          title={dataset.stale ? "来源已更新，请重新保存数据集划分" : undefined}
                           onSelect={() => onCreateSplit(dataset)}
                         >
                           创建数据集
@@ -152,7 +150,7 @@ export function LogicalDatasetDetails({
   })
   return (
     <Modal
-      title={dataset.data?.name ?? "逻辑数据集"}
+      title={dataset.data?.name ?? "数据集划分"}
       onClose={onClose}
       wide
       footer={
@@ -162,7 +160,7 @@ export function LogicalDatasetDetails({
           </Button>
           <Button
             disabled={dataset.data?.stale}
-            title={dataset.data?.stale ? "来源已更新，请重新保存逻辑数据集" : undefined}
+            title={dataset.data?.stale ? "来源已更新，请重新保存数据集划分" : undefined}
             onClick={() => onCreateSplit(id)}
           >
             创建数据集
@@ -181,7 +179,7 @@ export function LogicalDatasetDetails({
               来源: dataset.data.source_snapshot
                 .map((item) => String(item.source_name ?? "数据集"))
                 .join("、"),
-              状态: dataset.data.stale ? "物理数据发生变化，请重新选择保存" : "当前",
+              状态: dataset.data.stale ? "电池文件发生变化，请重新选择保存" : "当前",
               创建时间: date(dataset.data.created_at),
               备注: dataset.data.description || "—",
             }}

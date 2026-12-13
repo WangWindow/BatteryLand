@@ -167,7 +167,7 @@ describe("join dialog", () => {
       within(dialog).getByText("客户端只使用你在这里选择的数据集，服务端和其他客户端不会知道它。"),
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("textbox", { name: "客户端名称" })).toHaveValue("客户端1")
-    expect(within(dialog).getByText("请选择一个逻辑数据集。")).toBeInTheDocument()
+    expect(within(dialog).getByText("请选择一个数据集划分。")).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: "确认加入" })).toBeDisabled()
 
     await user.click(within(dialog).getByText(/CALCE · 第 3 版/))

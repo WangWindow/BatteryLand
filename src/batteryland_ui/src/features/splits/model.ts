@@ -46,7 +46,7 @@ export async function collectLogicalRows(id: string): Promise<Battery[]> {
     const result = await api.logicalDatasetMembers(id, page)
     rows.push(...result.items)
     if (rows.length >= result.total) return rows
-    if (!result.items.length) throw new Error("逻辑数据集成员已变化，请重新打开")
+    if (!result.items.length) throw new Error("数据集划分成员已变化，请重新打开")
     page += 1
   }
 }

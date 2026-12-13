@@ -36,7 +36,7 @@ export function CreateDatasetDialog({
 }) {
   return (
     <Modal
-      title="保存逻辑数据集"
+      title="保存数据集划分"
       onClose={() => {
         if (!pending) onClose()
       }}
@@ -51,7 +51,7 @@ export function CreateDatasetDialog({
               isSyncing
                 ? "目录正在更新，请等待完成后再保存"
                 : !name.trim()
-                  ? "请填写逻辑数据集名称"
+                  ? "请填写数据集划分名称"
                   : undefined
             }
             onClick={onSubmit}
@@ -68,7 +68,7 @@ export function CreateDatasetDialog({
       </p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="logical-dataset-name" className="text-sm font-medium">
-          逻辑数据集名称
+          数据集划分名称
         </label>
         <Input
           id="logical-dataset-name"

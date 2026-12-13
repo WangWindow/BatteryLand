@@ -245,7 +245,7 @@ export function SplitWizard({
         <Alert className="border-destructive/30 bg-destructive/10 [&>svg]:text-destructive">
           <CircleAlert aria-hidden="true" />
           <AlertDescription className="text-destructive">
-            逻辑数据集使用的物理数据源已更新。请返回电池视图重新保存逻辑数据集后再创建数据集。
+            当前数据集划分的数据源已更新。请返回电池视图重新保存该划分，再创建数据集。
           </AlertDescription>
         </Alert>
       )}

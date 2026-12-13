@@ -101,7 +101,7 @@ export function BatteryList({
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onClose}>
           <ArrowLeft aria-hidden="true" />
-          所有物理数据集
+          所有电池
         </Button>
         <span className="flex min-w-0 items-center gap-1.5 text-sm">
           <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -205,7 +205,7 @@ describe("data page dataset roots", () => {
     renderPage()
     const user = userEvent.setup()
 
-    await user.click(screen.getByRole("button", { name: "数据集" }))
+    await user.click(screen.getByRole("button", { name: "数据集划分" }))
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument())
     expect(await screen.findByRole("button", { name: "CALCE" })).toBeInTheDocument()
@@ -216,18 +216,20 @@ describe("data page dataset roots", () => {
     renderPage()
     const user = userEvent.setup()
 
-    expect(await screen.findByRole("heading", { name: "物理数据集" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "电池" })).toBeInTheDocument()
     expect(screen.getByText("数据来源", { exact: true })).toBeInTheDocument()
     expect(screen.getByText("可用电池", { exact: true })).toBeInTheDocument()
-    expect(screen.getByText("逻辑数据集", { exact: true })).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("region", { name: "数据规模" })).getByText("数据集划分", { exact: true }),
+    ).toBeInTheDocument()
     expect(await screen.findByRole("checkbox", { name: "选择整个 CALCE" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument()
     expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "新建数据集" }).length).toBeGreaterThan(0)
 
-    await user.click(screen.getByRole("button", { name: "数据集" }))
+    await user.click(screen.getByRole("button", { name: "数据集划分" }))
 
-    expect(await screen.findByRole("heading", { name: "逻辑数据集" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "数据集划分" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "导入 JSON" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "合并数据集" })).toBeInTheDocument()
     expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
@@ -250,7 +252,7 @@ describe("data page dataset roots", () => {
     renderPage()
     const user = userEvent.setup()
 
-    await user.click(screen.getByRole("button", { name: "数据集" }))
+    await user.click(screen.getByRole("button", { name: "数据集划分" }))
     const readyRow = await screen.findByRole("row", { name: /CALCE/ })
     expect(within(readyRow).getByRole("link", { name: "新建实验" })).toHaveAttribute(
       "href",

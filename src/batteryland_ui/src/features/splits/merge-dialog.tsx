@@ -49,7 +49,7 @@ export function MergeDialog({
 
   return (
     <Modal
-      title="合并逻辑数据集"
+      title="合并数据集划分"
       onClose={onClose}
       wide
       footer={
@@ -62,39 +62,39 @@ export function MergeDialog({
           </Button>
           <Button disabled={!canCreate} title={createReason ?? undefined} onClick={() => save.mutate()}>
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            合并并创建数据集
+            合并并创建划分
           </Button>
         </>
       }
     >
       <p className="text-sm text-muted-foreground">
-        选择几个逻辑数据集，把它们的训练/验证/测试划分合并成一个新的逻辑数据集。
+        选择几个数据集划分，把它们各自的训练、验证和测试成员合并成一个新的数据集划分。
       </p>
       <section className="flex flex-col gap-2" aria-labelledby="merge-sources-title">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="merge-sources-title" className="text-sm font-semibold">
-            选择逻辑数据集
+            选择数据集划分
           </h3>
           <span className="text-xs text-muted-foreground">
             训练 / 验证 / 测试 · 已选 {selectedIds.length} 个
           </span>
         </div>
         <SearchField
-          label="搜索可合并的逻辑数据集"
+          label="搜索可合并的数据集划分"
           iconClassName="size-3.5"
-          placeholder="搜索逻辑数据集名称…"
+          placeholder="搜索数据集划分名称…"
           value={search}
           onChange={setSearch}
           className="max-w-sm"
         />
         <ErrorNotice error={sourcesQuery.error} />
         {sourcesQuery.isPending ? (
-          <Loading label="正在加载逻辑数据集" />
+          <Loading label="正在加载数据集划分" />
         ) : (
           <div className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border">
             {visibleSources.length === 0 ? (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {sources.length ? "没有匹配的逻辑数据集" : "还没有可合并的逻辑数据集"}
+                {sources.length ? "没有匹配的数据集划分" : "还没有可合并的数据集划分"}
               </p>
             ) : (
               visibleSources.map((source) => (
@@ -126,11 +126,11 @@ export function MergeDialog({
       </section>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="merge-dataset-name" className="text-sm font-medium">
-          新逻辑数据集名称
+          新数据集划分名称
         </label>
         <Input
           id="merge-dataset-name"
-          aria-label="新逻辑数据集名称"
+          aria-label="新数据集划分名称"
           className="max-w-md"
           value={name}
           onChange={(event) => setName(event.target.value)}

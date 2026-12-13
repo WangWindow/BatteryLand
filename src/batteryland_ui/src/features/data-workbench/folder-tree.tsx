@@ -34,12 +34,12 @@ export function FolderTree({
     source.name.toLocaleLowerCase().includes(folderSearch.trim().toLocaleLowerCase()),
   )
   return (
-    <section aria-label="物理数据集文件夹">
+    <section aria-label="电池文件夹">
       <Toolbar className="border-b border-border px-4 py-3">
         <SearchField
-          label="搜索物理数据集"
+          label="搜索电池文件夹"
           iconClassName="size-3.5"
-          placeholder="搜索数据集文件夹…"
+          placeholder="搜索电池文件夹…"
           value={folderSearch}
           onChange={onFolderSearchChange}
         />
@@ -57,7 +57,7 @@ export function FolderTree({
       </Toolbar>
       {filteredSources.length === 0 ? (
         <div className="p-4">
-          <Empty title={sources.length ? "没有匹配的数据集文件夹" : "等待数据目录首次扫描"}>
+          <Empty title={sources.length ? "没有匹配的电池文件夹" : "等待数据目录首次扫描"}>
             {sources.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 后端会在启动后自动扫描配置的数据目录，不需要手动导入。

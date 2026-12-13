@@ -15,8 +15,8 @@ export function mergeSourceRefs(sources: Split[], selected: string[]): Schema["M
 
 /** The only create blockers are an empty selection and a blank name; conflicts do not block. */
 export function mergeCreateReason(selectedCount: number, name: string): string | null {
-  if (selectedCount === 0) return "请选择至少一个逻辑数据集"
-  if (!name.trim()) return "请填写新逻辑数据集名称"
+  if (selectedCount === 0) return "请选择至少一个数据集划分"
+  if (!name.trim()) return "请填写新数据集划分名称"
   return null
 }
 

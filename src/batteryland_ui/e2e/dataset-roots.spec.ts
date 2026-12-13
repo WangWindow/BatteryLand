@@ -149,7 +149,7 @@ test("shows roots with descriptors, dataset descriptions and issues", async ({ p
   await expect(page.getByText("CALCE", { exact: true })).toBeVisible()
   await expect(page.getByText("CALCE 主数据集。")).toBeVisible()
 
-  await page.getByRole("button", { name: "数据集", exact: true }).click()
+  await page.getByRole("button", { name: "数据集划分", exact: true }).click()
   await expect(page).toHaveURL(/view=datasets/)
   await expect(page.getByText("CALCE 主数据集。")).toBeVisible()
 })
