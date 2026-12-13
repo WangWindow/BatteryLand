@@ -333,6 +333,11 @@ SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能�
 `0026_execution_receipts` 加上（可空的 `executions.prepare_receipt`），由启动时的回执对账
 从文件日志补齐缺失的行。
 
+迁移 `0029_backfill_analysis_index_run` 为分析记录功能出现之前的分析补一条「分析索引（补录）」
+记录：当 `analysis_runs` 还没有任何 `battery_index` 记录而 `battery_analysis_status` 有数据时，
+按状态行汇总已分析数和总数并写入起止时间；参数带 `backfilled: true`，降级只删除这一条补录记录。
+该迁移和其他迁移一样在下次后端启动时自动应用。
+
 在真实数据上演练迁移：
 
 ```bash
