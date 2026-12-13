@@ -1,43 +1,19 @@
+import type { Schema } from "../types"
 import { get, resource, send } from "./request"
 
 /**
- * The federated server now runs inside this repository and the platform starts
- * and stops it as a local process.  The backend contract is documented in
- * docs/architecture/federated-learning.md; these local types stand in until the
- * generated schema carries them.
+ * The federated server runs inside this repository and the platform starts and
+ * stops it as a local process.  The shapes come from the generated schema; the
+ * design is documented in docs/architecture/federated-learning.md.
  */
 
-export type FederatedServerState = "stopped" | "starting" | "running" | "failed"
-
-export type FederatedServerRoomStatus = "waiting" | "training" | "completed" | "failed"
-
-export type FederatedServerFailureReason = "join_timeout" | "too_few_updates" | "aborted" | "error"
-
-export type FederatedServerRoom = {
-  room_id: string
-  name: string
-  status: FederatedServerRoomStatus
-  /** Current round number; 0 before training starts. */
-  round: number
-  rounds: number
-  expected_clients: number
-  joined: number
-  best_round: number | null
-  failure: { reason: FederatedServerFailureReason; detail: string } | null
-}
-
-export type FederatedServerStrategy = { name: string; description: string }
-
-export type FederatedServerStatus = {
-  status: FederatedServerState
-  /** e.g. http://127.0.0.1:8317; null unless running. */
-  url: string | null
-  /** Why the server failed or could not start. */
-  error: string | null
-  rooms: FederatedServerRoom[]
-  /** The strategies the server can run. */
-  strategies: FederatedServerStrategy[]
-}
+export type FederatedServerStatus = Schema["FederatedServerStatus"]
+export type FederatedServerState = FederatedServerStatus["status"]
+export type FederatedServerRoom = Schema["FederatedRoomSummary"]
+/** Current round number is 0 before a room starts training. */
+export type FederatedServerRoomStatus = FederatedServerRoom["status"]
+export type FederatedServerFailureReason = NonNullable<FederatedServerRoom["failure"]>["reason"]
+export type FederatedServerStrategy = Schema["FederatedServerStrategy"]
 
 const federated = resource("/federated")
 const server = federated.under("server")

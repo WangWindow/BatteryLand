@@ -680,57 +680,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/federated-splits/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Preview Federated Split */
-        post: operations["preview_federated_split_api_v1_federated_splits_preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/federated-splits/{split_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Federated Split */
-        get: operations["get_federated_split_api_v1_federated_splits__split_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/federated-splits/{split_id}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Federated Client Members */
-        get: operations["federated_client_members_api_v1_federated_splits__split_id__members_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/scheduler/queue": {
         parameters: {
             query?: never;
@@ -1351,6 +1300,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/validated-experiments/{experiment_id}/federated-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Federated Clients */
+        get: operations["list_federated_clients_api_v1_validated_experiments__experiment_id__federated_clients_get"];
+        put?: never;
+        /** Join Federated Client */
+        post: operations["join_federated_client_api_v1_validated_experiments__experiment_id__federated_clients_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/validated-experiments/{experiment_id}/members": {
         parameters: {
             query?: never;
@@ -1464,6 +1431,66 @@ export interface paths {
         put?: never;
         /** Validate */
         post: operations["validate_api_v1_training_validation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/federated/server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server Status
+         * @description Report the managed process and its rooms.
+         */
+        get: operations["server_status_api_v1_federated_server_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/federated/server/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Server
+         * @description Start the server and answer once it runs or has failed.
+         */
+        post: operations["start_server_api_v1_federated_server_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/federated/server/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Server
+         * @description Stop the server and answer once its process group is gone.
+         */
+        post: operations["stop_server_api_v1_federated_server_stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3235,8 +3262,8 @@ export interface components {
             message: string;
             data: components["schemas"]["ExperimentStatus"];
         };
-        /** Envelope[FederatedSplitPreview] */
-        Envelope_FederatedSplitPreview_: {
+        /** Envelope[FederatedClient] */
+        Envelope_FederatedClient_: {
             /**
              * Code
              * @default 0
@@ -3248,10 +3275,10 @@ export interface components {
              * @default ok
              */
             message: string;
-            data: components["schemas"]["FederatedSplitPreview"];
+            data: components["schemas"]["FederatedClient"];
         };
-        /** Envelope[FederatedSplit] */
-        Envelope_FederatedSplit_: {
+        /** Envelope[FederatedRoom] */
+        Envelope_FederatedRoom_: {
             /**
              * Code
              * @default 0
@@ -3263,7 +3290,22 @@ export interface components {
              * @default ok
              */
             message: string;
-            data: components["schemas"]["FederatedSplit"];
+            data: components["schemas"]["FederatedRoom"];
+        };
+        /** Envelope[FederatedServerStatus] */
+        Envelope_FederatedServerStatus_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["FederatedServerStatus"];
         };
         /** Envelope[IncrementalCapacity] */
         Envelope_IncrementalCapacity_: {
@@ -3968,8 +4010,6 @@ export interface components {
             revision: number;
             /** Created At */
             created_at: string;
-            /** Federated Split Id */
-            federated_split_id?: string | null;
             /** Requested Device */
             requested_device: string | null;
             /** Effective Device */
@@ -3991,137 +4031,140 @@ export interface components {
         FederatedClient: {
             /** Name */
             name: string;
-            /** Files */
-            files: string[];
+            dataset: components["schemas"]["FederatedDataset"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "preparing" | "joining" | "training" | "completed" | "failed" | "interrupted";
+            /** Detail */
+            detail: string | null;
         };
-        /** FederatedPayload */
-        FederatedPayload: {
-            /** Dataset */
-            dataset: string;
-            /** Clients */
-            clients: components["schemas"]["FederatedClient"][];
-            /** Val */
-            val: string[];
-            /** Test */
-            test: string[];
-        };
-        /** FederatedPreviewClient */
-        FederatedPreviewClient: {
+        /** FederatedClientJoin */
+        FederatedClientJoin: {
             /** Name */
             name: string;
-            /** Member Count */
-            member_count: number;
-            /** Labelled Count */
-            labelled_count: number;
-            labels: components["schemas"]["LifeLabelRange"];
+            /** Split Id */
+            split_id: string;
+            /** Split Version */
+            split_version: number;
         };
-        /** FederatedSplit */
-        FederatedSplit: {
+        /** FederatedDataset */
+        FederatedDataset: {
             /** Id */
             id: string;
+            /** Version */
+            version: number;
             /** Name */
             name: string;
-            /** Dataset */
-            dataset: string;
-            /** Base Split Id */
-            base_split_id: string | null;
-            /** Base Split Version */
-            base_split_version: number | null;
-            /** Content Hash */
-            content_hash: string;
+        };
+        /** FederatedRoom */
+        FederatedRoom: {
+            room: components["schemas"]["FederatedRoomState"] | null;
+            /** Join Allowed */
+            join_allowed: boolean;
+            /** Join Blocked Reason */
+            join_blocked_reason: string | null;
+            /** Clients */
+            clients: components["schemas"]["FederatedClient"][];
+        };
+        /** FederatedRoomFailure */
+        FederatedRoomFailure: {
             /**
-             * Method
+             * Reason
              * @enum {string}
              */
-            method: "random" | "by_dataset" | "by_dataset_ratio" | "dirichlet";
-            /** Seed */
-            seed: number;
-            /** Client Count */
-            client_count: number;
-            /** Ratio */
-            ratio: number | null;
-            /** Alpha */
-            alpha: number | null;
-            /** Revision */
-            revision: number;
-            counts: components["schemas"]["FederatedSplitCounts"];
-            payload?: components["schemas"]["FederatedPayload"] | null;
-            /** Created At */
-            created_at: string;
-            /** Updated At */
-            updated_at: string;
-        };
-        /** FederatedSplitCounts */
-        FederatedSplitCounts: {
-            /** Clients */
-            clients: number;
-            /** Members */
-            members: number;
-            /** Val */
-            val: number;
-            /** Test */
-            test: number;
+            reason: "join_timeout" | "too_few_updates" | "aborted" | "error";
+            /** Detail */
+            detail: string;
         };
         /**
-         * FederatedSplitGenerate
-         * @description The generation parameters used by the editor preview.
+         * FederatedRoomSettings
+         * @description The server room settings one federated experiment declares.
          */
-        FederatedSplitGenerate: {
-            /**
-             * Base Split Id
-             * Format: uuid
-             */
-            base_split_id: string;
-            /** Base Split Version */
-            base_split_version: number;
-            /**
-             * Method
-             * @enum {string}
-             */
-            method: "random" | "by_dataset" | "by_dataset_ratio" | "dirichlet";
-            /** Client Count */
-            client_count?: number | null;
-            /** Ratio */
-            ratio?: number | null;
-            /** Alpha */
-            alpha?: number | null;
-            /** Seed */
-            seed: number;
+        FederatedRoomSettings: {
+            /** Expected Clients */
+            expected_clients: number;
+            /** Rounds */
+            rounds: number;
+            /** Local Epochs */
+            local_epochs: number;
+            strategy: components["schemas"]["FederatedRoomStrategy"];
         };
-        /**
-         * FederatedSplitPreview
-         * @description One computed partition: preview response and validation summary.
-         */
-        FederatedSplitPreview: {
-            /** Dataset */
-            dataset: string;
+        /** FederatedRoomState */
+        FederatedRoomState: {
+            /** Id */
+            id: string | null;
             /**
-             * Method
+             * Status
              * @enum {string}
              */
-            method: "random" | "by_dataset" | "by_dataset_ratio" | "dirichlet";
-            /** Seed */
-            seed: number;
-            /** Client Count */
-            client_count: number;
-            /** Ratio */
-            ratio: number | null;
-            /** Alpha */
-            alpha: number | null;
-            /** Clients */
-            clients: components["schemas"]["FederatedPreviewClient"][];
-            /** Val Count */
-            val_count: number;
-            /** Test Count */
-            test_count: number;
-            /** Base Split Id */
-            base_split_id: string;
-            /** Base Split Version */
-            base_split_version: number;
-            /** Content Hash */
-            content_hash: string;
-            /** Settings Sha256 */
-            settings_sha256: string;
+            status: "creating" | "waiting" | "training" | "completed" | "failed" | "interrupted";
+            /** Joined */
+            joined: number;
+            /** Expected Clients */
+            expected_clients: number;
+            /** Rounds */
+            rounds: number;
+            /** Completed Rounds */
+            completed_rounds: number;
+            /** Error */
+            error: string | null;
+        };
+        /** FederatedRoomStrategy */
+        FederatedRoomStrategy: {
+            /** Name */
+            name: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
+        /** FederatedRoomSummary */
+        FederatedRoomSummary: {
+            /** Room Id */
+            room_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "training" | "completed" | "failed";
+            /** Round */
+            round: number;
+            /** Rounds */
+            rounds: number;
+            /** Expected Clients */
+            expected_clients: number;
+            /** Joined */
+            joined: number;
+            /** Best Round */
+            best_round: number | null;
+            failure: components["schemas"]["FederatedRoomFailure"] | null;
+        };
+        /** FederatedServerStatus */
+        FederatedServerStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "stopped" | "starting" | "running" | "failed";
+            /** Url */
+            url: string | null;
+            /** Error */
+            error: string | null;
+            /** Rooms */
+            rooms: components["schemas"]["FederatedRoomSummary"][];
+            /** Strategies */
+            strategies: components["schemas"]["FederatedServerStrategy"][];
+        };
+        /** FederatedServerStrategy */
+        FederatedServerStrategy: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
         };
         /** FederatedStrategyDescriptor */
         FederatedStrategyDescriptor: {
@@ -4302,15 +4345,6 @@ export interface components {
             job_done: number;
             /** Unit */
             unit?: string | null;
-        };
-        /** LifeLabelRange */
-        LifeLabelRange: {
-            /** Minimum */
-            minimum: number | null;
-            /** Median */
-            median: number | null;
-            /** Maximum */
-            maximum: number | null;
         };
         /** LimitationDetail */
         LimitationDetail: {
@@ -5344,8 +5378,7 @@ export interface components {
             split_id: string | null;
             /** Split Version */
             split_version: number | null;
-            /** Federated Split Id */
-            federated_split_id: string | null;
+            federated: components["schemas"]["FederatedRoomSettings"] | null;
             /** Config Sha256 */
             config_sha256: string;
             /** Split Sha256 */
@@ -5379,14 +5412,15 @@ export interface components {
             name: string;
             /** Config Text */
             config_text: string;
-            /** Split Text */
+            /**
+             * Split Text
+             * @default
+             */
             split_text: string;
             /** Split Id */
             split_id?: string | null;
             /** Split Version */
             split_version?: number | null;
-            /** Federated Split Id */
-            federated_split_id?: string | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
@@ -5402,14 +5436,15 @@ export interface components {
             name: string;
             /** Config Text */
             config_text: string;
-            /** Split Text */
+            /**
+             * Split Text
+             * @default
+             */
             split_text: string;
             /** Split Id */
             split_id?: string | null;
             /** Split Version */
             split_version?: number | null;
-            /** Federated Split Id */
-            federated_split_id?: string | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
@@ -5425,8 +5460,6 @@ export interface components {
             split_id?: string | null;
             /** Split Version */
             split_version?: number | null;
-            /** Federated Split Id */
-            federated_split_id?: string | null;
             /** Checkpoint Id */
             checkpoint_id?: string | null;
         };
@@ -5448,9 +5481,7 @@ export interface components {
             split_id: string | null;
             /** Split Version */
             split_version: number | null;
-            /** Federated Split Id */
-            federated_split_id?: string | null;
-            federated?: components["schemas"]["FederatedSplitPreview"] | null;
+            federated?: components["schemas"]["FederatedRoomSettings"] | null;
             /** Receipt */
             receipt: {
                 [key: string]: unknown;
@@ -9489,268 +9520,6 @@ export interface operations {
             };
         };
     };
-    preview_federated_split_api_v1_federated_splits_preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FederatedSplitGenerate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_FederatedSplitPreview_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    get_federated_split_api_v1_federated_splits__split_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                split_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_FederatedSplit_"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    federated_client_members_api_v1_federated_splits__split_id__members_get: {
-        parameters: {
-            query: {
-                client: string;
-                q?: string | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path: {
-                split_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_Page_Battery__"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     queue_api_v1_scheduler_queue_get: {
         parameters: {
             query?: never;
@@ -13552,6 +13321,180 @@ export interface operations {
             };
         };
     };
+    list_federated_clients_api_v1_validated_experiments__experiment_id__federated_clients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedRoom_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    join_federated_client_api_v1_validated_experiments__experiment_id__federated_clients_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FederatedClientJoin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedClient_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     members_api_v1_validated_experiments__experiment_id__members_get: {
         parameters: {
             query?: {
@@ -14085,6 +14028,255 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ValidationResult_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    server_status_api_v1_federated_server_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedServerStatus_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_server_api_v1_federated_server_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedServerStatus_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stop_server_api_v1_federated_server_stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedServerStatus_"];
                 };
             };
             /** @description Unauthorized */

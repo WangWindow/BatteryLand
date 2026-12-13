@@ -15,71 +15,22 @@ const training = resource("/training")
 const experimentArtifacts = resource("/experiments")
 const artifacts = resource("/artifacts")
 
-/**
- * The server room settings a federated experiment stores under
- * `batteryland.federated`.  The strategy is configured for the server and
- * executed by the server; a client is told it when it joins.
- *
- * The backend contract is documented in docs/architecture/federated-learning.md.
- * These local types stand in until the generated schema carries them.
- */
-export type RoomSettings = {
-  expected_clients: number
-  rounds: number
-  local_epochs: number
-  strategy: { name: string; parameters: Record<string, unknown> }
-}
-
-export type FederatedRoomStatus = "creating" | "waiting" | "training" | "completed" | "failed" | "interrupted"
-
+/** The server room settings a federated experiment declares under `batteryland.federated`. */
+export type RoomSettings = Schema["FederatedRoomSettings"]
 /** The server-side room of one federated experiment. */
-export type FederatedRoomInfo = {
-  id: string | null
-  status: FederatedRoomStatus
-  joined: number
-  expected_clients: number
-  rounds: number
-  completed_rounds: number
-  error: string | null
-}
-
-export type FederatedClientStatus =
-  | "preparing"
-  | "joining"
-  | "training"
-  | "completed"
-  | "failed"
-  | "interrupted"
-
-/**
- * One joined client.  Only the client knows the dataset it picked; the server
- * stores just the reference so it can say which logical dataset it is.
- */
-export type FederatedClient = {
-  name: string
-  dataset: { id: string; version: number; name: string }
-  status: FederatedClientStatus
-  detail: string | null
-}
-
+export type FederatedRoomInfo = Schema["FederatedRoomState"]
+export type FederatedRoomStatus = FederatedRoomInfo["status"]
+/** One joined client.  Only the client itself knows the dataset it picked. */
+export type FederatedClient = Schema["FederatedClient"]
+export type FederatedClientStatus = FederatedClient["status"]
 /**
  * `GET /validated-experiments/{id}/federated-clients`.  `room` is null until
  * the experiment has been started; `join_allowed` and `join_blocked_reason`
  * drive the join control.
  */
-export type FederatedRoom = {
-  room: FederatedRoomInfo | null
-  join_allowed: boolean
-  join_blocked_reason: string | null
-  clients: FederatedClient[]
-}
-
+export type FederatedRoom = Schema["FederatedRoom"]
 /** The body of a join: the client's own logical dataset choice. */
-export type JoinFederatedClient = {
-  name: string
-  split_id: string
-  split_version: number
-}
+export type JoinFederatedClient = Schema["FederatedClientJoin"]
 
 export const experimentsApi = {
   experiments: (

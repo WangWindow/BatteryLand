@@ -1,4 +1,3 @@
-import type { RoomSettings } from "../../api/client/experiments"
 import type { Validation } from "../../api/types"
 import type { ExperimentEnvelope } from "./schema-model"
 
@@ -26,7 +25,6 @@ export type ExperimentWritePayload = {
   /** Null for a federated experiment; every client picks its own dataset. */
   split_id?: string | null
   split_version?: number | null
-  federated: RoomSettings | null
 }
 
 export function validationPayload(
@@ -58,15 +56,10 @@ export function experimentWritePayload(
     split_text: result.split_text,
     receipt: result.receipt,
     checkpoint_id: envelope.checkpoint || null,
-    federated: null,
   }
   if (federated) {
-    return {
-      ...base,
-      split_id: null,
-      split_version: null,
-      federated: result.federated ?? null,
-    }
+    // The server reads the room settings from the document itself.
+    return { ...base, split_id: null, split_version: null }
   }
   return {
     ...base,

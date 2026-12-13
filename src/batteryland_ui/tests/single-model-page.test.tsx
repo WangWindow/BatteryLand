@@ -67,6 +67,7 @@ describe("single model page", () => {
       receipt: {},
       provider_commit: "test",
       checkpoint_id: null,
+      federated: null,
       created_at: "2026-11-01T00:00:00Z",
     })
     vi.mocked(api.results).mockResolvedValue({

@@ -58,6 +58,7 @@ function experimentDetail(id: string, model: string, splitSha = "same-split") {
     receipt: {},
     provider_commit: "test",
     checkpoint_id: null,
+    federated: null,
     created_at: "2026-11-01T00:00:00Z",
   }
 }

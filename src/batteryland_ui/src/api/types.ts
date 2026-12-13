@@ -1,4 +1,3 @@
-import type { RoomSettings } from "./client/experiments"
 import type { components } from "./schema"
 
 export type Schema = components["schemas"]
@@ -9,15 +8,9 @@ export type SplitWrite = Schema["SplitWrite"]
 export type SelectionRow = Schema["SplitSourceSelection"]
 export type Component = Schema["Component"]
 export type TrainingTask = Schema["TaskDescriptor"]
-/**
- * A validated experiment row.  The generated schema still describes the
- * retired federated partition fields; the new backend contract carries the
- * server room settings in `federated` instead.  The contract is documented in
- * docs/architecture/federated-learning.md.
- */
-export type Experiment = Omit<Schema["ValidatedExperiment"], "federated" | "federated_split_id"> & {
-  federated?: RoomSettings | null
-}
+export type Experiment = Schema["ValidatedExperiment"]
+/** The server room settings a federated experiment declares; the server executes them. */
+export type RoomSettings = Schema["FederatedRoomSettings"]
 export type ExperimentSummary = Schema["ExperimentSummary"]
 export type Artifact = Schema["Artifact"]
 export type CheckpointBundle = Schema["CheckpointBundle"]
@@ -43,15 +36,16 @@ export type Chart = {
   warnings: string[]
 }
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number }
-/**
- * A server validation result.  The generated schema still describes the
- * retired federated partition preview; the new contract returns the validated
- * server room settings instead.  Documented in
- * docs/architecture/federated-learning.md.
- */
-export type Validation = Omit<Schema["ValidationResult"], "federated" | "federated_split_id"> & {
-  federated?: RoomSettings | null
-}
+export type Validation = Schema["ValidationResult"]
+/** `GET /validated-experiments/{id}/federated-clients`: the room and the clients that joined. */
+export type FederatedRoom = Schema["FederatedRoom"]
+export type FederatedRoomState = Schema["FederatedRoomState"]
+export type FederatedClient = Schema["FederatedClient"]
+export type JoinFederatedClient = Schema["FederatedClientJoin"]
+/** `GET /federated/server`: the platform-managed server process and its rooms. */
+export type FederatedServerStatus = Schema["FederatedServerStatus"]
+export type FederatedRoomSummary = Schema["FederatedRoomSummary"]
+export type FederatedServerStrategy = Schema["FederatedServerStrategy"]
 export type NodeResources = Schema["SchedulerNode"]
 
 /** Request context for cache/build calls; server defaults may be omitted. */

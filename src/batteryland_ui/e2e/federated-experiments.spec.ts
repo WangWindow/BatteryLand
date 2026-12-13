@@ -442,8 +442,9 @@ test("a federated experiment creates a room, two clients join with their own dat
     name: "联邦演示 实验",
     split_id: null,
     split_version: null,
-    federated: roomSettings,
   })
+  // The server reads the room settings from the saved document itself.
+  expect(Object.hasOwn(creation, "federated")).toBe(false)
   expect(Object.hasOwn(creation, "federated_split_id")).toBe(false)
   await expect(page).toHaveURL(new RegExp(`/experiments/${experimentId}$`))
   await expect(page.getByText("尚未创建房间，启动实验后创建。")).toBeVisible()

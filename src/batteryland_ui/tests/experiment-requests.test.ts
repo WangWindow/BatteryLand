@@ -60,17 +60,18 @@ describe("federated requests", () => {
     expect(validationPayload(envelope, federated, true)).not.toHaveProperty("split_id")
   })
 
-  it("writes the validated room settings and a null split", () => {
+  it("writes a null split and leaves the room settings to the document", () => {
     const envelope = readEnvelope(federated)
     const write = experimentWritePayload(envelope, federated, result(), true)
     expect(write).toMatchObject({
       name: "联邦实验",
       split_id: null,
       split_version: null,
-      federated: roomSettings,
       config_text: federated,
       split_text: '{"train":["a.pkl"]}',
     })
+    // The server reads the room settings from the document itself.
+    expect(write).not.toHaveProperty("federated")
     expect(write).not.toHaveProperty("federated_split_id")
   })
 
@@ -84,7 +85,7 @@ describe("federated requests", () => {
 })
 
 describe("ordinary requests", () => {
-  it("keeps the split reference and a null room", () => {
+  it("keeps the split reference", () => {
     const envelope = readEnvelope(ordinary)
     expect(validationPayload(envelope, ordinary)).toEqual({
       config_text: ordinary,
@@ -97,7 +98,6 @@ describe("ordinary requests", () => {
       name: "普通实验",
       split_id: "split-1",
       split_version: 3,
-      federated: null,
     })
   })
 })

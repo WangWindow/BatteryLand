@@ -401,7 +401,8 @@ test("loads a new experiment from ?template and never edits the original", async
 
   expect(captured.creation?.name).toBe("模板实验")
   expect(captured.creation?.config_text).toBe(templateText)
-  expect(captured.creation?.federated).toEqual(roomSettings)
+  // The server reads the room settings from the saved document itself.
+  expect(Object.hasOwn(captured.creation ?? {}, "federated")).toBe(false)
   expect(captured.creation?.split_id ?? null).toBeNull()
   expect(Object.hasOwn(captured.creation ?? {}, "federated_split_id")).toBe(false)
   expect(updates).toHaveLength(0)
