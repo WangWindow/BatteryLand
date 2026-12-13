@@ -1,16 +1,22 @@
 from typing import Any
 
 from batteryland.experiments.training.training_executor import TrainingJobExecutor
-from batteryland.scheduler.contract import JobRecord, NodeResources, ResourceRequest
+from batteryland.scheduler.contract import (
+    GpuResources,
+    JobRecord,
+    NodeResources,
+    ResourceRequest,
+)
 
 
 class TrainingStub:
     def __init__(self) -> None:
         self.alive = True
+        self.receipt: dict[str, Any] = {"pid": 123}
 
     def status(self, experiment_id: str) -> dict[str, Any]:
         return {
-            "receipt": {"pid": 123},
+            "receipt": self.receipt,
             "observation": {
                 "identity_matches": True,
                 "alive": self.alive,
@@ -98,3 +104,50 @@ def test_output_collection_error_does_not_block_terminal_state_update() -> None:
     assert [(event.kind, event.data) for event in observation.events] == [
         ("finished", {"result": "succeeded", "exit_code": 0})
     ]
+
+
+def _gpu_resources() -> NodeResources:
+    return NodeResources(
+        gpus=(
+            GpuResources(
+                cuda_index=0,
+                uuid="GPU-process-group",
+                total_bytes=1024,
+                free_bytes=512,
+                used_bytes=512,
+                utilization_percent=10.0,
+                process_pids=(789,),
+            ),
+        )
+    )
+
+
+def test_a_child_in_the_job_process_group_is_gpu_evidence(monkeypatch) -> None:
+    executor, job = running_executor()
+    executor.training.receipt = {"pid": 123, "pgid": 456}
+    monkeypatch.setattr(
+        "batteryland.experiments.training.training_executor.belongs_to_process_group",
+        lambda pid, pgid: (pid, pgid) == (789, 456),
+    )
+
+    observation = executor.observe(job, _gpu_resources())
+
+    assert [(event.kind, event.data) for event in observation.events] == [
+        (
+            "device_observed",
+            {"gpu_uuid": "GPU-process-group", "pid": 789, "pgid": 456},
+        )
+    ]
+
+
+def test_an_unrelated_gpu_process_is_not_evidence(monkeypatch) -> None:
+    executor, job = running_executor()
+    executor.training.receipt = {"pid": 123, "pgid": 456}
+    monkeypatch.setattr(
+        "batteryland.experiments.training.training_executor.belongs_to_process_group",
+        lambda pid, pgid: False,
+    )
+
+    observation = executor.observe(job, _gpu_resources())
+
+    assert observation.events == ()

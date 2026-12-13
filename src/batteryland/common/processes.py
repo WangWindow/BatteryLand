@@ -28,6 +28,18 @@ def process_identity(pid: int) -> Record | None:
         return None
 
 
+def belongs_to_process_group(pid: int, pgid: int) -> bool:
+    """Return whether ``pid`` currently belongs to process group ``pgid``.
+
+    GPU clients of a federated room run as children of the supervised room
+    controller, so the process that appears in NVML is not the receipt PID.
+    Reading the live group membership is how the scheduler can still prove
+    that the GPU process belongs to that run.
+    """
+    identity = process_identity(pid)
+    return identity is not None and identity["pgid"] == pgid
+
+
 class ProcessSupervisor:
     def __init__(self) -> None:
         # Reading /proc is deferred until a training process is actually launched so a

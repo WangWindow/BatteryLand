@@ -1,7 +1,7 @@
 """Preflight materialised inputs, prepare one experiment and control its process."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +40,33 @@ from batteryland.providers.deeplatform.runtime.workspace import (
 from batteryland.providers.deeplatform.validation import policy
 from batteryland.providers.federated import FederatedServer
 from batteryland.storage.roots import StorageRoots
+
+
+def _pinned_device(device: object, environ: Mapping[str, str]) -> str | None:
+    """Return the CUDA_VISIBLE_DEVICES value that confines a child to one GPU.
+
+    The provider's accelerator ignores ``mate.device`` and uses the first GPU it
+    can see, so a run scheduled on another GPU would train on GPU 0. The
+    platform's ``cuda:N`` is the N-th entry of its own CUDA_VISIBLE_DEVICES when
+    that is set, and the physical GPU N otherwise.
+    """
+    if not isinstance(device, str):
+        return None
+    name, separator, digits = device.partition(":")
+    if name != "cuda" or not separator or not digits.isdigit():
+        return None
+    index = int(digits)
+    visible = environ.get("CUDA_VISIBLE_DEVICES")
+    if visible is None:
+        return str(index)
+    tokens = [token.strip() for token in visible.split(",") if token.strip()]
+    if index >= len(tokens):
+        raise DomainError(
+            "integration_precondition_failed",
+            "The resolved CUDA device is not visible to the platform",
+        )
+    return tokens[index]
+
 
 _SERVER_NOT_RUNNING_MESSAGE = "联邦服务端未启动：请先到 联邦学习 → 服务端 启动服务端"
 
@@ -565,6 +592,11 @@ class ExecutionCoordinator:
             )
         directory = Path(prepared["directory"])
         environment = self.worker.environment(self.environment())
+        # Keep the run on the GPU it was scheduled on, whichever device the
+        # provider would pick; a room controller passes it on to its clients.
+        pinned = _pinned_device(prepared.get("requested_device"), environment)
+        if pinned is not None:
+            environment["CUDA_VISIBLE_DEVICES"] = pinned
         # The training interpreter merges the API's environment, so ambient room
         # credentials may still be present here.  Never hand them to an ordinary
         # training process; a federated run below adds back only what the managed

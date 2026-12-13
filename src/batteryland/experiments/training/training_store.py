@@ -351,6 +351,8 @@ class TrainingJobStore:
                     )
                 node = session.get(WorkerNodeRow, execution.owner_node)
                 pid = execution.receipt.get("pid")
+                evidence_pid = event.data.get("pid", pid)
+                evidence_pgid = event.data.get("pgid")
                 gpu = (
                     next(
                         (
@@ -364,11 +366,16 @@ class TrainingJobStore:
                     if node
                     else None
                 )
+                same_group = evidence_pid == pid or (
+                    isinstance(evidence_pgid, int)
+                    and evidence_pgid == execution.receipt.get("pgid")
+                )
                 if (
-                    not isinstance(pid, int)
+                    not isinstance(evidence_pid, int)
                     or gpu is None
                     or not isinstance(gpu.get("process_pids"), list)
-                    or pid not in gpu["process_pids"]
+                    or evidence_pid not in gpu["process_pids"]
+                    or not same_group
                 ):
                     raise DomainError(
                         "integration_precondition_failed", "GPU process evidence is missing"

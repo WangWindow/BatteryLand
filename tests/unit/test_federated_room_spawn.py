@@ -192,3 +192,15 @@ def test_an_ordinary_run_keeps_the_provider_command_without_credentials(
     assert SERVER_URL not in start.environment
     assert OPERATOR_TOKEN not in start.environment
     assert JOIN_SECRET not in start.environment
+
+
+def test_the_controller_is_confined_to_the_scheduled_gpu(tmp_path: Path, monkeypatch) -> None:
+    # The platform itself sees physical GPUs 2 and 3 as cuda:0 and cuda:1.
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2,3")
+    coordinator, supervisor = _coordinator(tmp_path, _Server(("http://127.0.0.1:8317", "token")))
+    prepared = _prepared(tmp_path) | {"requested_device": "cuda:1"}
+
+    coordinator.spawn(prepared)
+
+    [start] = supervisor.calls
+    assert start.environment["CUDA_VISIBLE_DEVICES"] == "3"
