@@ -21,11 +21,10 @@ from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
 from batteryland.common.training_runtime import TrainingRuntime
 from batteryland.common.types import Record
-from batteryland.providers.data_formats import ProviderDataFormats
 from batteryland.providers.deeplatform import operations
 from batteryland.providers.deeplatform.execution.federated_inputs import (
-    federated_parameters,
-    write_federated_inputs,
+    federated_settings,
+    write_room_plan,
 )
 from batteryland.providers.deeplatform.execution.preflight import (
     PreflightContext,
@@ -41,7 +40,10 @@ from batteryland.providers.deeplatform.runtime.workspace import (
 from batteryland.providers.deeplatform.validation import policy
 from batteryland.storage.roots import StorageRoots
 
-_ROOM_MODE = "BATTERYLAND_FEDERATED_ROOM_MODE"
+_ROOM_CREDENTIALS_MESSAGE = (
+    "Federated training needs the server: set BATTERYLAND_FEDERATED_SERVER_URL "
+    "and BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
+)
 
 
 def _room_setting(environment: dict[str, str], name: str) -> str:
@@ -70,10 +72,8 @@ class ExecutionCoordinator:
         ensure_runtime: Callable[[], None],
         components: Callable[[], list[Record]],
         environment: Callable[[], dict[str, str]],
-        data_formats: ProviderDataFormats,
     ) -> None:
         self.settings = settings
-        self.data_formats = data_formats
         self.storage_root = storage_root
         self.roots = StorageRoots(storage_root, experiment_root)
         self.experiment_root = experiment_root
@@ -163,6 +163,69 @@ class ExecutionCoordinator:
         """
         stage_workspace_labels(workspace, selected, self._provider_data_root())
 
+    def _verify_components(self, snapshot: Record) -> None:
+        current = {(item["scope"], item["type"]): item["source_hash"] for item in self.components()}
+        for item in snapshot["components"]:
+            if current.get((item["scope"], item["type"])) != item["source_hash"]:
+                raise DomainError(
+                    "integration_precondition_failed", "Component source changed after submission"
+                )
+
+    def _prepare_federated(
+        self,
+        materialized: Record,
+        config: Record,
+        resources: Record,
+        checkpoint_info: Record | None,
+    ) -> Record:
+        """Prepare a room directory without staging any data.
+
+        The room holds no dataset: every client chooses its own when it joins.
+        """
+        settings = federated_settings(resources.get("federated"))
+        config["mate"]["experiment"] = materialized["experiment_id"]
+        config["mate"]["experiment_root"] = str(self.roots.runs(materialized["experiment_id"]))
+        # The framework builds the one-cycle scheduler with mate.epochs; a
+        # federated client runs exactly the declared local epochs per round, so
+        # the platform owns this value instead of asking the user to keep two
+        # numbers equal.
+        config["mate"]["epochs"] = settings["local_epochs"]
+        config["task"] = {"type": TASK_TYPE}
+        self._verify_components(materialized["snapshot"])
+        self.preflight(
+            config,
+            resources,
+            expected_experiment_id=materialized["experiment_id"],
+        )
+        path = Path(materialized["config_path"]).with_name("provider-input.yaml")
+        publish_file(path, yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode())
+        prepared = cast(
+            Record,
+            self.control(
+                operations.PREPARE,
+                {
+                    "config_path": str(path),
+                    "experiment_id": materialized["experiment_id"],
+                },
+            ),
+        )
+        directory = Path(prepared["directory"]).resolve()
+        if not directory.is_relative_to(self.experiment_root):
+            raise DomainError(
+                "needs_reconciliation", "Provider output directory is outside the managed root"
+            )
+        write_room_plan(directory, settings, checkpoint_info)
+        return prepared | {
+            "intent_id": materialized["intent_id"],
+            "input_manifest_sha256": materialized["input_manifest_sha256"],
+            "provider_config_sha256": prepared["config_sha256"],
+            "directory_ref": storage_key(self.storage_root, directory),
+            "requested_device": config["mate"]["device"],
+            "provider_commit": self.provider_commit,
+            "checkpoint": checkpoint_info,
+            "federated": True,
+        }
+
     def prepare(self, materialized: Record) -> Record:
         self.ensure_runtime()
         snapshot = materialized["snapshot"]
@@ -170,6 +233,12 @@ class ExecutionCoordinator:
             raise DomainError(
                 "integration_precondition_failed", "Provider changed after submission"
             )
+        resources = snapshot.get("resources")
+        resources = resources if isinstance(resources, dict) else {}
+        checkpoint_info = resources.get("checkpoint")
+        config = deepcopy(snapshot["native_config"])
+        if is_federated_config(config):
+            return self._prepare_federated(materialized, config, resources, checkpoint_info)
         split_info = materialized.get("splits", {}).get("split")
         selected_factory = policy.battery_factory(snapshot["native_config"])
         managed_split = (
@@ -180,8 +249,7 @@ class ExecutionCoordinator:
             raise DomainError(
                 "integration_precondition_failed", "BatteryLand training split was not materialized"
             )
-        resources = snapshot.get("resources")
-        splits = resources.get("splits") if isinstance(resources, dict) else None
+        splits = resources.get("splits")
         selected: Record = splits.get("split", {}) if isinstance(splits, dict) else {}
         if not isinstance(selected, dict):
             selected = {}
@@ -211,33 +279,9 @@ class ExecutionCoordinator:
             expected_split_path=Path(split_info["path"]) if managed_split else None,
             expected_experiment_id=materialized["experiment_id"],
         )
-        current = {(item["scope"], item["type"]): item["source_hash"] for item in self.components()}
-        for item in snapshot["components"]:
-            if current.get((item["scope"], item["type"])) != item["source_hash"]:
-                raise DomainError(
-                    "integration_precondition_failed", "Component source changed after submission"
-                )
-        config = deepcopy(snapshot["native_config"])
+        self._verify_components(snapshot)
         config["mate"]["experiment"] = materialized["experiment_id"]
-        experiment_root = self.roots.experiment(materialized["experiment_id"])
         config["mate"]["experiment_root"] = str(self.roots.runs(materialized["experiment_id"]))
-        checkpoint_info = resources.get("checkpoint") if isinstance(resources, dict) else None
-        federated = is_federated_config(config)
-        federated_info = resources.get("federated") if isinstance(resources, dict) else None
-        federated_parameters_value: Record | None = None
-        if federated:
-            if not isinstance(federated_info, dict):
-                raise DomainError(
-                    "integration_precondition_failed",
-                    "Federated split inputs were not materialized",
-                )
-            federated_parameters_value = federated_parameters(config)
-            # The framework builds the one-cycle scheduler with mate.epochs; a
-            # federated run needs exactly one local epoch set per round, so the
-            # platform owns this value instead of asking the user to keep two
-            # numbers equal.
-            config["mate"]["epochs"] = federated_parameters_value["local_epochs"]
-            config["task"]["type"] = TASK_TYPE
         xq_raw_root: Path | None = None
         factories = config.get("datafactory", [])
         for factory in factories if isinstance(factories, list) else [factories]:
@@ -277,18 +321,9 @@ class ExecutionCoordinator:
             ),
         )
         directory = Path(prepared["directory"]).resolve()
-        if not directory.is_relative_to(experiment_root):
+        if not directory.is_relative_to(self.experiment_root):
             raise DomainError(
                 "needs_reconciliation", "Provider output directory is outside the managed root"
-            )
-        if federated:
-            assert federated_parameters_value is not None and isinstance(federated_info, dict)
-            write_federated_inputs(
-                directory,
-                federated_info,
-                federated_parameters_value,
-                checkpoint_info,
-                data_formats=self.data_formats,
             )
         source_aliases = selected.get("source_roots")
         if not isinstance(source_aliases, list) or not source_aliases:
@@ -319,7 +354,7 @@ class ExecutionCoordinator:
             "allowed_source_roots": allowed_source_roots,
             "xq_raw_root": str(xq_raw_root) if xq_raw_root is not None else None,
             "checkpoint": checkpoint_info,
-            "federated": federated,
+            "federated": False,
         }
 
     def spawn(self, prepared: Record) -> Record:
@@ -338,8 +373,8 @@ class ExecutionCoordinator:
         operator_token = _room_setting(environment, FEDERATED_OPERATOR_TOKEN_ENV)
         # The training interpreter merges the API's environment, so the room
         # credentials are still present here.  Never hand them to an ordinary
-        # training process; room mode below adds back only what the controller
-        # explicitly needs.
+        # training process; a federated run below adds back only what the
+        # controller explicitly needs.
         for name in FEDERATED_CREDENTIAL_VARIABLES:
             environment.pop(name, None)
         environment.pop("BATTERYLAND_ALLOWED_SOURCE_ROOTS", None)
@@ -370,32 +405,17 @@ class ExecutionCoordinator:
                 )
             environment["BATTERYLAND_XQ_RAW_ROOT"] = str(xq_root)
         if prepared.get("federated"):
-            room_mode = os.environ.get(_ROOM_MODE) == "1"
-            if room_mode:
-                missing = [
-                    name
-                    for name, value in (
-                        (FEDERATED_SERVER_URL_ENV, server_url),
-                        (FEDERATED_OPERATOR_TOKEN_ENV, operator_token),
-                    )
-                    if not value
-                ]
-                if missing:
-                    raise DomainError(
-                        "provider_unavailable",
-                        "Federated room mode requires non-empty " + ", ".join(missing),
-                    )
-                # The controller reads both values from its environment; the
-                # token must never appear in argv.
-                environment[FEDERATED_SERVER_URL_ENV] = server_url
-                environment[FEDERATED_OPERATOR_TOKEN_ENV] = operator_token
-                entrypoint = Path("room") / "room_controller.py"
-            else:
-                entrypoint = Path("runner.py")
+            if not server_url or not operator_token:
+                raise DomainError("provider_unavailable", _ROOM_CREDENTIALS_MESSAGE)
+            # The controller reads both values from its environment; the token
+            # must never appear in argv.
+            environment[FEDERATED_SERVER_URL_ENV] = server_url
+            environment[FEDERATED_OPERATOR_TOKEN_ENV] = operator_token
+            entrypoint = Path(__file__).resolve().parents[1] / "federated" / "room"
             command = [
                 str(self.worker.python),
                 "-u",
-                str(Path(__file__).resolve().parents[1] / "federated" / entrypoint),
+                str(entrypoint / "room_controller.py"),
                 "--experiment-dir",
                 str(directory),
                 "--provider-root",

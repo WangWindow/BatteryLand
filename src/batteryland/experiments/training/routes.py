@@ -7,8 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import ConfigDict, Field
 
 from batteryland.api.deps import get_training_runs
-from batteryland.api.schemas import Envelope, RequestModel
-from batteryland.datasets.federated.schemas import FederatedSplitPreview
+from batteryland.api.schemas import Envelope, FederatedRoomSettings, RequestModel
 from batteryland.experiments.training.runs import TrainingRunService
 
 router = APIRouter(prefix="/training", tags=["training"])
@@ -40,7 +39,6 @@ class ValidationRequest(RequestModel):
     config_text: str
     split_id: str | None = None
     split_version: int | None = None
-    federated_split_id: str | None = None
     checkpoint_id: UUID | None = None
 
 
@@ -58,8 +56,7 @@ class ValidationResult(RequestModel):
     split_text: str
     split_id: str | None
     split_version: int | None
-    federated_split_id: str | None = None
-    federated: FederatedSplitPreview | None = None
+    federated: FederatedRoomSettings | None = None
     receipt: dict[str, Any]
     execution_supported: bool
     limitations: list[str]
@@ -92,6 +89,5 @@ def validate(
             body.split_id,
             body.split_version,
             str(body.checkpoint_id) if body.checkpoint_id else None,
-            body.federated_split_id,
         )
     }

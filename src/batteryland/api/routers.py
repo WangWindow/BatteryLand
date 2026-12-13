@@ -15,7 +15,6 @@ from batteryland.datasets.batteries.routes import router as battery_analysis_rou
 from batteryland.datasets.catalog.logical_routes import router as logical_datasets_router
 from batteryland.datasets.catalog.selection_routes import router as selections_router
 from batteryland.datasets.catalog.status_routes import router as catalog_status_router
-from batteryland.datasets.federated.routes import router as federated_splits_router
 from batteryland.datasets.splits.routes import router as splits_router
 from batteryland.experiments.artifacts.export.routes import router as exports_router
 from batteryland.experiments.artifacts.routes import router as artifacts_router
@@ -40,7 +39,6 @@ ROUTERS = (
     logical_datasets_router,
     selections_router,
     splits_router,
-    federated_splits_router,
     scheduler_router,
     scheduler_jobs_router,
     components_router,

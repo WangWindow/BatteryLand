@@ -9,60 +9,59 @@ from typing import TYPE_CHECKING, Any
 
 from batteryland.common.atomic import publish_file
 from batteryland.common.errors import DomainError
-from batteryland.datasets.federated import declaration
 from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
-    federated_binding,
     parse_split_text,
 )
 from batteryland.experiments.document.receipt import verify_receipt
 from batteryland.experiments.document.yaml import check_envelope, parse_document
+from batteryland.experiments.training import federated as federated_rules
 
 if TYPE_CHECKING:
     from batteryland.experiments.training.runs import StartCommand, TrainingRunService
 
 
 def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
-    reference = SplitReference(body.split_id, body.split_version, body.federated_split_id)
-    federated = reference.federated
-    if federated:
-        assert body.federated_split_id is not None
-        binding = federated_binding(service.federated_splits, body.federated_split_id)
-        split = binding["payload"]
-        expected_split_text = json.dumps(split, ensure_ascii=False)
-    else:
-        assert body.split_id is not None and body.split_version is not None
-        split = parse_split_text(body.split_text)
-        binding = service.splits.execution_binding(body.split_id, body.split_version)
-        expected_split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
     config, envelope = parse_document(body.config_text)
     config = service.gateway.normalize_config(config)
     task = service.gateway.task_for(config)
-    # A stored row reaches start through federated_split_id for both forms. For a
-    # computed partition that id is only the row's own identity: the envelope
-    # names the base split and the settings, so it must not be read as a legacy
-    # reference to the row.
-    computed = federated and envelope is not None and "federated" in envelope
-    check_envelope(
-        envelope,
-        name=None,
-        split_id=reference.split_id,
-        split_version=reference.split_version,
-        federated_split_id=None if computed else reference.federated_split_id,
-        checkpoint_id=body.checkpoint_id,
-        task_kind=task.kind,
-        federated_base_split=binding.get("base_split") if federated else None,
-    )
-    expected_ref = reference.receipt_ref
-    if _receipt_has_federated_ref(body.receipt):
-        if not computed:
-            raise DomainError("invalid_input", "Validation receipt does not match the input")
-        expected_ref = _federated_receipt_ref(binding, envelope["federated"])
-    elif computed:
-        # The legacy receipt names only the row.  Still prove the row's stored
-        # identity is exactly the one the envelope declares before trusting it.
-        _federated_receipt_ref(binding, envelope["federated"])
+    federated = task.kind == "federated"
+    binding: dict[str, Any] | None = None
+    settings: federated_rules.RoomSettings | None = None
+    receipt_ref: dict[str, Any] | None = None
+    split: dict[str, Any]
+    if federated:
+        if body.split_id is not None or body.split_version is not None or body.split_text:
+            raise DomainError("invalid_input", "A federated experiment does not bind a split")
+        check_envelope(
+            config,
+            envelope,
+            name=None,
+            split_id=None,
+            split_version=None,
+            checkpoint_id=body.checkpoint_id,
+            task_kind=task.kind,
+        )
+        settings = federated_rules.require_settings(config, envelope)
+        split = {}
+        expected_split_text = ""
+    else:
+        reference = SplitReference(body.split_id, body.split_version)
+        split = parse_split_text(body.split_text)
+        assert reference.split_id is not None and reference.split_version is not None
+        binding = service.splits.execution_binding(reference.split_id, reference.split_version)
+        expected_split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
+        check_envelope(
+            config,
+            envelope,
+            name=None,
+            split_id=reference.split_id,
+            split_version=reference.split_version,
+            checkpoint_id=body.checkpoint_id,
+            task_kind=task.kind,
+        )
+        receipt_ref = reference.receipt_ref
     if service.components is not None:
         blocked = service.components.blocked(config)
         if blocked is not None:
@@ -92,17 +91,19 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
         body.split_text,
         service.settings.validation_secret,
         max_age_seconds=None,
-        split_ref=expected_ref,
+        split_ref=receipt_ref,
         checkpoint_ref=checkpoint_ref,
     )
     if expected_split_text != body.split_text:
         raise DomainError("invalid_input", "Validated split no longer matches its saved version")
-    if federated and task.kind != "federated":
-        raise DomainError("unsupported_capability", "Federated splits require the federated task")
     current_components = service.gateway.components()
-    decision = service.gateway.evaluate(config, binding["provider_split"] if federated else split)
-    supported = decision.supported
-    if not claims["execution_supported"] or not supported:
+    if federated:
+        supported = claims["execution_supported"]
+    else:
+        assert binding is not None
+        decision = service.gateway.evaluate(config, split)
+        supported = claims["execution_supported"] and decision.supported
+    if not supported:
         raise DomainError("unsupported_capability", "Training components cannot execute this split")
     requested = config["mate"]["device"]
     device = body.resolved_device
@@ -150,7 +151,8 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
             raise DomainError("integration_precondition_failed", "Provider components have changed")
         derived = deepcopy(config)
         derived["mate"]["device"] = device
-        derived = service.gateway.bind_managed_split(derived, directory / "split.json")
+        if not federated:
+            derived = service.gateway.bind_managed_split(derived, directory / "split.json")
         checkpoint_info: dict[str, Any] | None = None
         if task.requires_checkpoint or (task.kind == "federated" and body.checkpoint_id):
             if body.checkpoint_id is None or service.checkpoints is None:
@@ -169,13 +171,15 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
                 "integration_precondition_failed",
                 "Resolved execution input is no longer valid",
             )
-        resources = service._resources(binding, identity, config)
         if federated:
-            resources["federated"] = {
-                "federated_split_id": binding["federated_split_id"],
-                "payload": binding["payload"],
-                "clients": binding["clients"],
+            assert settings is not None
+            resources: dict[str, Any] = {
+                "kind": "train",
+                "federated": settings.as_record(),
             }
+        else:
+            assert binding is not None
+            resources = service._resources(binding, identity, config)
         if checkpoint_info is not None:
             resources = resources | {"checkpoint": checkpoint_info}
         publish_file(marker_path, json.dumps(marker, sort_keys=True).encode())
@@ -192,22 +196,3 @@ def start(service: TrainingRunService, body: StartCommand) -> dict[str, Any]:
         process = service.gateway.spawn(prepared)
         service.materializer.record_receipt(identity, "process", process)
         return process
-
-
-def _receipt_has_federated_ref(receipt: dict[str, Any]) -> bool:
-    split_ref = receipt.get("split_ref") if isinstance(receipt, dict) else None
-    return isinstance(split_ref, dict) and set(split_ref) == {"federated"}
-
-
-def _federated_receipt_ref(binding: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    """Recompute the identity the receipt must bind for this stored row."""
-    base = binding.get("base_split")
-    if not isinstance(base, dict) or not base.get("id") or base.get("version") is None:
-        raise DomainError("invalid_input", "The federated split is missing its base split identity")
-    expected = declaration.receipt_ref(base, settings, binding["payload"])
-    if binding.get("content_hash") != expected["federated"]["content_hash"]:
-        raise DomainError(
-            "invalid_input",
-            "The stored federated split does not match the experiment document",
-        )
-    return expected

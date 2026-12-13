@@ -21,7 +21,6 @@ def _seed(client: TestClient, name: str, task_type: str | None) -> None:
             document.id,
             {
                 "split_document_id": None,
-                "federated_split_id": None,
                 "source_split_document_id": None,
                 "target_split_document_id": None,
                 "checkpoint_id": None,
@@ -46,7 +45,6 @@ def _seed(client: TestClient, name: str, task_type: str | None) -> None:
                 "split_sha256": "split",
                 "split_id": None,
                 "split_version": None,
-                "federated_split_id": None,
                 "config": {},
                 "split": {"train": [], "val": [], "test": []},
                 "receipt": {},
@@ -81,7 +79,7 @@ def test_federated_filter_splits_mixed_experiments(settings):
         assert _listed_names(client, False) == {"ordinary", "unknown", "untyped"}
 
 
-def test_federated_filter_with_a_provider_without_federated_tasks(settings):
+def test_federated_filter_uses_the_configured_providers_federated_task(settings):
     configured = replace(
         settings,
         provider="tests.providers.fake_provider:create_provider",
@@ -89,11 +87,12 @@ def test_federated_filter_with_a_provider_without_federated_tasks(settings):
         auto_index_catalog=False,
     )
     with api_client(configured) as client:
-        _seed(client, "federated", "BatteryLifeFederated")
+        _seed(client, "fake federated", "FakeFederated")
+        _seed(client, "deeplatform federated", "BatteryLifeFederated")
         _seed(client, "ordinary", "FakeTrain")
 
-        assert _listed_names(client, True) == set()
-        assert _listed_names(client, False) == {"federated", "ordinary"}
+        assert _listed_names(client, True) == {"fake federated"}
+        assert _listed_names(client, False) == {"deeplatform federated", "ordinary"}
 
 
 def test_an_unknown_task_type_is_not_treated_as_federated(settings):

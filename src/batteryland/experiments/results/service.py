@@ -8,6 +8,7 @@ from batteryland.common.file_contracts import ResultFiles
 from batteryland.common.serialization import load_json
 from batteryland.db.contracts import Record, UnitOfWorkFactory
 from batteryland.db.documents.contracts import DocumentStore
+from batteryland.experiments.document.yaml import parse_document
 from batteryland.experiments.records.states import ACTIVE_STATES, TERMINAL_STATES
 from batteryland.experiments.results.metrics import normalize_metrics, number
 from batteryland.experiments.training import federated as federated_rules
@@ -305,11 +306,17 @@ class ResultService:
 
         ``metrics.jsonl`` stores one row per round with ``epoch`` equal to the
         round number, so the latest ingested epoch is the completed-round count.
-        Ordinary training has no round semantics and returns ``None``.
+        The stored config has no ``batteryland`` section, so the total comes from
+        the signed config text.  Ordinary training has no round semantics and
+        returns ``None``.
         """
         with self.units() as unit:
             original = unit.validated_inputs.get(identity)
-            total = federated_rules.round_total(original["config"])
+            try:
+                _, envelope = parse_document(original["config_text"])
+            except DomainError:
+                return None
+            total = federated_rules.round_total(envelope)
             if total is None:
                 return None
             done = unit.results.latest_epoch(identity) or 0

@@ -20,7 +20,6 @@ from batteryland.experiments.records.states import ACTIVE_STATES, ensure_transit
 
 REFERENCE_FIELDS = (
     "split_document_id",
-    "federated_split_id",
     "source_split_document_id",
     "target_split_document_id",
     "checkpoint_id",

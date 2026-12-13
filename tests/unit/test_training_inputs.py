@@ -39,40 +39,27 @@ def test_split_input_rejects_unsafe_or_ambiguous_members(split: str):
 
 
 @pytest.mark.parametrize(
-    ("split_id", "split_version", "federated_split_id"),
+    ("split_id", "split_version"),
     [
-        (None, None, None),
-        ("split", 1, "federated"),
-        ("split", None, None),
-        (None, 1, None),
-        ("split", None, "federated"),
-        (None, 1, "federated"),
+        (None, None),
+        ("split", None),
+        (None, 1),
+        ("", 1),
+        ("split", 0),
+        ("split", True),
     ],
 )
-def test_split_reference_requires_exactly_one_complete_binding(
-    split_id: str | None, split_version: int | None, federated_split_id: str | None
+def test_split_reference_requires_one_complete_binding(
+    split_id: str | None, split_version: int | None
 ):
     with pytest.raises(DomainError) as error:
-        SplitReference(split_id, split_version, federated_split_id)
+        SplitReference(split_id, split_version)
 
     assert error.value.symbol == "invalid_input"
-    assert error.value.message == "Bind exactly one ordinary or federated split"
+    assert error.value.message == "Bind a split id and version together"
 
 
-@pytest.mark.parametrize(
-    ("split_id", "split_version", "federated_split_id", "expected"),
-    [
-        ("split", 2, None, {"id": "split", "version": 2}),
-        (None, None, "federated", {"federated_id": "federated"}),
-    ],
-)
-def test_split_reference_owns_the_signed_receipt_reference(
-    split_id: str | None,
-    split_version: int | None,
-    federated_split_id: str | None,
-    expected: dict,
-):
-    reference = SplitReference(split_id, split_version, federated_split_id)
+def test_split_reference_owns_the_signed_receipt_reference():
+    reference = SplitReference("split", 2)
 
-    assert reference.receipt_ref == expected
-    assert reference.federated is (federated_split_id is not None)
+    assert reference.receipt_ref == {"id": "split", "version": 2}

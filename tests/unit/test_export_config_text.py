@@ -46,7 +46,7 @@ def test_malformed_text_is_not_treated_as_legacy() -> None:
 
 def test_invalid_envelope_is_not_treated_as_legacy() -> None:
     config_text = yaml.safe_dump(
-        {"batteryland": {"name": "listed"}, **NATIVE},
+        {"batteryland": {"name": "listed", "federated_split": "federated-1"}, **NATIVE},
         allow_unicode=True,
         sort_keys=False,
     )

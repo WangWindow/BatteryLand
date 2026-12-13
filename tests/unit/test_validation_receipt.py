@@ -58,50 +58,38 @@ def test_expired_receipt_is_rejected():
         verify_receipt(receipt, "{}", "{}", "secret")
 
 
-def test_receipt_accepts_the_federated_identity_split_ref():
+def test_receipt_accepts_no_split_reference_and_one_split_version():
     config = "mate:\n  device: auto\n"
-    split = '{"dataset":"demo","clients":[],"val":[],"test":[]}'
-    split_ref = {
-        "federated": {
-            "base_split": {"id": "split-1", "version": 2},
-            "settings_sha256": "a" * 64,
-            "content_hash": "b" * 64,
-        }
-    }
+    split = "{}"
+
+    plain = issue_receipt(config, split, "commit", [], "secret")
+    assert verify_receipt(plain, config, split, "secret")["split_ref"] is None
+
+    split_ref = {"id": "split-1", "version": 3}
     receipt = issue_receipt(config, split, "commit", [], "secret", split_ref=split_ref)
-
-    verified = verify_receipt(
-        receipt, config, split, "secret", max_age_seconds=None, split_ref=split_ref
-    )
-
+    verified = verify_receipt(receipt, config, split, "secret", split_ref=split_ref)
     assert verified["split_ref"] == split_ref
+
     with pytest.raises(DomainError, match="Validation receipt"):
         verify_receipt(
             receipt,
             config,
             split,
             "secret",
-            split_ref={"federated": split_ref["federated"] | {"content_hash": "c" * 64}},
+            split_ref={"id": "split-1", "version": 4},
         )
 
 
-def test_receipt_still_accepts_the_two_legacy_split_refs():
-    config = "mate:\n  device: auto\n"
-    split = "{}"
-
-    for split_ref in (
-        {"id": "split-1", "version": 3},
-        {"federated_id": "federated-1"},
-    ):
-        receipt = issue_receipt(config, split, "commit", [], "secret", split_ref=split_ref)
-        verified = verify_receipt(receipt, config, split, "secret", split_ref=split_ref)
-        assert verified["split_ref"] == split_ref
-
+@pytest.mark.parametrize(
+    "split_ref",
+    [{"federated_id": "federated-1"}, {"federated": {"base_split": {"id": "s", "version": 1}}}],
+)
+def test_receipt_refuses_the_removed_federated_split_references(split_ref: dict):
     with pytest.raises(DomainError, match="Validation receipt"):
         verify_receipt(
-            issue_receipt(config, split, "commit", [], "secret", split_ref={"federated_id": "a"}),
-            config,
-            split,
+            issue_receipt("{}", "{}", "commit", [], "secret", split_ref=split_ref),
+            "{}",
+            "{}",
             "secret",
-            split_ref={"federated_id": "b"},
+            split_ref=split_ref,
         )

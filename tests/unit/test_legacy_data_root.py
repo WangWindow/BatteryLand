@@ -116,7 +116,6 @@ def _coordinator(settings: Settings, control: Any) -> ExecutionCoordinator:
         ensure_runtime=lambda: None,
         components=lambda: [],
         environment=lambda: {},
-        data_formats=cast(Any, object()),
     )
 
 

@@ -65,11 +65,16 @@ def test_federated_reference_and_round_progress_are_part_of_the_contract(setting
     schemas = schema["components"]["schemas"]
 
     request = schemas["ValidationRequest"]["properties"]
-    assert {"federated_split_id", "split_id", "split_version"} <= set(request)
+    assert {"split_id", "split_version", "checkpoint_id"} <= set(request)
+    assert "federated_split_id" not in request
     assert "federated" in schemas["ValidationResult"]["properties"]
-    assert "federated_split_id" in schemas["ValidatedExperimentWrite"]["properties"]
-    assert "federated_split_id" in schemas["ValidatedExperiment"]["properties"]
-    assert "federated_split_id" in schemas["ExperimentSummary"]["properties"]
+    assert "federated_split_id" not in schemas["ValidationResult"]["properties"]
+    write = schemas["ValidatedExperimentWrite"]["properties"]
+    assert "federated_split_id" not in write
+    assert "federated" not in write
+    assert "federated" in schemas["ValidatedExperiment"]["properties"]
+    assert "federated_split_id" not in schemas["ValidatedExperiment"]["properties"]
+    assert "federated_split_id" not in schemas["ExperimentSummary"]["properties"]
     assert "federated" in schemas["TaskDescriptor"]["properties"]
     assert "unit" in schemas["JobProgress"]["properties"]
 
@@ -88,14 +93,21 @@ def test_federated_task_describes_its_strategies_and_parameter_schema(settings):
         assert task["kind"] == "federated"
         assert task["requires_checkpoint"] is False
         assert task["evaluation_only"] is False
-        assert task["schema"]["required"] == ["strategy", "rounds", "local_epochs"]
-        assert task["schema"]["properties"]["rounds"]["minimum"] == 1
-        assert task["envelope"]["properties"]["federated"]["required"] == ["method", "seed"]
+        assert task["schema"]["type"] == "object"
+        assert task["schema"]["properties"] == {}
+        assert task["schema"]["additionalProperties"] is False
+        federated = task["envelope"]["properties"]["federated"]
+        assert federated["title"] == "服务端房间设置"
+        assert federated["required"] == [
+            "expected_clients",
+            "rounds",
+            "local_epochs",
+            "strategy",
+        ]
         assert set(task["envelope"]["properties"]) == {
             "name",
             "split",
             "federated",
-            "federated_split",
             "checkpoint",
         }
         assert task["federated"]["runner"] == "deeplatform/federated-runner/v1"

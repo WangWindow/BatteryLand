@@ -11,11 +11,14 @@ from batteryland.common.errors import DomainError
 from batteryland.experiments.document.bindings import (
     SplitReference,
     ensure_checkpoint_supported,
-    federated_binding,
     parse_split_text,
 )
 from batteryland.experiments.document.receipt import issue_receipt
-from batteryland.experiments.document.yaml import check_envelope, parse_document
+from batteryland.experiments.document.yaml import (
+    check_checkpoint_envelope,
+    check_envelope,
+    parse_document,
+)
 from batteryland.experiments.training import federated as federated_rules
 from batteryland.experiments.training.resources import DuplicateMemberFileName
 from batteryland.experiments.training.workspaces import workspace_fingerprint
@@ -33,109 +36,62 @@ def validate(
     split_id: str | None = None,
     split_version: int | None = None,
     checkpoint_id: str | None = None,
-    federated_split_id: str | None = None,
 ) -> dict[str, Any]:
-    reference = SplitReference(split_id, split_version, federated_split_id)
-    federated = reference.federated
     config, envelope = parse_document(config_text)
     config = service.gateway.normalize_config(config)
     task = service.gateway.task_for(config)
-    check_envelope(
-        envelope,
-        name=None,
-        split_id=split_id,
-        split_version=split_version,
-        federated_split_id=federated_split_id,
-        checkpoint_id=checkpoint_id,
-        task_kind=task.kind,
-    )
-    computed = (
-        not federated
-        and task.kind == "federated"
-        and envelope is not None
-        and "federated" in envelope
-    )
-    partitioned = federated or computed
-    details: list[dict[str, Any]] = []
-    partition_summary: dict[str, Any] | None = None
-    receipt_ref = reference.receipt_ref
-    if federated:
-        assert federated_split_id is not None
-        binding: dict[str, Any] | None
-        try:
-            binding = federated_binding(service.federated_splits, federated_split_id)
-        except DomainError as error:
-            binding = None
-            details.append(
-                {
-                    "code": (
-                        "federated_split_missing"
-                        if error.symbol == "not_found"
-                        else "federated_split_unusable"
-                    ),
-                    "message": error.message,
-                }
-            )
-        split = binding["payload"] if binding is not None else {}
-        split_text = json.dumps(split, ensure_ascii=False)
-    elif computed:
-        assert split_id is not None and split_version is not None and envelope is not None
-        if service.federated_splits is None:
-            raise DomainError(
-                "unsupported_capability", "Federated partition generation is not configured"
-            )
-        base = service.splits.get(split_id, split_version)
-        prepared = service.federated_splits.prepare(base, envelope["federated"])
-        binding = prepared["binding"]
-        split = prepared["payload"]
-        split_text = json.dumps(split, ensure_ascii=False)
-        receipt_ref = binding["ref"]
-        partition_summary = prepared["summary"]
+    support = service.gateway.federated_support()
+    checked = federated_rules.validate(config, envelope, support, task.kind)
+    details: list[dict[str, Any]] = [detail.as_detail() for detail in checked.limitations]
+    federated_supported = checked.supported
+    room_settings = checked.settings.as_record() if checked.settings is not None else None
+    ensure_checkpoint_supported(envelope, checkpoint_id, task)
+
+    supported = federated_supported if task.kind == "federated" else not checked.limitations
+    limitations: list[str] = []
+    checkpoint_detail: dict[str, Any] | None = None
+    binding: dict[str, Any] | None = None
+    if task.kind == "federated":
+        if split_id is not None or split_version is not None:
+            raise DomainError("invalid_input", "A federated experiment does not bind a split")
+        check_checkpoint_envelope(envelope, checkpoint_id)
+        split: dict[str, Any] = {}
+        split_text = ""
+        receipt_ref: dict[str, Any] | None = None
+        configured = support is not None
     else:
-        assert split_id is not None and split_version is not None
-        binding = service.splits.execution_binding(split_id, split_version)
+        reference = SplitReference(split_id, split_version)
+        unexpected = envelope is not None and "federated" in envelope
+        if unexpected:
+            # The federated rules already reported this; keep checking the rest
+            # of the ordinary binding instead of raising a second, conflicting error.
+            assert envelope is not None
+            envelope = {key: value for key, value in envelope.items() if key != "federated"}
+        if unexpected and (envelope is None or "split" not in envelope):
+            check_checkpoint_envelope(envelope, checkpoint_id)
+        else:
+            check_envelope(
+                config,
+                envelope,
+                name=None,
+                split_id=split_id,
+                split_version=split_version,
+                checkpoint_id=checkpoint_id,
+                task_kind=task.kind,
+            )
+        assert reference.split_id is not None and reference.split_version is not None
+        binding = service.splits.execution_binding(reference.split_id, reference.split_version)
         split_text = json.dumps(binding["provider_split"], ensure_ascii=False)
         split = parse_split_text(split_text)
-    ensure_checkpoint_supported(envelope, checkpoint_id, task)
-    support = (
-        service.gateway.federated_support() if partitioned or task.kind == "federated" else None
-    )
-    federated_supported = True
-    if partitioned:
-        if support is None:
-            details.append(
-                {
-                    "code": federated_rules.UNSUPPORTED,
-                    "message": "This provider has no federated training runner",
-                }
-            )
-            federated_supported = False
-        if task.kind != "federated":
-            details.append(
-                {
-                    "code": "federated_split_requires_federated_task",
-                    "message": "A federated split requires the federated training task",
-                }
-            )
-            federated_supported = False
-        elif support is not None:
-            checked = federated_rules.validate(config, support)
-            details.extend(detail.as_detail() for detail in checked.limitations)
-            federated_supported = federated_supported and checked.supported
-    elif task.kind == "federated":
-        details.append(
-            {
-                "code": "federated_task_requires_federated_split",
-                "message": "Federated training requires a federated split reference",
-            }
-        )
-        federated_supported = False
+        receipt_ref = reference.receipt_ref
+        configured = True
+
     component_details = (
         service.components.limitation_details(config) if service.components is not None else []
     )
     commit = service.gateway.identity()
-    if partitioned and (task.kind != "federated" or support is None):
-        # The provider cannot resolve this task type, so there is no
+    if task.kind == "federated" and not configured:
+        # The provider cannot resolve the federated task type, so there is no
         # meaningful structure check; the limitations explain why.
         provider = {"valid": True, "components": service.gateway.components()}
     else:
@@ -157,33 +113,21 @@ def validate(
         for item in components
         if isinstance(item, dict) and item.get("source_hash")
     ]
-    supported = federated_supported
-    limitations: list[str] = []
     if binding is not None:
-        decision = service.gateway.evaluate(
-            config, binding["provider_split"] if partitioned else split
-        )
+        decision = service.gateway.evaluate(config, split)
         supported = supported and decision.supported
         limitations.extend(decision.limitations)
         try:
             service._resources(binding)
         except DomainError as error:
             supported = False
-            if partitioned:
-                details.append(
-                    {
-                        "code": "federated_split_unusable",
-                        "message": error.message,
-                    }
-                )
-            else:
-                code = (
-                    "ambiguous_member_file_names"
-                    if isinstance(error, DuplicateMemberFileName)
-                    else "source_files_missing_or_unreadable"
-                )
-                limitations.append(code)
-    else:
+            code = (
+                "ambiguous_member_file_names"
+                if isinstance(error, DuplicateMemberFileName)
+                else "source_files_missing_or_unreadable"
+            )
+            limitations.append(code)
+    elif task.kind != "federated":
         supported = False
     checkpoint_supported, checkpoint_ref, checkpoint_detail, checkpoint_codes = (
         checkpoint_validation(service.checkpoints, service.gateway, task, config, checkpoint_id)
@@ -191,6 +135,8 @@ def validate(
     supported = supported and checkpoint_supported
     limitations.extend(checkpoint_codes)
     limitations.extend(detail["code"] for detail in details)
+    if task.kind == "federated" and support is None:
+        supported = False
     if component_details:
         limitations.extend(detail["code"] for detail in component_details)
         supported = False
@@ -213,8 +159,7 @@ def validate(
         "split_text": split_text,
         "split_id": split_id,
         "split_version": split_version,
-        "federated_split_id": federated_split_id,
-        "federated": partition_summary,
+        "federated": room_settings,
         "receipt": receipt,
         "execution_supported": supported,
         "limitations": limitations,
@@ -354,7 +299,6 @@ def resolve_resources(
             "split_id": binding.get("split_id"),
             "split_version": binding.get("split_version"),
             "split_document_id": binding.get("split_document_id"),
-            "federated_split_id": binding.get("federated_split_id"),
             "provider_split_sha256": hashlib.sha256(
                 json.dumps(
                     binding["provider_split"],

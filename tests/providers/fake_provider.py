@@ -28,6 +28,7 @@ from batteryland.common.processes import ProcessSupervisor
 from batteryland.common.storage import storage_key
 from batteryland.db.contracts import Record
 from batteryland.providers.data_formats import SplitManifest
+from batteryland.providers.federated import FederatedStrategySupport, FederatedSupport
 from batteryland.providers.records import (
     Decision,
     PreparedRun,
@@ -38,6 +39,7 @@ from batteryland.providers.records import (
 
 PROVIDER_NAME = "fake"
 PROVIDER_COMMIT = "fake-provider-v1"
+FEDERATED_TASK_TYPE = "FakeFederated"
 
 _WORKER = Path(__file__).with_name("fake_worker.py")
 _EXPORT_WORKER = Path(__file__).with_name("fake_export_worker.py")
@@ -138,7 +140,29 @@ _TASK_SPECS: tuple[Record, ...] = (
 _TASK_KINDS = {
     "faketrain": TaskDescriptor("train", requires_checkpoint=False, evaluation_only=False),
     "fakefinetune": TaskDescriptor("finetune", requires_checkpoint=True, evaluation_only=False),
+    # The federated task is declared by the capability, not by the catalog: the
+    # provider's training process does not run it in-process.
+    FEDERATED_TASK_TYPE.casefold(): TaskDescriptor(
+        "federated", requires_checkpoint=False, evaluation_only=False
+    ),
 }
+
+_FEDERATED_SUPPORT = FederatedSupport(
+    runner="fake/federated-room/v1",
+    task_type=FEDERATED_TASK_TYPE,
+    parameters={
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    },
+    strategies=(
+        FederatedStrategySupport(
+            name="fedavg",
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+            description="Weighted average of the client updates.",
+        ),
+    ),
+)
 
 
 def _digest(content: bytes) -> str:
@@ -430,6 +454,19 @@ class FakeProvider:
         config_bytes = Path(materialized["config_path"]).read_bytes()
         publish_file(directory / "config.yaml", config_bytes)
         config_sha256 = _digest(config_bytes)
+        resources = snapshot.get("resources", {})
+        checkpoint = resources.get("checkpoint")
+        federated = resources.get("federated")
+        if federated is not None:
+            # The reference provider stands in for the platform coordinator's
+            # room preparation: the plan is the shared file contract with the
+            # federated engine, so reuse its one writer.
+            from batteryland.providers.deeplatform.execution.federated_inputs import (
+                federated_settings,
+                write_room_plan,
+            )
+
+            write_room_plan(directory, federated_settings(federated), checkpoint)
         return {
             "experiment_id": experiment_id,
             "intent_id": materialized["intent_id"],
@@ -441,7 +478,8 @@ class FakeProvider:
             "provider_config_sha256": config_sha256,
             "requested_device": snapshot["native_config"]["mate"]["device"],
             "provider_commit": self.identity(),
-            "checkpoint": snapshot.get("resources", {}).get("checkpoint"),
+            "checkpoint": checkpoint,
+            "federated": federated is not None,
         }
 
     def spawn(self, prepared: PreparedRun) -> ProcessReceipt:
@@ -534,8 +572,8 @@ class FakeProvider:
     def model_features(self) -> _UnavailableModelFeatures:
         return _UnavailableModelFeatures()
 
-    def federated_support(self) -> None:
-        return None
+    def federated_support(self) -> FederatedSupport:
+        return _FEDERATED_SUPPORT
 
     # ---- internals ----
 

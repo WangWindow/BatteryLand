@@ -87,6 +87,9 @@ class GatewayStub:
             factory.setdefault("params", {})["split_file"] = str(Path(split_file).resolve())
         return bound
 
+    def federated_support(self):
+        return None
+
     def validate_structure(self, config):
         return {"valid": True, "components": COMPONENTS}
 
@@ -505,15 +508,11 @@ def with_envelope(
     name: str,
     split_id: str | None = None,
     split_version: int | None = None,
-    federated_split_id: str | None = None,
     checkpoint: str | None = None,
 ) -> str:
     document = yaml.safe_load(config_text)
     envelope: dict = {"name": name}
-    if federated_split_id is not None:
-        envelope["federated_split"] = federated_split_id
-    else:
-        envelope["split"] = {"id": split_id, "version": split_version}
+    envelope["split"] = {"id": split_id, "version": split_version}
     if checkpoint is not None:
         envelope["checkpoint"] = checkpoint
     return yaml.safe_dump(
@@ -643,18 +642,6 @@ def test_validation_classifies_a_typed_duplicate_name_limitation(tmp_path: Path)
 
     assert result["execution_supported"] is False
     assert result["limitations"] == ["ambiguous_member_file_names"]
-
-
-def test_validation_without_a_federated_service_still_signs_a_limitation(tmp_path: Path):
-    service, gateway, _ = create_service(tmp_path)
-    gateway.federated_support = lambda: None
-
-    result = service.validate(CONFIG, federated_split_id="missing")
-
-    assert result["execution_supported"] is False
-    assert "federated_split_unusable" in result["limitations"]
-    assert result["receipt"]["split_ref"] == {"federated_id": "missing"}
-    assert result["receipt"]["execution_supported"] is False
 
 
 def test_start_checks_split_text_only_after_the_receipt_is_verified(tmp_path: Path):

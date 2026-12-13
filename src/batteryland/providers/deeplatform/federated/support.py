@@ -29,46 +29,22 @@ _STRATEGIES: tuple[FederatedStrategySupport, ...] = tuple(
 
 
 def task_parameters() -> Record:
-    """Describe the experiment config's ``task.params`` for the runner.
+    """Return the JSON Schema of the federated task's ``task.params``.
 
-    The strategy's own parameters keep their per-strategy schema; this object
-    only ties the strategy name, its opaque parameter object, the round count
-    and the local epoch count together so an editor can render the form.
+    The federated task takes no parameters: the strategy, the round count, the
+    local epoch count and the expected client count live in the signed
+    ``batteryland.federated`` envelope section.  The schema is therefore the
+    empty object, and editors reject any key under ``task.params``.
     """
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "title": f"{TASK_TYPE} parameters",
+        "description": (
+            "The federated task takes no parameters; the server room settings are "
+            "declared in batteryland.federated."
+        ),
         "type": "object",
-        "properties": {
-            "strategy": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string",
-                        "enum": [strategy.name for strategy in _STRATEGIES],
-                    },
-                    "parameters": {
-                        "type": "object",
-                        "description": (
-                            "Strategy parameters; validated against the selected strategy's schema."
-                        ),
-                    },
-                },
-                "required": ["name"],
-                "additionalProperties": False,
-            },
-            "rounds": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Federated rounds; one local epoch set per round.",
-            },
-            "local_epochs": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Local training epochs each client runs per round.",
-            },
-        },
-        "required": ["strategy", "rounds", "local_epochs"],
+        "properties": {},
         "additionalProperties": False,
     }
 

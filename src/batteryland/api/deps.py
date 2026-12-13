@@ -23,7 +23,6 @@ from batteryland.datasets.batteries.audit.service import AnalysisAuditService
 from batteryland.datasets.batteries.service import AnalysisService as BatteryAnalysisService
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.service import CatalogStatusService
-from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.experiments.artifacts.export.service import ModelExportService
 from batteryland.experiments.artifacts.service import ArtifactService
@@ -45,7 +44,6 @@ __all__ = [
     "get_components",
     "get_container",
     "get_domain_shift",
-    "get_federated_splits",
     "get_live_scheduler",
     "get_logical_datasets",
     "get_model_exports",
@@ -88,10 +86,6 @@ def get_logical_datasets(request: Request) -> LogicalDatasetService:
 
 def get_splits(request: Request) -> SplitService:
     return get_container(request).splits
-
-
-def get_federated_splits(request: Request) -> FederatedSplitService:
-    return get_container(request).federated_splits
 
 
 def get_battery_analysis(request: Request) -> BatteryAnalysisService:

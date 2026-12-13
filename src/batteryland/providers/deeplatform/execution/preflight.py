@@ -44,6 +44,10 @@ def verify_preflight(context: PreflightContext, config: Record, resources: Recor
             "Dedicated evaluation and transfer tasks are not yet declared by this provider",
         )
     _preflight_checkpoint(context, config, resources)
+    if is_federated_config(config):
+        # A federated room holds no data yet: every client chooses its own
+        # logical dataset when it joins, so there is no split to verify.
+        return
 
     factory = policy.battery_factory(config)
     selected = resources.get("splits", {}).get("split")

@@ -8,7 +8,6 @@ from typing import Any
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
 from batteryland.datasets.descriptor import DatasetDescriptors
-from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.contracts import UnitOfWorkFactory
 from batteryland.experiments.checkpoints.service import CheckpointService
@@ -37,7 +36,6 @@ class StartCommand:
     split_version: int | None
     receipt: dict[str, Any]
     checkpoint_id: str | None = None
-    federated_split_id: str | None = None
 
 
 class TrainingRunService:
@@ -52,13 +50,11 @@ class TrainingRunService:
         checkpoints: CheckpointService | None = None,
         components: ComponentService | None = None,
         descriptors: DatasetDescriptors | None = None,
-        federated_splits: FederatedSplitService | None = None,
         units: UnitOfWorkFactory | None = None,
     ) -> None:
         self.settings = settings
         self.gateway = gateway
         self.splits = splits
-        self.federated_splits = federated_splits
         self.checkpoints = checkpoints
         self.components = components
         self.descriptors = descriptors
@@ -90,9 +86,8 @@ class TrainingRunService:
             )
         support = self.gateway.federated_support()
         if support is not None:
-            # The federated task is registered in-process by the runner and the
-            # validation bridge, so the provider's task catalog never lists it.
-            # The provider capability declares its name, schema and strategies.
+            # The provider declares the federated task and its strategies as a
+            # capability; the task itself runs in the server room.
             described.append(
                 {
                     "type": support.task_type,
@@ -125,7 +120,6 @@ class TrainingRunService:
         split_id: str | None = None,
         split_version: int | None = None,
         checkpoint_id: str | None = None,
-        federated_split_id: str | None = None,
     ) -> dict[str, Any]:
         return validation.validate(
             self,
@@ -133,7 +127,6 @@ class TrainingRunService:
             split_id,
             split_version,
             checkpoint_id,
-            federated_split_id,
         )
 
     def _resources(

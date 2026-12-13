@@ -24,7 +24,6 @@ from batteryland.datasets.catalog.indexer import FixedCatalogIndexer
 from batteryland.datasets.catalog.logical import LogicalDatasetService
 from batteryland.datasets.catalog.service import CatalogStatusService
 from batteryland.datasets.descriptor import DatasetDescriptors
-from batteryland.datasets.federated.service import FederatedSplitService
 from batteryland.datasets.splits.service import SplitService
 from batteryland.db.database import Database
 from batteryland.db.documents.store import SQLiteDocumentStore
@@ -190,7 +189,6 @@ class Container:
             checkpoints=self.checkpoints,
             components=self.components,
             descriptors=self.dataset_descriptors,
-            federated_splits=self.federated_splits,
             units=self.database.unit_of_work,
         )
         self.validated_experiments = ValidatedExperimentService(
@@ -199,7 +197,6 @@ class Container:
             self.splits,
             self.checkpoints,
             provider=self.provider,
-            federated_splits=self.federated_splits,
         )
         self.results = ResultService(
             self.database.unit_of_work, self.documents, LocalResultFiles(settings.data_dir)
@@ -229,11 +226,6 @@ class Container:
         # Close the analysis workers if any later composition step fails.
         self._startup_cleanups.append(self.battery_analysis.close)
         self.battery_analysis.start()
-        self.federated_splits = FederatedSplitService(
-            self.database.unit_of_work,
-            self.splits,
-            self.battery_analysis.labels,
-        )
         self.battery_audits = AnalysisAuditService(
             self.database.unit_of_work,
             self.battery_analysis.labels,

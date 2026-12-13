@@ -6,13 +6,13 @@ import importlib
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -22,11 +22,7 @@ from batteryland.app.composition import build_scheduler
 from batteryland.app.config import DEFAULT_TRAINING_PYTHON, Settings
 from batteryland.common.errors import DomainError
 from batteryland.common.processes import ProcessSupervisor
-from tests.support import register_split
-from tests.training.test_federated_platform_real_run import CONFIG, _least_used_gpu
 
-ROOT = Path(__file__).resolve().parents[2]
-PROVIDER = ROOT / "src" / "deeplatform"
 SOURCE = Path("/data/BatteryLife_Processed")
 SERVER_SRC = Path(
     os.environ.get("BATTERYLAND_SERVER_SRC", str(Path.home() / "code/BatteryLand-server/src"))
@@ -34,6 +30,56 @@ SERVER_SRC = Path(
 TRAINING_PYTHON = Path(
     os.environ.get("BATTERYLAND_TRAINING_PYTHON", str(DEFAULT_TRAINING_PYTHON))
 ).expanduser()
+
+CONFIG = {
+    "mate": {"seed": 7, "device": "auto", "experiment": "federated-room", "epochs": 99},
+    "task": {"type": "BatteryLifeFederated"},
+    "runtime": {
+        "type": "accelerator",
+        "name": "accelerator",
+        "params": {"device": "@device"},
+    },
+    "datafactory": {
+        "type": "BatteryLifeDatasetFactory",
+        "params": {
+            "dataset": "CALCE",
+            "batch_size": 1,
+            "num_workers": 0,
+            "root_path": "datasets/batteryLife",
+            "seq_len": 1,
+            "eval_cycle_min": 1,
+            "eval_cycle_max": 10,
+            "charge_discharge_len": 30,
+            "early_cycle_threshold": 10,
+            "weighted_loss": False,
+        },
+    },
+    "model": {
+        "type": "CPMLP",
+        "name": "model",
+        "params": {
+            "d_ff": 16,
+            "d_model": 16,
+            "charge_discharge_length": 30,
+            "early_cycle_threshold": 10,
+            "dropout": 0,
+            "e_layers": 1,
+            "d_layers": 1,
+        },
+    },
+    "optimizers": {
+        "type": "adamBuilder",
+        "name": "optimizer",
+        "params": {"model": "@model", "lr": 0.001},
+    },
+    "schedulers": {
+        "type": "oneCycleLRBuilder",
+        "name": "scheduler",
+        "params": {"train_epochs": "@epochs", "max_lr": 0.001},
+    },
+    "loss": {"type": "mse"},
+    "metric": [{"type": "mape"}],
+}
 
 pytestmark = [pytest.mark.training, pytest.mark.gpu]
 
@@ -44,6 +90,30 @@ def _free_port() -> int:
         return int(bound.getsockname()[1])
 
 
+def _least_used_gpu() -> str | None:
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=index,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    if result.returncode != 0:
+        return None
+    candidates: list[tuple[int, str]] = []
+    for line in result.stdout.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) != 2:
+            continue
+        try:
+            candidates.append((int(parts[1]), parts[0]))
+        except ValueError:
+            continue
+    return min(candidates)[1] if candidates else None
+
+
 def _wait_started(server: Any, thread: threading.Thread) -> None:
     deadline = time.monotonic() + 20
     while not server.started:
@@ -52,20 +122,19 @@ def _wait_started(server: Any, thread: threading.Thread) -> None:
         time.sleep(0.05)
 
 
-def _wait_terminal(client: TestClient, scheduler: Any, identity: str) -> dict:
+def _wait_for_receipt(client: TestClient, scheduler: Any, receipt_path: Path) -> dict:
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
         scheduler.tick()
-        response = client.get(f"/api/v1/validated-experiments/{identity}")
-        assert response.status_code == 200, response.text
-        value = response.json()["data"]
-        if value["state"] in {"succeeded", "failed", "stopped", "cancelled"}:
-            return value
+        if receipt_path.is_file():
+            return json.loads(receipt_path.read_text(encoding="utf-8"))
         time.sleep(0.5)
-    raise AssertionError("Federated room experiment did not finish in five minutes")
+    raise AssertionError("The room controller did not start in five minutes")
 
 
-def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, monkeypatch) -> None:
+def test_platform_room_starts_the_controller_with_the_room_plan(
+    tmp_path: Path, monkeypatch
+) -> None:
     if not SOURCE.is_dir() or not TRAINING_PYTHON.is_file():
         pytest.skip("Room GPU acceptance requires the read-only BatteryLife data and runtime")
     if not SERVER_SRC.is_dir():
@@ -75,7 +144,6 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
         pytest.skip("Room GPU acceptance requires an available GPU")
 
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", gpu)
-    monkeypatch.setenv("BATTERYLAND_FEDERATED_ROOM_MODE", "1")
     monkeypatch.setenv("BATTERYLAND_FEDERATED_OPERATOR_TOKEN", "room-acceptance-operator-token")
     monkeypatch.setenv("BATTERYLAND_ENV_FILE", str(tmp_path / "absent.env"))
     sys.path.insert(0, str(SERVER_SRC))
@@ -113,35 +181,18 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
             validation_secret="room-acceptance-secret",
             auto_index_catalog=False,
         )
-        original = json.loads(
-            (PROVIDER / "datasets/batteryLife/data_split/CALCE.json").read_text(encoding="utf-8")
-        )
-        if len(original["train"]) < 2 or not original["val"] or not original["test"]:
-            pytest.skip("CALCE has too few train/val/test members")
-        members = (
-            original["train"][0],
-            original["train"][1],
-            original["val"][0],
-            original["test"][0],
-        )
-        registered = register_split(
-            settings,
-            "CALCE",
-            members,
-            {"train": members[:2], "val": members[2:3], "test": members[3:]},
-            root_alias="battery-life",
-        )
         app = create_app(settings, start_monitor=False)
         with TestClient(app) as client:
             config_text = yaml.safe_dump(
                 {
                     "batteryland": {
                         "name": "room acceptance",
-                        "split": {
-                            "id": registered["split"]["id"],
-                            "version": registered["split"]["version"],
+                        "federated": {
+                            "expected_clients": 2,
+                            "rounds": 2,
+                            "local_epochs": 1,
+                            "strategy": {"name": "fedavg", "parameters": {}},
                         },
-                        "federated": {"method": "random", "client_count": 2, "seed": 7},
                     },
                     **CONFIG,
                 },
@@ -150,11 +201,7 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
             )
             validation = client.post(
                 "/api/v1/training/validation",
-                json={
-                    "config_text": config_text,
-                    "split_id": registered["split"]["id"],
-                    "split_version": registered["split"]["version"],
-                },
+                json={"config_text": config_text},
             )
             assert validation.status_code == 200, validation.text
             validated = validation.json()["data"]
@@ -165,8 +212,6 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
                     "name": "room acceptance",
                     "config_text": config_text,
                     "split_text": validated["split_text"],
-                    "split_id": registered["split"]["id"],
-                    "split_version": registered["split"]["version"],
                     "receipt": validated["receipt"],
                 },
             )
@@ -178,59 +223,20 @@ def test_platform_room_finishes_two_rounds_with_final_weights(tmp_path: Path, mo
                 settings.data_dir / "experiments" / identity / "inputs" / "process-receipt.json"
             )
             scheduler = build_scheduler(app.state.container, data_dir=settings.data_dir)
-            terminal = _wait_terminal(client, scheduler, identity)
-            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            receipt = _wait_for_receipt(client, scheduler, receipt_path)
             directory = Path(receipt["directory"])
-            console = (directory / "console.log").read_text(encoding="utf-8", errors="replace")
-            assert terminal["state"] == "succeeded", console[-8000:]
-            assert "room-acceptance-operator-token" not in console
-            room = json.loads((directory / "federated-room.json").read_text(encoding="utf-8"))
-            result = json.loads((directory / "best_result.json").read_text(encoding="utf-8"))
-            assert result["selection_rule"] == "last_round"
-            assert result["epoch"] == 2
-            assert result["validation_best_round"] is None
-            assert result["test_predictions"] == []
-            rows = [
-                json.loads(line)
-                for line in (directory / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
-            ]
-            assert [row["epoch"] for row in rows] == [1, 2]
-            clients_file = json.loads(
-                (directory / "federated_clients.json").read_text(encoding="utf-8")
-            )
-            assert clients_file["selection_rule"] == "last_round"
-            assert clients_file["last_round"] == 2
-            assert clients_file["best_round"] is None
-            assert clients_file["rounds"]["best"] is None
-            last_clients = clients_file["rounds"]["last"]
-            assert last_clients["round"] == 2
-            assert {item["name"] for item in last_clients["clients"]} == {"client-1", "client-2"}
-            assert all(
-                item["samples"] > 0 and item["train"]["loss"] >= 0 and item["evaluation"] == {}
-                for item in last_clients["clients"]
-            )
-            output = client.get(f"/api/v1/experiments/{identity}/results").json()["data"]
-            assert output["selected_epoch"] == 2
-            assert output["best_epoch"] is None
-            bundles = client.get(
-                "/api/v1/checkpoints", params={"source_experiment_id": identity}
-            ).json()["data"]
-            assert bundles["total"] == 1
-            assert bundles["items"][0]["name"] == "room acceptance 的最后一轮权重"
-            assert {entry["role"] for entry in bundles["items"][0]["files"]} == {"weights"}
-            last = (
-                tmp_path / "server" / room["room_id"] / "last" / "model.safetensors"
-            ).read_bytes()
-            assert (directory / "checkpoint" / "last" / "model.safetensors").read_bytes() == last
-            with httpx.Client(base_url=base_url, trust_env=False, timeout=15) as operator:
-                progress = operator.get(
-                    f"/api/v1/operator/rooms/{room['room_id']}",
-                    headers={"Authorization": "Bearer room-acceptance-operator-token"},
-                )
-            assert progress.status_code == 200, progress.text
-            assert progress.json()["data"]["status"] == "completed"
-            assert not list(settings.data_dir.rglob("join-secret"))
-            assert not list((tmp_path / "server").rglob("join-secret"))
+            plan = json.loads((directory / "federated.json").read_text(encoding="utf-8"))
+            assert plan == {
+                "version": 1,
+                "strategy": {"name": "fedavg", "parameters": {}},
+                "rounds": 2,
+                "local_epochs": 1,
+                "expected_clients": 2,
+                "initial_weights": None,
+            }
+            assert not (directory / "federated").exists()
+            # Part 2 extends this acceptance test to join two clients with
+            # different locally chosen datasets and verify the final weights.
     finally:
         if receipt_path is not None and receipt_path.is_file():
             try:

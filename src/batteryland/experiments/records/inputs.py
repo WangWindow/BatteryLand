@@ -14,20 +14,7 @@ class SqlValidatedInputRepository:
 
     @staticmethod
     def _partitions(split: Record) -> dict[str, list[str]]:
-        """Return train/val/test names for an ordinary or federated payload."""
-        clients = split.get("clients")
-        if isinstance(clients, list):
-            return {
-                "train": [
-                    file_name
-                    for client in clients
-                    if isinstance(client, dict)
-                    for file_name in client.get("files", [])
-                ],
-                "val": list(split.get("val", [])),
-                "test": list(split.get("test", [])),
-            }
-        return {partition: list(split[partition]) for partition in ("train", "val", "test")}
+        return {partition: list(split.get(partition, [])) for partition in ("train", "val", "test")}
 
     def add(self, experiment_id: str, version: int, value: Record) -> None:
         split = value["split"]
@@ -84,7 +71,6 @@ class SqlValidatedInputRepository:
                     "split_sha256",
                     "split_id",
                     "split_version",
-                    "federated_split_id",
                     "config",
                     "split",
                     "receipt",

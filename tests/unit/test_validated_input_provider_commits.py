@@ -19,7 +19,6 @@ def add_validated_input(units, identity: str, provider_commit: str) -> None:
             document.id,
             {
                 "split_document_id": None,
-                "federated_split_id": None,
                 "source_split_document_id": None,
                 "target_split_document_id": None,
                 "checkpoint_id": None,
@@ -42,7 +41,6 @@ def add_validated_input(units, identity: str, provider_commit: str) -> None:
                 "split_text": "",
                 "split_id": None,
                 "split_version": None,
-                "federated_split_id": None,
                 "config_sha256": "a" * 64,
                 "split_sha256": "b" * 64,
                 "config": {},

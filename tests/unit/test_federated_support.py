@@ -34,7 +34,17 @@ def test_deeplatform_lists_federated_strategies_and_their_schemas(tmp_path: Path
     )
 
 
-def test_fake_provider_declines_federated_training(tmp_path: Path) -> None:
+def test_fake_provider_declares_a_federated_room_capability(tmp_path: Path) -> None:
     provider = create_fake(Settings(data_dir=tmp_path / "state"))
 
-    assert provider.federated_support() is None
+    support = provider.federated_support()
+
+    assert isinstance(support, FederatedSupport)
+    assert support.task_type == "FakeFederated"
+    assert support.runner == "fake/federated-room/v1"
+    assert [strategy.name for strategy in support.strategies] == ["fedavg"]
+    assert support.parameters == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }

@@ -32,7 +32,6 @@ def add_experiment(units, identity: str) -> str:
             document.id,
             {
                 "split_document_id": None,
-                "federated_split_id": None,
                 "source_split_document_id": None,
                 "target_split_document_id": None,
                 "checkpoint_id": None,

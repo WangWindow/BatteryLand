@@ -1,10 +1,14 @@
-"""Framework-free rules for the federated task's ``task.params``.
+"""Framework-free rules for a federated experiment's room settings.
 
-The provider owns the strategy list and each strategy's JSON Schema; this
-module only parses the experiment config, validates the selected strategy's
-parameters against that schema and turns every problem into a limitation code
-the existing validation response already knows how to carry.  It imports no
-training framework.
+A federated experiment names the settings the server room owner applies: how
+many clients must join, the aggregation strategy, the number of rounds and the
+local training epochs each client runs per round.  The experiment names no
+dataset; every client chooses its own logical dataset when it joins.
+
+The provider owns the strategy list and each strategy's JSON Schema.  This
+module owns the envelope declaration an editor renders, the strict parsing used
+by save and start, and the limitation codes the validation response carries.
+It imports no training framework.
 """
 
 from __future__ import annotations
@@ -12,15 +16,22 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from batteryland.db.contracts import Record
+from batteryland.common.errors import DomainError
+from batteryland.common.types import Record
 from batteryland.providers.federated import FederatedStrategySupport, FederatedSupport
 
 UNSUPPORTED = "federated_unsupported"
+SETTINGS_MISSING = "federated_settings_missing"
+SETTINGS_UNEXPECTED = "federated_settings_unexpected"
 PARAMETERS_INVALID = "federated_parameters_invalid"
 STRATEGY_UNKNOWN = "federated_strategy_unknown"
 STRATEGY_PARAMETERS_INVALID = "federated_strategy_parameters_invalid"
 ROUNDS_INVALID = "federated_rounds_invalid"
 LOCAL_EPOCHS_INVALID = "federated_local_epochs_invalid"
+EXPECTED_CLIENTS_INVALID = "federated_expected_clients_invalid"
+SPLIT_NOT_ALLOWED = "federated_split_not_allowed"
+
+SETTINGS_FIELDS = frozenset({"expected_clients", "rounds", "local_epochs", "strategy"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,34 +44,79 @@ class Limitation:
 
 
 @dataclass(frozen=True, slots=True)
-class FederatedParameters:
-    """The validated algorithm and round parameters from ``task.params``."""
+class RoomSettings:
+    """The validated server room settings from ``batteryland.federated``."""
 
-    strategy: str
-    parameters: Record
+    expected_clients: int
     rounds: int
     local_epochs: int
+    strategy: str
+    parameters: Record
+
+    def as_record(self) -> Record:
+        return {
+            "expected_clients": self.expected_clients,
+            "rounds": self.rounds,
+            "local_epochs": self.local_epochs,
+            "strategy": {"name": self.strategy, "parameters": dict(self.parameters)},
+        }
 
 
 @dataclass(frozen=True, slots=True)
 class FederatedValidation:
-    parameters: FederatedParameters | None
+    settings: RoomSettings | None
     limitations: tuple[Limitation, ...] = field(default_factory=tuple)
 
     @property
     def supported(self) -> bool:
-        return self.parameters is not None and not self.limitations
+        return self.settings is not None and not self.limitations
 
 
-def task_parameters(config: Record) -> Record | None:
-    """Return the task's parameter mapping, or ``None`` when it is not an object."""
-    task = config.get("task")
-    params = task.get("params") if isinstance(task, dict) else None
-    return params if isinstance(params, dict) else None
+def settings_schema() -> dict:
+    """Return the JSON Schema of ``batteryland.federated`` an editor renders."""
+    return {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "服务端房间设置",
+        "description": (
+            "创建房间时交给联邦服务端、由服务端执行的设置：聚合策略、轮数、"
+            "每个客户端每轮的本地训练轮数、需要加入的客户端数量。"
+            "实验里不写数据集，每个客户端加入时自己选择。"
+        ),
+        "type": "object",
+        "required": ["expected_clients", "rounds", "local_epochs", "strategy"],
+        "additionalProperties": False,
+        "properties": {
+            "expected_clients": {
+                "type": "integer",
+                "minimum": 2,
+                "description": "需要加入的客户端数量；全部加入后服务端才开始下发任务。",
+            },
+            "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "联邦轮数：所有客户端各训练一次、服务端聚合一次，记为一轮。",
+            },
+            "local_epochs": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "每一轮里每个客户端在自己的数据集上训练的轮数。",
+            },
+            "strategy": {
+                "type": "object",
+                "description": "聚合策略，由服务端执行。",
+                "required": ["name"],
+                "additionalProperties": False,
+                "properties": {
+                    "name": {"type": "string", "minLength": 1, "description": "策略名称"},
+                    "parameters": {"type": "object", "description": "策略参数"},
+                },
+            },
+        },
+    }
 
 
-def _positive_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+def _positive_int(value: object, minimum: int = 1) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         return None
     return value
 
@@ -130,77 +186,108 @@ def _schema_error(value: object, schema: Record, path: str) -> str | None:
     return None
 
 
-def _strategy(support: FederatedSupport, name: object) -> FederatedStrategySupport | None:
-    if not isinstance(name, str) or not name.strip():
-        return None
+def _declared_strategy(support: FederatedSupport, name: str) -> FederatedStrategySupport | None:
     wanted = name.casefold()
     return next((item for item in support.strategies if item.name.casefold() == wanted), None)
 
 
-def validate(config: Record, support: FederatedSupport | None) -> FederatedValidation:
-    """Validate ``task.params`` against the provider's declared federated support."""
-    if support is None:
-        return FederatedValidation(
-            None,
-            (Limitation(UNSUPPORTED, "This provider has no federated training runner"),),
+def _parse_settings(
+    value: object,
+    support: FederatedSupport | None,
+    limitations: list[Limitation],
+) -> RoomSettings | None:
+    if not isinstance(value, dict):
+        limitations.append(
+            Limitation(PARAMETERS_INVALID, "batteryland.federated must be an object")
         )
-    params = task_parameters(config)
-    if params is None:
-        return FederatedValidation(
-            None,
-            (
-                Limitation(
-                    PARAMETERS_INVALID,
-                    "Federated training requires task.params with a strategy, rounds "
-                    "and local_epochs",
-                ),
-            ),
-        )
-    limitations: list[Limitation] = []
-    unknown = set(params) - {"strategy", "rounds", "local_epochs"}
+        return None
+    unknown = sorted(set(value) - SETTINGS_FIELDS)
     if unknown:
         limitations.append(
             Limitation(
                 PARAMETERS_INVALID,
-                f"task.params has unknown fields: {', '.join(sorted(unknown))}",
+                f"batteryland.federated has unknown fields: {', '.join(unknown)}",
             )
         )
-    strategy = params.get("strategy")
-    if isinstance(strategy, dict):
+
+    expected_clients = _positive_int(value.get("expected_clients"), 2)
+    if expected_clients is None:
+        limitations.append(
+            Limitation(
+                EXPECTED_CLIENTS_INVALID,
+                "batteryland.federated.expected_clients must be an integer of at least 2",
+            )
+        )
+    rounds = _positive_int(value.get("rounds"))
+    if rounds is None:
+        limitations.append(
+            Limitation(
+                ROUNDS_INVALID,
+                "batteryland.federated.rounds must be a positive integer",
+            )
+        )
+    local_epochs = _positive_int(value.get("local_epochs"))
+    if local_epochs is None:
+        limitations.append(
+            Limitation(
+                LOCAL_EPOCHS_INVALID,
+                "batteryland.federated.local_epochs must be a positive integer",
+            )
+        )
+
+    strategy = value.get("strategy")
+    selected: FederatedStrategySupport | None = None
+    canonical = ""
+    parameters: object = None
+    if not isinstance(strategy, dict):
+        limitations.append(
+            Limitation(
+                STRATEGY_UNKNOWN,
+                "batteryland.federated.strategy must be an object with a name",
+            )
+        )
+    else:
         strategy_unknown = set(strategy) - {"name", "parameters"}
         if strategy_unknown:
             limitations.append(
                 Limitation(
                     PARAMETERS_INVALID,
-                    "task.params.strategy has unknown fields: "
+                    "batteryland.federated.strategy has unknown fields: "
                     + ", ".join(sorted(strategy_unknown)),
                 )
             )
-    if not isinstance(strategy, dict):
-        limitations.append(Limitation(PARAMETERS_INVALID, "task.params.strategy must be an object"))
-        selected = None
-        strategy_parameters: object = None
-    else:
-        selected = _strategy(support, strategy.get("name"))
-        strategy_parameters = strategy.get("parameters", {})
-        if selected is None:
+        name = strategy.get("name")
+        parameters = strategy.get("parameters", {})
+        if not isinstance(name, str) or not name.strip():
             limitations.append(
                 Limitation(
                     STRATEGY_UNKNOWN,
-                    f"Unknown federated strategy: {strategy.get('name')!r}",
-                )
-            )
-    if selected is not None:
-        if not isinstance(strategy_parameters, dict):
-            limitations.append(
-                Limitation(
-                    STRATEGY_PARAMETERS_INVALID,
-                    "task.params.strategy.parameters must be an object",
+                    "batteryland.federated.strategy.name must be a non-empty string",
                 )
             )
         else:
+            canonical = name.casefold()
+            if support is not None:
+                selected = _declared_strategy(support, name)
+                if selected is None:
+                    limitations.append(
+                        Limitation(
+                            STRATEGY_UNKNOWN,
+                            f"Unknown federated strategy: {name!r}",
+                        )
+                    )
+        if not isinstance(parameters, dict):
+            limitations.append(
+                Limitation(
+                    STRATEGY_PARAMETERS_INVALID,
+                    "batteryland.federated.strategy.parameters must be an object",
+                )
+            )
+        elif selected is not None:
             problem = _schema_error(
-                strategy_parameters, selected.parameters, "task.params.strategy.parameters"
+                parameters,
+                selected.parameters,
+                "batteryland.federated.strategy.parameters",
             )
             if problem is not None:
                 limitations.append(
@@ -209,35 +296,139 @@ def validate(config: Record, support: FederatedSupport | None) -> FederatedValid
                         f"Invalid parameters for federated strategy {selected.name!r}: {problem}",
                     )
                 )
-    rounds = params.get("rounds")
-    normalized_rounds = _positive_int(rounds)
-    if normalized_rounds is None:
-        limitations.append(
-            Limitation(ROUNDS_INVALID, "task.params.rounds must be a positive integer")
-        )
-    local_epochs = params.get("local_epochs")
-    normalized_local_epochs = _positive_int(local_epochs)
-    if normalized_local_epochs is None:
-        limitations.append(
-            Limitation(
-                LOCAL_EPOCHS_INVALID,
-                "task.params.local_epochs must be a positive integer",
-            )
-        )
-    if limitations or selected is None or not isinstance(strategy_parameters, dict):
-        return FederatedValidation(None, tuple(limitations))
-    assert normalized_rounds is not None and normalized_local_epochs is not None
-    return FederatedValidation(
-        FederatedParameters(
-            strategy=selected.name,
-            parameters=strategy_parameters,
-            rounds=normalized_rounds,
-            local_epochs=normalized_local_epochs,
-        )
+        if selected is not None:
+            canonical = selected.name
+
+    if limitations:
+        return None
+    assert expected_clients is not None and rounds is not None and local_epochs is not None
+    assert isinstance(parameters, dict)
+    return RoomSettings(
+        expected_clients=expected_clients,
+        rounds=rounds,
+        local_epochs=local_epochs,
+        strategy=canonical,
+        parameters=parameters,
     )
 
 
-def round_total(config: Record) -> int | None:
-    """Return the configured federated round count, if the config declares one."""
-    value = (task_parameters(config) or {}).get("rounds")
-    return _positive_int(value)
+def _has_federated_settings(envelope: Record | None) -> bool:
+    return isinstance(envelope, dict) and "federated" in envelope
+
+
+def _empty_task_params(config: Record) -> bool:
+    task = config.get("task")
+    if not isinstance(task, dict):
+        return False
+    if "params" not in task:
+        return True
+    return isinstance(task["params"], dict) and not task["params"]
+
+
+def validate(
+    config: Record,
+    envelope: Record | None,
+    support: FederatedSupport | None,
+    task_kind: str | None,
+) -> FederatedValidation:
+    """Validate the federated rules for one parsed experiment document.
+
+    The room settings are required on the federated task and rejected on every
+    other task.  A federated task binds no split and carries no ``task.params``.
+    """
+    limitations: list[Limitation] = []
+    if task_kind != "federated":
+        if _has_federated_settings(envelope):
+            limitations.append(
+                Limitation(
+                    SETTINGS_UNEXPECTED,
+                    "batteryland.federated is only allowed on the federated training task",
+                )
+            )
+        return FederatedValidation(None, tuple(limitations))
+
+    assert envelope is None or isinstance(envelope, dict)
+    if isinstance(envelope, dict) and "split" in envelope:
+        limitations.append(
+            Limitation(
+                SPLIT_NOT_ALLOWED,
+                "A federated experiment does not bind batteryland.split",
+            )
+        )
+    settings: RoomSettings | None = None
+    if not _has_federated_settings(envelope):
+        limitations.append(
+            Limitation(
+                SETTINGS_MISSING,
+                "Federated training requires batteryland.federated",
+            )
+        )
+    else:
+        assert envelope is not None
+        settings = _parse_settings(envelope["federated"], support, limitations)
+    if not _empty_task_params(config):
+        limitations.append(
+            Limitation(
+                PARAMETERS_INVALID,
+                "The federated task takes no task.params; put the room settings in "
+                "batteryland.federated",
+            )
+        )
+    if support is None:
+        limitations.append(
+            Limitation(
+                UNSUPPORTED,
+                "This provider has no federated training runner",
+            )
+        )
+    if limitations:
+        return FederatedValidation(None, tuple(limitations))
+    return FederatedValidation(settings)
+
+
+def require_settings(config: Record, envelope: Record | None) -> RoomSettings:
+    """Parse the room settings strictly for save and start.
+
+    The provider's strategy list is not consulted here: the signed validation
+    receipt already binds the exact config text that named the strategy.
+    """
+    limitations: list[Limitation] = []
+    if not _has_federated_settings(envelope):
+        raise _strict_error(SETTINGS_MISSING, "Federated training requires batteryland.federated")
+    assert envelope is not None
+    if "split" in envelope:
+        raise _strict_error(
+            SPLIT_NOT_ALLOWED, "A federated experiment does not bind batteryland.split"
+        )
+    if not _empty_task_params(config):
+        raise _strict_error(
+            PARAMETERS_INVALID,
+            "The federated task takes no task.params; put the room settings in "
+            "batteryland.federated",
+        )
+    settings = _parse_settings(envelope["federated"], None, limitations)
+    if settings is None:
+        limitation = limitations[0]
+        raise _strict_error(limitation.code, limitation.message)
+    return settings
+
+
+def _strict_error(code: str, message: str) -> DomainError:
+    return DomainError("invalid_input", message, details={"code": code})
+
+
+def room_settings(envelope: Record | None) -> Record | None:
+    """Return the normalised room settings of a stored document, if valid."""
+    if not _has_federated_settings(envelope):
+        return None
+    assert envelope is not None
+    limitations: list[Limitation] = []
+    settings = _parse_settings(envelope["federated"], None, limitations)
+    return settings.as_record() if settings is not None and not limitations else None
+
+
+def round_total(envelope: Record | None) -> int | None:
+    """Return the round count an envelope declares, if it declares a valid one."""
+    federated = envelope.get("federated") if isinstance(envelope, dict) else None
+    rounds = federated.get("rounds") if isinstance(federated, dict) else None
+    return _positive_int(rounds)

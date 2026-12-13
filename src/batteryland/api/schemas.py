@@ -11,12 +11,28 @@ __all__ = [
     "ErrorData",
     "ErrorEnvelope",
     "ErrorField",
+    "FederatedRoomSettings",
+    "FederatedRoomStrategy",
     "Page",
     "RequestModel",
     "SchedulerGpuResources",
     "SchedulerNode",
     "SchedulerNodeResources",
 ]
+
+
+class FederatedRoomStrategy(RequestModel):
+    name: str
+    parameters: dict[str, Any]
+
+
+class FederatedRoomSettings(RequestModel):
+    """The server room settings one federated experiment declares."""
+
+    expected_clients: int
+    rounds: int
+    local_epochs: int
+    strategy: FederatedRoomStrategy
 
 
 class ErrorField(BaseModel):

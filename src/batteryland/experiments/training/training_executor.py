@@ -79,7 +79,6 @@ class TrainingJobExecutor:
                     split_version=original["split_version"],
                     receipt=original["receipt"],
                     checkpoint_id=original.get("checkpoint_id"),
-                    federated_split_id=original.get("federated_split_id"),
                 )
             )
         except Exception as exc:

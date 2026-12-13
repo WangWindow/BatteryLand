@@ -1,4 +1,4 @@
-"""Federated execution enters room mode only through an explicit opt-in."""
+"""A federated run always starts the server room controller."""
 
 from __future__ import annotations
 
@@ -10,15 +10,17 @@ import pytest
 
 from batteryland.app.config import Settings
 from batteryland.common.errors import DomainError
-from batteryland.providers.deeplatform.execution import coordinator
 from batteryland.providers.deeplatform.execution.coordinator import ExecutionCoordinator
 
 COMMIT = "federated-test-commit"
 RUNTIME = {"executable": "/python", "prefix": "/", "python_version": "3"}
-ROOM_MODE = "BATTERYLAND_FEDERATED_ROOM_MODE"
 SERVER_URL = "BATTERYLAND_FEDERATED_SERVER_URL"
 OPERATOR_TOKEN = "BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
 JOIN_SECRET = "BATTERYLAND_FEDERATED_JOIN_SECRET"
+MESSAGE = (
+    "Federated training needs the server: set BATTERYLAND_FEDERATED_SERVER_URL "
+    "and BATTERYLAND_FEDERATED_OPERATOR_TOKEN"
+)
 
 
 class _Worker:
@@ -86,7 +88,6 @@ def _coordinator(tmp_path: Path) -> tuple[ExecutionCoordinator, _Supervisor]:
         ensure_runtime=lambda: None,
         components=lambda: [],
         environment=lambda: {"PYTHONDONTWRITEBYTECODE": "1"},
-        data_formats=object(),
     )
     return coordinator, supervisor
 
@@ -108,15 +109,14 @@ def _prepared(tmp_path: Path, *, federated: bool = True) -> dict[str, object]:
     }
 
 
-def _entrypoint(name: str) -> str:
-    return str(Path(coordinator.__file__).resolve().parents[1] / "federated" / name)
-
-
-def _same_federated_arguments(tmp_path: Path, entrypoint: str) -> list[str]:
+def _controller_arguments(tmp_path: Path) -> list[str]:
     return [
         "/python",
         "-u",
-        _entrypoint(entrypoint),
+        str(
+            Path(__file__).resolve().parents[2]
+            / "src/batteryland/providers/deeplatform/federated/room/room_controller.py"
+        ),
         "--experiment-dir",
         str(tmp_path / "run"),
         "--provider-root",
@@ -126,41 +126,9 @@ def _same_federated_arguments(tmp_path: Path, entrypoint: str) -> list[str]:
     ]
 
 
-def test_default_federated_spawn_keeps_the_in_process_command_without_secrets(
+def test_federated_run_starts_the_controller_with_credentials_only_in_its_environment(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv(SERVER_URL, "http://127.0.0.1:8317")
-    monkeypatch.setenv(OPERATOR_TOKEN, "ambient-token")
-    monkeypatch.setenv(JOIN_SECRET, "ambient-join-secret")
-    coordinator, supervisor = _coordinator(tmp_path)
-
-    coordinator.spawn(_prepared(tmp_path))
-
-    [start] = supervisor.calls
-    assert start.command == _same_federated_arguments(tmp_path, "runner.py")
-    assert SERVER_URL not in start.environment
-    assert OPERATOR_TOKEN not in start.environment
-    assert JOIN_SECRET not in start.environment
-
-
-@pytest.mark.parametrize("value", ["0", "true", "yes", ""])
-def test_room_mode_values_other_than_one_keep_the_in_process_command(
-    tmp_path: Path, monkeypatch, value: str
-) -> None:
-    # No credentials are configured: not opting in must still run in-process.
-    monkeypatch.setenv(ROOM_MODE, value)
-    coordinator, supervisor = _coordinator(tmp_path)
-
-    coordinator.spawn(_prepared(tmp_path))
-
-    [start] = supervisor.calls
-    assert start.command == _same_federated_arguments(tmp_path, "runner.py")
-
-
-def test_room_mode_controller_receives_the_url_and_token_only_via_environment(
-    tmp_path: Path, monkeypatch
-) -> None:
-    monkeypatch.setenv(ROOM_MODE, "1")
     monkeypatch.setenv(SERVER_URL, "  http://127.0.0.1:8317  ")
     monkeypatch.setenv(OPERATOR_TOKEN, "  room-operator-token  ")
     monkeypatch.setenv(JOIN_SECRET, "ambient-join-secret")
@@ -169,7 +137,7 @@ def test_room_mode_controller_receives_the_url_and_token_only_via_environment(
     coordinator.spawn(_prepared(tmp_path))
 
     [start] = supervisor.calls
-    assert start.command == _same_federated_arguments(tmp_path, "room/room_controller.py")
+    assert start.command == _controller_arguments(tmp_path)
     assert all("room-operator-token" not in part for part in start.command)
     assert all("127.0.0.1:8317" not in part for part in start.command)
     assert start.environment[SERVER_URL] == "http://127.0.0.1:8317"
@@ -178,23 +146,18 @@ def test_room_mode_controller_receives_the_url_and_token_only_via_environment(
 
 
 @pytest.mark.parametrize(
-    ("url", "token", "missing"),
+    ("url", "token"),
     [
-        (None, "operator-token", [SERVER_URL]),
-        ("   ", "operator-token", [SERVER_URL]),
-        ("http://127.0.0.1:8317", None, [OPERATOR_TOKEN]),
-        ("http://127.0.0.1:8317", "   ", [OPERATOR_TOKEN]),
-        (None, None, [SERVER_URL, OPERATOR_TOKEN]),
+        (None, "operator-token"),
+        ("   ", "operator-token"),
+        ("http://127.0.0.1:8317", None),
+        ("http://127.0.0.1:8317", "   "),
+        (None, None),
     ],
 )
-def test_room_mode_refuses_missing_or_blank_credentials(
-    tmp_path: Path,
-    monkeypatch,
-    url: str | None,
-    token: str | None,
-    missing: list[str],
+def test_federated_run_refuses_missing_or_blank_server_settings(
+    tmp_path: Path, monkeypatch, url: str | None, token: str | None
 ) -> None:
-    monkeypatch.setenv(ROOM_MODE, "1")
     if url is not None:
         monkeypatch.setenv(SERVER_URL, url)
     if token is not None:
@@ -205,13 +168,16 @@ def test_room_mode_refuses_missing_or_blank_credentials(
         coordinator.spawn(_prepared(tmp_path))
 
     assert error.value.symbol == "provider_unavailable"
-    for name in missing:
-        assert name in error.value.message
+    assert error.value.message == MESSAGE
     assert supervisor.calls == []
 
 
-def test_room_mode_does_not_change_a_non_federated_command(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv(ROOM_MODE, "1")
+def test_an_ordinary_run_keeps_the_provider_command_without_credentials(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv(SERVER_URL, "http://127.0.0.1:8317")
+    monkeypatch.setenv(OPERATOR_TOKEN, "ambient-token")
+    monkeypatch.setenv(JOIN_SECRET, "ambient-join-secret")
     coordinator, supervisor = _coordinator(tmp_path)
 
     coordinator.spawn(_prepared(tmp_path, federated=False))
@@ -224,3 +190,6 @@ def test_room_mode_does_not_change_a_non_federated_command(tmp_path: Path, monke
         "--experiment-dir",
         str(tmp_path / "run"),
     ]
+    assert SERVER_URL not in start.environment
+    assert OPERATOR_TOKEN not in start.environment
+    assert JOIN_SECRET not in start.environment

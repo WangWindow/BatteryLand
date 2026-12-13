@@ -132,7 +132,6 @@ class DeeplatformGateway:
             ensure_runtime=lambda: self._ensure_runtime(),
             components=lambda: self.components(),
             environment=lambda: self.environment(),
-            data_formats=self._data_formats,
         )
         self._model_features = DeeplatformModelFeatures(settings.training_python)
 
