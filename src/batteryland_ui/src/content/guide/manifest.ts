@@ -85,7 +85,7 @@ export const guidePages: GuidePageMeta[] = [
   {
     slug: "analysis",
     title: "分析工具",
-    summary: "分析记录、域差异、单模型与多模型对比。",
+    summary: "域差异、单模型与多模型对比。",
     chapter: "分析",
     file: "analysis.md",
   },

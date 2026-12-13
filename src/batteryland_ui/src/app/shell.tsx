@@ -7,7 +7,6 @@ import {
   Database,
   FlaskConical,
   GitCompareArrows,
-  History,
   type LucideIcon,
   Monitor,
   Moon,
@@ -60,7 +59,6 @@ export const nav: NavGroup[] = [
       { to: "/analysis/domain-shift", name: "域差异分析", icon: GitCompareArrows },
       { to: "/analysis/single-model", name: "单模型预测", icon: BrainCircuit },
       { to: "/analysis/multi-model", name: "多模型对比", icon: ChartLine },
-      { to: "/analysis/runs", name: "分析记录", icon: History },
     ],
   },
   {

@@ -11,7 +11,7 @@ describe("sidebar groups", () => {
     expect(pages("数据")).toEqual(["电池与数据集", "数据概览", "多曲线对比"])
     expect(pages("实验")).toEqual(["实验", "模型权重", "组件库"])
     expect(pages("联邦学习")).toEqual(["联邦实验"])
-    expect(pages("分析")).toEqual(["域差异分析", "单模型预测", "多模型对比", "分析记录"])
+    expect(pages("分析")).toEqual(["域差异分析", "单模型预测", "多模型对比"])
   })
 
   it("does not contain the removed federated split entry", () => {

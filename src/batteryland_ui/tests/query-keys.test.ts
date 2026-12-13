@@ -4,10 +4,6 @@ import { experimentScopedKeys, qk } from "../src/lib/query-keys"
 describe("query keys", () => {
   it("keeps every existing key array identical", () => {
     const keys = {
-      analysisRunMeta: qk.analysisRunMeta(),
-      analysisRuns: qk.analysisRuns("calce", "domain_shift", "succeeded", 2),
-      analysisRunsPrefix: qk.analysisRunsPrefix(),
-      analysisRun: qk.analysisRun("run-1"),
       operationLogMeta: qk.operationLogMeta(),
       operationLogs: qk.operationLogs("dataset", "dataset", 3),
 
@@ -99,23 +95,6 @@ describe("query keys", () => {
     expect(Object.keys(keys).sort()).toEqual(Object.keys(qk).sort())
     expect(keys).toMatchInlineSnapshot(`
       {
-        "analysisRun": [
-          "analysis-run",
-          "run-1",
-        ],
-        "analysisRunMeta": [
-          "analysis-run-meta",
-        ],
-        "analysisRuns": [
-          "analysis-runs",
-          "calce",
-          "domain_shift",
-          "succeeded",
-          2,
-        ],
-        "analysisRunsPrefix": [
-          "analysis-runs",
-        ],
         "artifactPreview": [
           "artifact-preview",
           "artifact-1",

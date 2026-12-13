@@ -1,12 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, Loader2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
 import { api } from "@/api/client"
 import type { DomainShiftConfig, DomainShiftFeatureSource } from "@/api/types"
 import { Empty, ErrorNotice, Loading } from "@/components/common"
 import { PageHeader } from "@/components/layout"
-import { NextStepInline } from "@/components/next-step"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -458,19 +456,6 @@ export function FeatureAnalysis({
             )}
           </aside>
           <section className="flex min-w-0 flex-col gap-4">
-            {result?.analysis_run_id && (
-              <NextStepInline
-                action={
-                  <Button asChild size="sm" variant="outline">
-                    <Link to={`/analysis/runs/${encodeURIComponent(result.analysis_run_id)}`}>
-                      打开分析记录
-                    </Link>
-                  </Button>
-                }
-              >
-                分析已完成，记录已保存。
-              </NextStepInline>
-            )}
             {result ? (
               featureSpace === "model" ? (
                 <ModelEmbeddingResults result={result} />

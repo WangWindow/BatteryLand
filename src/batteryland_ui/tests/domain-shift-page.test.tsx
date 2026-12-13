@@ -275,17 +275,6 @@ describe("domain shift feature selection and completed model analysis", () => {
     expect(api.domainShiftCacheStatus).not.toHaveBeenCalled()
   })
 
-  it("links a completed analysis to its saved analysis run", async () => {
-    renderPage()
-    await enterAnalysis("模型特征")
-    await selectExperiment()
-    await selectData()
-    await clickAnalyze()
-
-    expect(await screen.findByText("分析已完成，记录已保存。")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "打开分析记录" })).toHaveAttribute("href", "/analysis/runs/run-1")
-  })
-
   it("keeps the only completed experiment selectable and waits for the user's choice", async () => {
     renderPage()
     await enterAnalysis("模型特征")

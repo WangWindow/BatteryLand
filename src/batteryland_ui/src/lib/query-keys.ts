@@ -5,12 +5,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query"
  * invalidation prefixes stay identical to the arrays they replaced.
  */
 export const qk = {
-  // Analysis runs and operation logs.
-  analysisRunMeta: () => ["analysis-run-meta"] as const,
-  analysisRuns: (search: string, kind: string, state: string, page: number) =>
-    ["analysis-runs", search, kind, state, page] as const,
-  analysisRunsPrefix: () => ["analysis-runs"] as const,
-  analysisRun: (id: string | null | undefined) => ["analysis-run", id] as const,
+  // Operation logs.
   operationLogMeta: () => ["operation-log-meta"] as const,
   operationLogs: (search: string, category: string, page: number) =>
     ["operation-logs", search, category, page] as const,

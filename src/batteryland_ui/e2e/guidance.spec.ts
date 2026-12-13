@@ -290,7 +290,8 @@ test("operation logs link only object kinds that have a destination", async ({ p
     "href",
     "/data?view=datasets&open=split-1",
   )
-  await expect(table.getByRole("link", { name: "分析" })).toHaveAttribute("href", "/analysis/runs/run-1")
+  await expect(table.getByRole("link", { name: "分析", exact: true })).toHaveCount(0)
+  await expect(table.getByText("分析", { exact: true })).toBeVisible()
   await expect(table.getByRole("link", { name: "组件" })).toHaveAttribute(
     "href",
     "/components?open=component-1",

@@ -22,8 +22,6 @@ export function targetHref(entry: Pick<OperationLogEntry, "target_kind" | "targe
       return `/experiments/${id}`
     case "split":
       return `/data?view=datasets&open=${id}`
-    case "analysis_run":
-      return `/analysis/runs/${id}`
     case "component":
       return `/components?open=${id}`
     case "checkpoint":

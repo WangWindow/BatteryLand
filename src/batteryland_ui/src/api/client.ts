@@ -1,5 +1,4 @@
 import { analysisApi } from "./client/analysis"
-import { analysisRunsApi } from "./client/analysis-runs"
 import { componentsApi } from "./client/components"
 import { datasetsApi } from "./client/datasets"
 import { experimentsApi } from "./client/experiments"
@@ -26,7 +25,6 @@ export const api = {
   ...experimentsApi,
   ...componentsApi,
   ...schedulerApi,
-  ...analysisRunsApi,
   ...analysisApi,
   ...systemApi,
 }

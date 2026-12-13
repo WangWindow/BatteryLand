@@ -353,50 +353,6 @@ test("debounces operation log search so it does not refetch per keystroke", asyn
   expect(searches).toHaveLength(1)
 })
 
-test("renders analysis runs whose progress counters are still null", async ({ page }) => {
-  await page.route("**/api/v1/**", async (route) => {
-    const path = new URL(route.request().url()).pathname.replace("/api/v1", "")
-    if (path === "/analysis-runs/meta") {
-      return route.fulfill(
-        envelope({
-          kinds: [{ value: "domain_shift", label: "域差异分析" }],
-          states: [{ value: "queued", label: "排队中" }],
-        }),
-      )
-    }
-    if (path === "/analysis-runs") {
-      return route.fulfill(
-        envelope({
-          items: [
-            {
-              id: "run-null",
-              title: "尚未开始的域差异分析",
-              kind: "domain_shift",
-              state: "queued",
-              created_at: now,
-              started_at: null,
-              finished_at: null,
-              progress_total: null,
-              progress_done: null,
-              progress_unit: null,
-              summary: null,
-            },
-          ],
-          total: 1,
-          page: 1,
-          page_size: 50,
-        }),
-      )
-    }
-    return route.fulfill(envelope({}))
-  })
-
-  await page.goto("/analysis/runs")
-  await expect(page.getByRole("heading", { name: "分析记录" })).toBeVisible()
-  await expect(page.getByRole("link", { name: "尚未开始的域差异分析" })).toBeVisible()
-  await expect(page.getByText("—", { exact: true })).toBeVisible()
-})
-
 test("shows the queue empty state instead of crashing on a malformed payload", async ({ page }) => {
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/v1", "")

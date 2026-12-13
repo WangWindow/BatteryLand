@@ -64,10 +64,6 @@ export type OperationCategory = Schema["OperationCategory"]
 export type OperationLogMeta = Schema["OperationLogMeta"]
 
 export type AnalysisIndexStatus = Schema["AnalysisIndexStatus"]
-export type AnalysisRun = Schema["AnalysisRun"]
-export type AnalysisRunDetail = Schema["AnalysisRunDetail"]
-export type AnalysisRunMeta = Schema["AnalysisRunMeta"]
-export type AnalysisRunArchive = Schema["AnalysisRunArchive"]
 
 /** A scheduler job; its state is the backend's one job-state vocabulary. */
 export type Job = Schema["SchedulerJob"]
