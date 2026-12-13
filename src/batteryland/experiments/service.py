@@ -428,9 +428,33 @@ class ValidatedExperimentService:
             return unit.experiments.status(identity)
 
     def list(self, filters: Record, page: int, page_size: int) -> Record:
+        filters = dict(filters)
+        if filters.get("federated") is not None:
+            filters["federated_task_types"] = self._federated_task_types()
         with self.units() as unit:
             result = unit.experiments.list_experiments(filters, page, page_size)
         return {**result, "items": [self._summary(item) for item in result["items"]]}
+
+    def _federated_task_types(self) -> frozenset[str]:
+        """Task names the configured provider declares with federated semantics."""
+        names = set()
+        try:
+            schemas = self.provider.tasks()
+        except DomainError:
+            # Listing experiments must not depend on the training interpreter;
+            # the provider capability below still declares the federated task.
+            schemas = ()
+        for schema in schemas:
+            name = schema.get("type")
+            if isinstance(name, str) and name.strip():
+                if self.provider.task_descriptor(name).kind == "federated":
+                    names.add(name.casefold())
+        support = self.provider.federated_support()
+        if support is not None and support.task_type.strip():
+            # The runner registers the federated task in-process, so the task
+            # catalog may not list it; the capability still declares its name.
+            names.add(support.task_type.casefold())
+        return frozenset(names)
 
     @staticmethod
     def _summary(value: Record) -> Record:

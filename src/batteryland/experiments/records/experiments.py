@@ -171,8 +171,26 @@ class SqlExperimentRepository:
             .outerjoin(ResultRow, ResultRow.experiment_id == ExperimentRow.id)
             .where(ExperimentRow.id.in_(select(ValidatedInputRow.experiment_id).distinct()))
         )
+        federated = filters.get("federated")
+        if federated is not None:
+            federated_types = [
+                str(task_type).casefold() for task_type in filters.get("federated_task_types", ())
+            ]
+            if federated:
+                statement = statement.where(
+                    func.lower(ExperimentQueryRow.task_type).in_(federated_types)
+                )
+            else:
+                # An experiment with no task type (or an unrecognised one) is not
+                # federated, so it stays on the ordinary list.
+                statement = statement.where(
+                    or_(
+                        ExperimentQueryRow.task_type.is_(None),
+                        func.lower(ExperimentQueryRow.task_type).not_in(federated_types),
+                    )
+                )
         for key, value in filters.items():
-            if value is None:
+            if value is None or key in {"federated", "federated_task_types"}:
                 continue
             if key == "q":
                 statement = statement.where(ExperimentRow.name.contains(value, autoescape=True))
