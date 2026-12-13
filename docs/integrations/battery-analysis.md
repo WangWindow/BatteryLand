@@ -133,7 +133,7 @@ GET /api/v1/dataset-roots
 | `battery_analysis_status` | 每块电池的内容哈希、文件戳和 `queued/running/ready/failed/missing` 状态 |
 | `battery_cycle_caches` | 按内容、参数和 Cycle 缓存的采样/增量容量结果 |
 | `jobs` | 后台调度任务（当前为 `analysis_index`）：状态、请求范围、`force`（迁移 0016）、进度、错误和时间戳；部分唯一索引保证同时最多一个活动索引任务 |
-| `analysis_runs` | 用户可见的分析历史（迁移 0024）：类型、标题、状态、进度、请求参数、结果、摘要、错误、关联调度任务和时间戳；删除只写 `archived_at`，结果和底层数据保留 |
+| `analysis_runs` | 平台的分析历史（迁移 0024）：类型、标题、状态、进度、请求参数、结果、摘要、错误、关联调度任务和时间戳；由分析索引任务和域差异分析持续写入。`archived_at` 列保留，但归档接口已随页面移除 |
 
 ## 接口
 
@@ -183,46 +183,22 @@ GET /api/v1/dataset-roots
 
 ## 分析记录
 
-平台把两类用户发起的分析执行记录到 `analysis_runs`，分析页的“分析记录”列表直接读取这里：
+平台仍把两类分析执行记录到 `analysis_runs`，但「分析记录」页面和它的列表、详情、选项、
+重跑、归档五个 HTTP 操作已经移除：
 
 - `battery_index`：每次新建分析索引任务（普通索引或重建索引）创建一条记录，标题为
   “分析索引”或“重建分析索引”，参数保存 `source_ids` 和 `force`，并关联返回的调度任务 ID。
-  已有活动任务时再次启动会返回同一个任务，因此普通启动复用已关联的记录；重新运行总会创建新记录。
-- `domain_shift`：每次成功的 `POST /api/v1/domain-shift/analysis` 创建一条成功记录，保存完整
-  请求参数和完整结果，标题由源域、目标域数据集名称组成，摘要来自结果的 `summary`（源域/目标域
-  数据集数、特征数和样本数）。分析失败时仍记录一条失败记录并写入错误，然后把原错误继续抛给调用方。
-  域差异页面的特征缓存构建（`/api/v1/domain-shift/jobs`）仍由该页面管理，和 `/distribution`
-  都不在本记录范围内。
+  已有活动任务时再次启动会返回同一个任务，因此普通启动复用已关联的记录。调度任务仍是执行和
+  进度的唯一事实来源；服务启动扫描把运行中的索引任务改为暂停时，对应记录也改为暂停并写入相同
+  原因。记录是写下的历史，不再提供读取或重跑入口。
+- `domain_shift`：每次 `POST /api/v1/domain-shift/analysis` 创建一条记录，成功后保存完整请求
+  参数和完整结果，标题由源域、目标域数据集名称组成，摘要来自结果的 `summary`（源域/目标域
+  数据集数、特征数和样本数）。分析失败时仍记录一条失败记录并写入错误，然后把原错误继续抛给
+  调用方；成功响应额外包含 `analysis_run_id`。
 
-状态为 `queued`、`running`、`paused`、`succeeded`、`failed`、`cancelled`。索引记录在任务运行期间
-不复制执行状态：列表和详情读取时从关联的 `jobs` 行取状态、进度（`job_done/job_total`，尚未排队时
-回退到 `analyzed/total`）和开始时间，`jobs` 始终是执行事实来源。任务到达终态后，记录把最终状态、
-结束时间、错误和结果摘要写回自身，因此调度队列项被清理或服务重启后记录仍然有意义。结果格式为：
-
-```json
-{
-  "coverage": {"analyzed": 8, "failed": 1, "pending": 0, "total": 9},
-  "sources": [
-    {"source_id": "…", "name": "CALB", "total": 9, "analyzed": 8, "failed": 1, "pending": 0}
-  ],
-  "job": {"total": 9, "done": 9}
-}
-```
-
-服务启动扫描把运行中的索引任务改为暂停时，也会把对应记录改为暂停并写入相同原因；继续任务后
-记录重新跟随任务状态。`domain_shift` 记录是同步分析，进度字段保持 0，结果直接保存在 `result`。
-
-| 方法/路径 | 响应 |
-| --- | --- |
-| `GET /api/v1/analysis-runs?q&kind&state&page&page_size` | 分页列表，按创建时间倒序，排除已归档；条目包含参数和摘要，不包含完整结果 |
-| `GET /api/v1/analysis-runs/meta` | `{kinds: [{value, label}], states: [{value, label}]}`，中文标签 |
-| `GET /api/v1/analysis-runs/{id}` | 单条记录，包含 `params` 和 `result`；已归档返回 404 |
-| `POST /api/v1/analysis-runs/{id}/rerun` | 创建并返回新记录；索引记录按保存的 `source_ids`/`force` 新建调度任务，域差异记录按保存的请求重新计算并写入新结果；重跑失败记录为失败并正常返回 |
-| `DELETE /api/v1/analysis-runs/{id}` | 归档，返回 `{id, archived_at}`；列表不再显示、详情返回 404，原结果和底层数据不删除 |
-
-`POST /api/v1/domain-shift/analysis` 的响应额外包含 `analysis_run_id`。运行域差异分析、重新运行分析、
-删除分析记录都会写入操作日志的“分析”分类；分析索引的启动和取消仍只记录原有的“调度任务”分类，
-不会重复写“分析”日志。
+运行域差异分析会写入操作日志的“分析”分类；重新运行和删除分析记录的动作已随接口移除。
+分析索引的启动和取消仍只记录原有的“调度任务”分类，不会重复写“分析”日志。迁移
+`0029_backfill_analysis_index_run` 补录的历史记录继续留在表中，不需要回滚。
 
 ## 统一数据清单
 

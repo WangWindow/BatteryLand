@@ -1,10 +1,10 @@
 """Opt-in GPU acceptance for the whole federated room flow.
 
-The real in-repo federated server runs in a thread on a free port.  The platform
-validates, saves and starts a federated experiment; the room controller reaches
-phase ``waiting``; two clients join through the platform API with different
-logical datasets built from real battery files; the room completes; and the
-usual result files plus both checkpoint bundles are checked.
+The real in-repo federated server runs as the platform-managed subprocess on a
+free port.  The platform validates, saves and starts a federated experiment; the
+room controller reaches phase ``waiting``; two clients join through the platform
+API with different logical datasets built from real battery files; the room
+completes; and the usual result files plus both checkpoint bundles are checked.
 """
 
 from __future__ import annotations

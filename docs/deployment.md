@@ -104,9 +104,8 @@ cp .env.example .env
 | 训练 provider 插件 | `BATTERYLAND_PROVIDER` | `deeplatform` |
 | DeepPlatform 检出目录 | `BATTERYLAND_PROVIDER_ROOT` | `src/deeplatform` |
 | 训练环境解释器 | `BATTERYLAND_TRAINING_PYTHON` | `.venv-training/bin/python` |
-| 联邦房间模式（设为 `1` 时联邦实验经独立服务端房间运行；进程内联邦仍是默认） | `BATTERYLAND_FEDERATED_ROOM_MODE` | 未设置 |
-| 联邦房间服务端地址（房间模式必填） | `BATTERYLAND_FEDERATED_SERVER_URL` | 未设置 |
-| 联邦房间操作员令牌（房间模式必填；只传给房间控制进程，不进入其他子进程环境、命令行或日志） | `BATTERYLAND_FEDERATED_OPERATOR_TOKEN` | 未设置 |
+| 联邦服务端监听地址（平台启动的进程） | `BATTERYLAND_FEDERATED_SERVER_HOST` | `127.0.0.1` |
+| 联邦服务端端口（平台启动的进程） | `BATTERYLAND_FEDERATED_SERVER_PORT` | `8317` |
 | BatteryLife 源码根目录（可选） | `BATTERYLAND_BATTERYLIFE_ROOT` | 未设置 |
 | API 和 UI 监听地址 | `BATTERYLAND_BACKEND_HOST` | `0.0.0.0`（无身份验证） |
 | API 和 UI 端口 | `BATTERYLAND_BACKEND_PORT` | `8000` |
@@ -190,6 +189,7 @@ var/
   exports/                       # 模型导出下载缓存，按时间和总量清理
   domain-shift/features/         # 域差异的周期特征缓存
   domain-shift/model-features/   # 模型特征帧缓存
+  federated-server/              # 平台托管的联邦服务端产物（房间、逐轮模型、结果）
   analysis/tasks/                # 电池分析 worker 的临时请求/结果文件
   training/plugins/<provider 修订>/ # 训练运行时；只保留活动、被引用和上一版
   training/cache/{matplotlib,huggingface,wandb,xq}/ # 训练进程缓存
@@ -213,6 +213,16 @@ provider 的配置证据，`pretrain/` 只在需要检查点的任务中出现�
 修改源标签目录或切分版本会得到新的工作区，不会改动旧实验。当前版本不自动删除没有被引用的
 共享工作区（旧回执没有记录对应指纹，删除无法证明安全）；确认没有实验使用后，可以按目录名手工
 删除 `var/workspaces/` 下的条目。
+
+### 联邦服务端
+
+联邦实验使用的服务端由平台从同一份代码启动，不单独部署另一个项目。它不连数据库、不申请
+GPU，房间只保存在进程内存里；产物写到 `<数据目录>/federated-server/<room>/`，进程日志写到
+`<数据目录>/logs/federated-server.log`。平台退出时停止服务端；平台重启后服务端处于停止状态、
+原房间丢失，需要在「联邦学习 → 服务端」重新启动并重跑实验。监听地址和端口由
+`BATTERYLAND_FEDERATED_SERVER_HOST`（默认 `127.0.0.1`）和 `BATTERYLAND_FEDERATED_SERVER_PORT`
+（默认 `8317`）决定。操作员令牌由平台在内存中生成，只通过环境交给服务端进程和房间控制进程，
+不写入 `.env`、命令行或日志。设计见[联邦学习设计](architecture/federated-learning.md)。
 
 ### 自动清理策略
 
@@ -329,14 +339,15 @@ SHA-256 必须完全匹配，因此普通副本即使没有 `.git` 目录也能�
   错误或无人读取的数据。
 
 `experiments.template_document_id` 仍然保留为未映射的死列；删除它需要重建实验主表，风险大于收益。
-作业种类与分析记录种类的约束放宽留给插件宿主；执行回执的新增列已经随
+作业种类与分析记录种类的约束仍保持现状；放宽它们需要重建表，暂不处理；执行回执的新增列已经随
 `0026_execution_receipts` 加上（可空的 `executions.prepare_receipt`），由启动时的回执对账
 从文件日志补齐缺失的行。
 
-迁移 `0029_backfill_analysis_index_run` 为分析记录功能出现之前的分析补一条「分析索引（补录）」
+迁移 `0029_backfill_analysis_index_run` 为分析记录启用之前的分析补一条「分析索引（补录）」
 记录：当 `analysis_runs` 还没有任何 `battery_index` 记录而 `battery_analysis_status` 有数据时，
 按状态行汇总已分析数和总数并写入起止时间；参数带 `backfilled: true`，降级只删除这一条补录记录。
-该迁移和其他迁移一样在下次后端启动时自动应用。
+分析记录页和它的读取接口已经移除，这条历史记录仍留在表中，新记录继续由分析索引任务和域差异
+分析写入。该迁移和其他迁移一样在下次后端启动时自动应用。
 
 在真实数据上演练迁移：
 

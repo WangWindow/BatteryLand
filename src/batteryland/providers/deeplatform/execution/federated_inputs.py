@@ -1,6 +1,6 @@
 """Write the room plan the federated engine reads from one prepared directory.
 
-The platform creates the room on the independent server; the clients join it
+The platform creates the room on its managed server; the clients join it
 later and choose their own datasets.  The prepared directory therefore holds no
 data documents at all: only ``config.yaml`` and this plan.
 """

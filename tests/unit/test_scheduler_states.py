@@ -63,27 +63,6 @@ def test_experiment_sets_match_the_previous_maps() -> None:
     assert TERMINAL_STATES == states.EXPERIMENT_TERMINAL_STATES
 
 
-def test_run_state_labels_and_mapping_match_the_previous_maps() -> None:
-    assert list(states.RUN_STATE_LABELS.items()) == [
-        ("queued", "排队中"),
-        ("running", "运行中"),
-        ("paused", "已暂停"),
-        ("succeeded", "已完成"),
-        ("failed", "失败"),
-        ("cancelled", "已取消"),
-    ]
-    assert states.JOB_STATE_TO_RUN_STATE == {
-        "queued": "queued",
-        "starting": "running",
-        "running": "running",
-        "pausing": "paused",
-        "paused": "paused",
-        "succeeded": "succeeded",
-        "failed": "failed",
-        "cancelled": "cancelled",
-    }
-
-
 def test_analysis_index_labels_match_the_previous_constants() -> None:
     assert states.ANALYSIS_INDEX_TITLE == "分析索引"
     assert states.ANALYSIS_INDEX_REBUILD_TITLE == "重建分析索引"

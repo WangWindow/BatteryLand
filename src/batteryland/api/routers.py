@@ -3,7 +3,6 @@
 from fastapi import FastAPI
 
 from batteryland.analysis.domain_shift.routes import router as domain_shift_router
-from batteryland.analysis.runs.routes import router as analysis_runs_router
 from batteryland.analysis.single_model.routes import router as single_model_router
 from batteryland.api.scheduler_routes import jobs_router as scheduler_jobs_router
 from batteryland.api.scheduler_routes import router as scheduler_router
@@ -33,7 +32,6 @@ API_PREFIX = "/api/v1"
 ROUTERS = (
     battery_analysis_router,
     battery_audit_router,
-    analysis_runs_router,
     operation_logs_router,
     resources_router,
     catalog_status_router,

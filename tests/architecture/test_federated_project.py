@@ -12,9 +12,10 @@ from tests.architecture.imports import BACKEND, SOURCE, imports, modules, within
 
 FEDERATED = SOURCE / "batteryland_federated"
 
-# The in-process runner composes the strategy interfaces, while the real client
-# task and room model adapter use the client protocol and safetensors codec. Keep
-# those imports at the provider boundary, not in platform core.
+# The federated library composes both strategy halves for its room server, while
+# the real client task and room model adapter use the client protocol and
+# safetensors codec. Keep those imports at the provider boundary, not in
+# platform core.
 ALLOWED_FEDERATED_IMPORTERS = {
     "federated_server/manager.py",
     "providers/deeplatform/federated/base.py",

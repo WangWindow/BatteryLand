@@ -12,7 +12,7 @@ BatteryLand 已将原 Streamlit 页面改造为原生 React + FastAPI 功能。�
 /analysis/domain-shift
 ```
 
-页面直接使用“电池目录”中已经索引的物理数据集。API 只接受数据集 ID，文件路径由后端根据
+页面直接使用“电池目录”中已经索引的电池。API 只接受数据集划分 ID，文件路径由后端根据
 `BATTERYLAND_SOURCE_ROOTS` 解析，前端不能提交任意服务器路径。
 
 ## 模型特征
@@ -51,7 +51,7 @@ ${BATTERYLAND_DATA_DIR}/domain-shift/features/
 - `POST /api/v1/domain-shift/cache/status`：查询特征缓存状态。
 - `POST /api/v1/domain-shift/jobs`：创建特征提取任务。
 - `GET /api/v1/domain-shift/jobs/{job_id}`：查询任务进度。
-- `POST /api/v1/domain-shift/analysis`：计算概览、PCA、整体差异和数据集两两差异。
+- `POST /api/v1/domain-shift/analysis`：计算概览、PCA、整体差异和数据集划分两两差异。
 - `POST /api/v1/domain-shift/distribution`：计算单特征直方分布及描述统计。
 
 完整字段定义见 `/docs` 或 `/openapi.json`。修改接口后，在前端目录运行

@@ -2,8 +2,8 @@
 
 This module is imported by the backend's provider capability call, so it must
 stay free of torch and of the training framework.  The strategy definitions
-come from the standalone ``batteryland_federated`` client project. The default
-in-process runner uses both strategy halves; room clients use the client half.
+come from the standalone ``batteryland_federated`` client project. The room
+server uses both strategy halves; room clients use the client half.
 """
 
 from __future__ import annotations

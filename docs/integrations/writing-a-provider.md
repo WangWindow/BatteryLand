@@ -103,7 +103,7 @@ def create_provider(
 - `console.log`：子进程标准输出/标准错误；由 `ProcessSupervisor.start()` 自动创建并重定向。
 - `checkpoint/`：普通训练保存 `model.safetensors`（或 `model.pth`/`model.pt`）以及
   `label_scaler`、`life_class_scaler`。成功实验结束时，核心会注册权重包。
-  联邦房间模式只归档 `checkpoint/last/model.safetensors`，没有共享 scaler，不能直接导出 ONNX。
+  联邦房间只归档 `checkpoint/last/model.safetensors`，没有共享 scaler，不能直接导出 ONNX。
 - 运行目录本身必须在 `experiment_root` 下。`prepare` 还要写入 `config.yaml`，因为恢复执行
   回执时会校验它的 SHA-256。
 

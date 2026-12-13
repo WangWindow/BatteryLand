@@ -244,8 +244,8 @@ class Container:
         self.analysis_runs = AnalysisRunService(
             self.database.unit_of_work,
             self.scheduler,
-            # The forwarding service keeps listing runs (and API startup) from
-            # importing the domain-shift stack just because this is constructed.
+            # The forwarding service keeps API startup from importing the
+            # domain-shift stack just because this is constructed.
             _LazyDomainShift(self),
         )
         self.analysis_index = AnalysisIndexService(

@@ -15,7 +15,8 @@
 | 增加一种后台作业 | 在所属业务目录实现 `JobBackend` 和 `JobExecutor` | 在 `app/composition.py` 成对登记，参见[新增一种作业](scheduler.md#新增一种作业) |
 | 接入 DeepPlatform 新训练任务 | `providers/deeplatform/constants.py` 的 `TASK_KINDS` 声明是否依赖初始权重、是否仅评估 | 划分适配看 `providers/deeplatform/validation/policy.py`，任务语义用 `tests/unit/test_task_kinds.py` 验证；普通训练任务默认沿用 `train` |
 | 接入另一种训练框架 | 实现 [TrainingProvider 协议](../integrations/writing-a-provider.md)，参考 `tests/providers/fake_provider.py` | 用 `BATTERYLAND_PROVIDER` 选择工厂，运行 `tests/contract/test_provider_interface.py` 并补充新实现的集成测试，不在实验服务里按框架名分支 |
-| 增加联邦策略 | 另一个工作区成员 `src/batteryland_federated/strategies/` 的实现及 `src/batteryland_federated/strategies/registry.py` | `providers/deeplatform/federated/support.py` 读取参数定义；独立服务端需同步实现并做协议、算法对照，见[联邦学习设计](federated-learning.md) |
+| 增加联邦策略 | 工作区成员 `src/batteryland_federated/strategies/` 的实现及 `strategies/registry.py` | `providers/deeplatform/federated/support.py` 读取同一份参数定义；服务端和客户端半边在同一文件里，见[联邦学习设计](federated-learning.md) |
+| 管理联邦服务端 | `federated_server/manager.py`、`service.py`、`routes.py` | provider 通过 `TrainingProvider.attach_federated_server` 获取进程连接；服务端自身在 `src/batteryland_federated/server/` |
 | 新增持久化数据 | 所属业务的仓储，`db/contracts.py` 和 `db/unit_of_work.py` | 表结构变化需新迁移和 `db/models.py` 映射；不要修改已经应用的迁移 |
 
 例如给已有划分增加统计查询：在 `SplitService` 写查询，在 `datasets/splits/routes.py` 用
@@ -50,14 +51,14 @@ src/batteryland/
                     export/ 导出 worker、features/ 特征、runtime_seed/ 种子数据
   datasets/
     assets/         物理数据源和电池文件索引；HTTP 响应模型在 schemas.py
-    catalog/        目录同步、文件选择和逻辑数据集；状态查询服务在 service.py
+    catalog/        目录同步、文件选择和数据集划分；状态查询服务在 service.py
     splits/         版本化划分：resolution.py 解析 manifest 成员，payload.py 构建版本载荷，service.py 用例
-    federated/      联邦划分：声明与 JSON Schema、纯生成函数、载荷校验、存储和预览/读取接口
     batteries/      按需电池分析：service.py、routes.py、schemas.py、contract.py；
                     pipeline/ 队列、任务、准备、存储、索引、调度适配和执行；
                     reading/ 读取、归一化、抽稀、增量容量、轨迹、标签和规则；
                     audit/ 概览、核验、分类和交付清单；store/ 仓储、内容、状态、查询和值
   scheduler/        独立调度器包：契约、规划、资源探测、核心 tick、节点/作业存储、统一状态词汇和任务视图
+  federated_server/ 平台托管的联邦服务端：进程启停与探活、状态/房间/策略响应
   storage/          数据目录位置登记表、只读报告、声明式清理策略和迁移试运行提案
   audit/            只追加的操作日志：标签、记录助手、仓储、分页服务和 HTTP 接口
   experiments/      配置文档、记录和训练：document/ 解析 YAML、校验绑定、签发回执；
@@ -68,7 +69,7 @@ src/batteryland/
     artifacts/      组件、权重、产物下载和预览；export/ 是 ONNX 打包服务，worker 在 deeplatform 插件内
   analysis/
     domain_shift/   域差异及模型特征提取
-    runs/           分析历史：索引和域差异记录的存取、状态映射、重跑和归档；分析索引任务门面在 index_jobs.py
+    runs/           分析历史：索引和域差异记录的写入；分析索引任务门面在 index_jobs.py
     single_model/   单模型预测分析
   api/              FastAPI 应用：app.py 装配，routers.py 路由注册顺序，service_routes.py 健康检查和
                     UI 静态文件；依赖访问器、公共响应、调度器 HTTP 适配和 OpenAPI 入口
@@ -83,6 +84,10 @@ src/batteryland/
 懒加载 `providers/<name>` 插件。核心服务只接收接口或这些记录；HTTP、回执、磁盘布局和校验结果不随插件
 选择改变，核心也不导入 `batteryland.providers.<plugin>`。
 
+uv 工作区成员 `src/batteryland_federated/` 不属于 `src/batteryland/`：它同时包含联邦客户端库和服务端，
+保持平台无关（架构测试禁止它导入 `batteryland`）。平台在 `federated_server/` 管理服务端进程，在
+`providers/deeplatform/federated/` 里做客户端和房间适配。
+
 `providers/deeplatform/` 是 DeepPlatform 的全部实现：gateway 门面、独立校验桥、内容清单、任务表、
 运行时 seed 和 ONNX 导出 worker 都放在一起，因此 bridge 和训练解释器里的路径相对加载保持原样。
 DeepPlatform 的适配改动留在这个包；新增 provider 时通过 `providers/registry.py` 已支持的名称或工厂路径加载。
@@ -93,8 +98,8 @@ HTTP 或数据库。只需要字典类型时从 `common/types.py` 导入 `Record
 解释器探测和子进程环境分别由 `common/training_runtime.py`、`common/environment.py` 提供。
 `tests/architecture/test_scheduler_boundary.py` 另有约束：`scheduler/` 只依赖 `common`、`app.config`
 和 `db`，不导入 `app/container.py`、`app/composition.py` 或业务包；其他模块反向导入调度器时只能经过
-`scheduler.contract`、`scheduler.core` 或纯常量的 `scheduler.states`。任务、实验和分析记录的状态名、
-集合与标签都只在 `scheduler.states` 定义一次。
+`scheduler.contract`、`scheduler.core` 或纯常量的 `scheduler.states`。任务和实验的状态名、
+集合只在 `scheduler.states` 定义一次。
 
 ## 共享数据工作区
 
@@ -105,7 +110,7 @@ id、版本和内容哈希；没有描述文件而回退到 provider 自带标�
 一次性物化：`data/` 是唯一的电池符号链接池，标签文件夹各复制一次，`seen_unseen_labels/`
 还包含派生出的合并文件；创建在锁内完成并通过一次原子改名发布，目录和文件随后置为只读。
 provider 的工厂会合并读取标签目录里的每个 `*.json`，所以平台复制整个目录一次，而不是只挑
-当前切分数据集相关的文件。
+当前数据集划分相关的文件。
 每次使用前都核对清单、链接目标和标签内容与源文件；不一致时拒绝执行并提示删除该目录后重建。
 `validation.resolve_resources`（由 `TrainingRunService._resources` 委托）把指纹和路径写进物化记录；
 `ExecutionCoordinator.prepare` 在 preflight 前创建/核验它，导出 worker 从进程回执的
@@ -165,10 +170,10 @@ HTTP 操作通过 `audit/service.py` 单独写入。记录包含时间、分类�
 `BatteryLandBatteryLifeDatasetFactory` 名称改写为 DeepPlatform 的 `BatteryLifeDatasetFactory`；
 `providers/deeplatform/execution/coordinator.py` 编排 prepare/spawn；
 `providers/deeplatform/execution/preflight.py` 核验权重、划分和文件身份，
-`providers/deeplatform/execution/federated_inputs.py` 写出客户端划分和 `federated.json`；
+`providers/deeplatform/execution/federated_inputs.py` 写出房间计划 `federated.json`（不写数据文档）；
 `providers/deeplatform/runtime/workspace.py` 负责共享只读工作区的原子创建和每次使用前的成员/标签核验。
 
-房间模式放在 `providers/deeplatform/federated/room/`：
+联邦房间执行放在 `providers/deeplatform/federated/room/`：
 `providers/deeplatform/federated/room/room_controller.py` 建房、监督客户端并归档结果，
 `providers/deeplatform/federated/room/room_preparation.py` 准备客户端目录与初始模型，
 `providers/deeplatform/federated/room/room_model.py` 生成和校验初始模型，
@@ -191,25 +196,19 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
 - **导入划分**：`datasets/splits/routes.py` → `datasets/splits/service.py`（`datasets/splits/resolution.py`
   解析 manifest 成员，`datasets/splits/payload.py` 构建版本载荷）。物理文件身份和查询在
   `datasets/assets/`。
-- **联邦划分**：`datasets/federated/declaration.py` 平台声明 `batteryland.federated` 的 JSON Schema、
-  解析与规范化，以及设置/完整身份两种哈希；`schemas.py` 是预览、读取和校验摘要的响应模型。
-  `datasets/federated/routes.py` → `datasets/federated/service.py`，只保留预览、按 id 读取和成员接口；
-  划分由实验 YAML 的 `batteryland.split` + `batteryland.federated` 在
-  `datasets/federated/service.py` 的 `prepare()` 中计算，预览和校验只读且不生成种子。
-  `datasets/federated/generation.py` 是只依赖文件名和数据源名称的纯函数，`datasets/federated/validation.py`
-  负责载荷校验；标签统计复用 `datasets/batteries/reading/labels.py` 的解析器。
-  `execution_binding()` 把不可变的联邦载荷解析成客户端/共享划分文档所需的电池记录、
-  数据源和联合 provider 划分。旧的已存记录不再有列表、创建和删除入口。
-- **实验输入**：校验、保存和启动都先用 `experiments/document/bindings.py` 检查划分引用的三种形状
-  （普通划分、计算模式的基础划分 + 设置、旧草稿的已存联邦划分），核对 YAML 元数据、生成回执里的
-  划分引用。三个阶段的失败策略不同：校验可将不可用的联邦划分
-  作为限制返回；保存必须验证回执有效期；启动核对已保存内容和当前资源，不会因为排队时间长而拒绝回执。
-- **联邦实验**：`experiments/training/federated.py` 按 provider 声明的 JSON Schema 校验策略参数和轮数。
-  `providers/deeplatform/federated/` 中，`providers/deeplatform/federated/support.py` 提供任务与策略描述，
+- **联邦实验**：`experiments/training/federated.py` 声明 `batteryland.federated` 的 JSON Schema、
+  严格解析和限制码；联邦任务不绑定 `batteryland.split`，`task.params` 为空。
+  `providers/deeplatform/federated/config.py` 解析房间计划和客户端契约，
+  `providers/deeplatform/federated/support.py` 向平台声明策略和 runner，
   `providers/deeplatform/federated/registry.py` 给校验桥和 runner 注册同一个任务。
-  `providers/deeplatform/federated/runner.py` 默认执行进程内轮循环，也可作为单个房间客户端运行。
-  启用房间模式后，`providers/deeplatform/federated/room/room_controller.py` 负责建房、监督这些客户端
-  并归档结果。详见[联邦学习设计](federated-learning.md)。
+  `providers/deeplatform/federated/runner.py` 只作为单个房间客户端运行；
+  `providers/deeplatform/federated/room/room_controller.py` 负责建房、监督客户端并归档结果。
+  服务端进程由 `federated_server/` 管理，客户端加入和目录准备在 `experiments/federated_clients.py`。
+  详见[联邦学习设计](federated-learning.md)。
+- **实验输入**：校验、保存和启动都先用 `experiments/document/bindings.py` 检查划分引用；普通实验
+  绑定一个版本化划分，联邦实验不绑定划分，只从 YAML 读取 `batteryland.federated`。核对 YAML 元数据、
+  生成回执里的划分引用。三个阶段的失败策略不同：校验可把不可用输入作为限制返回；保存必须验证回执
+  有效期；启动核对已保存内容和当前资源，不会因为排队时间长而拒绝回执。
 - **实验提交**：`experiments/routes.py` → `experiments/service.py`。提交后由
   `scheduler/core.py` 调度，`experiments/training/training_executor.py` 再交给独立训练解释器；
   训练表和回执仍由 `experiments/training/training_store.py` 管理。
@@ -224,10 +223,10 @@ provider 源码静态扫描生成，因此 seed 不会新增组件，目录里�
   从同一份结果生成。批量建立索引不再由分析服务直接启动，而是创建 `jobs` 中的
   `analysis_index` 任务，由 `scheduler/core.py` 作为独立 CPU 单槽任务调度；
   `datasets/batteries/pipeline/jobs.py` 是它的存储适配器和执行器，因此重启后仍可恢复。
-- **分析记录**：`analysis/runs/routes.py` → `analysis/runs/service.py` → `analysis/runs/repository.py`。
-  索引记录关联 `jobs` 并在读取时映射状态/进度、终态时写回结果摘要；域差异记录在
-  `analysis/domain_shift/routes.py` 的 `POST /analysis` 经由同一服务保存完整结果。列表/详情/重跑/归档都
-  在 `/api/v1/analysis-runs` 下，删除只设置 `archived_at`。
+- **分析记录**：`analysis/runs/service.py` 仍在两类分析执行时写 `analysis_runs`：
+  `analysis/runs/index_jobs.py` 为分析索引任务创建关联记录，`analysis/domain_shift/routes.py` 的
+  `POST /analysis` 保存完整结果。原先的列表/详情/重跑/归档页面和五个 HTTP 操作已移除；
+  调度任务仍是索引执行的事实来源，记录只保留在表里。
 - **模型导出和特征提取**：导出服务在 `experiments/artifacts/export/service.py`，DeepPlatform 的
   worker 在 `providers/deeplatform/export/`；特征提取在 `analysis/domain_shift/model_features.py`，
   经 `providers/features.py` 调用 `providers/deeplatform/features/`。特征缓存构建不写入分析历史。
@@ -252,7 +251,7 @@ FastAPI 调用用例服务，服务经仓储访问 SQLite；`db/models.py` 只�
 创建、暂停、继续和取消，终态队列项由 `/scheduler/jobs/clear` 归档（只设置 `cleared_at`，
 不删除实验或索引记录），清理动作写入操作日志。内部认领和进程事件由本地调度器直接调用服务，
 不暴露 worker HTTP 协议。调度器契约、状态机和新增作业类型的步骤见[任务调度器](scheduler.md)。
-固定数据源只提供浏览接口，逻辑数据集划分由 `/splits` 管理。
+固定数据源只提供浏览接口，数据集划分由 `/splits` 管理。
 
 ### 执行回执与框架状态
 

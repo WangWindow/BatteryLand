@@ -78,27 +78,8 @@ CLEAR_CATEGORIES: dict[str, frozenset[str]] = {
     "abnormal": CLEAR_ABNORMAL_STATES,
 }
 
-# Labels exposed by GET /api/v1/analysis-runs/meta; order is the UI order.
-RUN_STATE_LABELS: dict[str, str] = {
-    QUEUED_STATE: "排队中",
-    RUNNING_STATE: "运行中",
-    PAUSED_STATE: "已暂停",
-    SUCCEEDED_STATE: "已完成",
-    FAILED_STATE: "失败",
-    CANCELLED_STATE: "已取消",
-}
-
-# How an analysis run mirrors its linked scheduler job.
-JOB_STATE_TO_RUN_STATE: dict[str, str] = {
-    QUEUED_STATE: QUEUED_STATE,
-    STARTING_STATE: RUNNING_STATE,
-    RUNNING_STATE: RUNNING_STATE,
-    PAUSING_STATE: PAUSED_STATE,
-    PAUSED_STATE: PAUSED_STATE,
-    SUCCEEDED_STATE: SUCCEEDED_STATE,
-    FAILED_STATE: FAILED_STATE,
-    CANCELLED_STATE: CANCELLED_STATE,
-}
+# Labels and state mapping for analysis runs used to live here; they only fed
+# the retired 分析记录 page.  The index-run titles and unit remain.
 
 # Analysis-index labels.  The run title and the scheduler job name differ on
 # purpose: a run is "分析索引", the job that builds it is "建立分析索引".

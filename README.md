@@ -61,19 +61,18 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 ## 能做什么
 
-- **数据**：按物理目录浏览电池，维护带训练/验证/测试分组的版本化数据集；电池详情、数据概览和
+- **数据**：按物理目录浏览电池，维护带训练/验证/测试分组的版本化数据集划分；电池详情、数据概览和
   多曲线对比按需读取，全部电池的批量分析放进后台索引任务。见
-  [电池与数据集工作台](docs/architecture/data-workspace.md)与
+  [电池与数据集划分工作台](docs/architecture/data-workspace.md)与
   [电池分析服务](docs/integrations/battery-analysis.md)。
 - **实验**：一屏完成创建与校验，保存为草稿后在实验详情页显式提交训练；调度器按队列顺序分配
   GPU 槽位。微调、评估、LPFT、知识蒸馏和 L2SP 通过权重包运行；完成的实验可以导出自包含的
   ONNX 部署包。见[任务调度器](docs/architecture/scheduler.md)与
   [模型导出](docs/architecture/model-export.md)。
-- **联邦学习**：本仓库作为联邦学习的客户端，把训练成员划分给多个客户端（版本化的「联邦划分」），
-  以 FedAvg、FedProx、FedOpt 或 SCAFFOLD 在本机训练并上传；房间、调度和聚合由独立服务端项目
-  `BatteryLand-server` 负责，平台准备好的运行目录可以加入服务端的房间。平台里的联邦实验本身
-  仍由进程内 runner 跑通，接到服务端的方式待定。见
-  [联邦学习设计](docs/architecture/federated-learning.md)。
+- **联邦学习**：客户端库和服务端都在本仓库。每个客户端在加入房间时选择一个数据集划分，
+  用 FedAvg、FedProx、FedOpt 或 SCAFFOLD 在本机训练并上传；服务端负责建房、
+  轮次、聚合和结果。「联邦学习 → 服务端」可以直接启动、停止服务端并查看房间，两个客户端
+  可以在同一平台上完成演示。见[联邦学习设计](docs/architecture/federated-learning.md)。
 - **维护**：`batteryland storage report` 只读地列出数据目录里每个位置的大小、数据库与磁盘的
   不一致、孤儿目录和失效链接；`batteryland storage migrate --dry-run` 只列出可以清理的迁移提案，
   不会删除任何文件。见[部署与配置](docs/deployment.md)。
@@ -83,7 +82,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 ## 文档
 
-**使用**：[电池与数据集工作台](docs/architecture/data-workspace.md) ·
+**使用**：[电池与数据集划分工作台](docs/architecture/data-workspace.md) ·
 [电池分析服务](docs/integrations/battery-analysis.md) ·
 [模型导出](docs/architecture/model-export.md) ·
 [电池域差异分析](docs/integrations/domain-shift.md) ·
@@ -91,7 +90,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 
 **训练与集成**：[自定义划分训练接入](docs/integrations/deeplatform-custom-split.md) ·
 [编写训练 provider](docs/integrations/writing-a-provider.md) ·
-[联邦学习设计](docs/architecture/federated-learning.md)（客户端库与服务端分离） ·
+[联邦学习设计](docs/architecture/federated-learning.md)（客户端与服务端同仓） ·
 [与 DeepPlatform 的协作规范（草案）](docs/integrations/deeplatform-conventions.md) ·
 [原生联邦学习任务需求](docs/integrations/deeplatform-federated-request.md)
 
@@ -107,7 +106,7 @@ FastAPI + SQLite，前端是 React；训练交给可替换的 provider，默认�
 | --- | --- |
 | `src/batteryland` | 后端，命名空间包，按业务分目录；入口与组装见 `app/main.py`、`app/container.py`、`api/app.py` |
 | `src/batteryland/providers/deeplatform` | DeepPlatform 插件，唯一了解训练框架的代码 |
-| `src/batteryland_federated` | 联邦学习客户端库（uv 工作区成员，发行版 `batteryland-federated`） |
+| `src/batteryland_federated` | 联邦学习客户端库和服务端（uv 工作区成员，发行版 `batteryland-federated`） |
 | `src/batteryland_ui` | React 前端（Tailwind CSS + shadcn/ui + lucide） |
 | `src/deeplatform` | DeepPlatform 子模块检出；只读，身份由内容清单决定 |
 | `scripts` | 启动与维护脚本（`run.sh`、API 类型生成、provider 清单、迁移演练、联邦算法对照） |
