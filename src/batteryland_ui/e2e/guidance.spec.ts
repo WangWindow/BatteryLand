@@ -381,3 +381,169 @@ test("multi-model comparison shows its first action when nothing is comparable",
   await expect(page.getByText("先完成至少两个数据集、任务和划分相同的实验。")).toBeVisible()
   await expect(page.getByRole("link", { name: "前往实验" })).toHaveAttribute("href", "/experiments")
 })
+
+const mergeSourceA = {
+  ...readySplit,
+  id: "77777777-7777-4777-8777-777777777777",
+  name: "CALCE 合并来源 A",
+  version: 1,
+  counts: { train: 9, val: 2, test: 2 },
+}
+const mergeSourceB = {
+  ...readySplit,
+  id: "88888888-8888-4888-8888-888888888888",
+  name: "CALCE 合并来源 B",
+  version: 1,
+  counts: { train: 8, val: 2, test: 3 },
+}
+
+test("both tabs share the page header, statistics, roots panel and content card", async ({ page }) => {
+  await baseRoutes(page)
+  await page.route("**/api/v1/splits?**", (route) =>
+    success(route, { items: [readySplit], total: 1, page: 1, page_size: 200 }),
+  )
+  await page.goto("/data")
+
+  await expect(page.getByRole("heading", { name: "电池与数据集" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "电池", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  )
+  await expect(page.getByText("数据来源", { exact: true })).toBeVisible()
+  await expect(page.getByText("可用电池", { exact: true })).toBeVisible()
+  await expect(page.getByText("逻辑数据集", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "数据根目录" })).toBeVisible()
+  await expect(page.getByText(/目录索引已就绪/)).toBeVisible()
+  await expect(page.getByRole("heading", { name: "物理数据集" })).toBeVisible()
+  const batteryActions = page.locator("#battery-catalog")
+  await expect(batteryActions.getByRole("link", { name: "新建数据集" }).first()).toBeVisible()
+
+  await page.getByRole("button", { name: "数据集", exact: true }).click()
+  await expect(page).toHaveURL(/view=datasets/)
+  await expect(page.getByRole("heading", { name: "逻辑数据集" })).toBeVisible()
+  const actions = page.locator(".split-actions")
+  await expect(actions.getByRole("link", { name: "新建数据集" })).toBeVisible()
+  await expect(actions.getByRole("button", { name: "导入 JSON" })).toBeVisible()
+  await expect(actions.getByRole("button", { name: "合并数据集" })).toBeVisible()
+  await expect(page.getByRole("columnheader", { name: "逻辑数据集" })).toBeVisible()
+  await expect(page.getByText(/目录索引已就绪/)).toBeVisible()
+  await expect(page.getByText("数据来源", { exact: true })).toBeVisible()
+})
+
+test("merges logical datasets and explains cross-group conflicts before creating", async ({ page }) => {
+  const mergedId = "99999999-9999-4999-8999-999999999999"
+  let mergePreviewBody: Record<string, unknown> | null = null
+  let mergeBody: Record<string, unknown> | null = null
+
+  await baseRoutes(page)
+  await page.route("**/api/v1/splits?**", (route) =>
+    success(route, {
+      items: [mergeSourceA, mergeSourceB],
+      total: 2,
+      page: 1,
+      page_size: 200,
+    }),
+  )
+  await page.route("**/api/v1/splits/merge/preview", (route) => {
+    mergePreviewBody = route.request().postDataJSON() as Record<string, unknown>
+    return success(route, {
+      sources: [
+        {
+          id: mergeSourceA.id,
+          version: 1,
+          name: mergeSourceA.name,
+          counts: mergeSourceA.counts,
+        },
+        {
+          id: mergeSourceB.id,
+          version: 1,
+          name: mergeSourceB.name,
+          counts: mergeSourceB.counts,
+        },
+      ],
+      counts: { all: 13, train: 9, val: 2, test: 2 },
+      conflicts: [
+        {
+          battery_id: "battery-b1",
+          file_name: "B1.pkl",
+          source_id: sourceId,
+          source_name: "CALCE",
+          partitions: ["train", "test"],
+          sources: [
+            {
+              id: mergeSourceA.id,
+              version: 1,
+              name: mergeSourceA.name,
+              partition: "train",
+            },
+            {
+              id: mergeSourceB.id,
+              version: 1,
+              name: mergeSourceB.name,
+              partition: "test",
+            },
+          ],
+        },
+      ],
+      execution_ready: true,
+      resolution: { matched: 13, missing: 0, ambiguous: 0, duplicates: 0, issues: [] },
+    })
+  })
+  const mergedSplit = {
+    ...readySplit,
+    id: mergedId,
+    name: "CALCE 合并测试集",
+    origin: "created",
+    counts: { train: 9, val: 2, test: 2 },
+    merged_from: [
+      { id: mergeSourceA.id, version: 1, name: mergeSourceA.name },
+      { id: mergeSourceB.id, version: 1, name: mergeSourceB.name },
+    ],
+  }
+  await page.route("**/api/v1/splits/merge", (route) => {
+    mergeBody = route.request().postDataJSON() as Record<string, unknown>
+    return success(route, mergedSplit, 201)
+  })
+  await page.route(`**/api/v1/splits/${mergedId}`, (route) => success(route, mergedSplit))
+  await page.goto("/data?view=datasets")
+
+  await page.getByRole("button", { name: "合并数据集" }).click()
+  const dialog = page.getByRole("dialog", { name: "合并逻辑数据集" })
+  await expect(dialog).toBeVisible()
+  const create = dialog.getByRole("button", { name: "合并并创建数据集" })
+  await expect(create).toBeDisabled()
+  await expect(dialog.getByText("请选择至少一个逻辑数据集")).toBeVisible()
+
+  await dialog.getByRole("checkbox", { name: `合并 ${mergeSourceA.name} v1` }).check()
+  await dialog.getByRole("checkbox", { name: `合并 ${mergeSourceB.name} v1` }).check()
+  await expect(dialog.getByText("请填写新逻辑数据集名称")).toBeVisible()
+  await dialog.getByRole("textbox", { name: "新逻辑数据集名称" }).fill("CALCE 合并测试集")
+
+  await expect(dialog.getByText("有 1 块电池同时出现在不同分组，已放入训练集")).toBeVisible()
+  await expect(dialog.getByText("B1.pkl")).toBeVisible()
+  await expect(dialog.getByText(`训练集 · ${mergeSourceA.name} v1`)).toBeVisible()
+  await expect(dialog.getByText(`测试集 · ${mergeSourceB.name} v1`)).toBeVisible()
+  await expect(dialog.getByText("合并至训练集")).toBeVisible()
+  await expect(dialog.getByLabel("合并后的分组数量")).toContainText("9")
+  await expect(create).toBeEnabled()
+  expect(mergePreviewBody).toEqual({
+    sources: [
+      { id: mergeSourceA.id, version: 1 },
+      { id: mergeSourceB.id, version: 1 },
+    ],
+  })
+
+  await create.click()
+  await expect(page).toHaveURL(new RegExp(`open=${mergedId}`))
+  const detail = page.getByRole("dialog", { name: "CALCE 合并测试集" })
+  await expect(detail).toBeVisible()
+  await expect(detail.getByText("合并来源", { exact: true })).toBeVisible()
+  await expect(detail.getByText(`${mergeSourceA.name} v1 + ${mergeSourceB.name} v1`)).toBeVisible()
+  expect(mergeBody).toEqual({
+    sources: [
+      { id: mergeSourceA.id, version: 1 },
+      { id: mergeSourceB.id, version: 1 },
+    ],
+    name: "CALCE 合并测试集",
+  })
+})

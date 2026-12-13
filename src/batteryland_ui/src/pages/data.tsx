@@ -1,17 +1,20 @@
 import { useQuery } from "@tanstack/react-query"
-import { Database, Plus, Workflow } from "lucide-react"
+import { CircleAlert, CircleCheck, Clock, Database, Loader2, Workflow } from "lucide-react"
 import { useMemo } from "react"
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
-import { PageHeader, PageShell, Toolbar } from "@/components/layout"
+import { PageHeader, PageShell } from "@/components/layout"
 import { NextStepJourney } from "@/components/next-step"
 import { Button } from "@/components/ui/button"
 import { BatteryExplorer } from "@/features/data-workbench/battery-explorer"
+import { useCatalogScan } from "@/features/data-workbench/use-catalog-scan"
 import { cn } from "@/lib/utils"
 import { api } from "../api/client"
+import type { Schema } from "../api/types"
 import { useSelection } from "../app/context"
-import { ErrorNotice } from "../components/common"
+import { ErrorNotice, StatCard } from "../components/common"
 import { DatasetRootsSection } from "../components/dataset-roots"
 import { buildDatasetDescriptionIndex } from "../lib/dataset-roots"
+import { date } from "../lib/format"
 import { qk } from "../lib/query-keys"
 import { countSelection } from "../lib/selection"
 import { SplitWorkspace } from "./splits"
@@ -55,6 +58,46 @@ function ViewSwitch({
   )
 }
 
+/** The shared catalog index line for both tabs; it describes physical files, not analysis indexes. */
+function CatalogIndexStatus({
+  status,
+  syncing,
+}: {
+  status: Schema["CatalogStatus"] | undefined
+  syncing: boolean
+}) {
+  if (!status) return null
+  if (syncing)
+    return (
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
+        <Loader2 className="mt-0.5 size-3.5 animate-spin" aria-hidden="true" />
+        正在后台更新数据目录；目录浏览暂时显示最近一次已完成的索引。
+      </p>
+    )
+  if (status.state === "failed")
+    return (
+      <p className="flex items-start gap-1.5 text-xs" role="status">
+        <CircleAlert className="mt-0.5 size-3.5 text-destructive" aria-hidden="true" />
+        <span className="text-destructive">
+          目录更新失败：{status.error ?? "未知错误"}。继续使用上次完成的索引。
+        </span>
+      </p>
+    )
+  if (!status.completed_at)
+    return (
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
+        <Clock className="mt-0.5 size-3.5" aria-hidden="true" />
+        等待后台首次扫描固定数据目录。
+      </p>
+    )
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
+      <CircleCheck className="mt-0.5 size-3.5 text-success" aria-hidden="true" />
+      目录索引已就绪 · 更新于 {date(status.completed_at)}
+    </p>
+  )
+}
+
 export default function DataPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -62,6 +105,7 @@ export default function DataPage() {
   const { value: selection, setValue: setSelection } = useSelection()
   const wizardActive = params.has("create") || params.has("edit")
   const datasetView = location.pathname === "/splits" || params.get("view") === "datasets" || wizardActive
+  const scan = useCatalogScan()
   const sourcesQuery = useQuery({
     queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
@@ -83,7 +127,7 @@ export default function DataPage() {
   const roots = rootsQuery.data ?? []
   const rootsUsable = roots.some((root) => root.availability === "available")
   // The shipped provider splits are read-only baselines; the first-run journey
-  // ends when the user saves a dataset of their own (created or imported).
+  // ends when the user saves a dataset of their own (created, imported or merged).
   const savedDatasets = (splitsQuery.data?.items ?? []).filter((item) => item.origin !== "builtin")
   const noSavedDataset = splitsQuery.isSuccess && !splitsQuery.isFetching && savedDatasets.length === 0
   const showJourney = noSavedDataset && !rootsQuery.isPending
@@ -107,46 +151,25 @@ export default function DataPage() {
     <PageShell>
       <PageHeader
         title="电池与数据集"
-        description="浏览电池文件，管理带训练/验证/测试分组的版本化数据集。"
+        description="浏览物理数据集（电池文件），管理逻辑数据集（带训练/验证/测试划分）。"
         actions={
-          <Button asChild>
-            <Link to="/data?view=datasets&create=1">
-              <Plus aria-hidden="true" />
-              新建数据集
-            </Link>
-          </Button>
+          <ViewSwitch
+            value={datasetView ? "datasets" : "batteries"}
+            onChange={(value) => {
+              if (value === "datasets") showDatasets()
+              else showBatteries()
+            }}
+          />
         }
       />
-      <Toolbar className="justify-between">
-        <ViewSwitch
-          value={datasetView ? "datasets" : "batteries"}
-          onChange={(value) => {
-            if (value === "datasets") showDatasets()
-            else showBatteries()
-          }}
-        />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>
-            <strong className="font-medium text-foreground tabular-nums">
-              {sourcesQuery.data?.total.toLocaleString() ?? "—"}
-            </strong>{" "}
-            个数据来源
-          </span>
-          <span>
-            <strong className="font-medium text-foreground tabular-nums">
-              {sourcesQuery.isPending ? "—" : batteryTotal.toLocaleString()}
-            </strong>{" "}
-            个可用电池
-          </span>
-          <span>
-            <strong className="font-medium text-foreground tabular-nums">
-              {splitsQuery.data?.total.toLocaleString() ?? "—"}
-            </strong>{" "}
-            个数据集
-          </span>
-        </div>
-      </Toolbar>
-      <ErrorNotice error={datasetView ? (sourcesQuery.error ?? splitsQuery.error) : splitsQuery.error} />
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="数据规模">
+        <StatCard label="数据来源" value={sourcesQuery.data?.total.toLocaleString() ?? "—"} />
+        <StatCard label="可用电池" value={sourcesQuery.isPending ? "—" : batteryTotal.toLocaleString()} />
+        <StatCard label="逻辑数据集" value={splitsQuery.data?.total.toLocaleString() ?? "—"} />
+      </section>
+      <ErrorNotice error={sourcesQuery.error ?? splitsQuery.error ?? scan.scanQuery.error} />
+      <DatasetRootsSection query={rootsQuery} />
+      <CatalogIndexStatus status={scan.scanQuery.data} syncing={scan.isSyncing} />
       {showJourney &&
         (rootsUsable ? (
           <NextStepJourney
@@ -191,7 +214,6 @@ export default function DataPage() {
             }
           />
         ))}
-      <DatasetRootsSection query={rootsQuery} />
       {datasetView && selectedCount > 0 && (
         <div
           role="status"
@@ -211,7 +233,9 @@ export default function DataPage() {
           setSelection={setSelection}
           allowLogicalDataset={false}
           createSplitPath="/data?view=datasets&create=1&from_selection=1"
+          createDatasetHref="/data?view=datasets&create=1"
           datasetDescriptions={datasetDescriptions}
+          scan={scan}
         />
       )}
     </PageShell>

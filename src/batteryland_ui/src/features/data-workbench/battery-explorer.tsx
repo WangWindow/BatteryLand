@@ -1,16 +1,16 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleAlert, CircleCheck, Loader2, X } from "lucide-react"
+import { CircleCheck, X } from "lucide-react"
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { api } from "@/api/client"
 import type { Battery, DataSource, Schema } from "@/api/types"
 import { ErrorNotice, Loading } from "@/components/common"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { Panel } from "@/components/layout"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { DatasetDescriptionIndex } from "@/lib/dataset-roots"
-import { date } from "@/lib/format"
 import { invalidateQueries, qk } from "@/lib/query-keys"
 import { batterySelection, countSelection, includes, type Selection, sourceSelection } from "@/lib/selection"
 import { BatteryDetails } from "./battery-details"
@@ -24,21 +24,41 @@ import { useCatalogScan } from "./use-catalog-scan"
 
 export { AvailabilityTag } from "@/components/availability-tag"
 
-export function BatteryExplorer({
-  selection,
-  setSelection,
-  allowLogicalDataset = true,
-  createSplitPath = "/data?view=datasets&create=1&from_selection=1",
-  onContinue,
-  datasetDescriptions,
-}: {
+type CatalogScan = ReturnType<typeof useCatalogScan>
+
+type BatteryExplorerProps = {
   selection: Selection
   setSelection: Dispatch<SetStateAction<Selection>>
   allowLogicalDataset?: boolean
   createSplitPath?: string | null
+  createDatasetHref?: string
   onContinue?: () => void
   datasetDescriptions?: DatasetDescriptionIndex
-}) {
+}
+
+/**
+ * The physical dataset workbench. The page owns the catalog scan so its status
+ * line can sit between both tabs; the wizard keeps the self-contained variant.
+ */
+export function BatteryExplorer({ scan, ...props }: BatteryExplorerProps & { scan?: CatalogScan }) {
+  return scan ? <BatteryExplorerContent {...props} scan={scan} /> : <BatteryExplorerWithScan {...props} />
+}
+
+function BatteryExplorerWithScan(props: BatteryExplorerProps) {
+  const scan = useCatalogScan()
+  return <BatteryExplorerContent {...props} scan={scan} />
+}
+
+function BatteryExplorerContent({
+  selection,
+  setSelection,
+  allowLogicalDataset = true,
+  createSplitPath = "/data?view=datasets&create=1&from_selection=1",
+  createDatasetHref,
+  onContinue,
+  datasetDescriptions,
+  scan,
+}: BatteryExplorerProps & { scan: CatalogScan }) {
   const navigate = useNavigate()
   const client = useQueryClient()
   const [mode, setMode] = useState<ViewMode>("physical")
@@ -57,7 +77,7 @@ export function BatteryExplorer({
   const [datasetDescription, setDatasetDescription] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<Schema["LogicalDataset"] | null>(null)
 
-  const { scanQuery, catalogRunning, isSyncing } = useCatalogScan()
+  const { catalogRunning, isSyncing } = scan
   const sourceQuery = useQuery({
     queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
@@ -207,40 +227,53 @@ export function BatteryExplorer({
 
   const physicalPanel = (
     <div className="flex flex-col gap-4">
-      {sourceQuery.isPending ? (
-        <Loading />
-      ) : openSource ? (
-        <BatteryList
-          source={openSource}
-          batteries={batteries}
-          total={batteryQuery.data?.total ?? 0}
-          pending={batteryQuery.isPending}
-          fetching={batteryQuery.isFetching}
-          placeholder={batteryQuery.isPlaceholderData}
-          selection={selection}
-          view={view}
-          onViewChange={setView}
-          search={search}
-          onSearchChange={setSearch}
-          page={page}
-          onPageChange={setPage}
-          onToggle={toggleBattery}
-          onSelectRange={selectRange}
-          onSetWholeSource={setWholeSource}
-          onOpenDetail={setDetail}
-          onClose={closeSource}
-        />
-      ) : (
-        <FolderTree
-          sources={sources}
-          folderSearch={folderSearch}
-          onFolderSearchChange={setFolderSearch}
-          selection={selection}
-          datasetDescriptions={datasetDescriptions}
-          onSetWholeSource={setWholeSource}
-          onOpenSource={setOpenSourceId}
-        />
-      )}
+      <Panel
+        title="物理数据集"
+        actions={
+          <span className="text-xs text-muted-foreground">
+            {sourceQuery.data?.total.toLocaleString() ?? "—"} 个数据来源
+          </span>
+        }
+        bodyClassName="p-0"
+      >
+        {sourceQuery.isPending ? (
+          <Loading />
+        ) : openSource ? (
+          <div className="p-4">
+            <BatteryList
+              source={openSource}
+              batteries={batteries}
+              total={batteryQuery.data?.total ?? 0}
+              pending={batteryQuery.isPending}
+              fetching={batteryQuery.isFetching}
+              placeholder={batteryQuery.isPlaceholderData}
+              selection={selection}
+              view={view}
+              onViewChange={setView}
+              search={search}
+              onSearchChange={setSearch}
+              page={page}
+              onPageChange={setPage}
+              onToggle={toggleBattery}
+              onSelectRange={selectRange}
+              onSetWholeSource={setWholeSource}
+              onOpenDetail={setDetail}
+              onClose={closeSource}
+            />
+          </div>
+        ) : (
+          <FolderTree
+            sources={sources}
+            folderSearch={folderSearch}
+            onFolderSearchChange={setFolderSearch}
+            selection={selection}
+            datasetDescriptions={datasetDescriptions}
+            onSetWholeSource={setWholeSource}
+            onOpenSource={setOpenSourceId}
+            createDatasetHref={createDatasetHref}
+          />
+        )}
+      </Panel>
       {cartBar}
     </div>
   )
@@ -261,7 +294,7 @@ export function BatteryExplorer({
 
   return (
     <div id="battery-catalog" className="flex scroll-mt-6 flex-col gap-4">
-      <ErrorNotice error={sourceQuery.error ?? scanQuery.error ?? batteryQuery.error ?? logicalQuery.error} />
+      <ErrorNotice error={sourceQuery.error ?? batteryQuery.error ?? logicalQuery.error} />
       {createdName && (
         <Alert className="border-success/30 bg-success/10 py-2 [&>svg]:text-success">
           <CircleCheck aria-hidden="true" />
@@ -277,27 +310,6 @@ export function BatteryExplorer({
             </button>
           </AlertDescription>
         </Alert>
-      )}
-      {scanQuery.data && (
-        <div className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
-          {isSyncing ? (
-            <>
-              <Loader2 className="mt-0.5 size-3.5 animate-spin" aria-hidden="true" />
-              正在后台更新数据目录；目录浏览暂时显示最近一次已完成的索引。
-            </>
-          ) : scanQuery.data.state === "failed" ? (
-            <>
-              <CircleAlert className="mt-0.5 size-3.5 text-destructive" aria-hidden="true" />
-              <span className="text-destructive">
-                目录更新失败：{scanQuery.data.error ?? "未知错误"}。继续使用上次完成的索引。
-              </span>
-            </>
-          ) : scanQuery.data.completed_at ? (
-            `目录索引已就绪 · 更新于 ${date(scanQuery.data.completed_at)}`
-          ) : (
-            "等待后台首次扫描固定数据目录。"
-          )}
-        </div>
       )}
       {allowLogicalDataset ? (
         <Tabs value={mode} onValueChange={(value) => setMode(value as ViewMode)}>

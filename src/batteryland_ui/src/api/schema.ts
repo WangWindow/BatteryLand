@@ -559,6 +559,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/splits/merge/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Merge */
+        post: operations["preview_merge_api_v1_splits_merge_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/splits/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Splits */
+        post: operations["merge_splits_api_v1_splits_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/splits/import/preview": {
         parameters: {
             query?: never;
@@ -3291,6 +3325,21 @@ export interface components {
             message: string;
             data: components["schemas"]["LogicalDataset"];
         };
+        /** Envelope[MergePreview] */
+        Envelope_MergePreview_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["MergePreview"];
+        };
         /** Envelope[OperationLogMeta] */
         Envelope_OperationLogMeta_: {
             /**
@@ -4345,6 +4394,89 @@ export interface components {
             /** Source Selections */
             source_selections: components["schemas"]["SourceSelection"][];
         };
+        /** MergeConflict */
+        MergeConflict: {
+            /** Battery Id */
+            battery_id: string;
+            /** File Name */
+            file_name: string;
+            /** Source Id */
+            source_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Partitions */
+            partitions: ("train" | "val" | "test")[];
+            /** Sources */
+            sources: components["schemas"]["MergeConflictSource"][];
+        };
+        /** MergeConflictSource */
+        MergeConflictSource: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /** Name */
+            name: string;
+            /**
+             * Partition
+             * @enum {string}
+             */
+            partition: "train" | "val" | "test";
+        };
+        /** MergePreview */
+        MergePreview: {
+            /** Sources */
+            sources: components["schemas"]["MergeSourceView"][];
+            counts: components["schemas"]["SplitPreviewCounts"];
+            /** Conflicts */
+            conflicts: components["schemas"]["MergeConflict"][];
+            /** Execution Ready */
+            execution_ready: boolean;
+            resolution: components["schemas"]["ImportResolution"];
+        };
+        /** MergePreviewWrite */
+        MergePreviewWrite: {
+            /** Sources */
+            sources: components["schemas"]["MergeSourceRef"][];
+        };
+        /** MergeSourceCounts */
+        MergeSourceCounts: {
+            /** Train */
+            train: number;
+            /** Val */
+            val: number;
+            /** Test */
+            test: number;
+        };
+        /** MergeSourceRef */
+        MergeSourceRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
+            version?: number | null;
+        };
+        /** MergeSourceView */
+        MergeSourceView: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /** Name */
+            name: string;
+            counts: components["schemas"]["MergeSourceCounts"];
+        };
+        /** MergedFrom */
+        MergedFrom: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /** Name */
+            name: string;
+        };
         /** Metric */
         Metric: {
             /** Epoch */
@@ -4961,6 +5093,8 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /** Merged From */
+            merged_from?: components["schemas"]["MergedFrom"][] | null;
             /** Payload */
             payload?: {
                 [key: string]: unknown;
@@ -4998,6 +5132,13 @@ export interface components {
             ordinal: number;
             /** File Name */
             file_name: string;
+        };
+        /** SplitMergeWrite */
+        SplitMergeWrite: {
+            /** Sources */
+            sources: components["schemas"]["MergeSourceRef"][];
+            /** Name */
+            name: string;
         };
         /** SplitPreviewCounts */
         SplitPreviewCounts: {
@@ -8494,6 +8635,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SplitPreviewResponse_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    preview_merge_api_v1_splits_merge_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePreviewWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_MergePreview_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    merge_splits_api_v1_splits_merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitMergeWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Split_"];
                 };
             };
             /** @description Unauthorized */

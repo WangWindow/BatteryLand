@@ -212,6 +212,28 @@ describe("data page dataset roots", () => {
     expect(screen.getByText("CALCE 主数据集。")).toBeInTheDocument()
   })
 
+  it("shares the statistics, roots panel and catalog status between both tabs", async () => {
+    renderPage()
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole("heading", { name: "物理数据集" })).toBeInTheDocument()
+    expect(screen.getByText("数据来源", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("可用电池", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("逻辑数据集", { exact: true })).toBeInTheDocument()
+    expect(await screen.findByRole("checkbox", { name: "选择整个 CALCE" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument()
+    expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
+    expect(screen.getAllByRole("link", { name: "新建数据集" }).length).toBeGreaterThan(0)
+
+    await user.click(screen.getByRole("button", { name: "数据集" }))
+
+    expect(await screen.findByRole("heading", { name: "逻辑数据集" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "导入 JSON" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "合并数据集" })).toBeInTheDocument()
+    expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
+    expect(screen.getByText("数据来源", { exact: true })).toBeInTheDocument()
+  })
+
   it("offers 新建实验 on every dataset row and names the reason when unready", async () => {
     const unready: Split = {
       ...calceSplit,

@@ -1,7 +1,9 @@
-import { ChevronRight, Folder } from "lucide-react"
+import { ChevronRight, Folder, Plus } from "lucide-react"
+import { Link } from "react-router-dom"
 import type { DataSource } from "@/api/types"
 import { Empty } from "@/components/common"
 import { IndeterminateCheckbox } from "@/components/indeterminate-checkbox"
+import { Toolbar } from "@/components/layout"
 import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
 import type { DatasetDescriptionIndex } from "@/lib/dataset-roots"
@@ -17,6 +19,7 @@ export function FolderTree({
   datasetDescriptions,
   onSetWholeSource,
   onOpenSource,
+  createDatasetHref,
 }: {
   sources: DataSource[]
   folderSearch: string
@@ -25,13 +28,14 @@ export function FolderTree({
   datasetDescriptions?: DatasetDescriptionIndex
   onSetWholeSource: (source: DataSource, checked: boolean) => void
   onOpenSource: (id: string) => void
+  createDatasetHref?: string
 }) {
   const filteredSources = sources.filter((source) =>
     source.name.toLocaleLowerCase().includes(folderSearch.trim().toLocaleLowerCase()),
   )
   return (
-    <section className="overflow-hidden rounded-lg border border-border" aria-label="物理数据集文件夹">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 py-2.5">
+    <section aria-label="物理数据集文件夹">
+      <Toolbar className="border-b border-border px-4 py-3">
         <SearchField
           label="搜索物理数据集"
           iconClassName="size-3.5"
@@ -40,19 +44,31 @@ export function FolderTree({
           onChange={onFolderSearchChange}
         />
         <span className="text-xs text-muted-foreground">打开文件夹浏览电池；勾选可整目录选择。</span>
-      </div>
-      {filteredSources.length === 0 ? (
-        <Empty title={sources.length ? "没有匹配的数据集文件夹" : "等待数据目录首次扫描"}>
-          {sources.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              后端会在启动后自动扫描配置的数据目录，不需要手动导入。
-            </p>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => onFolderSearchChange("")}>
-              清除搜索
+        {createDatasetHref && (
+          <div className="ml-auto">
+            <Button asChild>
+              <Link to={createDatasetHref}>
+                <Plus aria-hidden="true" />
+                新建数据集
+              </Link>
             </Button>
-          )}
-        </Empty>
+          </div>
+        )}
+      </Toolbar>
+      {filteredSources.length === 0 ? (
+        <div className="p-4">
+          <Empty title={sources.length ? "没有匹配的数据集文件夹" : "等待数据目录首次扫描"}>
+            {sources.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                后端会在启动后自动扫描配置的数据目录，不需要手动导入。
+              </p>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => onFolderSearchChange("")}>
+                清除搜索
+              </Button>
+            )}
+          </Empty>
+        </div>
       ) : (
         <div className="divide-y divide-border">
           {filteredSources.map((source) => {
@@ -61,7 +77,7 @@ export function FolderTree({
             const description = findDatasetDescription(datasetDescriptions, [source.root_alias], source.name)
             return (
               <div
-                className="flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
+                className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/40"
                 key={source.id}
               >
                 <IndeterminateCheckbox

@@ -40,6 +40,8 @@ export const qk = {
   splitMembers: (id: string, partition: string, page: number, search: string) =>
     ["split-members", id, partition, page, search] as const,
   splitsSummary: () => ["splits-summary"] as const,
+  splitMergeSources: () => ["splits-merge-sources"] as const,
+  splitMergePreview: (key: string) => ["splits-merge-preview", key] as const,
   sources: () => ["sources"] as const,
   datasetRoots: () => ["dataset-roots"] as const,
   batteries: (sourceId: string | null, search: string, page: number) =>

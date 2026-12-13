@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Download, Loader2, Trash2, TriangleAlert } from "lucide-react"
+import { Download, Loader2, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { api, download } from "@/api/client"
@@ -7,7 +7,6 @@ import type { Split } from "@/api/types"
 import { AvailabilityTag } from "@/components/availability-tag"
 import { Details, Empty, ErrorNotice, Loading, Modal, Pager } from "@/components/common"
 import { SearchField, TotalCount } from "@/components/list-toolbar"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -21,6 +20,7 @@ import {
   providerPartitionMembers,
   resolutionLabel,
 } from "./model"
+import { SplitReadinessAlert } from "./readiness"
 import { Statistics } from "./statistics"
 
 export function SplitDetails({
@@ -138,25 +138,20 @@ export function SplitDetails({
                 训练集: split.data.counts.train,
                 验证集: split.data.counts.val,
                 测试集: split.data.counts.test,
+                ...(split.data.merged_from?.length
+                  ? {
+                      合并来源: split.data.merged_from
+                        .map((source) => `${source.name} v${source.version}`)
+                        .join(" + "),
+                    }
+                  : {}),
               }}
             />
-            {!split.data.execution_ready && (
-              <Alert className="border-warning/30 bg-warning/10 [&>svg]:text-warning">
-                <TriangleAlert aria-hidden="true" />
-                <AlertTitle className="text-warning">当前无法用于训练</AlertTitle>
-                <AlertDescription className="text-warning/90">
-                  {split.data.resolution.missing > 0 && `缺少 ${split.data.resolution.missing} 个文件。`}
-                  {split.data.resolution.ambiguous > 0 &&
-                    `有 ${split.data.resolution.ambiguous} 个文件名对应多个电池。`}
-                  {split.data.resolution.duplicates > 0 &&
-                    `有 ${split.data.resolution.duplicates} 个重复成员。`}
-                  {split.data.resolution.manifest_missing && "内置划分清单已不存在。"}
-                  {(split.data.resolution.issues ?? []).some((issue) => issue.status === "empty_partition") &&
-                    "存在空分组。"}{" "}
-                  展开电池成员，可按训练、验证和测试分组定位问题文件。
-                </AlertDescription>
-              </Alert>
-            )}
+            <SplitReadinessAlert
+              executionReady={split.data.execution_ready}
+              resolution={split.data.resolution}
+              hint=" 展开电池成员，可按训练、验证和测试分组定位问题文件。"
+            />
             <Statistics
               statistics={split.data.statistics}
               scope={partition}

@@ -1,6 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query"
 import { Loader2, TriangleAlert } from "lucide-react"
 import { Link } from "react-router-dom"
+import { Panel } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import type { Schema } from "../api/types"
@@ -44,7 +45,7 @@ function DatasetRootRow({ root }: { root: DatasetRootInfo }) {
     .join(" · ")
 
   return (
-    <li className="px-3 py-2.5">
+    <li className="px-4 py-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-sm font-medium">{datasetRootName(root)}</span>
         <span className="font-mono text-[11px] break-all text-muted-foreground">{root.path}</span>
@@ -75,18 +76,9 @@ export function DatasetRootsSection({ query }: { query: UseQueryResult<DatasetRo
   const roots = query.data ?? []
   if (!query.error && roots.length === 0) return null
   return (
-    <section
-      aria-labelledby="dataset-roots-title"
-      className="overflow-hidden rounded-lg border border-border"
-    >
-      <h2
-        id="dataset-roots-title"
-        className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground"
-      >
-        数据根目录
-      </h2>
+    <Panel title="数据根目录" bodyClassName="p-0">
       {Boolean(query.error) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-3 text-xs last:border-b-0">
           <span className="text-destructive">数据根目录加载失败：{errorMessage(query.error)}</span>
           <Button
             variant="link"
@@ -107,6 +99,6 @@ export function DatasetRootsSection({ query }: { query: UseQueryResult<DatasetRo
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   )
 }

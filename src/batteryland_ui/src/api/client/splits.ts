@@ -29,6 +29,9 @@ export const splitsApi = {
   createSplit: (body: SplitWrite) => send<Split>(splits.list, body),
   updateSplit: (id: string, body: Schema["SplitUpdate"]) => send<Split>(splits.one(id), body, "PUT"),
   deleteSplit: (id: string) => request<{ deleted: boolean }>(splits.one(id), { method: "DELETE" }),
+  previewSplitMerge: (body: Schema["MergePreviewWrite"], signal?: AbortSignal) =>
+    send<Schema["MergePreview"]>(splits.under("merge", "preview"), body, "POST", signal),
+  mergeSplits: (body: Schema["SplitMergeWrite"]) => send<Split>(splits.under("merge"), body),
   splitMembers: (id: string, partition?: string, page = 1, q?: string, signal?: AbortSignal) =>
     get<Page<Battery>>(`${splits.under(id, "members")}${qs({ partition, q, page, page_size: 100 })}`, signal),
   previewSplitImport: (data: File, bindings: Record<string, string> = {}) => {

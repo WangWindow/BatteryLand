@@ -30,6 +30,8 @@ describe("query keys", () => {
       splitSelect: qk.splitSelect(),
       split: qk.split("split-1"),
       splitMembers: qk.splitMembers("split-1", "train", 2, "B1"),
+      splitMergePreview: qk.splitMergePreview("merge-key"),
+      splitMergeSources: qk.splitMergeSources(),
       splitsSummary: qk.splitsSummary(),
       sources: qk.sources(),
       datasetRoots: qk.datasetRoots(),
@@ -408,6 +410,13 @@ describe("query keys", () => {
           "train",
           2,
           "B1",
+        ],
+        "splitMergePreview": [
+          "splits-merge-preview",
+          "merge-key",
+        ],
+        "splitMergeSources": [
+          "splits-merge-sources",
         ],
         "splitSelect": [
           "splits",

@@ -158,4 +158,19 @@ describe("split detail partition scope", () => {
     expect(within(dialog).getByText("test_attr")).toBeInTheDocument()
     expect(api.splitMembers).toHaveBeenCalledWith(splitId, "test", 1, "", expect.anything())
   })
+
+  it("lists the logical datasets a merged dataset came from", async () => {
+    vi.mocked(api.split).mockResolvedValue({
+      ...split,
+      merged_from: [
+        { id: "source-a", version: 2, name: "CALCE 训练集 A" },
+        { id: "source-b", version: 1, name: "CALCE 训练集 B" },
+      ],
+    })
+    renderDialog()
+
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByText("合并来源")).toBeInTheDocument()
+    expect(within(dialog).getByText("CALCE 训练集 A v2 + CALCE 训练集 B v1")).toBeInTheDocument()
+  })
 })
