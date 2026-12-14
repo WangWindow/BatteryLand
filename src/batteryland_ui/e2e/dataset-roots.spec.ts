@@ -131,23 +131,40 @@ async function mockApi(
   })
 }
 
-test("shows roots with descriptors, dataset descriptions and issues", async ({ page }) => {
+test("a folder marquee adds whole folders and Alt subtracts without opening one", async ({ page }) => {
+  await mockApi(page)
+  await page.goto("/data")
+  const grid = page.getByRole("list", { name: "全部文件夹" })
+  const start = await grid.boundingBox()
+  const end = await page.getByRole("button", { name: "打开 LCO" }).boundingBox()
+  if (!start || !end) throw new Error("Folder grid is not visible")
+  await page.mouse.move(start.x + 4, start.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByText("3 个电池 · 2 个数据源")).toBeVisible()
+
+  await page.keyboard.down("Alt")
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width / 2 + 20, end.y + end.height / 2 + 20, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up("Alt")
+  await expect(grid.getByRole("checkbox", { name: "选择整个 CALCE" })).toBeChecked()
+  await expect(grid.getByRole("checkbox", { name: "选择整个 LCO" })).not.toBeChecked()
+  await expect(page.getByText("2 个电池 · 1 个数据源")).toBeVisible()
+})
+
+test("shows folder descriptions on hover and expands descriptor issues on demand", async ({ page }) => {
   await mockApi(page)
   await page.goto("/data")
 
-  await expect(page.getByRole("heading", { name: "数据根目录" })).toBeVisible()
-  await expect(page.getByText("实验室数据")).toBeVisible()
-  await expect(page.getByText("/srv/lab-data")).toBeVisible()
-  await expect(page.getByText("实验室处理后的电池数据。 · 负责人：数据管理员 · 版本：2024-06")).toBeVisible()
-  await expect(page.getByText("待修复的数据")).toBeVisible()
-  await expect(page.getByText("不可用")).toBeVisible()
-  await expect(page.getByText(/描述文件是可选的/)).toBeVisible()
-  await expect(page.getByText("batteryland.datasets.json 需要修正")).toBeVisible()
-  await expect(page.getByText("labels directory does not exist")).toBeVisible()
-  await expect(page.getByText("metadata/Life labels")).toBeVisible()
-
-  await expect(page.getByText("CALCE", { exact: true })).toBeVisible()
-  await expect(page.getByText("CALCE 主数据集。")).toBeVisible()
+  await expect(page.getByRole("button", { name: "打开 CALCE" })).toHaveAttribute("title", /CALCE 主数据集。/)
+  await expect(page.getByText("/srv/lab-data")).toHaveCount(0)
+  await expect(page.getByText(/描述文件是可选的/)).toHaveCount(0)
+  const issue = page.getByText(/metadata\/Life labels：labels directory does not exist/)
+  await expect(issue).toBeHidden()
+  await page.getByText("待修复的数据 · 描述文件有误").click()
+  await expect(issue).toBeVisible()
 
   await page.getByRole("button", { name: "数据集划分", exact: true }).click()
   await expect(page).toHaveURL(/view=datasets/)
@@ -173,6 +190,6 @@ test("a failed roots request keeps the datasets and can be retried", async ({ pa
 
   failing = false
   await page.getByRole("button", { name: "重试", exact: true }).click()
-  await expect(page.getByText("实验室数据")).toBeVisible()
+  await expect(page.getByRole("button", { name: "打开 CALCE" })).toHaveAttribute("title", /CALCE 主数据集。/)
   await expect(page.getByText("数据根目录加载失败：服务暂时不可用")).not.toBeVisible()
 })

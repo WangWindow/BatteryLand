@@ -28,7 +28,6 @@ describe("query keys", () => {
       splitMembers: qk.splitMembers("split-1", "train", 2, "B1"),
       splitMergePreview: qk.splitMergePreview("merge-key"),
       splitMergeSources: qk.splitMergeSources(),
-      splitsSummary: qk.splitsSummary(),
       sources: qk.sources(),
       datasetRoots: qk.datasetRoots(),
       batteries: qk.batteries("source-1", "B1", 2),
@@ -82,6 +81,7 @@ describe("query keys", () => {
       componentSource: qk.componentSource("model", "CPMLP"),
 
       federatedServer: qk.federatedServer(),
+      demoSplits: qk.demoSplits(),
       federatedRoom: qk.federatedRoom("experiment-1"),
 
       trainingTasks: qk.trainingTasks(),
@@ -221,6 +221,10 @@ describe("query keys", () => {
         ],
         "datasetRoots": [
           "dataset-roots",
+        ],
+        "demoSplits": [
+          "splits",
+          "federated-demo",
         ],
         "domainShiftCache": [
           "domain-shift-cache",
@@ -394,9 +398,6 @@ describe("query keys", () => {
         ],
         "splitsPrefix": [
           "splits",
-        ],
-        "splitsSummary": [
-          "splits-summary",
         ],
         "trainingConfigSchema": [
           "training",

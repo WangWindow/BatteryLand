@@ -116,7 +116,7 @@ export function Modal({
         <DialogHeader
           className={cn("shrink-0 gap-0 border-b border-border px-5 py-3.5", footer ? "pr-5" : "pr-12")}
         >
-          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-base font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
         </DialogHeader>
         {!footer && (
           <DialogClose asChild>

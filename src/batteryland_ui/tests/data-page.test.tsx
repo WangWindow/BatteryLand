@@ -116,8 +116,9 @@ function renderPage() {
   )
 }
 
-describe("data page dataset roots", () => {
+describe("data page file browser", () => {
   beforeEach(() => {
+    sessionStorage.removeItem("batteryland.selection.v1")
     vi.mocked(api.sources).mockResolvedValue({
       items: [calceSource, lcoSource],
       total: 2,
@@ -142,63 +143,54 @@ describe("data page dataset roots", () => {
     })
   })
 
-  it("shows the first-run journey while no dataset exists and keeps 新建数据集 in the header", async () => {
-    vi.mocked(api.splits).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 1 })
+  it("opens directly on the folders without loading split summaries", async () => {
     renderPage()
 
-    expect(await screen.findByRole("region", { name: "开始使用" })).toBeInTheDocument()
-    expect(screen.getByText("数据目录已配置")).toBeInTheDocument()
-    expect(screen.getByText("选择电池并创建数据集")).toBeInTheDocument()
-    expect(screen.getByText("选择电池并设置训练、验证和测试分组。")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "选择电池" })).toHaveAttribute("href", "#battery-catalog")
-    const createLinks = screen.getAllByRole("link", { name: "新建数据集" })
-    expect(createLinks[0]).toHaveAttribute("href", "/data?view=datasets&create=1")
-    expect(createLinks).toHaveLength(2)
+    expect(await screen.findByRole("button", { name: "打开 CALCE" })).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "开始使用" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "数据规模" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "数据根目录" })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "新建数据集" })).toHaveAttribute(
+      "href",
+      "/data?view=datasets&create=1",
+    )
+    expect(api.splits).not.toHaveBeenCalled()
   })
 
   it("shows the configuration guide when no usable dataset root exists", async () => {
-    vi.mocked(api.splits).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 1 })
+    vi.mocked(api.sources).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 200 })
     vi.mocked(api.datasetRoots).mockResolvedValue([{ ...roots[2], availability: "missing" }])
     renderPage()
 
     expect(await screen.findByText("数据目录暂不可用")).toBeInTheDocument()
-    expect(screen.getByText(/数据目录由服务器管理员配置；配置完成后平台会自动扫描。/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "查看配置说明" })).toHaveAttribute("href", "/guide/start")
+    expect(screen.getByRole("link", { name: "查看配置说明" })).toHaveAttribute("href", "/guide/data")
   })
 
-  it("hides the first-run journey once a dataset has been saved", async () => {
-    vi.mocked(api.splits).mockResolvedValue({
-      items: [{ ...calceSplit, origin: "created" }],
-      total: 1,
+  it("keeps a whole-folder selection when filtering the folder grid", async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole("checkbox", { name: "选择整个 CALCE" }))
+    const search = screen.getByRole("textbox", { name: "搜索电池文件夹" })
+    await user.type(search, "lco")
+    expect(screen.queryByRole("button", { name: "打开 CALCE" })).not.toBeInTheDocument()
+    expect(screen.getByText("2 个电池 · 1 个数据源")).toBeInTheDocument()
+    await user.click(screen.getByRole("checkbox", { name: "选择整个 LCO" }))
+    await user.clear(search)
+    expect(screen.getByRole("checkbox", { name: "选择整个 CALCE" })).toBeChecked()
+    expect(screen.getByText("3 个电池 · 2 个数据源")).toBeInTheDocument()
+  })
+
+  it("distinguishes duplicate folder names without showing absolute paths", async () => {
+    vi.mocked(api.sources).mockResolvedValue({
+      items: [calceSource, { ...lcoSource, name: "CALCE" }],
+      total: 2,
       page: 1,
       page_size: 200,
     })
     renderPage()
-
-    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole("region", { name: "开始使用" })).not.toBeInTheDocument())
-  })
-
-  it("shows every root and attaches descriptor text to its dataset", async () => {
-    renderPage()
-
-    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
-    expect(screen.getByText("battery_life")).toBeInTheDocument()
-    expect(screen.getByText("/srv/battery_life")).toBeInTheDocument()
-    expect(screen.getByText("/srv/lab-data")).toBeInTheDocument()
-    expect(screen.getAllByText("可用")).toHaveLength(2)
-    expect(screen.getByText("不可用")).toBeInTheDocument()
-    expect(
-      screen.getByText("实验室处理后的电池数据。 · 负责人：数据管理员 · 版本：2024-06"),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/描述文件是可选的/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "查看说明" })).toHaveAttribute("href", "/guide/data")
-
-    expect(await screen.findByText("CALCE 主数据集。")).toBeInTheDocument()
-
-    expect(screen.getByText("batteryland.datasets.json 需要修正")).toBeInTheDocument()
-    expect(screen.getByText("labels directory does not exist")).toBeInTheDocument()
-    expect(screen.getByText("metadata/Life labels")).toBeInTheDocument()
+    expect(await screen.findByTitle("CALCE · lab：CALCE 主数据集。")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "打开 CALCE · battery_life" })).toBeInTheDocument()
+    expect(screen.queryByText(/\/srv\//)).not.toBeInTheDocument()
   })
 
   it("shows the descriptor description under a dataset in the dataset table", async () => {
@@ -207,33 +199,23 @@ describe("data page dataset roots", () => {
 
     await user.click(screen.getByRole("button", { name: "数据集划分" }))
 
-    await waitFor(() => expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument())
     expect(await screen.findByRole("button", { name: "CALCE" })).toBeInTheDocument()
     expect(screen.getByText("CALCE 主数据集。")).toBeInTheDocument()
   })
 
-  it("shares the statistics, roots panel and catalog status between both tabs", async () => {
+  it("carries the selected batteries to the split workspace", async () => {
     renderPage()
     const user = userEvent.setup()
 
-    expect(await screen.findByRole("heading", { name: "电池" })).toBeInTheDocument()
-    expect(screen.getByText("数据来源", { exact: true })).toBeInTheDocument()
-    expect(screen.getByText("可用电池", { exact: true })).toBeInTheDocument()
-    expect(
-      within(screen.getByRole("region", { name: "数据规模" })).getByText("数据集划分", { exact: true }),
-    ).toBeInTheDocument()
-    expect(await screen.findByRole("checkbox", { name: "选择整个 CALCE" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "数据根目录" })).toBeInTheDocument()
-    expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "新建数据集" }).length).toBeGreaterThan(0)
+    await user.click(await screen.findByRole("checkbox", { name: "选择整个 CALCE" }))
 
     await user.click(screen.getByRole("button", { name: "数据集划分" }))
 
     expect(await screen.findByRole("heading", { name: "数据集划分" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "导入 JSON" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "合并数据集" })).toBeInTheDocument()
-    expect(screen.getByText(/目录索引已就绪/)).toBeInTheDocument()
-    expect(screen.getByText("数据来源", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("已选择 2 个电池。")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "用这些电池创建数据集" })).toBeInTheDocument()
   })
 
   it("offers 新建实验 on every dataset row and names the reason when unready", async () => {
@@ -275,7 +257,7 @@ describe("data page dataset roots", () => {
 
     await user.click(screen.getByRole("button", { name: "重试" }))
 
-    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    expect(await screen.findByTitle("CALCE：CALCE 主数据集。")).toBeInTheDocument()
     expect(screen.queryByText("数据根目录加载失败：网络不可用")).not.toBeInTheDocument()
   })
 
@@ -283,7 +265,7 @@ describe("data page dataset roots", () => {
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
     renderPage()
 
-    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    expect(await screen.findByTitle("CALCE：CALCE 主数据集。")).toBeInTheDocument()
     const delays = setIntervalSpy.mock.calls.map(([, delay]) => delay)
     expect(delays).toContain(300_000)
     expect(delays).not.toContain(30_000)
@@ -292,7 +274,7 @@ describe("data page dataset roots", () => {
   it("refreshes dataset roots when the window regains focus", async () => {
     renderPage()
 
-    expect(await screen.findByText("实验室数据")).toBeInTheDocument()
+    expect(await screen.findByTitle("CALCE：CALCE 主数据集。")).toBeInTheDocument()
     expect(api.datasetRoots).toHaveBeenCalledTimes(1)
 
     act(() => {

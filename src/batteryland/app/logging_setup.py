@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import os
 import platform
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
+
+from uvicorn.logging import DefaultFormatter
 
 from batteryland.app.config import Settings
 from batteryland.common.storage import managed_directory_statistics
@@ -28,7 +31,6 @@ if TYPE_CHECKING:
 
 LOG_FILENAME = "backend.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
-STDERR_FORMAT = "%(levelname)s:     %(message)s"
 FILE_FORMAT = "%(asctime)s %(levelname)-8s %(name)s [%(threadName)s] %(message)s"
 FAILURE_SUMMARY_INTERVAL_SECONDS = 10 * 60
 _HANDLER_MARKER = "_batteryland_handler"
@@ -47,9 +49,15 @@ def _detach_own_handlers(logger: logging.Logger) -> None:
             handler.close()
 
 
+def terminal_colors(stream: TextIO) -> bool:
+    return stream.isatty() and not os.getenv("NO_COLOR") and os.getenv("TERM") != "dumb"
+
+
 def _build_stderr_handler() -> logging.Handler:
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter(STDERR_FORMAT))
+    handler.setFormatter(
+        DefaultFormatter("%(levelprefix)s %(message)s", use_colors=terminal_colors(sys.stderr))
+    )
     setattr(handler, _HANDLER_MARKER, True)
     return handler
 

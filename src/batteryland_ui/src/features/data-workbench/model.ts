@@ -1,7 +1,7 @@
 import { number } from "@/lib/format"
 
 export type ViewMode = "physical" | "logical"
-export type BatteryViewMode = "cloud" | "list"
+export type BatteryViewMode = "grid" | "list"
 
 export function metadataValue(value: unknown, unit: string): string {
   return typeof value === "number" ? `${number(value)} ${unit}` : "—"

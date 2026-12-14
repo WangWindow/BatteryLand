@@ -174,6 +174,10 @@
   }
 }
 
+.file-marquee {
+  @apply border border-primary bg-primary/10;
+}
+
 /* Guide article: markdown rendered at build time (guide-markdown.ts). */
 .guide-prose h2 {
   margin: 2rem 0 0.75rem;

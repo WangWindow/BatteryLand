@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { CircleAlert, CircleCheck, Clock, Database, Loader2, Workflow } from "lucide-react"
+import { CircleAlert, Folder, Loader2, Workflow } from "lucide-react"
 import { useMemo } from "react"
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { PageHeader, PageShell } from "@/components/layout"
-import { NextStepJourney } from "@/components/next-step"
 import { Button } from "@/components/ui/button"
 import { BatteryExplorer } from "@/features/data-workbench/battery-explorer"
 import { useCatalogScan } from "@/features/data-workbench/use-catalog-scan"
@@ -11,10 +10,9 @@ import { cn } from "@/lib/utils"
 import { api } from "../api/client"
 import type { Schema } from "../api/types"
 import { useSelection } from "../app/context"
-import { ErrorNotice, StatCard } from "../components/common"
-import { DatasetRootsSection } from "../components/dataset-roots"
+import { ErrorNotice } from "../components/common"
+import { DatasetRootWarnings } from "../components/dataset-roots"
 import { buildDatasetDescriptionIndex } from "../lib/dataset-roots"
-import { date } from "../lib/format"
 import { qk } from "../lib/query-keys"
 import { countSelection } from "../lib/selection"
 import { SplitWorkspace } from "./splits"
@@ -27,7 +25,7 @@ function ViewSwitch({
   onChange: (value: "batteries" | "datasets") => void
 }) {
   const options = [
-    { value: "batteries" as const, label: "电池", icon: Database },
+    { value: "batteries" as const, label: "电池", icon: Folder },
     { value: "datasets" as const, label: "数据集划分", icon: Workflow },
   ]
   return (
@@ -71,7 +69,7 @@ function CatalogIndexStatus({
     return (
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
         <Loader2 className="mt-0.5 size-3.5 animate-spin" aria-hidden="true" />
-        正在后台更新数据目录；目录浏览暂时显示最近一次已完成的索引。
+        正在更新电池目录…
       </p>
     )
   if (status.state === "failed")
@@ -83,19 +81,7 @@ function CatalogIndexStatus({
         </span>
       </p>
     )
-  if (!status.completed_at)
-    return (
-      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
-        <Clock className="mt-0.5 size-3.5" aria-hidden="true" />
-        等待后台首次扫描固定数据目录。
-      </p>
-    )
-  return (
-    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" role="status">
-      <CircleCheck className="mt-0.5 size-3.5 text-success" aria-hidden="true" />
-      目录索引已就绪 · 更新于 {date(status.completed_at)}
-    </p>
-  )
+  return null
 }
 
 export default function DataPage() {
@@ -109,10 +95,7 @@ export default function DataPage() {
   const sourcesQuery = useQuery({
     queryKey: qk.sources(),
     queryFn: ({ signal }) => api.sources(signal),
-  })
-  const splitsQuery = useQuery({
-    queryKey: qk.splitsSummary(),
-    queryFn: ({ signal }) => api.splits({ page: 1, page_size: 200 }, signal),
+    enabled: datasetView && !wizardActive && Object.keys(selection).length > 0,
   })
   const rootsQuery = useQuery({
     queryKey: qk.datasetRoots(),
@@ -122,15 +105,7 @@ export default function DataPage() {
   })
   const datasetDescriptions = useMemo(() => buildDatasetDescriptionIndex(rootsQuery.data), [rootsQuery.data])
   const sources = sourcesQuery.data?.items ?? []
-  const batteryTotal = sources.reduce((total, source) => total + source.available_battery_count, 0)
   const selectedCount = countSelection(selection, sources)
-  const roots = rootsQuery.data ?? []
-  const rootsUsable = roots.some((root) => root.availability === "available")
-  // The shipped provider splits are read-only baselines; the first-run journey
-  // ends when the user saves a dataset of their own (created, imported or merged).
-  const savedDatasets = (splitsQuery.data?.items ?? []).filter((item) => item.origin !== "builtin")
-  const noSavedDataset = splitsQuery.isSuccess && !splitsQuery.isFetching && savedDatasets.length === 0
-  const showJourney = noSavedDataset && !rootsQuery.isPending
 
   if (wizardActive)
     return (
@@ -139,14 +114,6 @@ export default function DataPage() {
       </PageShell>
     )
 
-  function showBatteries() {
-    navigate("/data")
-  }
-
-  function showDatasets() {
-    navigate("/data?view=datasets")
-  }
-
   return (
     <PageShell>
       <PageHeader
@@ -154,65 +121,13 @@ export default function DataPage() {
         actions={
           <ViewSwitch
             value={datasetView ? "datasets" : "batteries"}
-            onChange={(value) => {
-              if (value === "datasets") showDatasets()
-              else showBatteries()
-            }}
+            onChange={(value) => navigate(value === "datasets" ? "/data?view=datasets" : "/data")}
           />
         }
       />
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="数据规模">
-        <StatCard label="数据来源" value={sourcesQuery.data?.total.toLocaleString() ?? "—"} />
-        <StatCard label="可用电池" value={sourcesQuery.isPending ? "—" : batteryTotal.toLocaleString()} />
-        <StatCard label="数据集划分" value={splitsQuery.data?.total.toLocaleString() ?? "—"} />
-      </section>
-      <ErrorNotice error={sourcesQuery.error ?? splitsQuery.error ?? scan.scanQuery.error} />
-      <DatasetRootsSection query={rootsQuery} />
+      <ErrorNotice error={scan.scanQuery.error ?? (datasetView && sourcesQuery.error)} />
+      <DatasetRootWarnings query={rootsQuery} />
       <CatalogIndexStatus status={scan.scanQuery.data} syncing={scan.isSyncing} />
-      {showJourney &&
-        (rootsUsable ? (
-          <NextStepJourney
-            title="开始使用"
-            caption="按顺序完成，即可开始训练"
-            steps={[
-              { label: "数据目录已配置", detail: "已找到可用电池文件", status: "done" },
-              { label: "选择电池并创建数据集", detail: "分配训练、验证和测试数据", status: "current" },
-              { label: "新建实验", detail: "保存数据集后即可继续", status: "upcoming" },
-            ]}
-            reason="选择电池并设置训练、验证和测试分组。"
-            actions={
-              <>
-                <Button asChild size="sm">
-                  <a href="#battery-catalog">选择电池</a>
-                </Button>
-                <Button asChild size="sm" variant="outline">
-                  <Link to="/data?view=datasets&create=1">新建数据集</Link>
-                </Button>
-              </>
-            }
-          />
-        ) : (
-          <NextStepJourney
-            title="开始使用"
-            caption="按顺序完成，即可开始训练"
-            steps={[
-              { label: "配置数据目录", status: "current" },
-              { label: "选择电池并创建数据集", status: "upcoming" },
-              { label: "新建实验", status: "upcoming" },
-            ]}
-            reason={
-              <>
-                <strong className="font-medium text-foreground">数据目录暂不可用</strong> ·
-                数据目录由服务器管理员配置；配置完成后平台会自动扫描。
-              </>
-            }
-            actions={
-              <Button asChild size="sm">
-                <Link to="/guide/start">查看配置说明</Link>
-              </Button>
-            }
-          />
-        ))}
       {datasetView && selectedCount > 0 && (
         <div
           role="status"

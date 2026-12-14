@@ -15,14 +15,14 @@ export const guidePages: GuidePageMeta[] = [
   {
     slug: "start",
     title: "快速开始",
-    summary: "最短路径、首次启动、导航地图与外观设置。",
+    summary: "运行双客户端演示，创建普通实验，查找常用入口。",
     chapter: "开始",
     file: "start.md",
   },
   {
     slug: "data",
     title: "电池与数据集",
-    summary: "浏览电池文件、选择篮与数据根目录描述文件。",
+    summary: "浏览文件夹、预览电池详情、跨文件夹选择电池。",
     chapter: "数据",
     file: "data.md",
   },

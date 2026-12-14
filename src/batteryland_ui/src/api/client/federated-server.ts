@@ -9,7 +9,7 @@ import { get, resource, send } from "./request"
 
 export type FederatedServerStatus = Schema["FederatedServerStatus"]
 export type FederatedServerState = FederatedServerStatus["status"]
-export type FederatedServerRoom = Schema["FederatedRoomSummary"]
+export type FederatedServerRoom = Schema["FederatedServerRoomSummary"]
 /** Current round number is 0 before a room starts training. */
 export type FederatedServerRoomStatus = FederatedServerRoom["status"]
 export type FederatedServerFailureReason = NonNullable<FederatedServerRoom["failure"]>["reason"]
@@ -19,6 +19,8 @@ const federated = resource("/federated")
 const server = federated.under("server")
 
 export const federatedServerApi = {
+  createFederatedRoom: (body: Schema["ValidatedExperimentWrite"]) =>
+    send<Schema["FederatedRoomSummary"]>(federated.under("rooms"), body),
   federatedServerStatus: (signal?: AbortSignal) => get<FederatedServerStatus>(server, signal),
   startFederatedServer: () => send<FederatedServerStatus>(federated.under("server", "start")),
   stopFederatedServer: () => send<FederatedServerStatus>(federated.under("server", "stop")),

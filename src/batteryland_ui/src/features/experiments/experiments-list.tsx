@@ -47,6 +47,7 @@ export type ExperimentsListProps = {
   noun: string
   createLabel: string
   createHref: string
+  extraAction?: ReactNode
   emptyDescription: string
   /** Optional line between the page header and the list controls. */
   notice?: ReactNode
@@ -58,6 +59,7 @@ export default function ExperimentsList({
   noun,
   createLabel,
   createHref,
+  extraAction,
   emptyDescription,
   notice,
 }: ExperimentsListProps) {
@@ -100,12 +102,15 @@ export default function ExperimentsList({
       <PageHeader
         title={title}
         actions={
-          <Button asChild>
-            <Link to={createHref}>
-              <Plus aria-hidden="true" />
-              {createLabel}
-            </Link>
-          </Button>
+          <>
+            {extraAction}
+            <Button asChild>
+              <Link to={createHref}>
+                <Plus aria-hidden="true" />
+                {createLabel}
+              </Link>
+            </Button>
+          </>
         }
       />
       {notice}

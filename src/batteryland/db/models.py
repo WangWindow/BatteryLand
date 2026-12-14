@@ -168,9 +168,7 @@ class ExperimentRow(Identity, Base):
     experiments table and risk cascading deletes.  It stays unmapped until a
     dedicated table rebuild is planned.
 
-    ``experiments.federated_split_id`` (migration 0022) is likewise left in
-    existing databases but no longer mapped: the federated split artifact that
-    wrote it was removed.
+    Federated datasets are selected by the clients when they join.
     """
 
     __tablename__ = "experiments"
@@ -229,15 +227,13 @@ class ExperimentQueryRow(Base):
 
 
 class ValidatedInputRow(Base):
-    """One validated snapshot of an experiment input.
-
-    ``validated_inputs.federated_split_id`` (migration 0022) remains in existing
-    databases but is not mapped: the federated split artifact that wrote it was
-    removed.
-    """
+    """One validated snapshot of an experiment input."""
 
     __tablename__ = "validated_inputs"
-    __table_args__ = (Index("ix_validated_input_checkpoint", "checkpoint_bundle_id"),)
+    __table_args__ = (
+        Index("ix_validated_input_checkpoint", "checkpoint_bundle_id"),
+        Index("ix_validated_input_provider", "provider_commit"),
+    )
     experiment_id: Mapped[str] = mapped_column(
         ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True
     )

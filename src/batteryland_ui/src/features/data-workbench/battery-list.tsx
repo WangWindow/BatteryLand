@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowRight, Check, Folder, Info, LayoutGrid, List, type LucideIcon } from "lucide-react"
+import { ChevronRight, Folder, Info, LayoutGrid, List, type LucideIcon } from "lucide-react"
+import { lazy, Suspense, useState } from "react"
 import { Link } from "react-router-dom"
 import type { Battery, DataSource } from "@/api/types"
-import { Empty, Loading, Pager } from "@/components/common"
+import { Empty, Loading, Modal, Pager } from "@/components/common"
 import { IndeterminateCheckbox } from "@/components/indeterminate-checkbox"
 import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
@@ -10,8 +11,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { display } from "@/lib/format"
 import { includes, type Selection } from "@/lib/selection"
 import { cn } from "@/lib/utils"
-import { type BatteryViewMode, metadataValue } from "./model"
-import { useBatteryDrag } from "./use-battery-drag"
+import { FileGrid } from "./file-grid"
+import { BatteryFileIcon, FileTile } from "./file-tile"
+import { type BatteryViewMode, metadataValue, selectionItemCount } from "./model"
+
+const BatteryDetailView = lazy(() => import("@/features/battery-detail/detail-view"))
 
 function Segmented<T extends string>({
   label,
@@ -52,14 +56,13 @@ function Segmented<T extends string>({
   )
 }
 
-/** Battery files inside one physical dataset, as cards or as a sortable table. */
+/** Opening a file previews it without changing the selection or leaving the folder. */
 export function BatteryList({
   source,
   batteries,
   total,
   pending,
   fetching,
-  placeholder,
   selection,
   view,
   onViewChange,
@@ -68,7 +71,7 @@ export function BatteryList({
   page,
   onPageChange,
   onToggle,
-  onSelectRange,
+  onSelectFiles,
   onSetWholeSource,
   onOpenDetail,
   onClose,
@@ -78,7 +81,6 @@ export function BatteryList({
   total: number
   pending: boolean
   fetching: boolean
-  placeholder: boolean
   selection: Selection
   view: BatteryViewMode
   onViewChange: (view: BatteryViewMode) => void
@@ -87,26 +89,31 @@ export function BatteryList({
   page: number
   onPageChange: (page: number) => void
   onToggle: (battery: Battery, selected?: boolean) => void
-  onSelectRange: (first: number, last: number) => void
+  onSelectFiles: (ids: ReadonlySet<string>, checked: boolean) => void
   onSetWholeSource: (source: DataSource, checked: boolean) => void
   onOpenDetail: (id: string) => void
   onClose: () => void
 }) {
-  const drag = useBatteryDrag(source.id, onSelectRange, (battery) => onToggle(battery))
+  const [preview, setPreview] = useState<Battery | null>(null)
+  const sourceSelection = selection[source.id]
+  const available = source.available_battery_count
+  const selectedCount = sourceSelection ? selectionItemCount(sourceSelection, available) : 0
   const pageSelected = batteries.length > 0 && batteries.every((battery) => includes(selection, battery))
   const pageIndeterminate = !pageSelected && batteries.some((battery) => includes(selection, battery))
 
   return (
     <section className="flex flex-col gap-4" aria-label={`${source.name} 电池文件`}>
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" onClick={onClose}>
-          <ArrowLeft aria-hidden="true" />
-          所有电池
-        </Button>
-        <span className="flex min-w-0 items-center gap-1.5 text-sm">
-          <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate font-medium">{source.name}</span>
-        </span>
+        <nav aria-label="文件夹路径" className="flex min-w-0 items-center gap-1.5 text-sm">
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            <Folder data-icon="inline-start" aria-hidden="true" />
+            全部文件夹
+          </Button>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span aria-current="page" className="truncate font-medium">
+            {source.name}
+          </span>
+        </nav>
         <label
           htmlFor="select-whole-source"
           className="ml-auto flex items-center gap-2 text-xs text-muted-foreground"
@@ -114,23 +121,19 @@ export function BatteryList({
           <IndeterminateCheckbox
             id="select-whole-source"
             label={`选择整个 ${source.name}`}
-            checked={Boolean(
-              selection[source.id]?.include_all && !selection[source.id]?.excluded_battery_ids?.length,
-            )}
-            indeterminate={
-              Boolean(selection[source.id]) &&
-              !(selection[source.id]?.include_all && !selection[source.id]?.excluded_battery_ids?.length)
-            }
+            checked={available > 0 && selectedCount === available}
+            indeterminate={selectedCount > 0 && selectedCount < available}
+            disabled={available === 0}
             onChange={(checked) => onSetWholeSource(source, checked)}
           />
-          选择整个数据集（{source.available_battery_count.toLocaleString()}）
+          全选文件夹（{available.toLocaleString()}）
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <SearchField
           label="搜索电池文件"
           iconClassName="size-3.5"
-          placeholder="在当前数据集中搜索文件名…"
+          placeholder="搜索电池文件…"
           value={search}
           onChange={(value) => {
             onSearchChange(value)
@@ -146,9 +149,8 @@ export function BatteryList({
             label="选择当前页电池"
             checked={pageSelected}
             indeterminate={pageIndeterminate}
-            onChange={(checked) => {
-              for (const battery of batteries) onToggle(battery, checked)
-            }}
+            disabled={!batteries.length}
+            onChange={(checked) => onSelectFiles(new Set(batteries.map((battery) => battery.id)), checked)}
           />
           选择本页
         </label>
@@ -158,7 +160,7 @@ export function BatteryList({
             value={view}
             onChange={onViewChange}
             options={[
-              { value: "cloud", label: "云视图", icon: LayoutGrid },
+              { value: "grid", label: "图标", icon: LayoutGrid },
               { value: "list", label: "列表", icon: List },
             ]}
           />
@@ -182,74 +184,56 @@ export function BatteryList({
           )}
         </Empty>
       ) : (
-        <section
-          aria-busy={fetching}
-          className={cn("flex flex-col gap-3 transition-opacity", placeholder && "opacity-60")}
-        >
-          {view === "cloud" ? (
-            <section
-              className={cn("grid gap-2 select-none sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4")}
-              aria-label="电池文件"
+        <section aria-busy={fetching} className="flex flex-col gap-3">
+          {view === "grid" ? (
+            <FileGrid
+              label="电池文件"
+              className="-mx-4 pointer-fine:max-h-[max(22rem,calc(100dvh-19rem))]"
+              onSelect={onSelectFiles}
             >
-              {batteries.map((battery, index) => {
+              {batteries.map((battery) => {
                 const selected = includes(selection, battery)
                 return (
-                  <div
+                  <FileTile
                     key={battery.id}
-                    className={cn(
-                      "relative rounded-lg border transition-colors",
-                      selected ? "border-primary/50 bg-primary/5" : "border-border bg-card hover:bg-muted/40",
-                    )}
+                    id={battery.id}
+                    selected={selected}
+                    checkbox={
+                      <Checkbox
+                        aria-label={`选择 ${battery.file_name}`}
+                        checked={selected}
+                        onChange={(event) => onToggle(battery, event.target.checked)}
+                      />
+                    }
                   >
                     <button
                       type="button"
-                      className="flex w-full items-start gap-2.5 rounded-lg p-2.5 pr-8 text-left"
-                      aria-label={`${selected ? "取消选择" : "选择"} ${battery.file_name}`}
-                      aria-pressed={selected}
-                      onPointerDown={(event) => drag.startDrag(event, index)}
-                      onPointerEnter={(event) => drag.enterDrag(event, index)}
-                      onPointerUp={drag.finishDrag}
-                      onPointerCancel={drag.finishDrag}
-                      onClick={() => drag.handleClick(battery)}
+                      className="flex w-full flex-col items-center gap-2 rounded-lg px-2 py-3 focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`预览 ${battery.file_name}`}
+                      aria-haspopup="dialog"
+                      title={battery.file_name}
+                      onClick={() => setPreview(battery)}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "mt-px flex size-4 shrink-0 items-center justify-center rounded border",
-                          selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-input bg-background text-transparent",
-                        )}
-                      >
-                        <Check className="size-3" strokeWidth={3} />
-                      </span>
-                      <span className="min-w-0 text-[13px] leading-snug font-medium break-all">
+                      <BatteryFileIcon />
+                      <span className="line-clamp-2 text-[13px] leading-snug text-balance break-all">
                         {battery.file_name}
                       </span>
                     </button>
                     <Button
+                      data-no-marquee
                       variant="ghost"
                       size="icon-xs"
-                      className="absolute top-1.5 right-1.5 text-muted-foreground"
-                      aria-label={`查看 ${battery.file_name} 的详细信息`}
+                      className="absolute top-1 right-1 pointer-fine:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                      aria-label={`查看 ${battery.file_name} 的统计特征`}
                       title="查看电池统计特征"
                       onClick={() => onOpenDetail(battery.id)}
                     >
                       <Info aria-hidden="true" />
                     </Button>
-                    <div className="flex justify-end border-t border-border/60 px-2.5 py-1">
-                      <Link
-                        to={`/battery-detail?battery=${encodeURIComponent(battery.id)}`}
-                        className="inline-flex items-center gap-1 rounded text-[11px] font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                      >
-                        查看详情
-                        <ArrowRight className="size-3" aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
+                  </FileTile>
                 )
               })}
-            </section>
+            </FileGrid>
           ) : (
             <div className="overflow-hidden rounded-lg border border-border">
               <Table>
@@ -277,24 +261,26 @@ export function BatteryList({
                           onChange={(event) => onToggle(battery, event.target.checked)}
                         />
                       </TableCell>
-                      <TableCell className="font-mono text-xs">{battery.file_name}</TableCell>
+                      <TableCell>
+                        <button
+                          type="button"
+                          className="font-mono text-xs hover:underline"
+                          aria-label={`预览 ${battery.file_name}`}
+                          aria-haspopup="dialog"
+                          onClick={() => setPreview(battery)}
+                        >
+                          {battery.file_name}
+                        </button>
+                      </TableCell>
                       <TableCell>{display(battery.metadata.chemistry)}</TableCell>
                       <TableCell numeric>
                         {metadataValue(battery.metadata.nominal_capacity_ah, "Ah")}
                       </TableCell>
                       <TableCell numeric>{metadataValue(battery.metadata.temperature_c, "°C")}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => onOpenDetail(battery.id)}>
-                            统计特征
-                          </Button>
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link to={`/battery-detail?battery=${encodeURIComponent(battery.id)}`}>
-                              查看详情
-                              <ArrowRight aria-hidden="true" />
-                            </Link>
-                          </Button>
-                        </div>
+                        <Button variant="ghost" size="sm" onClick={() => onOpenDetail(battery.id)}>
+                          统计特征
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -303,10 +289,20 @@ export function BatteryList({
             </div>
           )}
           {total > 120 && <Pager page={page} size={120} total={total} onChange={onPageChange} />}
-          <p className="text-xs text-muted-foreground">
-            点击文件切换选择；按住鼠标左键滑过文件，可连续批量选择。
-          </p>
         </section>
+      )}
+      {preview && (
+        <Modal title={preview.file_name} onClose={() => setPreview(null)} extraWide>
+          <Link
+            className="self-end text-xs text-info hover:underline"
+            to={`/battery-detail?battery=${encodeURIComponent(preview.id)}`}
+          >
+            打开详情页
+          </Link>
+          <Suspense fallback={<Loading label="正在加载电池详情" />}>
+            <BatteryDetailView batteryId={preview.id} />
+          </Suspense>
+        </Modal>
       )}
     </section>
   )

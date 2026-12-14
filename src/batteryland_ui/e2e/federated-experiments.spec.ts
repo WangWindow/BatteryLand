@@ -253,18 +253,26 @@ async function mockFederated(page: Page): Promise<RunState> {
 
   function room() {
     if (!state.started) {
-      return { room: null, join_allowed: false, join_blocked_reason: null, clients: [] }
+      return { room: null, join_allowed: false, join_blocked_reason: null, clients: [], rounds: [] }
     }
     const active = state.roomStatus === "training"
     const joined = state.clients.length
+    const completed = state.roomStatus === "completed"
+    const rounds = Array.from({ length: completed ? 2 : active ? 1 : 0 }, (_, index) => ({
+      round: index + 1,
+      train: { loss: 0.6 - index * 0.1 },
+      validation: { mape: 0.38 },
+      test: { mape: 0.35 },
+    }))
     return {
+      rounds,
       room: {
         id: "room-1",
+        name: "联邦演示 实验",
+        ...roomSettings,
         status: state.roomStatus,
         joined,
-        expected_clients: roomSettings.expected_clients,
-        rounds: roomSettings.rounds,
-        completed_rounds: state.roomStatus === "completed" ? 2 : active ? 1 : 0,
+        completed_rounds: rounds.length,
         error: null,
       },
       join_allowed: state.roomStatus === "waiting" && joined < 2,
@@ -276,8 +284,17 @@ async function mockFederated(page: Page): Promise<RunState> {
           : state.roomStatus === "training"
             ? "训练已开始，不能再加入客户端。"
             : "训练已完成。",
-      clients: state.clients.map((client) => ({
+      clients: state.clients.map((client, index) => ({
         ...client,
+        rounds: rounds.map(({ round, train, validation, test }) => ({
+          round,
+          loss: train.loss,
+          samples: index === 0 ? 8 : 6,
+          validation,
+          test,
+          seconds: 1,
+        })),
+        final: completed ? { round: 2, validation: { mape: 0.31 }, test: { mape: 0.29 } } : null,
         status: state.roomStatus === "completed" ? "completed" : active ? "training" : "joining",
         detail: active ? "第 1 / 2 轮" : null,
       })),
@@ -294,10 +311,26 @@ async function mockFederated(page: Page): Promise<RunState> {
       return success(defaultConfigSchema)
     }
     if (method === "GET" && path === "/training/tasks") return success(tasks)
+    if (method === "GET" && path === "/validated-experiments") {
+      return success({ items: [], total: 0, page: 1, page_size: 30 })
+    }
+    if (method === "GET" && path === "/federated/server") return success({ status: "stopped" })
     if (method === "GET" && path === "/components") return success([])
     if (method === "GET" && path === "/scheduler/resources") return success([])
     if (method === "GET" && path === "/splits") {
       return success({ items: datasets, total: datasets.length, page: 1, page_size: 100 })
+    }
+    if (method === "POST" && path === "/splits/merge/preview") {
+      return success({ sources: datasets, counts: { all: 20 }, execution_ready: true })
+    }
+    if (method === "POST" && path === "/federated/server/start") {
+      return success({ status: "running", rooms: [], error: null }, 202)
+    }
+    if (method === "POST" && path === "/federated/rooms") {
+      state.creations.push(request.postDataJSON())
+      state.experimentState = "running"
+      state.started = true
+      return success({ id: experimentId }, 202)
     }
     if (method === "POST" && path === "/training/validation") {
       state.validations.push(request.postDataJSON() as Record<string, unknown>)
@@ -414,6 +447,81 @@ async function mockFederated(page: Page): Promise<RunState> {
   })
   return state
 }
+
+test("demo keeps split versions out of the room and shows round weights and final scores", async ({
+  page,
+}) => {
+  const state = await mockFederated(page)
+  await page.goto("/federated/experiments")
+  await page.getByRole("link", { name: "双客户端演示" }).click()
+  await page.getByLabel("客户端 A 数据集划分").selectOption("split-calce")
+  const second = page.getByLabel("客户端 B 数据集划分")
+  await second.selectOption("split-calce")
+  const start = page.getByRole("button", { name: "启动演示" })
+  await expect(start).toBeDisabled()
+  await second.selectOption("split-matr")
+  await start.click()
+  await expect(page).toHaveURL(new RegExp(`/experiments/${experimentId}$`))
+  expect(state.creations).toHaveLength(1)
+  expect(state.creations[0]).not.toHaveProperty("split_id")
+  expect(state.creations[0].config_text).not.toMatch(/CALCE|MATR/)
+  expect(state.joins).toEqual([
+    { name: "客户端 A", split_id: "split-calce", split_version: 3 },
+    { name: "客户端 B", split_id: "split-matr", split_version: 1 },
+  ])
+  const rounds = page.getByLabel("查看联邦轮次")
+  await expect(rounds).toHaveValue("1")
+  await expect(page.getByText("8 / 57.1%")).toBeVisible()
+  state.roomStatus = "completed"
+  state.experimentState = "succeeded"
+  await expect(rounds).toHaveValue("final", { timeout: 10_000 })
+  await expect(page.getByRole("link", { name: "最终权重" })).toHaveAttribute(
+    "href",
+    `/weights?source_experiment_id=${experimentId}`,
+  )
+  await expect(page.getByRole("row", { name: /客户端 A mape 0\.31 mape 0\.29/ })).toBeVisible()
+  await rounds.selectOption("2")
+  await expect(page.getByRole("row", { name: /客户端均值 — 0\.5/ })).toBeVisible()
+})
+
+test("demo rejects overlapping batteries before starting a room", async ({ page }) => {
+  const state = await mockFederated(page)
+  await page.route("**/splits/merge/preview", (route) =>
+    route.fulfill(
+      envelope({
+        sources: datasets,
+        counts: { all: 19 },
+        execution_ready: true,
+      }),
+    ),
+  )
+  await page.goto("/federated/experiments/demo")
+  await page.getByLabel("客户端 A 数据集划分").selectOption("split-calce")
+  await page.getByLabel("客户端 B 数据集划分").selectOption("split-matr")
+  await page.getByRole("button", { name: "启动演示" }).click()
+  await expect(page.getByText(/两个客户端的电池有重叠/)).toBeVisible()
+  expect(state.creations).toHaveLength(0)
+})
+
+test("demo links back to the existing room when the second join fails", async ({ page }) => {
+  const state = await mockFederated(page)
+  await page.route("**/federated-clients", (route) => {
+    const request = route.request()
+    if (request.method() === "POST" && request.postDataJSON().name === "客户端 B") {
+      return route.fulfill({ status: 409, json: { message: "数据集版本不可用" } })
+    }
+    return route.fallback()
+  })
+  await page.goto("/federated/experiments/demo")
+  await page.getByLabel("客户端 A 数据集划分").selectOption("split-calce")
+  await page.getByLabel("客户端 B 数据集划分").selectOption("split-matr")
+  await page.getByRole("button", { name: "启动演示" }).click()
+  await page.getByRole("link", { name: /查看已创建的实验/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/experiments/${experimentId}$`))
+  await expect(page.getByRole("button", { name: "加入客户端" })).toBeEnabled()
+  expect(state.creations).toHaveLength(1)
+  expect(state.joins).toHaveLength(1)
+})
 
 test("a federated experiment creates a room, two clients join with their own datasets and training finishes", async ({
   page,
@@ -560,9 +668,6 @@ test("federated experiments have their own list and detail back link", async ({ 
 
   await page.goto("/experiments")
   await expect(page.getByText("还没有实验")).toBeVisible()
-  await expect(page.getByRole("link", { name: "前往联邦实验" })).toHaveAttribute(
-    "href",
-    "/federated/experiments",
-  )
+  await expect(page.getByRole("link", { name: "前往联邦实验" })).toHaveCount(0)
   await expect(page.getByText("联邦演示 实验")).toHaveCount(0)
 })

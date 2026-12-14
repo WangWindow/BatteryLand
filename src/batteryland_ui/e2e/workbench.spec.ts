@@ -116,6 +116,19 @@ test("creates a split, validates a config, saves and submits an experiment", asy
     if (request.method() === "GET" && path === "/data-sources") {
       return success({ items: [source], total: 1, page: 1, page_size: 200 })
     }
+    if (path === "/dataset-roots") {
+      return success([
+        {
+          root_alias: source.root_alias,
+          availability: "available",
+          descriptor: { present: false, datasets: [], issues: [] },
+        },
+      ])
+    }
+    if (path === `/batteries/${batteries[0].id}`) return success(batteries[0])
+    if (path === `/batteries/${batteries[0].id}/analysis`) {
+      return success({ ...batteries[0], status: "ready", label: 624, cycle_count: 0 })
+    }
     if (request.method() === "GET" && path === "/catalog/status") {
       return success({
         state: "ready",
@@ -402,18 +415,39 @@ test("creates a split, validates a config, saves and submits an experiment", asy
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect(page.getByText("电池实验与数据管理", { exact: true })).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "电池与数据集" })).toBeVisible()
-  await page.locator(".dataset-folder-open").first().click()
-  const firstFile = page.getByRole("button", { name: "选择 B1.pkl" })
-  const secondFile = page.getByRole("button", { name: "选择 B2.pkl" })
+  await page.getByRole("button", { name: "打开 CALCE" }).click()
+  const firstFile = page.getByRole("button", { name: "预览 B1.pkl" })
+  // With two columns the first and third files share a column, skipping the second.
+  await page.setViewportSize({ width: 600, height: 900 })
+  const thirdFile = page.getByRole("button", { name: "预览 B3.pkl" })
   const firstBox = await firstFile.boundingBox()
-  const secondBox = await secondFile.boundingBox()
-  if (!firstBox || !secondBox) throw new Error("Battery file items are not visible")
+  const thirdBox = await thirdFile.boundingBox()
+  if (!firstBox || !thirdBox) throw new Error("Battery file items are not visible")
   await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2)
   await page.mouse.down()
-  await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height / 2, { steps: 4 })
+  await page.mouse.move(thirdBox.x + thirdBox.width + 40, thirdBox.y + thirdBox.height / 2, { steps: 6 })
+  await expect(page.locator(".file-marquee")).toBeVisible()
+  await page.mouse.move(thirdBox.x + thirdBox.width / 2 + 8, thirdBox.y + thirdBox.height / 2, { steps: 6 })
   await page.mouse.up()
-  await expect(page.getByRole("button", { name: "取消选择 B1.pkl" })).toHaveAttribute("aria-pressed", "true")
-  await expect(page.getByRole("button", { name: "取消选择 B2.pkl" })).toHaveAttribute("aria-pressed", "true")
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(page.getByRole("checkbox", { name: "选择 B1.pkl" })).toBeChecked()
+  await expect(page.getByRole("checkbox", { name: "选择 B2.pkl" })).not.toBeChecked()
+  await expect(page.getByRole("checkbox", { name: "选择 B3.pkl" })).toBeChecked()
+  await expect(page.getByRole("checkbox", { name: "选择 B4.pkl" })).not.toBeChecked()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await firstFile.click()
+  const preview = page.getByRole("dialog", { name: "B1.pkl" })
+  await expect(preview.getByRole("region", { name: "电池概要" })).toContainText("624")
+  await expect(preview.getByRole("heading", { name: "容量轨迹" })).toBeVisible()
+  await expect(preview.getByRole("link", { name: "打开详情页" })).toHaveAttribute(
+    "href",
+    `/battery-detail?battery=${batteries[0].id}`,
+  )
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("checkbox", { name: "选择 B1.pkl" })).toBeChecked()
+  await page.getByRole("button", { name: "全部文件夹" }).click()
+  await expect(page.getByText("已选 2 / 10")).toBeVisible()
+  await page.getByRole("button", { name: "打开 CALCE" }).click()
   await page.getByRole("button", { name: "清空", exact: true }).click()
   await page.getByRole("button", { name: "列表", exact: true }).click()
   for (const name of ["B1.pkl", "B2.pkl", "B3.pkl", "B4.pkl", "B5.pkl"]) {

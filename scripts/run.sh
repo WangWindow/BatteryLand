@@ -219,6 +219,8 @@ export BATTERYLAND_DATA_DIR="$data_dir"
 training_python="${BATTERYLAND_TRAINING_PYTHON:-$project_root/.venv-training/bin/python}"
 [[ $training_python == /* ]] || training_python="$project_root/$training_python"
 export BATTERYLAND_TRAINING_PYTHON="$training_python"
+export BATTERYLAND_BACKEND_PORT="$backend_port"
+export BATTERYLAND_UI_PORT="$ui_port"
 export VITE_PROXY_TARGET="http://127.0.0.1:$backend_port"
 
 # Print effective locations and stop on a missing dataset root or unusable data
@@ -316,8 +318,11 @@ trap 'exit 143' TERM
 
 # The instance runs the working tree, so say so when backend code differs from the last commit.
 if pending=$(git status --porcelain -- src/batteryland pyproject.toml uv.lock 2>/dev/null) && [[ -n $pending ]]; then
-  printf 'NOTE: %s backend file(s) have uncommitted changes; this instance runs the working tree, not the last commit.\n' \
-    "$(printf '%s\n' "$pending" | wc -l)" >&2
+  note='NOTE:'
+  if [[ -t 2 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+    note=$'\033[1;33mNOTE:\033[0m'
+  fi
+  printf '%s Running with local backend changes.\n' "$note" >&2
 fi
 
 setsid "$python" -m batteryland.app.main serve \
@@ -331,13 +336,7 @@ if [[ $dev -eq 1 ]]; then
   pids+=("$!")
 fi
 
-printf 'API: http://%s:%s/docs\n' "$backend_host" "$backend_port"
-if [[ $dev -eq 1 ]]; then
-  printf 'UI: http://%s:%s\n' "$ui_host" "$ui_port"
-elif [[ $services_only -eq 0 ]]; then
-  printf 'UI: http://%s:%s/\n' "$backend_host" "$backend_port"
-fi
-printf 'Ctrl+C stops all services.\n'
+printf 'Ctrl+C to stop.\n'
 status=0
 wait -n "${pids[@]}" || status=$?
 exit "$status"

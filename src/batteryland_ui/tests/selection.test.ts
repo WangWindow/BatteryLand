@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Battery, DataSource } from "../src/api/types"
-import { batterySelection, countSelection, includes, sourceSelection } from "../src/lib/selection"
+import {
+  batterySelection,
+  countSelection,
+  includes,
+  selectFiles,
+  sourceSelection,
+} from "../src/lib/selection"
 
 const source: DataSource = {
   id: "source-a",
@@ -28,6 +34,17 @@ const battery = (id: string, sourceId = source.id): Battery => ({
 })
 
 describe("bulk battery selection", () => {
+  it("combines rectangles with whole folders and keeps other folders intact", () => {
+    const other = { ...source, id: "source-b" }
+    const initial = sourceSelection({}, other, true)
+    const both = sourceSelection(initial, source, true)
+    const partial = selectFiles(both, source, ["b1", "b2"], false)
+    const restored = selectFiles(partial, source, ["b2", "b3"], true)
+    expect(restored[source.id]).toMatchObject({ include_all: true, excluded_battery_ids: ["b1"] })
+    expect(countSelection(restored, [source, other])).toBe(7)
+    expect(selectFiles(restored, source, ["b2", "b3", "b4"], false)).toEqual(initial)
+  })
+
   it("selects a whole source and excludes individual files without expanding the selection", () => {
     const all = sourceSelection({}, source, true)
     expect(countSelection(all, [source])).toBe(4)

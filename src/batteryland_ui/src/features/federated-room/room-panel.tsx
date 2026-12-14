@@ -21,9 +21,11 @@ import {
 } from "../../components/ui/dialog"
 import { Input } from "../../components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table"
+import { strategyLabel } from "../../lib/federated"
 import { invalidateQueries, qk } from "../../lib/query-keys"
 import { cn } from "../../lib/utils"
 import { FederatedServerNotice } from "../federated-server/notice"
+import { RoundResults } from "./round-results"
 
 /**
  * The server room of a federated experiment and the clients that joined it.
@@ -50,6 +52,7 @@ export function roomLine(room: FederatedRoom["room"]): string {
     case "waiting":
       return `等待客户端加入（已加入 ${room.joined} / 需要 ${room.expected_clients}）`
     case "training":
+      if (room.completed_rounds === room.rounds) return "聚合已完成，正在汇总客户端评估和最终权重。"
       return `训练中（已完成 ${room.completed_rounds} / ${room.rounds} 轮）`
     case "completed":
       return "训练已完成"
@@ -254,6 +257,24 @@ export function FederatedRoomPanel({
         </p>
       )}
       <ErrorNotice error={room.error} />
+      {data?.room && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              {strategyLabel(data.room.strategy.name)} · 每轮本地训练 {data.room.local_epochs} 轮
+            </span>
+            <span>
+              聚合进度 {data.room.completed_rounds} / {data.room.rounds}
+            </span>
+          </div>
+          <progress
+            aria-label="聚合进度"
+            max={data.room.rounds}
+            value={data.room.completed_rounds}
+            className="block h-2 w-full overflow-hidden rounded-full accent-primary"
+          />
+        </div>
+      )}
       <div className="overflow-hidden rounded-lg border border-border">
         <Table>
           <TableHeader>
@@ -288,6 +309,7 @@ export function FederatedRoomPanel({
           </TableBody>
         </Table>
       </div>
+      {data?.room && <RoundResults key={experimentId} data={data} />}
       {joinOpen && (
         <JoinDialog
           experimentId={experimentId}

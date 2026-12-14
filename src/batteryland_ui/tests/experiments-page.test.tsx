@@ -52,11 +52,7 @@ describe("experiments empty states", () => {
       expect.objectContaining({ federated: false, page: 1, page_size: 30 }),
       expect.anything(),
     )
-    expect(screen.getByText("联邦实验在「联邦学习」中管理。")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "前往联邦实验" })).toHaveAttribute(
-      "href",
-      "/federated/experiments",
-    )
+    expect(screen.queryByText(/联邦实验/)).not.toBeInTheDocument()
     const createLinks = screen.getAllByRole("link", { name: "新建实验" })
     expect(createLinks).toHaveLength(2)
     for (const link of createLinks) expect(link).toHaveAttribute("href", "/experiments/new")
@@ -109,7 +105,11 @@ describe("federated experiments page", () => {
       expect.anything(),
     )
     expect(await screen.findByText("还没有联邦实验")).toBeInTheDocument()
-    expect(await screen.findByText("联邦服务端未启动，启动实验前请先启动服务端。")).toBeInTheDocument()
+    expect(await screen.findByText(/双客户端演示会自动启动服务端/)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "双客户端演示" })).toHaveAttribute(
+      "href",
+      "/federated/experiments/demo",
+    )
     expect(screen.getByRole("link", { name: "前往服务端" })).toHaveAttribute("href", "/federated/server")
     const createLinks = screen.getAllByRole("link", { name: "新建联邦实验" })
     expect(createLinks).toHaveLength(2)

@@ -16,7 +16,11 @@ from sqlalchemy.orm import Session
 
 from batteryland.common.errors import DomainError
 from batteryland.db.contracts import UnitOfWork
-from batteryland.db.migrations.integrity import migration_config, verify_migrations
+from batteryland.db.migrations.integrity import (
+    MigrationIntegrityError,
+    migration_config,
+    verify_migrations,
+)
 from batteryland.db.unit_of_work import SqlUnitOfWork
 from batteryland.storage.roots import StorageRoots
 
@@ -74,9 +78,21 @@ class Database:
             connection.exec_driver_sql("PRAGMA optimize")
 
     def _revisions(self, config: Any) -> tuple[str | None, str | None]:
-        head = ScriptDirectory.from_config(config).get_current_head()
+        scripts = ScriptDirectory.from_config(config)
+        head = scripts.get_current_head()
         with self.engine.connect() as connection:
             current = MigrationContext.configure(connection).get_current_revision()
+        # A checkout behind the database cannot upgrade it. Repeated starts
+        # must not rotate out the last usable pre-upgrade backups.
+        if (
+            current
+            and current != head
+            and not any(revision.revision == current for revision in scripts.walk_revisions())
+        ):
+            raise MigrationIntegrityError(
+                f"Database revision {current} is missing from this checkout (head: {head}). "
+                "Restore the matching migration files before starting."
+            )
         return current, head
 
     def _backup_database(self, data_dir: Path, revision: str) -> Path:

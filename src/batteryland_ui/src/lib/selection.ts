@@ -27,6 +27,16 @@ export function batterySelection(
   source: DataSource,
   selected: boolean,
 ): Selection {
+  return selectFiles(current, source, [battery.id], selected)
+}
+
+/** Apply a page or rectangle without expanding a whole-folder selection into individual IDs. */
+export function selectFiles(
+  current: Selection,
+  source: DataSource,
+  ids: Iterable<string>,
+  selected: boolean,
+): Selection {
   const item = current[source.id] ?? {
     source_id: source.id,
     expected_revision: source.revision,
@@ -35,8 +45,10 @@ export function batterySelection(
     excluded_battery_ids: [],
   }
   const list = new Set(item.include_all ? item.excluded_battery_ids : item.battery_ids)
-  if (selected === !item.include_all) list.add(battery.id)
-  else list.delete(battery.id)
+  for (const id of ids) {
+    if (selected !== item.include_all) list.add(id)
+    else list.delete(id)
+  }
   const next = {
     ...current,
     [source.id]: {
@@ -44,7 +56,7 @@ export function batterySelection(
       ...(item.include_all ? { excluded_battery_ids: [...list] } : { battery_ids: [...list] }),
     },
   }
-  if (!item.include_all && !list.size) delete next[source.id]
+  if (item.include_all ? list.size >= source.available_battery_count : !list.size) delete next[source.id]
   return next
 }
 export function countSelection(selection: Selection, sources: DataSource[]): number {

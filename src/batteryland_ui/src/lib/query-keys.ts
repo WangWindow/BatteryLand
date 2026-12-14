@@ -34,7 +34,6 @@ export const qk = {
   split: (id: string | null | undefined) => ["split", id] as const,
   splitMembers: (id: string, partition: string, page: number, search: string) =>
     ["split-members", id, partition, page, search] as const,
-  splitsSummary: () => ["splits-summary"] as const,
   splitMergeSources: () => ["splits-merge-sources"] as const,
   splitMergePreview: (key: string) => ["splits-merge-preview", key] as const,
   sources: () => ["sources"] as const,
@@ -101,6 +100,7 @@ export const qk = {
 
   // Federated server process and the room of one experiment.
   federatedServer: () => ["federated-server"] as const,
+  demoSplits: () => ["splits", "federated-demo"] as const,
   federatedRoom: (id: string | null | undefined) => ["federated-room", id] as const,
 
   // Experiment editor and model analysis.

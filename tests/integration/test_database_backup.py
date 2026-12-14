@@ -9,7 +9,7 @@ from alembic import command
 from sqlalchemy import event
 
 from batteryland.db.database import Database
-from batteryland.db.migrations.integrity import migration_config
+from batteryland.db.migrations.integrity import MigrationIntegrityError, migration_config
 from tests.app_support import open_database
 
 BASE_REVISION = "0024_analysis_runs"
@@ -60,6 +60,22 @@ def test_already_at_head_takes_no_backup(tmp_path: Path) -> None:
     database.engine.dispose()
 
     assert not (path.parent / "backups").exists()
+
+
+def test_unknown_revision_does_not_rotate_previous_backups(tmp_path: Path) -> None:
+    path = tmp_path / "platform.sqlite"
+    database = open_database(path)
+    with database.engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE alembic_version SET version_num = 'future_revision'")
+    backups = tmp_path / "backups"
+    backups.mkdir(exist_ok=True)
+    for stamp in ("20200101", "20210101"):
+        (backups / f"platform-{stamp}-pre-0029.sqlite").write_bytes(b"saved")
+    previous = backup_files(path)
+    with pytest.raises(MigrationIntegrityError, match="future_revision"):
+        database.initialize()
+    database.engine.dispose()
+    assert backup_files(path) == previous
 
 
 def test_backup_keeps_the_two_newest_files(tmp_path: Path) -> None:

@@ -162,7 +162,6 @@ export function SplitWizard({
     onSuccess: (split) => {
       client.setQueryData(qk.split(split.id), split)
       invalidateQueries(client, qk.splitsPrefix())
-      invalidateQueries(client, qk.splitsSummary())
       invalidateQueries(client, qk.sources())
       if (!logicalDatasetId && !editSplitId) setSelection({})
       navigate(`/data?view=datasets&open=${split.id}`)

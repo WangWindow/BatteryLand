@@ -2,13 +2,14 @@
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
 import typer
 
 from batteryland.app.config import Settings
-from batteryland.app.logging_setup import configure_logging, log_startup_facts
+from batteryland.app.logging_setup import configure_logging, log_startup_facts, terminal_colors
 from batteryland.common.errors import DomainError
 
 app = typer.Typer(
@@ -215,14 +216,18 @@ def preflight(
         typer.echo(f"Configuration error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     roots = ", ".join(f"{alias}={path}" for alias, path in sorted(settings.source_roots.items()))
-    typer.echo(f"Data directory: {settings.data_dir}")
-    typer.echo(f"Dataset roots: {roots or '(none)'}")
-    typer.echo(f"Provider checkout: {settings.provider_root}")
-    typer.echo(f"API: http://{settings.backend_host}:{settings.backend_port}")
-    if dev:
-        typer.echo(f"UI: http://{settings.ui_host}:{settings.ui_port}")
-    else:
-        typer.echo(f"UI: http://{settings.backend_host}:{settings.backend_port}/")
+    api = f"http://{settings.backend_host}:{settings.backend_port}"
+    ui = f"http://{settings.ui_host}:{settings.ui_port}" if dev else f"{api}/"
+    for label, value in (
+        ("Data directory", settings.data_dir),
+        ("Dataset roots", roots or "(none)"),
+        ("Provider checkout", settings.provider_root),
+        ("API", f"{api}/docs"),
+        ("UI", ui),
+    ):
+        color = typer.colors.GREEN if label == "UI" else typer.colors.CYAN
+        prefix = typer.style(f"{label}:", fg=color, bold=True)
+        typer.echo(f"{prefix} {value}", color=terminal_colors(sys.stdout))
     problems = settings.fatal_problems()
     if not problems:
         return

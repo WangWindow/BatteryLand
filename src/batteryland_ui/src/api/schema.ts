@@ -1497,6 +1497,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/federated/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rooms
+         * @description Every federated experiment, newest first.
+         */
+        get: operations["list_rooms_api_v1_federated_rooms_get"];
+        put?: never;
+        /**
+         * Create Room
+         * @description Create and submit one federated experiment, then answer its room summary.
+         */
+        post: operations["create_room_api_v1_federated_rooms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -3277,6 +3301,21 @@ export interface components {
             message: string;
             data: components["schemas"]["FederatedClient"];
         };
+        /** Envelope[FederatedRoomSummary] */
+        Envelope_FederatedRoomSummary_: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            data: components["schemas"]["FederatedRoomSummary"];
+        };
         /** Envelope[FederatedRoom] */
         Envelope_FederatedRoom_: {
             /**
@@ -3859,6 +3898,22 @@ export interface components {
             /** Data */
             data: components["schemas"]["DatasetRootInfo"][];
         };
+        /** Envelope[list[FederatedRoomSummary]] */
+        Envelope_list_FederatedRoomSummary__: {
+            /**
+             * Code
+             * @default 0
+             * @constant
+             */
+            code: 0;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            /** Data */
+            data: components["schemas"]["FederatedRoomSummary"][];
+        };
         /** Envelope[list[ModelArchitecture]] */
         Envelope_list_ModelArchitecture__: {
             /**
@@ -4040,6 +4095,19 @@ export interface components {
             /** Detail */
             detail: string | null;
         };
+        /** FederatedClientFinal */
+        FederatedClientFinal: {
+            /** Round */
+            round: number;
+            /** Validation */
+            validation: {
+                [key: string]: number;
+            };
+            /** Test */
+            test: {
+                [key: string]: number;
+            };
+        };
         /** FederatedClientJoin */
         FederatedClientJoin: {
             /** Name */
@@ -4048,6 +4116,25 @@ export interface components {
             split_id: string;
             /** Split Version */
             split_version: number;
+        };
+        /** FederatedClientRound */
+        FederatedClientRound: {
+            /** Round */
+            round: number;
+            /** Samples */
+            samples: number | null;
+            /** Loss */
+            loss: number | null;
+            /** Validation */
+            validation: {
+                [key: string]: number;
+            };
+            /** Test */
+            test: {
+                [key: string]: number;
+            };
+            /** Seconds */
+            seconds: number | null;
         };
         /** FederatedDataset */
         FederatedDataset: {
@@ -4065,8 +4152,28 @@ export interface components {
             join_allowed: boolean;
             /** Join Blocked Reason */
             join_blocked_reason: string | null;
+            /** Rounds */
+            rounds: components["schemas"]["FederatedRoomRound"][];
             /** Clients */
-            clients: components["schemas"]["FederatedClient"][];
+            clients: components["schemas"]["FederatedRoomClient"][];
+        };
+        /** FederatedRoomClient */
+        FederatedRoomClient: {
+            /** Name */
+            name: string;
+            dataset: components["schemas"]["FederatedDataset"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "preparing" | "joining" | "training" | "completed" | "failed" | "interrupted";
+            /** Detail */
+            detail: string | null;
+            /** Samples */
+            samples: number | null;
+            final: components["schemas"]["FederatedClientFinal"] | null;
+            /** Rounds */
+            rounds: components["schemas"]["FederatedClientRound"][];
         };
         /** FederatedRoomFailure */
         FederatedRoomFailure: {
@@ -4077,6 +4184,23 @@ export interface components {
             reason: "join_timeout" | "too_few_updates" | "aborted" | "error";
             /** Detail */
             detail: string;
+        };
+        /** FederatedRoomRound */
+        FederatedRoomRound: {
+            /** Round */
+            round: number;
+            /** Train */
+            train: {
+                [key: string]: number;
+            };
+            /** Validation */
+            validation: {
+                [key: string]: number;
+            };
+            /** Test */
+            test: {
+                [key: string]: number;
+            };
         };
         /**
          * FederatedRoomSettings
@@ -4095,11 +4219,16 @@ export interface components {
         FederatedRoomState: {
             /** Id */
             id: string | null;
+            /** Name */
+            name: string;
             /**
              * Status
              * @enum {string}
              */
             status: "creating" | "waiting" | "training" | "completed" | "failed" | "interrupted";
+            strategy: components["schemas"]["FederatedRoomStrategy"];
+            /** Local Epochs */
+            local_epochs: number;
             /** Joined */
             joined: number;
             /** Expected Clients */
@@ -4122,6 +4251,32 @@ export interface components {
         };
         /** FederatedRoomSummary */
         FederatedRoomSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** State */
+            state: string;
+            /** Phase */
+            phase: ("creating" | "waiting" | "training" | "completed" | "failed" | "interrupted") | null;
+            /** Joined */
+            joined: number;
+            /** Expected Clients */
+            expected_clients: number;
+            /** Rounds */
+            rounds: number;
+            /** Completed Rounds */
+            completed_rounds: number;
+            strategy: components["schemas"]["FederatedRoomStrategy"];
+            /** Local Epochs */
+            local_epochs: number;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+        };
+        /** FederatedServerRoomSummary */
+        FederatedServerRoomSummary: {
             /** Room Id */
             room_id: string;
             /** Name */
@@ -4155,7 +4310,7 @@ export interface components {
             /** Error */
             error: string | null;
             /** Rooms */
-            rooms: components["schemas"]["FederatedRoomSummary"][];
+            rooms: components["schemas"]["FederatedServerRoomSummary"][];
             /** Strategies */
             strategies: components["schemas"]["FederatedServerStrategy"][];
         };
@@ -14277,6 +14432,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_FederatedServerStatus_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_rooms_api_v1_federated_rooms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_FederatedRoomSummary__"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_room_api_v1_federated_rooms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidatedExperimentWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FederatedRoomSummary_"];
                 };
             };
             /** @description Unauthorized */

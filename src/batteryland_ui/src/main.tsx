@@ -63,6 +63,10 @@ const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import("./pages/federated-server")).default }),
       },
       {
+        path: "federated/experiments/demo",
+        lazy: async () => ({ Component: (await import("./pages/federated-demo")).default }),
+      },
+      {
         path: "federated/experiments",
         lazy: async () => ({
           Component: (await import("./pages/federated-experiments")).default,

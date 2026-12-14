@@ -12,7 +12,14 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { DatasetDescriptionIndex } from "@/lib/dataset-roots"
 import { invalidateQueries, qk } from "@/lib/query-keys"
-import { batterySelection, countSelection, includes, type Selection, sourceSelection } from "@/lib/selection"
+import {
+  batterySelection,
+  countSelection,
+  includes,
+  type Selection,
+  selectFiles,
+  sourceSelection,
+} from "@/lib/selection"
 import { BatteryDetails } from "./battery-details"
 import { BatteryList } from "./battery-list"
 import { CreateDatasetDialog } from "./create-dataset-dialog"
@@ -66,7 +73,7 @@ function BatteryExplorerContent({
   const [folderSearch, setFolderSearch] = useState("")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
-  const [view, setView] = useState<BatteryViewMode>("cloud")
+  const [view, setView] = useState<BatteryViewMode>("grid")
   const [detail, setDetail] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [cartPage, setCartPage] = useState(1)
@@ -110,7 +117,6 @@ function BatteryExplorerContent({
         },
         signal,
       ),
-    placeholderData: keepPreviousData,
     refetchInterval: catalogRunning ? 5_000 : false,
   })
   const batteries = batteryQuery.data?.items ?? []
@@ -179,17 +185,6 @@ function BatteryExplorerContent({
     }
   }
 
-  function selectRange(first: number, last: number) {
-    const start = Math.min(first, last)
-    const end = Math.max(first, last)
-    setSelection((current) =>
-      batteries.slice(start, end + 1).reduce((next, battery) => {
-        const source = sources.find((item) => item.id === battery.source_id)
-        return source ? batterySelection(next, battery, source, true) : next
-      }, current),
-    )
-  }
-
   function closeSource() {
     setOpenSourceId(null)
     setSearch("")
@@ -227,15 +222,7 @@ function BatteryExplorerContent({
 
   const physicalPanel = (
     <div className="flex flex-col gap-4">
-      <Panel
-        title="电池"
-        actions={
-          <span className="text-xs text-muted-foreground">
-            {sourceQuery.data?.total.toLocaleString() ?? "—"} 个数据来源
-          </span>
-        }
-        bodyClassName="p-0"
-      >
+      <Panel bodyClassName="p-0">
         {sourceQuery.isPending ? (
           <Loading />
         ) : openSource ? (
@@ -246,7 +233,6 @@ function BatteryExplorerContent({
               total={batteryQuery.data?.total ?? 0}
               pending={batteryQuery.isPending}
               fetching={batteryQuery.isFetching}
-              placeholder={batteryQuery.isPlaceholderData}
               selection={selection}
               view={view}
               onViewChange={setView}
@@ -255,7 +241,9 @@ function BatteryExplorerContent({
               page={page}
               onPageChange={setPage}
               onToggle={toggleBattery}
-              onSelectRange={selectRange}
+              onSelectFiles={(ids, checked) =>
+                setSelection((current) => selectFiles(current, openSource, ids, checked))
+              }
               onSetWholeSource={setWholeSource}
               onOpenDetail={setDetail}
               onClose={closeSource}

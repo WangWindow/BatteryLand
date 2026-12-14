@@ -58,7 +58,7 @@ def test_baseline_is_recorded_once_then_unchanged_files_pass(tmp_path: Path) -> 
     first = verify(engine, config)
     assert first["baseline"] is True
     baseline = recorded(engine)
-    assert first["head"] == "0029_backfill_analysis_index_run"
+    assert first["head"] == "0030_client_datasets"
     assert len(baseline) == len(list((migrations / "versions").glob("*.py")))
 
     second = verify(engine, config)
@@ -95,11 +95,11 @@ def test_a_newly_appended_migration_is_recorded_when_first_seen(tmp_path: Path) 
     upgrade(engine, config)
     verify(engine, config)
 
-    appended = migrations / "versions/0030_test_append.py"
+    appended = migrations / "versions/0031_test_append.py"
     appended.write_text(
         '"""Test-only appended migration."""\n'
-        "revision = '0030_test_append'\n"
-        "down_revision = '0029_backfill_analysis_index_run'\n"
+        "revision = '0031_test_append'\n"
+        "down_revision = '0030_client_datasets'\n"
         "branch_labels = None\n"
         "depends_on = None\n\n"
         "def upgrade() -> None:\n"
@@ -110,9 +110,9 @@ def test_a_newly_appended_migration_is_recorded_when_first_seen(tmp_path: Path) 
     upgrade(engine, config)
 
     summary = verify(engine, config)
-    assert summary["head"] == "0030_test_append"
+    assert summary["head"] == "0031_test_append"
     assert summary["new"] == 1
-    assert "0030_test_append" in recorded(engine)
+    assert "0031_test_append" in recorded(engine)
     engine.dispose()
 
 
@@ -130,3 +130,27 @@ def test_database_initialize_uses_the_same_guard(tmp_path: Path, monkeypatch) ->
 
     with pytest.raises(MigrationIntegrityError):
         Database(path).initialize()
+
+
+def test_client_dataset_upgrade_preserves_populated_legacy_registry(tmp_path: Path) -> None:
+    database = Database(tmp_path / "platform.sqlite")
+    config = config_for(MIGRATIONS_DIRECTORY)
+    config.attributes["data_dir"] = str(tmp_path)
+    with database.engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0029_backfill_analysis_index_run")
+        connection.exec_driver_sql(
+            "INSERT INTO federated_splits "
+            "(id, name, dataset, content_hash, payload, method, seed, client_count) "
+            "VALUES ('legacy', 'old split', 'CALCE', 'hash', '{}', 'random', 0, 2)"
+        )
+
+    with pytest.raises(ValueError, match="Legacy federated partitions"):
+        database.initialize()
+
+    with database.engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT id FROM federated_splits").scalar() == "legacy"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == (
+            "0029_backfill_analysis_index_run"
+        )
+    database.engine.dispose()

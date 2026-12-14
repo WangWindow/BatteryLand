@@ -72,7 +72,6 @@ export function SplitImport({ onClose }: { onClose: () => void }) {
     },
     onSuccess: (split) => {
       invalidateQueries(client, qk.splitsPrefix())
-      invalidateQueries(client, qk.splitsSummary())
       onClose()
       navigate(`/data?view=datasets&open=${encodeURIComponent(split.id)}`)
     },

@@ -38,7 +38,6 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
     mutationFn: (id: string) => api.deleteSplit(id),
     onSuccess: () => {
       void invalidateQueries(client, qk.splitsPrefix())
-      void invalidateQueries(client, qk.splitsSummary())
       void invalidateQueries(client, qk.sources())
       if (query.data?.items.length === 1 && page > 1) setPage((current) => current - 1)
       setDeleteTarget(null)
@@ -60,7 +59,6 @@ export function SplitWorkspace({ datasetDescriptions }: { datasetDescriptions?: 
 
   function openCreatedDataset(split: Split) {
     void invalidateQueries(client, qk.splitsPrefix())
-    void invalidateQueries(client, qk.splitsSummary())
     void invalidateQueries(client, qk.sources())
     setMergeOpen(false)
     // Same landing as the import flow: close the dialog and open the saved detail.

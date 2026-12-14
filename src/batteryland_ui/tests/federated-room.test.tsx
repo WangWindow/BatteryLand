@@ -39,6 +39,9 @@ type RoomInfo = NonNullable<FederatedRoom["room"]>
 
 const waitingRoom: RoomInfo = {
   id: "room-1",
+  name: "联邦演示",
+  strategy: { name: "fedavg", parameters: {} },
+  local_epochs: 1,
   status: "waiting",
   joined: 0,
   expected_clients: 2,
@@ -49,6 +52,7 @@ const waitingRoom: RoomInfo = {
 
 const waiting: FederatedRoom = {
   room: waitingRoom,
+  rounds: [],
   join_allowed: true,
   join_blocked_reason: null,
   clients: [],
@@ -63,6 +67,9 @@ const joined: FederatedRoom = {
       dataset: { id: "split-a", version: 3, name: "CALCE" },
       status: "training",
       detail: "第 1 / 3 轮",
+      rounds: [],
+      samples: null,
+      final: null,
     },
   ],
 }
@@ -113,6 +120,7 @@ describe("federated room panel", () => {
   it("points at the server page until the room exists and the experiment is not running", async () => {
     vi.mocked(api.federatedRoom).mockResolvedValue({
       room: null,
+      rounds: [],
       join_allowed: false,
       join_blocked_reason: null,
       clients: [],
@@ -127,6 +135,7 @@ describe("federated room panel", () => {
   it("shows the room before it is created and the other terminal states", async () => {
     vi.mocked(api.federatedRoom).mockResolvedValue({
       room: null,
+      rounds: [],
       join_allowed: false,
       join_blocked_reason: null,
       clients: [],

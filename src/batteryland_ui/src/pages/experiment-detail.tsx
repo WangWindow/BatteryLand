@@ -222,8 +222,10 @@ export default function ExperimentDetailPage() {
   useEffect(() => {
     if (status.data && terminal.has(status.data.state)) {
       void invalidateQueries(client, qk.artifacts(id))
+      // A short demo can finish between two metrics polls.
+      if (isFederated) void invalidateQueries(client, qk.experimentMetrics(id), qk.federatedRoom(id))
     }
-  }, [client, id, status.data])
+  }, [client, id, isFederated, status.data])
   const artifactPreviewable = previewArtifact ? isTextPreviewable(previewArtifact.name) : false
   const artifactPreviewText = useQuery({
     queryKey: qk.artifactPreview(previewArtifact?.id),
@@ -588,7 +590,7 @@ export default function ExperimentDetailPage() {
                   <span className="flex items-center gap-3">
                     {isFederated && result.data?.available && (
                       <Link
-                        to={`/weights?q=${encodeURIComponent(row.name)}`}
+                        to={`/weights?source_experiment_id=${encodeURIComponent(id)}`}
                         className="text-xs text-primary hover:underline"
                       >
                         最终权重

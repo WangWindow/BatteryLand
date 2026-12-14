@@ -382,19 +382,19 @@
     },
     {
       "path": "task/LPFT.py",
-      "sha256": "89c90c3b26c0303e64f3726c7689671720735a95cddc2a34cc88bf2524705c63"
+      "sha256": "db9b282ae14365fc620af3cfb94692a2400fe8e61c7f78dc0fc22adf220cf151"
     },
     {
       "path": "task/batteryLife_finetune.py",
-      "sha256": "3618f995735cbab041c4175358ff691af665eea4620d458d994884b5c13506f7"
+      "sha256": "9e1031705fa8bdee12fe8d2de765337dcfd7c1fd699f52fd63d5fe16cb8f372d"
     },
     {
       "path": "task/batteryLife_run.py",
-      "sha256": "4eaa965e6e3c5fced20fbd65b5566ee0ef62721ccce22dc0ab60b8044c54a6f1"
+      "sha256": "6907bb8d4f116fea7a09674e281571bd72fbaa0da6d3b80c0550fb2fbc3f541d"
     },
     {
       "path": "task/evaluate.py",
-      "sha256": "a1166cdda295b2312c9fd4f8a7f52194235555b1c97a11cdec4c97261ec37ce5"
+      "sha256": "831e07a5ec37918b35fa47166cee0aab04948122ee74da8054413a6d9b9ccb7a"
     },
     {
       "path": "task/mytask.py",
@@ -461,6 +461,6 @@
       "sha256": "f2cc18b132d7affa94d4e520e810828f47fd5aceb0fe992cf50a30fdff940c32"
     }
   ],
-  "revision": "12fb1951e015a3ee279b4e61778d2e916e762d35",
+  "revision": "8297016ba392128117d72def114546a22468d2ff",
   "schema_version": 1
 }

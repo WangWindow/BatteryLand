@@ -1,104 +1,43 @@
 import type { UseQueryResult } from "@tanstack/react-query"
-import { Loader2, TriangleAlert } from "lucide-react"
 import { Link } from "react-router-dom"
-import { Panel } from "@/components/layout"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import type { Schema } from "../api/types"
-import { type DatasetRootInfo, datasetRootName } from "../lib/dataset-roots"
+import { type DatasetRootInfo, datasetRootName } from "@/lib/dataset-roots"
 
-const DESCRIPTION_FILE = "batteryland.datasets.json"
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function DescriptorIssues({ issues }: { issues: Schema["DescriptorIssueInfo"][] }) {
-  return (
-    <div role="alert" className="mt-2 rounded-md border border-warning/30 bg-warning/5 px-2.5 py-2 text-xs">
-      <p className="flex items-center gap-1.5 font-medium text-warning">
-        <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-        {DESCRIPTION_FILE} 需要修正
-      </p>
-      <ul className="mt-1 space-y-1 text-muted-foreground">
-        {issues.map((issue) => (
-          <li key={`${issue.code}-${issue.path}-${issue.message}`} className="flex flex-wrap gap-x-1.5">
-            <span>{issue.message}</span>
-            <span aria-hidden="true">·</span>
-            <code className="font-mono text-[11px] break-all text-foreground/80">{issue.path}</code>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-function DatasetRootRow({ root }: { root: DatasetRootInfo }) {
-  const descriptor = root.descriptor
-  const available = root.availability === "available"
-  const descriptionLine = [
-    descriptor.description?.trim(),
-    descriptor.owner?.trim() ? `负责人：${descriptor.owner.trim()}` : null,
-    descriptor.version?.trim() ? `版本：${descriptor.version.trim()}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
-
-  return (
-    <li className="px-4 py-3">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-sm font-medium">{datasetRootName(root)}</span>
-        <span className="font-mono text-[11px] break-all text-muted-foreground">{root.path}</span>
-        <span className={cn("ml-auto text-xs", available ? "text-muted-foreground" : "text-warning")}>
-          {available ? "可用" : "不可用"}
-        </span>
+/** Only surface problems; healthy roots need no dedicated panel. */
+export function DatasetRootWarnings({ query }: { query: UseQueryResult<DatasetRootInfo[], Error> }) {
+  if (query.error)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+        <span>数据根目录加载失败：{query.error.message}</span>
+        <Button variant="link" size="xs" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          重试
+        </Button>
       </div>
-      {descriptor.present ? (
-        <>
-          {descriptionLine && <p className="mt-1 text-xs text-muted-foreground">{descriptionLine}</p>}
-          {descriptor.issues.length > 0 && <DescriptorIssues issues={descriptor.issues} />}
-        </>
-      ) : (
-        <p className="mt-1 text-xs text-muted-foreground">
-          描述文件是可选的：在根目录放一个 <code className="font-mono text-[11px]">{DESCRIPTION_FILE}</code>{" "}
-          可以说明数据，没有它时按默认目录读取。
-          <Link to="/guide/data" className="ml-1 font-medium text-primary underline-offset-4 hover:underline">
-            查看说明
+    )
+  if (!query.data) return null
+  const warnings = query.data.filter((root) => root.descriptor.issues.length)
+  const unavailable = !query.data.some((root) => root.availability === "available")
+  if (!unavailable && !warnings.length) return null
+  return (
+    <div className="flex flex-col gap-1 text-xs text-warning">
+      {unavailable && (
+        <p role="alert">
+          <span>数据目录暂不可用</span> ·{" "}
+          <Link className="underline" to="/guide/data">
+            查看配置说明
           </Link>
         </p>
       )}
-    </li>
-  )
-}
-
-/** Compact overview of the configured dataset roots and their optional descriptor. */
-export function DatasetRootsSection({ query }: { query: UseQueryResult<DatasetRootInfo[], unknown> }) {
-  const roots = query.data ?? []
-  if (!query.error && roots.length === 0) return null
-  return (
-    <Panel title="数据根目录" bodyClassName="p-0">
-      {Boolean(query.error) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-3 text-xs last:border-b-0">
-          <span className="text-destructive">数据根目录加载失败：{errorMessage(query.error)}</span>
-          <Button
-            variant="link"
-            size="xs"
-            className="h-auto p-0"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            {query.isFetching && <Loader2 className="animate-spin" aria-hidden="true" />}
-            重试
-          </Button>
-        </div>
-      )}
-      {roots.length > 0 && (
-        <ul className="divide-y divide-border">
-          {roots.map((root) => (
-            <DatasetRootRow key={root.root_alias} root={root} />
+      {warnings.map((root) => (
+        <details key={root.root_alias}>
+          <summary className="cursor-pointer">{datasetRootName(root)} · 描述文件有误</summary>
+          {root.descriptor.issues.map((issue) => (
+            <p key={`${issue.code}-${issue.path}-${issue.message}`} className="mt-1 break-all">
+              {issue.path}：{issue.message}
+            </p>
           ))}
-        </ul>
-      )}
-    </Panel>
+        </details>
+      ))}
+    </div>
   )
 }

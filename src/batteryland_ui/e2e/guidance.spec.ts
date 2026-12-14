@@ -79,25 +79,23 @@ function baseRoutes(page: import("@playwright/test").Page) {
   })
 }
 
-test("first-run journey stays visible over builtin splits and creates from the header", async ({ page }) => {
+test("starts a new dataset directly from the folder toolbar", async ({ page }) => {
   await baseRoutes(page)
   await page.route("**/api/v1/splits?**", (route) =>
     success(route, { items: [{ ...readySplit, origin: "builtin" }], total: 1, page: 1, page_size: 100 }),
   )
   await page.goto("/data")
 
-  await expect(page.getByRole("region", { name: "开始使用" })).toBeVisible()
-  await expect(page.getByText("数据目录已配置")).toBeVisible()
-  await expect(page.getByText("选择电池并设置训练、验证和测试分组。")).toBeVisible()
-  await expect(page.getByRole("link", { name: "新建数据集" }).first()).toBeVisible()
+  await expect(page.getByRole("button", { name: "打开 CALCE" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "开始使用" })).toHaveCount(0)
 
-  await page.getByRole("link", { name: "新建数据集" }).first().click()
+  await page.getByRole("link", { name: "新建数据集" }).click()
   await expect(page).toHaveURL(/create=1/)
   await expect(page.getByRole("heading", { name: "新建数据集" })).toBeVisible()
   await expect(page.getByRole("checkbox", { name: "选择整个 CALCE" })).toBeVisible()
 })
 
-test("first-run journey links the configuration guide when no root is usable", async ({ page }) => {
+test("links the directory configuration guide when no root is usable", async ({ page }) => {
   await baseRoutes(page)
   await page.route("**/api/v1/dataset-roots", (route) => success(route, []))
   await page.route("**/api/v1/splits?**", (route) =>
@@ -120,7 +118,7 @@ test("first-run journey links the configuration guide when no root is usable", a
   await page.goto("/data")
 
   await expect(page.getByText("数据目录暂不可用")).toBeVisible()
-  await expect(page.getByRole("link", { name: "查看配置说明" })).toHaveAttribute("href", "/guide/start")
+  await expect(page.getByRole("link", { name: "查看配置说明" })).toHaveAttribute("href", "/guide/data")
 })
 
 test("dataset rows start experiments or explain why they cannot", async ({ page }) => {
@@ -397,7 +395,7 @@ const mergeSourceB = {
   counts: { train: 8, val: 2, test: 3 },
 }
 
-test("both tabs share the page header, statistics, roots panel and content card", async ({ page }) => {
+test("switches directly between folders and dataset actions", async ({ page }) => {
   await baseRoutes(page)
   await page.route("**/api/v1/splits?**", (route) =>
     success(route, { items: [readySplit], total: 1, page: 1, page_size: 200 }),
@@ -409,14 +407,9 @@ test("both tabs share the page header, statistics, roots panel and content card"
     "aria-pressed",
     "true",
   )
-  await expect(page.getByText("数据来源", { exact: true })).toBeVisible()
-  await expect(page.getByText("可用电池", { exact: true })).toBeVisible()
-  await expect(
-    page.getByRole("region", { name: "数据规模" }).getByText("数据集划分", { exact: true }),
-  ).toBeVisible()
-  await expect(page.getByRole("heading", { name: "数据根目录" })).toBeVisible()
-  await expect(page.getByText(/目录索引已就绪/)).toBeVisible()
-  await expect(page.getByRole("heading", { name: "电池", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "全部文件夹" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "数据规模" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "数据根目录" })).toHaveCount(0)
   const batteryActions = page.locator("#battery-catalog")
   await expect(batteryActions.getByRole("link", { name: "新建数据集" }).first()).toBeVisible()
 
@@ -428,8 +421,7 @@ test("both tabs share the page header, statistics, roots panel and content card"
   await expect(actions.getByRole("button", { name: "导入 JSON" })).toBeVisible()
   await expect(actions.getByRole("button", { name: "合并数据集" })).toBeVisible()
   await expect(page.getByRole("columnheader", { name: "数据集划分" })).toBeVisible()
-  await expect(page.getByText(/目录索引已就绪/)).toBeVisible()
-  await expect(page.getByText("数据来源", { exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "数据规模" })).toHaveCount(0)
 })
 
 test("merges logical datasets and explains cross-group conflicts before creating", async ({ page }) => {
