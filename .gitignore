@@ -1,36 +1,11 @@
-# AI Tools
-.claude/
-.codex/
-.gemini/
-.omo/
-.slim/deepwork/
-
-# MacOS
-.DS_Store
-
-# Environment
-.env
 .venv/
-.venv-training/
-venv/
-
-# Python
-__pycache__
-*.pyc
-dist/
-*.egg-info/
-uv.lock
-.ruff_cache
-.playwright-cli/
-
-# Data & Logs
-temp/
-data/
-
-# Backend runtime and checks
-var/
-.pytest_cache/
-.mypy_cache/
-.coverage
-htmlcov/
 build/
+dist/
+node_modules/
+var/
+__pycache__/
+
+.DS_Store
+.env
+*.pyc
+uv.lock
