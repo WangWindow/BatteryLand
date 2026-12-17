@@ -1,0 +1,297 @@
+.workbench {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr) 25px;
+  height: 100%;
+  background: var(--surface);
+}
+.top-bar,
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--chrome);
+  color: var(--muted);
+}
+.top-bar {
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  padding-right: 14px;
+  border-right: 1px solid var(--line);
+  line-height: 20px;
+}
+.top-bar .ant-btn {
+  height: 26px;
+  min-width: 26px;
+  color: var(--muted);
+}
+.quick-search {
+  position: absolute;
+  width: min(32vw, 500px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.quick-search + button {
+  margin-left: auto;
+}
+.quick-search .ant-input-affix-wrapper {
+  padding: 2px 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.quick-search kbd {
+  font-size: 11px;
+  color: var(--muted);
+}
+.quick-search input::placeholder {
+  color: var(--muted);
+}
+.workarea {
+  display: flex;
+  min-height: 0;
+}
+.activities {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 48px;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+}
+.activities button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  height: 58px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.activities svg {
+  height: 20px;
+  width: 20px;
+}
+.activities button:where([aria-pressed="true"]) {
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--link);
+  background: var(--hover);
+}
+.workarea .main-split {
+  flex: 1;
+  min-width: 0;
+}
+.workarea .ant-splitter-panel {
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.workarea .ant-splitter-bar {
+  background: var(--line);
+}
+.editor-area {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.editor-area .ant-alert {
+  flex-shrink: 0;
+  border-radius: 0;
+}
+.editor-area .work-tabs {
+  min-height: 0;
+  flex: 1;
+}
+.work-tabs.ant-tabs > .ant-tabs-nav {
+  margin: 0;
+  background: var(--chrome);
+}
+.work-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 15px;
+  height: 36px;
+  color: var(--muted);
+}
+.work-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+  margin: 0;
+}
+.work-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active {
+  border-bottom-color: var(--surface);
+  background: var(--surface);
+  box-shadow: inset 0 2px var(--accent);
+}
+.work-tabs .ant-tabs-tab-btn {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+}
+.work-tabs .ant-tabs-tab .ant-tabs-tab-icon:not(:last-child) {
+  margin-inline-end: 7px;
+}
+.tab-label {
+  max-width: 200px;
+}
+.work-tabs .ant-tabs-body-holder {
+  min-height: 0;
+  overflow: hidden;
+}
+.work-tabs .ant-tabs-body,
+.work-tabs .ant-tabs-content {
+  height: 100%;
+}
+.status-bar {
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  padding: 0 8px;
+  gap: 12px;
+}
+.status-bar button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  height: 100%;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.status-bar svg {
+  height: 14px;
+  width: 14px;
+}
+.activities button:hover,
+.status-bar button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.log-panel {
+  display: grid;
+  grid-template-rows: 35px minmax(0, 1fr);
+  height: 100%;
+}
+.log-panel header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.log-panel h2 {
+  font-size: 13px;
+  line-height: 34px;
+  box-shadow: inset 0 -2px var(--accent);
+}
+.log-panel .ant-select {
+  min-width: 90px;
+}
+.log-rows {
+  padding: 8px 16px;
+  font:
+    12px / 1.9 Consolas,
+    "Liberation Mono",
+    monospace;
+  overflow: auto;
+}
+.log-row {
+  display: grid;
+  grid-template-columns: 146px 36px 36px minmax(280px, 1fr);
+  color: var(--muted);
+}
+.log-row span:last-child {
+  color: var(--text);
+}
+.log-row .info {
+  color: var(--link);
+}
+.log-row .warn {
+  color: var(--warning);
+}
+.log-row .error {
+  color: var(--danger);
+}
+
+@media (max-width: 960px) {
+  .quick-search {
+    position: static;
+    transform: none;
+    margin: auto;
+    width: min(40vw, 370px);
+  }
+  .quick-search + button {
+    margin-left: 0;
+  }
+}
+@media (max-width: 704px) {
+  .top-bar {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .brand {
+    border: 0;
+    padding: 0;
+    font-size: 14px;
+    gap: 4px;
+  }
+  .quick-search kbd {
+    display: none;
+  }
+  .quick-search {
+    flex: 1;
+    min-width: 0;
+  }
+  .work-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 540px) {
+  .workarea {
+    flex-direction: column;
+  }
+  .activities {
+    flex: 0 0 40px;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .activities button {
+    flex: 1;
+    flex-direction: row;
+    font-size: 12px;
+    height: 100%;
+    gap: 6px;
+  }
+  .activities button[aria-pressed="true"] {
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  .activities .spacer {
+    display: none;
+  }
+  .activities svg {
+    width: 16px;
+    height: 16px;
+  }
+  .status-bar {
+    gap: 5px;
+    padding: 0 4px;
+  }
+  .log-panel header {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .top-bar .quick-search {
+    display: none;
+  }
+  .quick-search + button {
+    margin-left: auto;
+  }
+}

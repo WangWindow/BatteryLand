@@ -1,0 +1,31 @@
+.text-editor {
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr) 29px;
+  height: 100%;
+}
+.text-editor > header,
+.text-editor > footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.text-editor > header {
+  border-bottom: 1px solid var(--line);
+}
+.text-editor > footer {
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+}
+.text-editor .monaco-host {
+  overflow: hidden;
+  min-width: 0;
+}
+.text-editor .issue {
+  color: var(--danger);
+}
+.text-editor .ant-select {
+  width: 116px;
+}
