@@ -6,6 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
+    "includes": ["**", "!!src/deeplatform"],
     "ignoreUnknown": true
   },
   "formatter": {
