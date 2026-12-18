@@ -8,13 +8,37 @@ const maxFileSize = 4 * 1024 * 1024
 export class LocalDocument {
   readonly id = crypto.randomUUID()
   model?: editor.ITextModel
+  private saving?: Promise<string>
   view?: editor.ICodeEditorViewState
   savedVersion = 1
+  wrap = false
+  diff = false
 
   constructor(
     readonly name: string,
     public saved: string,
   ) {}
+
+  save() {
+    if (this.saving) return this.saving
+    const model = this.model
+    if (!model || model.isDisposed()) throw new Error("Document already closed")
+    const version = model.getAlternativeVersionId()
+    const text = model.getValue(undefined, true)
+    this.saving = saveCopy(this.name, text)
+      .then((result) => {
+        if (!model.isDisposed()) {
+          this.saved = text
+          this.savedVersion = version
+          this.diff = false
+        }
+        return result
+      })
+      .finally(() => {
+        this.saving = undefined
+      })
+    return this.saving
+  }
 
   get dirty() {
     return this.model !== undefined && this.model.getAlternativeVersionId() !== this.savedVersion
@@ -22,7 +46,8 @@ export class LocalDocument {
 }
 
 export function useDocuments(activate: (id: string) => void) {
-  const { message, modal } = App.useApp()
+  const { message } = App.useApp()
+  const [closing, setClosing] = useState<{ doc: LocalDocument; discard: () => void }>()
   const [docs, setDocs] = useState<LocalDocument[]>([])
   const [modified, setModified] = useState(new Set<string>())
 
@@ -39,21 +64,21 @@ export function useDocuments(activate: (id: string) => void) {
       return next
     })
   }
-  function close(doc: LocalDocument) {
+  function close(doc: LocalDocument, after: () => void) {
     const discard = () => {
       doc.model?.dispose()
       doc.model = undefined
       track(doc)
       setDocs((current) => current.filter((item) => item !== doc))
+      after()
     }
     if (!doc.dirty) return discard()
-    modal.confirm({
-      title: "放弃未保存的更改？",
-      content: `“${doc.name}” 的更改尚未另存。关闭后将丢失本次修改。`,
-      okText: "放弃更改",
-      okButtonProps: { danger: true },
-      cancelText: "返回编辑",
-      onOk: discard,
+    setClosing({
+      doc,
+      discard: () => {
+        discard()
+        setClosing(undefined)
+      },
     })
   }
   async function open(files: File[]) {
@@ -98,7 +123,16 @@ export function useDocuments(activate: (id: string) => void) {
     window.addEventListener("beforeunload", protect)
     return () => window.removeEventListener("beforeunload", protect)
   }, [modified])
-  return { docs, modified, open, close, track, create: () => add(new LocalDocument("未命名.txt", "")) }
+  return {
+    docs,
+    modified,
+    open,
+    close,
+    closing,
+    keepOpen: () => setClosing(undefined),
+    track,
+    create: () => add(new LocalDocument("未命名.txt", "")),
+  }
 }
 
 interface LocalSaveWindow extends Window {

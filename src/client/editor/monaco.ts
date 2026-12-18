@@ -32,3 +32,14 @@ globalThis.MonacoEnvironment = {
 monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: false, enableSchemaRequest: false })
 
 export { monaco }
+
+/** Monaco scopes standalone actions to this editor, including in split views. */
+export function bindSave(editor: monaco.editor.IStandaloneCodeEditor, run: () => void) {
+  return editor.addAction({
+    id: "batteryland.save",
+    label: "保存当前文档",
+    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
+    keybindingContext: "editorTextFocus",
+    run,
+  })
+}

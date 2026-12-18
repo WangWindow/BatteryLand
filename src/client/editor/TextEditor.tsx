@@ -1,8 +1,8 @@
 import { App, Button, Select } from "antd"
 import { FileDiff, Save, WrapText } from "lucide-react"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
-import { type LocalDocument, saveCopy } from "./documents"
-import { monaco } from "./monaco"
+import type { LocalDocument } from "./documents"
+import { bindSave, monaco } from "./monaco"
 import "./editor.css"
 
 interface EditorProps {
@@ -19,8 +19,8 @@ export default function TextEditor({ doc, dark, onChange }: EditorProps) {
   const { message } = App.useApp()
   const box = useRef<HTMLDivElement>(null)
   const [language, setLanguage] = useState(doc.model?.getLanguageId())
-  const [diff, setDiff] = useState(false)
-  const [wrap, setWrap] = useState(false)
+  const [diff, setDiff] = useState(doc.diff)
+  const [wrap, setWrap] = useState(doc.wrap)
   const [saving, setSaving] = useState(false)
   const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 })
   const [issues, setIssues] = useState<monaco.editor.IMarker[]>([])
@@ -29,14 +29,10 @@ export default function TextEditor({ doc, dark, onChange }: EditorProps) {
   async function save() {
     const model = doc.model
     if (!model || saving) return
-    const version = model.getAlternativeVersionId()
-    const text = model.getValue(undefined, true)
     setSaving(true)
     try {
-      const result = await saveCopy(doc.name, text)
+      const result = await doc.save()
       if (!model.isDisposed()) {
-        doc.saved = text
-        doc.savedVersion = version
         setDiff(false)
         onChange(doc)
       }
@@ -92,13 +88,13 @@ export default function TextEditor({ doc, dark, onChange }: EditorProps) {
     if (doc.view) editor.restoreViewState(doc.view)
     const updateIssues = () => setIssues(monaco.editor.getModelMarkers({ resource: model.uri }))
     const events = [
+      bindSave(editor, saveCommand),
       model.onDidChangeContent(notify),
       editor.onDidChangeCursorPosition((event) => setCursor(event.position)),
       monaco.editor.onDidChangeMarkers((resources) => {
         if (resources.some((uri) => uri.toString() === model.uri.toString())) updateIssues()
       }),
     ]
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, saveCommand)
     updateIssues()
     setCursor(editor.getPosition() ?? { lineNumber: 1, column: 1 })
     editor.focus()
@@ -129,7 +125,10 @@ export default function TextEditor({ doc, dark, onChange }: EditorProps) {
           title="自动换行"
           aria-label="自动换行"
           icon={<WrapText size={16} />}
-          onClick={() => setWrap(!wrap)}
+          onClick={() => {
+            doc.wrap = !wrap
+            setWrap(!wrap)
+          }}
         />
         <Button
           type={diff ? "primary" : "text"}
@@ -137,7 +136,10 @@ export default function TextEditor({ doc, dark, onChange }: EditorProps) {
           title="与上次保存的文本比较"
           aria-label="显示更改"
           icon={<FileDiff size={16} />}
-          onClick={() => setDiff(!diff)}
+          onClick={() => {
+            doc.diff = !diff
+            setDiff(!diff)
+          }}
         >
           <span className="desktop">显示更改</span>
         </Button>

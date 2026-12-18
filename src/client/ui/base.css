@@ -112,9 +112,6 @@ kbd {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.settings-subheading {
-  margin-top: 26px;
-}
 .ant-drawer-body h2 {
   margin-bottom: 12px;
 }
@@ -123,4 +120,10 @@ kbd {
   .ant-app .desktop {
     display: none;
   }
+}
+.config-editor {
+  width: 100%;
+  height: clamp(360px, 57dvh, 810px);
+  min-width: 0;
+  border: 1px solid var(--line);
 }
