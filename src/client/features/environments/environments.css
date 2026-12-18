@@ -1,0 +1,237 @@
+.env-tools,
+.env-location,
+.env-notice,
+.env-requirements {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.env-tools .env-select {
+  flex: 1 1 260px;
+  min-width: min(100%, 240px);
+}
+.env-management {
+  max-width: 1360px;
+}
+.env-binding {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.env-tools strong,
+.env-location code,
+.env-notice > div:first-of-type,
+.env-list span,
+.env-form,
+.env-path,
+.env-packages .ant-table-cell {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.env-tools strong {
+  font-size: 15px;
+}
+.env-notice {
+  background: var(--chrome);
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--accent);
+}
+.env-notice .env-tools {
+  margin-inline-start: auto;
+}
+.env-form {
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.env-form > label,
+.env-form > span {
+  margin-top: 4px;
+}
+.env-form > .ant-select {
+  width: 100%;
+}
+.env-form p {
+  margin: 3px 0;
+}
+.env-extras {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.env-extras legend {
+  width: auto;
+  margin: 0;
+  padding-inline: 4px;
+  font-size: inherit;
+}
+.env-extras small {
+  font-size: 12px;
+}
+.env-extra-info {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) 48px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  align-items: center;
+  min-height: 28px;
+}
+.env-location {
+  flex-wrap: nowrap;
+  color: var(--muted);
+  min-width: 0;
+}
+.env-dialog .ant-modal-body {
+  max-height: calc(100dvh - 155px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.env-location code,
+.env-target {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.env-detail .env-location {
+  margin: 6px 0 12px;
+}
+.env-path {
+  user-select: all;
+  font-size: 12px;
+}
+.env-spec {
+  margin-top: 10px;
+}
+.env-spec summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.env-requirements {
+  gap: 6px 12px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.env-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  padding: 8px 12px;
+  gap: 4px 12px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.env-plan-row {
+  display: contents;
+}
+.env-plan-row .env-change {
+  color: var(--link);
+}
+.env-browser {
+  display: grid;
+  grid-template-columns: clamp(225px, 24%, 300px) minmax(0, 1fr);
+  align-items: start;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+.env-list {
+  max-height: 67dvh;
+  overflow: auto;
+  margin: 12px 0;
+}
+.env-list button,
+.env-intro button,
+.env-candidates button {
+  display: flex;
+  gap: 8px;
+  text-align: left;
+  padding: 10px;
+  width: 100%;
+}
+.env-list svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.env-list span,
+.env-candidates button {
+  display: grid;
+  gap: 2px;
+}
+.env-list [aria-current],
+.env-candidates [aria-pressed="true"] {
+  border-inline-start: 2px solid var(--accent);
+  background: var(--hover);
+  color: var(--link);
+  padding-inline-start: 8px;
+}
+.env-list small:not(.caution),
+.env-intro span,
+.env-candidates code {
+  font-size: 12px;
+  color: var(--muted);
+}
+.env-candidates {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+.env-candidates button {
+  padding-block: 6px;
+}
+.env-intro {
+  max-width: 700px;
+}
+.env-intro button {
+  align-items: baseline;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.env-intro strong {
+  width: 125px;
+  color: var(--link);
+}
+.env-list button:hover,
+.env-intro button:hover,
+.env-candidates button:hover {
+  background: var(--hover);
+}
+.env-detail {
+  border-left: 1px solid var(--line);
+  padding: 14px 0 0 20px;
+  min-width: 0;
+}
+.env-packages {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.settings-body .env-packages h2 {
+  margin: 0;
+}
+.env-packages .ant-input-affix-wrapper {
+  margin: 10px 0;
+}
+.env-row-actions {
+  display: flex;
+}
+@container (max-width: 780px) {
+  .env-browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .env-list {
+    max-height: 180px;
+  }
+  .env-detail {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    padding-left: 0;
+  }
+  .env-packages .spacer {
+    display: none;
+  }
+}
