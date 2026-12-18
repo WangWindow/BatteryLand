@@ -1,0 +1,235 @@
+import type { Database } from "bun:sqlite"
+import { parseConfig } from "../../contracts/compute/config"
+import { isFederated } from "../../contracts/compute/federation"
+import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
+import { extensionDigests } from "../../contracts/http/components"
+import type { RoleCounts } from "../../contracts/http/datasets"
+import {
+  type ArchiveExperiment,
+  type Experiment,
+  isOnnx,
+  isWeightEvaluation,
+  numberFields,
+  type Partition,
+  type SampleSummary,
+  type SaveExperiment,
+  type ValidationSummary,
+} from "../../contracts/http/experiments"
+import { registry } from "../components/catalog"
+import { cycleNumberLimit, memberState } from "../data/datasets"
+import { UserError } from "../errors"
+import { getModel, resolveAsset } from "../models/catalog"
+import { resolveWeight } from "../models/checkpoints"
+import { indexInputs } from "./inputs"
+import { modelSources, overlaps, weightSources } from "./lineage"
+import { partitionRows, sampledRows, snapshot } from "./members"
+import { planTraining } from "./plan"
+import { resolveSource } from "./transfer"
+
+export function validated(db: Database, text: string, experimentName?: string) {
+  const lookup = db.query<{ versionId: string; split: number; dataset: string }, [string]>(
+    `SELECT s.version_id AS versionId,s.version AS split,d.name AS dataset FROM split_versions s
+      JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
+      WHERE s.id=? AND s.removed=0`,
+  )
+  const { config, problems, name } = parseConfig(text, (id) => lookup.get(id) ?? undefined, registry(db))
+  const problem = problems[0]
+  if (problem) throw new UserError(`第 ${problem.line} 行 · ${problem.message}`, 422)
+  if (!config) throw new UserError("请检查实验配置。", 422)
+  if (name !== undefined && experimentName !== undefined && name !== experimentName)
+    throw new UserError("batteryland.name 与提交的实验名称不一致。", 422)
+  return config
+}
+
+// The same immutable partition summary is used for drafts and runs.
+export const bindingColumns = `coalesce(d.original_name,d.name) AS dataset, v.version, s.version AS split, b.train, b.validation AS validationCount, b.test, b.excluded`
+export const bindingJoin = `JOIN split_versions s ON s.id=x.split_id
+  JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
+  JOIN split_counts b ON b.split_id=s.id`
+export type CountsRow = Omit<RoleCounts, "validation"> & { validationCount: number }
+export function binding<T extends CountsRow>({ train, validationCount, test, excluded, ...row }: T) {
+  return { ...row, counts: { train, validation: validationCount, test, excluded } }
+}
+
+const select = `SELECT x.id, x.name, x.revision, x.updated_at AS updatedAt, x.model, x.yaml, x.archived,
+  s.id AS splitId,s.name AS splitName,v.id AS versionId,i.kind,i.component_pins AS componentPins,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id) AS runs,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND finished_at IS NULL) AS running,
+  r.id AS runId,r.number AS runNumber,r.state,
+  ${bindingColumns} FROM experiments x ${bindingJoin}
+  JOIN experiment_inputs i ON i.experiment_id=x.id
+  LEFT JOIN runs r ON r.number=(SELECT max(number) FROM runs WHERE experiment_id=x.id)`
+type Row = Omit<Experiment, "archived" | "counts"> & { archived: number } & CountsRow
+function draft(row: Row): Experiment {
+  return { ...binding(row), archived: !!row.archived }
+}
+
+/** Only return the fields needed to select and preflight an experiment. */
+export function partitions(
+  db: Database,
+  model?: string,
+  sourceRun?: string,
+  peers?: string,
+  group?: string,
+  weights?: string,
+): Partition[] {
+  const selected = peers?.split(",") ?? []
+  if (selected.length > 8 || selected.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
+    throw new UserError("请提供有效的客户端划分。")
+  if (group !== undefined && group !== "validation" && group !== "test") throw new UserError("请选择验证组或测试组。")
+  const evaluation = !!model || !!weights
+  const role = group === "validation" ? "validation" : "test"
+  const known = model
+    ? overlaps(db, modelSources(db, getModel(db, model)), undefined, "inference", role)
+    : weights
+      ? overlaps(db, weightSources(db, weights), undefined, "inference", role)
+      : sourceRun
+        ? overlaps(db, weightSources(db, sourceRun), undefined, "transfer")
+        : selected.length
+          ? overlaps(db, selected, undefined, "clients")
+          : null
+  const used = evaluation ? `a.role='${role}'` : "a.role<>'excluded'"
+  type Summary = Omit<Partition, "counts"> & CountsRow
+  return db
+    .query<
+      Summary,
+      []
+    >(`SELECT s.id,s.version_id AS versionId,s.version AS split,s.name AS splitName,d.name AS dataset,v.version,
+    sum(a.role='train') AS train,sum(a.role='validation') AS validationCount,
+    sum(a.role='test') AS test,sum(a.role='excluded') AS excluded,
+    sum(a.role='${role}' AND m.cycles IS NULL) AS unlabelled,
+    min(m.cycles) FILTER (WHERE ${used}) AS minEol,
+    min(json_extract(p.quality,'$.cycles')) FILTER (WHERE ${used}) AS minRecords,
+    min(${cycleNumberLimit}) FILTER (WHERE ${used}) AS rawLimit,
+    sum(${used} AND ((${memberState})<>'current' OR coalesce(p.nominal_ah,0)<=0)) AS invalid
+    FROM split_versions s JOIN split_members a ON a.split_id=s.id
+    JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
+    JOIN dataset_members m ON m.version_id=v.id AND m.file_id=a.file_id JOIN cell_profiles p ON p.digest=m.digest
+    LEFT JOIN files f ON f.source_id=m.source_id AND f.group_name=m.group_name AND f.name=m.name
+    LEFT JOIN file_reviews r ON r.file_id=f.id WHERE s.removed=0 GROUP BY s.id ORDER BY s.created_at DESC`)
+    .all()
+    .map((row) => ({ ...binding(row), overlap: known?.get(row.id) }))
+}
+
+/** Preview the same union of target inputs as a transfer submission, without reading PKLs. */
+export function sampleSummary(db: Database, split: string, size: number, seed: number, repeats: number) {
+  if (
+    !Number.isInteger(size) ||
+    size < 1 ||
+    !Number.isInteger(repeats) ||
+    repeats < 1 ||
+    repeats > maxSeedRepeats ||
+    !Number.isInteger(seed) ||
+    seed < 0 ||
+    seed + repeats - 1 > numberFields.seed.max
+  )
+    throw new UserError("请核对目标样本量、起始种子与重复数。")
+  const part = snapshot(db, split)
+  if (!part.counts.validation || !part.counts.test || size > part.counts.train)
+    throw new UserError("请使用完整训练划分，并核对可用样本量。", 422)
+  const rows = partitionRows(db, part.versionId, split)
+  if (rows.length !== part.counts.train + part.counts.test + part.counts.validation)
+    throw new UserError("划分与数据集成员不一致。", 409)
+  const participants = sampledRows(rows, size, transferSeeds({ seed, seed_repeats: repeats }))
+  const result: SampleSummary = { training: 0, minEol: null, minRecords: null, rawLimit: null, invalid: 0 }
+  const min = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b))
+  for (const row of participants) {
+    if (row.role === "train") result.training++
+    if (row.state !== "current" || !row.nominalAh || row.nominalAh <= 0) result.invalid++
+    result.minEol = min(result.minEol, row.eol)
+    result.minRecords = min(result.minRecords, row.records)
+    result.rawLimit = min(result.rawLimit, row.rawLimit)
+  }
+  return result
+}
+
+export function listExperiments(db: Database) {
+  return db.query<Row, []>(`${select} ORDER BY x.updated_at DESC`).all().map(draft)
+}
+
+export function getExperiment(db: Database, id: string, revision?: number) {
+  const row = db.query<Row, [string]>(`${select} WHERE x.id=?`).get(id)
+  if (!row) throw new UserError("未找到该实验。", 404)
+  if (revision !== undefined && row.revision !== revision)
+    throw new UserError("实验已被修改。请先保留当前配置，再载入最新修订或另存为新实验。", 409)
+  return draft(row)
+}
+
+function checkedDraft(db: Database, input: SaveExperiment) {
+  const name = input.name.trim()
+  if (!name || /\p{Cc}/u.test(name)) throw new UserError("请填写有效的实验名称。")
+  const config = validated(db, input.yaml, name)
+  const pins = JSON.stringify(extensionDigests(config.extensions))
+  if (pins !== (input.componentPins ?? "{}"))
+    throw new UserError("组件源码已更新，请刷新组件库并核对新版本后保存。", 409)
+  return { name, config, pins }
+}
+
+/** Run the same input and lineage checks as submission without persisting or executing a draft. */
+export function validateExperiment(db: Database, input: SaveExperiment): ValidationSummary {
+  const { config } = checkedDraft(db, input)
+  const plan = planTraining(db, config)
+  const counts = { train: 0, validation: 0, test: 0 }
+  let unlabelled = 0
+  for (const { role, eol } of plan.cells) {
+    counts[role]++
+    if (eol === null) unlabelled++
+  }
+  return {
+    counts,
+    unlabelled,
+    signature: plan.testKey,
+    clients: plan.clients?.length ?? 0,
+    runs: isTransfer(config) ? transferRunCount(config, plan.sourceModel?.source) : 1,
+  }
+}
+
+export function saveExperiment(db: Database, input: SaveExperiment, existing?: string) {
+  if ((existing !== undefined) !== (input.revision !== undefined)) throw new UserError("更新实验时请提供当前修订号。")
+  const { name, config, pins } = checkedDraft(db, input)
+  if (isOnnx(config)) resolveAsset(db, config)
+  if (isWeightEvaluation(config)) resolveWeight(db, config)
+  if (isTransfer(config)) resolveSource(db, config)
+  if (isFederated(config)) planTraining(db, config)
+  const id = existing ?? crypto.randomUUID()
+  return db.transaction(() => {
+    if (
+      !db
+        .query("SELECT 1 FROM split_versions WHERE version_id=? AND id=? AND removed=0")
+        .get(config.dataset_version_id, config.split_id)
+    )
+      throw new UserError("找不到对应的数据版本和划分，请重新选择。", 422)
+    const values = [name, Date.now(), config.split_id, input.yaml, config.model, id]
+    if (existing) {
+      const current = getExperiment(db, id, input.revision)
+      if (current.archived) throw new UserError("请先还原归档的实验。", 409)
+      if (current.yaml === input.yaml && current.name === name && current.componentPins === pins) return current
+      db.run(
+        "UPDATE experiments SET revision=revision+1, name=?, updated_at=?, split_id=?, yaml=?, model=? WHERE id=?",
+        values,
+      )
+    } else {
+      db.run(
+        "INSERT INTO experiments(name, updated_at, split_id, yaml, model, id, revision) VALUES(?,?,?,?,?,?,1)",
+        values,
+      )
+    }
+    indexInputs(db, id, config)
+    return getExperiment(db, id)
+  })()
+}
+
+export function archiveExperiment(db: Database, id: string, { archived, revision }: ArchiveExperiment) {
+  return db.transaction(() => {
+    const current = getExperiment(db, id, revision)
+    if (current.archived === archived) return current
+    if (archived && db.query("SELECT 1 FROM runs WHERE experiment_id=? AND finished_at IS NULL").get(id))
+      throw new UserError("实验仍有排队或执行中的任务，结束后可归档。", 409)
+    db.run("UPDATE experiments SET archived=?,updated_at=?,revision=revision+1 WHERE id=?", [
+      Number(archived),
+      Date.now(),
+      id,
+    ])
+    return getExperiment(db, id)
+  })()
+}

@@ -1,0 +1,157 @@
+import type { Database } from "bun:sqlite"
+import Ajv from "ajv"
+import { Hono } from "hono"
+import { type RestoreSelection, restoreSelectionSchema } from "../../contracts/http/datasets"
+import {
+  type ArchiveExperiment,
+  archiveSchema,
+  experimentSchema,
+  type SaveExperiment,
+  type Submission,
+  submissionSchema,
+} from "../../contracts/http/experiments"
+import { parallelSchema } from "../../contracts/http/system"
+import { type AnalyzeDomains, analysisSchema } from "../../contracts/http/transfer"
+import { body } from "../input"
+import type { SystemLog } from "../logs"
+import { findAnalysis, getAnalysis } from "../runs/diagnostics"
+import type { Scheduler } from "../runs/scheduler"
+import { diagnose } from "./domains"
+import {
+  archiveExperiment,
+  listExperiments,
+  partitions,
+  sampleSummary,
+  saveExperiment,
+  validateExperiment,
+} from "./drafts"
+import { experimentRemoval } from "./removal"
+import { revisions, revisionText } from "./revisions"
+import { sourceModels } from "./transfer"
+
+const ajv = new Ajv()
+const validRemoval = ajv.compile<RestoreSelection>(restoreSelectionSchema)
+const validDraft = ajv.compile<SaveExperiment>(experimentSchema)
+const validArchive = ajv.compile<ArchiveExperiment>(archiveSchema)
+const validAnalysis = ajv.compile<AnalyzeDomains>(analysisSchema)
+const validLimit = ajv.compile<{ parallelism: number }>(parallelSchema)
+const validSubmission = ajv.compile<Submission>(submissionSchema)
+
+export function experimentRoutes(db: Database, scheduler: Scheduler, logs: SystemLog) {
+  const api = new Hono()
+  api.put("/training/parallelism", async (c) => {
+    const { parallelism } = await body(c, validLimit, 256)
+    scheduler.queue.configure(parallelism)
+    return c.json({ parallelism })
+  })
+  api.get("/devices", async (c) => c.json(await scheduler.devices.status()))
+  api.delete("/training/cache", async (c) => c.json(await scheduler.clearFeatures()))
+  api.get("/inference", (c) => c.json(scheduler.status("ONNX")))
+  api.post("/inference/prepare", async (c) => c.json(await scheduler.prepareInference()))
+  api.get("/training", async (c) => c.json(await scheduler.trainingStatus()))
+  api.post("/training/prepare", async (c) => c.json(await scheduler.trainingStatus(true)))
+  api.get("/partitions", (c) =>
+    c.json(
+      partitions(
+        db,
+        c.req.query("model"),
+        c.req.query("source"),
+        c.req.query("peers"),
+        c.req.query("role"),
+        c.req.query("weights"),
+      ),
+    ),
+  )
+  api.get("/partitions/:split/sample", (c) =>
+    c.json(
+      sampleSummary(
+        db,
+        c.req.param("split"),
+        Number(c.req.query("size")),
+        Number(c.req.query("seed")),
+        Number(c.req.query("repeats") ?? 1),
+      ),
+    ),
+  )
+  api.get("/transfer/:source/domains/:split", (c) =>
+    c.json(
+      diagnose(
+        db,
+        c.req.param("source"),
+        c.req.param("split"),
+        Number(c.req.query("seed")),
+        Number(c.req.query("size")),
+      ),
+    ),
+  )
+  api.post("/transfer/analyses", async (c) =>
+    c.json(await scheduler.analyzeDomains(await body(c, validAnalysis, 96 * 1024)), 202),
+  )
+  api.get("/transfer/analyses/:id", (c) => c.json(getAnalysis(db, c.req.param("id"))))
+  api.get("/transfer/:source/projection/:split", (c) =>
+    c.json(
+      findAnalysis(
+        db,
+        c.req.param("source"),
+        c.req.query("checkpoint") ?? "",
+        c.req.param("split"),
+        Number(c.req.query("seed")),
+        Number(c.req.query("size")),
+        c.req.query("cutoff") === undefined ? undefined : Number(c.req.query("cutoff")),
+      ),
+    ),
+  )
+  api.post("/transfer/analyses/:id/cancel", (c) => c.json(scheduler.cancelDiagnosis(c.req.param("id"))))
+  api.get("/transfer/sources", (c) => c.json(sourceModels(db)))
+  api.get("/experiments", (c) => c.json(listExperiments(db)))
+  api.get("/experiments/:id/usage", (c) => c.json(experimentRemoval(db, c.req.param("id")).preview))
+  api.delete("/experiments/:id", async (c) => {
+    const id = c.req.param("id")
+    const { key } = await body(c, validRemoval)
+    db.transaction(() => experimentRemoval(db, id).remove(key))()
+    logs.write("operation", "info", `删除实验 ${id.slice(0, 8)} 及其修订。已完成的运行保留。`, {
+      action: "delete",
+      target: `实验 ${id.slice(0, 8)}`,
+    })
+    return c.body(null, 204)
+  })
+  api.get("/experiments/:id/revisions", (c) => c.json(revisions(db, c.req.param("id"))))
+  api.get("/experiments/:id/revisions/:revision", (c) =>
+    c.json(revisionText(db, c.req.param("id"), Number(c.req.param("revision")))),
+  )
+  api.post("/experiments/validate", async (c) => c.json(validateExperiment(db, await body(c, validDraft, 96 * 1024))))
+  api.post("/experiments", async (c) => {
+    const draft = saveExperiment(db, await body(c, validDraft, 96 * 1024))
+    logs.write("operation", "info", `新建实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 1。`, {
+      action: "create",
+      target: draft.name,
+    })
+    return c.json(draft, 201)
+  })
+  api.put("/experiments/:id", async (c) => {
+    const input = await body(c, validDraft, 96 * 1024)
+    const draft = saveExperiment(db, input, c.req.param("id"))
+    if (draft.revision !== input.revision)
+      logs.write("operation", "info", `更新实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 ${draft.revision}。`, {
+        action: "update",
+        target: draft.name,
+      })
+    return c.json(draft)
+  })
+  api.post("/experiments/:id/archive", async (c) => {
+    const input = await body(c, validArchive)
+    const draft = archiveExperiment(db, c.req.param("id"), input)
+    if (draft.revision !== input.revision)
+      logs.write(
+        "operation",
+        "info",
+        `${draft.archived ? "归档" : "还原"}实验 ${draft.id.slice(0, 8)} · 修订 ${draft.revision}。`,
+        { action: draft.archived ? "archive" : "restore", target: draft.name },
+      )
+    return c.json(draft)
+  })
+  api.post("/experiments/:id/runs", async (c) =>
+    c.json(await scheduler.submit(c.req.param("id"), await body(c, validSubmission)), 202),
+  )
+  return api
+}
