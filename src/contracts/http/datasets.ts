@@ -1,0 +1,202 @@
+import type { FromSchema } from "json-schema-to-ts"
+import type { CellProfile } from "../compute/signals"
+import { type FileQuery, fileQuerySchema } from "./data"
+import type { MergeInput } from "./merge"
+
+const token = { type: "string", pattern: "^[a-f0-9]{64}$" } as const
+const id = { type: "string", pattern: "^[a-f0-9-]{36}$" } as const
+const fileId = { type: "string", pattern: "^[a-f0-9]{32}$" } as const
+const note = { type: "string", maxLength: 2000 } as const
+export const noteSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["previous", "note"],
+  properties: { previous: note, note },
+} as const
+export type UpdateDatasetNote = FromSchema<typeof noteSchema>
+export type DatasetAttributes = Record<string, CellProfile["metadata"]>
+export const saveDatasetSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sourceId", "key", "query"],
+  properties: {
+    sourceId: id,
+    key: token,
+    name: { type: "string", minLength: 1, maxLength: 80 },
+    datasetId: id,
+    note,
+    query: fileQuerySchema,
+  },
+} as const
+export type SaveDataset = FromSchema<typeof saveDatasetSchema>
+
+export const restoreSelectionSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["key"],
+  properties: { key: token },
+} as const
+export const restoreSourceSchema = { ...restoreSelectionSchema, properties: { key: token, sourceId: id } } as const
+export type RestoreSource = FromSchema<typeof restoreSourceSchema>
+export type RestoreSelection = FromSchema<typeof restoreSelectionSchema>
+
+export const renameSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["name", "previous"],
+  properties: { name: saveDatasetSchema.properties.name, previous: { type: "string", maxLength: 80 } },
+} as const
+export type Rename = FromSchema<typeof renameSchema>
+
+export interface VersionRef {
+  id: string
+  version: number
+}
+export interface SavedVersion extends VersionRef {
+  reused: boolean
+}
+export interface DatasetVersion extends VersionRef {
+  datasetId: string
+  note: string
+  name: string
+  sourceId: string
+  sourceName: string
+  createdAt: number
+  scannedAt: number
+  signature: string
+  files: number
+  labelled: number
+  contents: number
+  splits: number
+}
+
+export type MemberState = "current" | "removed" | "unverified" | "changed" | "relabelled"
+export interface DatasetMember {
+  id: string
+  sourceId: string
+  sourceName: string
+  group: string
+  name: string
+  bytes: number
+  digest: string
+  cycles: number | null
+  labelFile: string | null
+  labelKey: string | null
+  rawLabel: number | null
+  cellId: string | null
+  material: string
+  nominalAh: number | null
+  records: number
+  rawLimit: number | null
+  points: number
+  problems: number
+  unreadableSignal: boolean
+  state: MemberState
+}
+
+export interface DatasetDetail {
+  mergedFrom?: MergeInput[]
+  version: DatasetVersion
+  members: DatasetMember[]
+  sourcePresent: boolean
+  selectionView: FileQuery
+  splits: SplitVersion[]
+}
+
+export const roles = ["train", "validation", "test", "excluded"] as const
+export type Role = (typeof roles)[number]
+export type IncludedRole = Exclude<Role, "excluded">
+export const includedRoles: IncludedRole[] = ["train", "validation", "test"]
+export const splitAlgorithm = "batteryland.eol.v1"
+const percent = { type: "integer", minimum: 0, maximum: 100 } as const
+export const splitSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["mode", "target_task_type", "seed", "ratios", "pins"],
+  properties: {
+    mode: { enum: ["random", "manual", "inference"] },
+    target_task_type: { const: "eol" },
+    seed: { type: "integer", minimum: 0, maximum: 2147483647 },
+    ratios: {
+      type: "object",
+      additionalProperties: false,
+      required: ["train", "validation", "test"],
+      properties: { train: percent, validation: percent, test: percent },
+    },
+    pins: {
+      type: "array",
+      maxItems: 100000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "role"],
+        properties: { id: fileId, role: { enum: roles } },
+      },
+    },
+  },
+} as const
+export const saveSplitSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["parameters", "signature"],
+  properties: { parameters: splitSchema, signature: token, name: saveDatasetSchema.properties.name },
+} as const
+export const updateSplitSchema = {
+  ...saveSplitSchema,
+  required: ["parameters", "signature", "previous"],
+  properties: { ...saveSplitSchema.properties, previous: token },
+} as const
+export type UpdateSplit = FromSchema<typeof updateSplitSchema>
+
+export type SplitParameters = FromSchema<typeof splitSchema>
+export type SaveSplit = FromSchema<typeof saveSplitSchema>
+export const defaultParameters: SplitParameters = {
+  mode: "random",
+  target_task_type: "eol",
+  seed: 42,
+  ratios: { train: 70, validation: 15, test: 15 },
+  pins: [],
+}
+
+export const inferenceParameters: SplitParameters = { ...defaultParameters, mode: "inference" }
+
+export type SplitReason =
+  | "inference"
+  | "random"
+  | "pinned"
+  | "duplicate"
+  | "identity"
+  | "missingLabel"
+  | "invalidLabel"
+  | "missingSignal"
+  | "conflict"
+  | "unassigned"
+export interface Assignment {
+  id: string
+  role: Role
+  reason: SplitReason
+  groupKey: string
+}
+export type RoleCounts = Record<Role, number>
+export const missingGroups = (counts: RoleCounts) => includedRoles.filter((role) => !counts[role])
+
+export interface SplitPreview {
+  parameters: SplitParameters
+  assignments: Assignment[]
+  counts: RoleCounts
+  signature: string
+  /** Extra eligible cells needed to populate all non-zero groups. */
+  missingCells?: number
+  blockers: string[]
+  warnings: string[]
+}
+export interface SplitVersion extends VersionRef {
+  name: string
+  mode: SplitParameters["mode"]
+  experiments: number
+  analyses: number
+  runs: number
+  createdAt: number
+  counts: RoleCounts
+  signature: string
+}

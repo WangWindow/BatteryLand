@@ -1,0 +1,103 @@
+import type { FromSchema } from "json-schema-to-ts"
+import type { NetworkConfig } from "./experiments"
+import type { ExportOptions } from "./models"
+import type { SourceNetwork, WeightMetadata } from "./weights"
+
+export const strategies = ["head", "full", "staged"] as const
+export type Strategy = (typeof strategies)[number]
+export type TransferMethod = "direct" | "scratch" | Strategy
+
+export interface TransferOptions {
+  source_run_id: string
+  source_checkpoint: ExportOptions["checkpoint"]
+  source_sha256: string
+  transfer_strategies: Strategy[]
+  target_train_sizes: number[]
+  head_epochs: number
+  seed_repeats?: number
+  source_cycles?: number
+}
+export type TransferConfig = NetworkConfig & TransferOptions
+export interface Trial {
+  series: string
+  sourceNumber: number
+  imported?: boolean
+  method: TransferMethod
+  trainCount: number
+  seed?: number
+}
+export interface WeightRef {
+  name: ExportOptions["checkpoint"]
+  digest: string
+  bytes: number
+  epoch: number
+}
+export interface SourceModel {
+  id: string
+  number: number
+  name: string
+  external?: WeightMetadata
+  labels?: { mean: number; scale: number }
+  config: SourceNetwork
+  dataset: string
+  version: number
+  split: number
+  weights: WeightRef[]
+}
+
+export interface Distribution {
+  valid: number
+  median: number | null
+  low: number | null
+  high: number | null
+  histogram: number[]
+}
+export interface Difference {
+  name: string
+  source: Distribution
+  target: Distribution
+  distance: number | null
+  bounds: [number, number] | null
+}
+export interface Domain {
+  members: number
+  materials: Record<string, number>
+}
+export interface Diagnosis {
+  source: Domain
+  target: Domain
+  numeric: Difference[]
+}
+export const analysisSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["yaml", "size", "trusted"],
+  properties: {
+    yaml: { type: "string", minLength: 1, maxLength: 16384 },
+    size: { type: "integer", minimum: 1, maximum: 100000 },
+    trusted: { const: true },
+  },
+} as const
+export type AnalyzeDomains = FromSchema<typeof analysisSchema>
+
+export interface Projection {
+  coordinates: { id: string; name: string; domain: "source" | "target"; x: number; y: number }[]
+  explained: [number, number]
+  early: Difference[]
+  embedding: Difference[]
+  sourceCount: number
+  targetCount: number
+  digest: string
+  split: string
+  seed: number
+  size: number
+  cycles: number
+  points: number
+  version: string
+}
+export interface Analysis {
+  id: string
+  state: "queued" | "preparing" | "ready" | "interrupted" | "cancelled" | "failed"
+  message: string
+  result: Projection | null
+}

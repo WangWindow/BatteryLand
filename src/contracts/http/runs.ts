@@ -1,0 +1,153 @@
+import type { ClientRound, Epoch, Prediction } from "../compute/training"
+import type { Gpu } from "./devices"
+import type { Binding, ExperimentConfig } from "./experiments"
+import { isEvaluation } from "./experiments"
+import type { Participant } from "./federation"
+import type { EnvironmentStatus } from "./signals"
+import type { Trial } from "./transfer"
+
+export const activeStates = ["queued", "preparing", "training", "evaluating", "stopping"] as const
+export type RunState = (typeof activeStates)[number] | "succeeded" | "failed" | "cancelled" | "interrupted"
+
+export function active(state: RunState) {
+  return activeStates.some((key) => key === state)
+}
+
+export interface Estimate extends Prediction {
+  client?: number
+  sourceId?: string
+  window?: { first: number | null; last: number | null }
+  name: string
+  group: string
+  digest: string
+  actual: number | null
+}
+
+export interface Metrics {
+  evaluated?: number
+  requested?: { name: string; value: number; percent: boolean }[]
+  mae: number
+  rmse: number
+  mape: number
+  coverage: number | null
+  meanWidth: number | null
+}
+
+export interface Run extends Binding {
+  targetPool?: number
+  trial: Trial | null
+  clients: Participant[]
+  id: string
+  number: number
+  experimentId: string
+  name: string
+  revision: number
+  config: ExperimentConfig
+  state: RunState
+  prepared: number
+  reused: number
+  epoch: number
+  bestEpoch: number | null
+  validation: number | null
+  createdAt: number
+  startedAt: number | null
+  finishedAt: number | null
+  metrics: Metrics | null
+  message: string
+  testKey: string
+}
+
+export type SeriesEntry = Pick<
+  Run,
+  "id" | "number" | "trial" | "metrics" | "bestEpoch" | "epoch" | "validation" | "state" | "message" | "testKey"
+>
+
+export function onlyPredicts(run: Run) {
+  return isEvaluation(run.config) || run.trial?.method === "direct"
+}
+
+export interface LogSlice {
+  events: RunEvent[]
+  older: number | null
+}
+
+export interface RunEvent {
+  sequence: number
+  at: number
+  state: RunState
+  message: string
+}
+
+export interface RunEnvironment {
+  pythonEnvironment?: string
+  versions: EnvironmentStatus["versions"]
+  application: string
+  buildId?: string
+  features: string
+  model: string
+  threads: number
+  gpu?: Gpu | null
+}
+
+export const artifactNames = ["config.yaml", "context.json", "best.npz", "last.npz", "report.json"] as const
+export function expectedArtifacts(run: Run) {
+  return artifactNames.filter(
+    (name) => !name.endsWith(".npz") || (!onlyPredicts(run) && (name === "last.npz" || run.counts.validation > 0)),
+  )
+}
+
+export type ArtifactName = (typeof artifactNames)[number]
+export interface Artifact {
+  name: ArtifactName
+  digest: string
+  bytes: number
+}
+
+export interface RunReport extends Run {
+  yaml: string
+  environment: RunEnvironment
+  clientMetrics: { client: number; metrics: Metrics }[]
+  estimates: Estimate[]
+  artifacts: Artifact[]
+  parameters: number | null
+  mean: number | null
+  scale: number | null
+  sourceId: string
+}
+
+export interface RunDetail extends RunReport, LogSlice {
+  history: Epoch[]
+  clientRounds: ClientRound[]
+}
+
+export interface HistoryFilter {
+  federated?: boolean
+  search?: string
+  compatibleWith?: string
+  completed?: boolean
+}
+
+export interface Queue {
+  runs: Run[]
+  environment: EnvironmentStatus
+  inferenceEnvironment: EnvironmentStatus
+  total: number
+}
+
+export interface Running {
+  id: string
+  number: number
+  state: RunState
+  epoch: number
+  epochs: number
+  count: number
+}
+
+export interface RunCheck {
+  state: "checking" | "verified" | "failed"
+  checked: number
+  total: number
+  message: string
+  notes: string[]
+  at: number
+}
