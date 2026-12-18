@@ -1,40 +1,73 @@
 import { type Database, SQLiteError } from "bun:sqlite"
 import { join } from "node:path"
 import { Hono } from "hono"
+import { accepts } from "hono/accepts"
 import { compress } from "hono/compress"
-import type { ApiError } from "../contracts/http/system"
+import { type ApiError, changedServiceMessage } from "../contracts/http/system"
+import { componentRoutes } from "./components/routes"
 import type { Config } from "./config"
-import { dataRoutes } from "./data/routes"
-import { UserError } from "./errors"
-import type { SystemLog } from "./logs"
+import { datasetRoutes } from "./data/datasetRoutes"
+import { type DataServices, dataRoutes } from "./data/routes"
+import type { EnvironmentManager } from "./environments/manager"
+import { environmentRoutes } from "./environments/routes"
+import { EnvironmentError, ExpiredPreview, UserError } from "./errors"
+import { experimentRoutes } from "./experiments/routes"
+import { guideRoutes } from "./guide"
+import { modelRoutes } from "./models/routes"
+import { activityReader, currentTask, taskStatus } from "./runs/activity"
+import { eventHistory } from "./runs/events"
+import { dismissHistory, readHistory } from "./runs/history"
+import { runRoutes } from "./runs/routes"
+import type { Scheduler } from "./runs/scheduler"
+import type { ComputeEnvironment } from "./runtime/environments"
+import { studyRoutes } from "./studies/routes"
 
-export function createApp(config: Config, db: Database, instance: string, logs: SystemLog) {
+export function createApp(
+  config: Config,
+  db: Database,
+  instance: string,
+  services: DataServices & { scheduler: Scheduler; reader: ComputeEnvironment; environments: EnvironmentManager },
+) {
+  const { logs } = services
+  // Stable on a restart, distinct even when a backup of the same database is opened elsewhere.
+  const identity = JSON.stringify([instance, config.dataDir, config.workDir, config.version, config.buildId])
+  const binding = `workbench/${new Bun.CryptoHasher("sha256").update(identity).digest("hex")}`
+  const isWorkbench = (client: string | undefined) => client === binding || client === "workbench"
   const app = new Hono()
+  const activity = activityReader(db, config.dataDir, config.workDir)
   app.use("*", async (c, next) => {
     const host = c.req.header("host")
     const origin = c.req.header("origin")
     if (!host || !/^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host) || (origin && origin !== `http://${host}`)) {
       throw new UserError("请从启动时显示的本机地址访问。", 403)
     }
-    if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("x-batteryland") !== "workbench") {
-      throw new UserError("请通过工作台操作数据源。", 403)
+    const client = c.req.header("X-BatteryLand")
+    if (client?.startsWith("workbench/") && client !== binding) {
+      c.header("Cache-Control", "no-store")
+      return c.json({ message: changedServiceMessage, code: "instance_changed" } satisfies ApiError, 409)
+    }
+    if (c.req.path === "/api/library") c.header("X-BatteryLand", binding)
+    if (!["GET", "HEAD"].includes(c.req.method) && !isWorkbench(client)) {
+      throw new UserError("请通过工作台提交操作。", 403)
     }
     await next()
     c.header("X-Content-Type-Options", "nosniff")
     c.header("Referrer-Policy", "no-referrer")
     c.header(
       "Content-Security-Policy",
-      [
-        "default-src 'self'",
-        "base-uri 'none'",
-        "frame-ancestors 'none'",
-        "object-src 'none'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "font-src 'self' data:",
-        "worker-src 'self' blob:",
-        "connect-src 'self'",
-      ].join("; "),
+      c.req.path === "/api/guide/image"
+        ? "default-src 'none'; sandbox; style-src 'unsafe-inline'"
+        : [
+            "default-src 'self'",
+            "base-uri 'none'",
+            "frame-ancestors 'none'",
+            "object-src 'none'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "worker-src 'self' blob:",
+            "connect-src 'self'",
+          ].join("; "),
     )
     c.header(
       "Cache-Control",
@@ -43,20 +76,81 @@ export function createApp(config: Config, db: Database, instance: string, logs: 
   })
 
   app.use("*", compress())
-  app.get("/health", (c) => c.json({ status: "ok", version: config.version }))
+  app.route("/api/guide", guideRoutes(config.docsDir))
+  app.get("/health", (c) => c.json({ status: "ok", version: config.version, buildId: config.buildId }))
+  app.get("/api/activity/history", (c) => c.json(readHistory(db, c.req.query("group"), c.req.query("offset"))))
+  app.delete("/api/activity/history", (c) => {
+    const result = dismissHistory(db, c.req.query("group"), c.req.query("key"))
+    logs.write("operation", "info", `从调度列表清理 ${result.count} 个已结束的任务。运行记录和产物已保留。`, {
+      action: "clear",
+      target: "调度历史",
+    })
+    return c.json(result)
+  })
+  app.get("/api/activity/status", (c) =>
+    c.json({ ...taskStatus(db), installation: services.environments.latestOperation }),
+  )
+  app.get("/api/activity/current", (c) => c.json(currentTask(db)))
+  app.get("/api/activity", async (c) => {
+    const [summary, devices] = await Promise.all([activity(), services.scheduler.devices.details()])
+    const { queue } = services.scheduler
+    for (const task of summary.pending) task.device = queue.assigned(task)
+    return c.json({ ...summary, ...devices, parallelism: queue.parallelism })
+  })
+  app.get("/api/logs/events", (c) => c.json(eventHistory(db, c.req.query())))
+  app.get("/api/logs/history", async (c) => c.json(await logs.history()))
   app.get("/api/logs", (c) => c.json(logs.recent()))
-  app.route("/api", dataRoutes(db, instance, config, logs))
+  app.route("/api/environments", environmentRoutes(services.environments))
+  app.route("/api/datasets", datasetRoutes(db, logs))
+  app.route("/api/studies", studyRoutes(db, services.scheduler, logs))
+  app.route("/api/components", componentRoutes(db, services.reader, logs))
+  app.route("/api", modelRoutes(db, config.dataDir, services.scheduler, logs))
+  app.route("/api", runRoutes(db, config, services, isWorkbench))
+  app.route("/api", experimentRoutes(db, services.scheduler, logs))
+  app.route("/api", dataRoutes(db, instance, config, services))
 
   app.get("/", () => new Response(Bun.file(join(config.clientDir, "index.html"))))
   app.get("/assets/:file", async (c) => {
     const name = c.req.param("file")
-    if (!/^[\w-]+[\w.-]*\.(js|css|svg|woff2?|ttf|png)$/.test(name)) return c.notFound()
-    const file = Bun.file(join(config.clientDir, "assets", name))
-    return (await file.exists()) ? new Response(file) : c.notFound()
+    if (!/^[\w-]+[\w.-]*\.(js|css|svg|woff2?|ttf|png|webp|gif|jpe?g)$/.test(name)) return c.notFound()
+    const path = join(config.clientDir, "assets", name)
+    const file = Bun.file(path)
+    if (!(await file.exists())) return c.notFound()
+    const encoding = accepts(c, {
+      header: "Accept-Encoding",
+      supports: ["br", "gzip", "deflate", "identity"],
+      default: "identity",
+      match: (available) => {
+        const quality = (key: string) => available.find((a) => a.type.toLowerCase() === key)?.q ?? 0
+        const br = quality("br")
+        return br > 0 && br >= Math.max(quality("gzip"), quality("deflate"), quality("identity")) ? "br" : "identity"
+      },
+    })
+    if (encoding === "br") {
+      const compressed = Bun.file(`${path}.br`)
+      if (await compressed.exists())
+        return new Response(compressed, {
+          headers: { "Content-Type": file.type, "Content-Encoding": "br", Vary: "Accept-Encoding" },
+        })
+    }
+    return new Response(file)
   })
   app.notFound((c) => c.json({ message: "未找到请求的资源。" } satisfies ApiError, 404))
   app.onError((error, c) => {
-    if (error instanceof UserError) return c.json({ message: error.message } satisfies ApiError, error.status)
+    if (error instanceof UserError)
+      return c.json(
+        {
+          message: error.message,
+          code:
+            error instanceof ExpiredPreview
+              ? "preview_expired"
+              : error instanceof EnvironmentError
+                ? "environment_required"
+                : undefined,
+          purpose: error instanceof EnvironmentError ? error.purpose : undefined,
+        } satisfies ApiError,
+        error.status,
+      )
     if (error instanceof SQLiteError) {
       const message =
         error.code === "SQLITE_FULL" ? "持久目录所在磁盘空间不足。" : "索引数据库操作失败，请检查持久目录。"
