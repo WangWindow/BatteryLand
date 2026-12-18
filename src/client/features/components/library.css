@@ -1,0 +1,64 @@
+.component-library {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.component-library .page-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.component-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 10px 0;
+}
+.component-row.heading {
+  margin-top: 18px;
+}
+.component-summary {
+  white-space: pre-line;
+  line-height: 1.65;
+  max-width: 84ch;
+}
+.component-info {
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(380px, 1.6fr);
+  gap: 22px;
+}
+.component-info pre {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  line-height: 1.65;
+  user-select: text;
+}
+.component-info .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.component-library code,
+.component-library h2 {
+  user-select: text;
+}
+.component-row.heading h2 {
+  font-size: 18px;
+}
+.component-picker {
+  width: 100%;
+  margin-top: 12px;
+}
+.component-version {
+  width: min(338px, 100%);
+}
+.component-viewer {
+  height: clamp(320px, 55dvh, 850px);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+@container (max-width: 730px) {
+  .component-info {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
