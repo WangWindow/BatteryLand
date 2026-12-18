@@ -1,0 +1,135 @@
+.studies {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.studies .page-heading {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.study-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  margin-block: 12px;
+}
+.studies h2 {
+  margin: 20px 0 12px;
+}
+.study-row h2 {
+  margin: 0;
+}
+.study-name,
+.study-model,
+.study-family {
+  flex: 1;
+  min-width: min(100%, 240px);
+}
+.study-history {
+  min-width: min(100%, 260px);
+}
+.study-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.study-group {
+  padding: 0 12px 14px;
+  border-top: 2px solid var(--accent);
+  background: var(--chrome);
+}
+.study-group:last-child {
+  border-color: var(--success);
+}
+.study-group .ant-select,
+.study-fields .ant-input-number,
+.study-fields .ant-select {
+  width: 100%;
+}
+.study-fields,
+.study-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.study-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.study-metrics {
+  margin: 6px 0 16px;
+}
+.study-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-left: 2px solid var(--line);
+  padding: 5px 12px;
+}
+.study-metrics strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.study-result > .study-row > strong {
+  font-size: 16px;
+}
+.study-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  max-height: 116px;
+  overflow: auto;
+}
+.study-plot {
+  height: clamp(310px, 46dvh, 580px);
+  min-width: 0;
+}
+.studies summary {
+  cursor: pointer;
+  color: var(--link);
+}
+.studies .context {
+  line-height: 1.65;
+}
+.study-spec {
+  margin-top: 6px;
+}
+.study-spec pre {
+  background: var(--chrome);
+  padding: 12px;
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow: auto;
+}
+.study-tuning {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.study-tuning .study-fields {
+  margin-top: 10px;
+}
+.study-preview {
+  border-block: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.studies .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+@container (max-width: 710px) {
+  .study-groups {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .study-groups > button {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+  .study-fields,
+  .study-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
