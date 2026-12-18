@@ -1,0 +1,188 @@
+.guide {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  container-type: inline-size;
+}
+.guide-tools,
+.guide-path,
+.guide-path span,
+.guide-neighbors,
+.guide-neighbors a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guide-tools {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.guide-tools .ant-input-affix-wrapper {
+  min-width: 84px;
+  max-width: 430px;
+  flex: 1 1 auto;
+}
+.guide-tools .context {
+  white-space: nowrap;
+}
+.guide-path {
+  flex-wrap: wrap;
+  padding: 10px 24px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.guide-path a {
+  color: inherit;
+  text-decoration: none;
+}
+.guide-tree .tree-scroll {
+  padding-top: 8px;
+}
+.guide-tree .ant-tree-indent-unit {
+  width: 12px;
+}
+.guide-tree .node-title {
+  line-height: 20px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.guide-article {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.guide-copy {
+  max-width: 920px;
+  padding: 16px clamp(18px, 5cqw, 54px) 48px;
+  margin: 0 auto;
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.guide-copy h1 {
+  font-size: 25px;
+  line-height: 1.45;
+  font-weight: 600;
+  margin: 0 0 18px;
+}
+.guide-copy h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 26px 0 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 5px;
+}
+.guide-copy h3 {
+  font-size: 16px;
+  margin: 20px 0 10px;
+}
+.guide-copy p {
+  margin: 10px 0;
+}
+.guide-copy a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+.guide-neighbors a {
+  text-decoration: none;
+}
+.guide-path a:hover {
+  color: var(--link);
+}
+.guide-copy a:hover,
+.guide-path a:hover {
+  text-decoration: underline;
+}
+.guide-copy li {
+  margin: 6px 0;
+}
+.guide-copy :is(ol, ul) {
+  padding-left: 22px;
+}
+.guide-copy pre,
+.guide-copy blockquote {
+  background: var(--chrome);
+  padding: 12px 16px;
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.guide-copy blockquote {
+  border-left: 3px solid var(--accent);
+}
+.guide-copy blockquote p {
+  margin: 0;
+}
+.guide-copy code {
+  background: var(--chrome);
+  padding: 1px 4px;
+  font-size: 0.94em;
+}
+.guide-copy pre code {
+  padding: 0;
+}
+.guide-copy img {
+  max-width: 100%;
+}
+.guide-copy table {
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 14px 0;
+  width: 100%;
+}
+.guide-copy td,
+.guide-copy th {
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  text-align: left;
+}
+.guide-copy th {
+  background: var(--chrome);
+}
+.guide-neighbors {
+  border-top: 1px solid var(--line);
+  margin-top: 32px;
+  padding-top: 16px;
+  font-size: 13px;
+}
+.guide-neighbors svg {
+  flex-shrink: 0;
+}
+::highlight(guide-results) {
+  background-color: #ffdd72;
+  color: #231d0e;
+}
+::highlight(guide-current) {
+  background-color: #fb973d;
+  color: #231d0e;
+}
+@container (max-width: 640px) {
+  .guide-tools {
+    padding: 7px 8px;
+    gap: 4px;
+  }
+  .guide-tools .spacer {
+    display: none;
+  }
+  .guide-tools .ant-btn:last-child {
+    padding-inline: 7px;
+  }
+  .guide-tools .ant-btn:last-child > span:not(.ant-btn-icon) {
+    display: none;
+  }
+  .guide-path {
+    padding: 10px 16px;
+  }
+  .guide-copy {
+    padding: 10px 16px 36px;
+  }
+  .guide-copy h1 {
+    font-size: 21px;
+  }
+}
