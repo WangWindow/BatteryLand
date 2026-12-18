@@ -1,29 +1,32 @@
 import { Alert, Button, Dropdown, Input, Modal, Select, Tree } from "antd"
-import { Database, Ellipsis, Folder, FolderOpen, HardDrive, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Database, Ellipsis, Folder, FolderOpen, HardDrive, Plus, RefreshCw, Trash2, Upload } from "lucide-react"
 import { useState } from "react"
-import type { FileQuery, Source } from "../../../contracts/http/data"
+import type { Source } from "../../../contracts/http/data"
+import { AsyncView } from "../../ui/AsyncView"
+import { feature } from "../../ui/feature"
 import { count } from "../../ui/format"
 import type { Browse } from "./Overview"
 import { totals } from "./summary"
 
+const UploadDialog = feature(() => import("./UploadDialog"))
+
 interface ResourceProps {
   sources: Source[]
   source?: Source
-  options: FileQuery
+  group?: string
   refreshing: boolean
   busy: boolean
   onSource: (id: string) => void
   onRegister: () => void
   onRefresh: () => void
   onRemove: () => void
-  onClear: () => void
   onBrowse: Browse
 }
 
 export function Resources({
   sources,
   source,
-  options,
+  group: currentGroup,
   refreshing,
   busy,
   onSource,
@@ -31,7 +34,6 @@ export function Resources({
   onRegister,
   onRefresh,
   onRemove,
-  onClear,
 }: ResourceProps) {
   const total = totals(source)
   return (
@@ -41,8 +43,8 @@ export function Resources({
         <Button
           type="text"
           size="small"
-          aria-label="登记服务器目录"
-          title="登记服务器目录"
+          aria-label="添加数据源"
+          title="登记服务器目录或上传本机文件"
           icon={<Plus size={16} />}
           onClick={onRegister}
           disabled={busy}
@@ -52,8 +54,8 @@ export function Resources({
             <Button
               type="text"
               size="small"
-              aria-label="刷新索引"
-              title="刷新索引"
+              aria-label="刷新目录索引"
+              title="刷新文件清单和寿命标签。电芯分析索引请在概览中建立。"
               icon={<RefreshCw size={14} />}
               onClick={onRefresh}
               loading={refreshing}
@@ -65,7 +67,7 @@ export function Resources({
                 items: [
                   {
                     key: "remove",
-                    label: "移除数据源…",
+                    label: source.origin === "upload" ? "移除上传副本…" : "移除数据源…",
                     danger: true,
                     icon: <Trash2 size={14} />,
                     onClick: onRemove,
@@ -92,7 +94,7 @@ export function Resources({
             className="source-picker"
             aria-label="数据源"
             onChange={onSource}
-            prefix={<HardDrive size={15} />}
+            prefix={source.origin === "upload" ? <Upload size={15} /> : <HardDrive size={15} />}
             options={sources.map((item) => ({
               value: item.id,
               label: sources.some((other) => other.name === item.name && other.id !== item.id)
@@ -106,7 +108,7 @@ export function Resources({
               blockNode
               defaultExpandAll
               showIcon
-              selectedKeys={[options.group ? `group:${options.group}` : "all"]}
+              selectedKeys={currentGroup === undefined ? [] : [currentGroup ? `group:${currentGroup}` : "all"]}
               onSelect={(_, info) => onBrowse({ group: info.node.key === "all" ? "" : String(info.node.key).slice(6) })}
               treeData={[
                 {
@@ -114,19 +116,25 @@ export function Resources({
                   icon: <Database size={15} />,
                   title: (
                     <span className="node-title">
-                      <span>全部文件</span>
+                      <span>全部文件夹</span>
                       <small>{count(total.files)}</small>
                     </span>
                   ),
                   children: source.groups.map((group) => ({
                     key: `group:${group.name}`,
-                    icon: group.name === options.group ? <FolderOpen size={15} /> : <Folder size={15} />,
+                    icon: group.name === currentGroup ? <FolderOpen size={15} /> : <Folder size={15} />,
                     title: (
                       <span className="node-title">
                         <span className="truncate" title={group.name}>
                           {group.name}
                         </span>
-                        <small>{count(group.files)}</small>
+                        <small
+                          title={`已选 ${count(group.selected)} / ${count(group.files)} 个文件`}
+                          className={group.selected ? "folder-count-selected" : undefined}
+                        >
+                          {group.selected > 0 && `${count(group.selected)} / `}
+                          {count(group.files)}
+                        </small>
                       </span>
                     ),
                   })),
@@ -134,14 +142,6 @@ export function Resources({
               ]}
             />
           </div>
-          <footer>
-            <button type="button" className="link" onClick={() => onBrowse({ filter: "selected" })}>
-              已选 {count(total.selected)} 个文件
-            </button>
-            <button type="button" className="link" disabled={!total.selected || busy} onClick={onClear}>
-              清空
-            </button>
-          </footer>
         </>
       ) : (
         <div className="empty-tree">尚未登记数据源</div>
@@ -151,22 +151,40 @@ export function Resources({
 }
 
 interface RegistrationProps {
+  windows: boolean
   suggestedPath: string | null
   error: Error | null
   busy: boolean
   onSubmit: (path: string) => void
+  onAdded: (id: string) => void
   onCancel: () => void
 }
 
-export function RegistrationDialog({ suggestedPath, error, busy, onSubmit, onCancel }: RegistrationProps) {
+export function RegistrationDialog({
+  windows,
+  suggestedPath,
+  error,
+  busy,
+  onSubmit,
+  onCancel,
+  onAdded,
+}: RegistrationProps) {
   const [path, setPath] = useState(suggestedPath ?? "")
+  const [upload, setUpload] = useState(false)
+  if (upload)
+    return (
+      <AsyncView label="文件上传">
+        <UploadDialog onCancel={onCancel} onAdded={onAdded} onBack={() => setUpload(false)} />
+      </AsyncView>
+    )
   const submit = () => {
-    if (path.trim() && !busy) onSubmit(path.trim())
+    const source = windows ? path.trim().replace(/^"(.+)"$/, "$1") : path.trim()
+    if (source && !busy) onSubmit(source)
   }
   return (
     <Modal
       open
-      title="登记服务器目录"
+      title="添加数据源"
       onCancel={onCancel}
       onOk={submit}
       cancelText="取消"
@@ -189,13 +207,18 @@ export function RegistrationDialog({ suggestedPath, error, busy, onSubmit, onCan
           disabled={busy}
           maxLength={4096}
           prefix={<HardDrive size={16} />}
-          placeholder="/data/BatteryLife_Processed"
+          placeholder={windows ? "D:\\BatteryLife_Processed" : "/data/BatteryLife_Processed"}
         />
         <p>
-          请输入服务器上的绝对路径。目录内应包含分组子目录，例如 <code>CALCE/*.pkl</code>。可选标签位于{" "}
-          <code>Life labels/</code>。
+          {windows
+            ? "请粘贴运行 BatteryLand 的电脑上的文件夹路径，可在资源管理器中复制为路径。"
+            : "请输入服务器上的绝对路径。"}
+          目录内应包含分组子目录，例如 <code>CALCE/*.pkl</code>。可选标签位于 <code>Life labels/</code>。
         </p>
-        <p>仅登记文件信息和寿命标签。不会复制、修改或解码 PKL 文件。</p>
+        <p>仅登记文件信息和寿命标签。查看曲线或建立分析索引时会解析 PKL，请只使用可信来源。</p>
+        <Button icon={<Upload size={15} />} disabled={busy} onClick={() => setUpload(true)}>
+          上传本机文件…
+        </Button>
         {error && !busy && <Alert showIcon type="error" title={error.message} />}
       </div>
     </Modal>

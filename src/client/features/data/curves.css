@@ -1,0 +1,382 @@
+.curves {
+  font-size: 13px;
+  padding: 12px 20px 16px;
+}
+.curves .ant-alert {
+  margin-block: 6px;
+}
+.curve-tools,
+.cell-legend,
+.cycle-controls,
+.cell-info,
+.signal-controls,
+.readout,
+.plot-caption,
+.signal-caption,
+.curve-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.curve-progress {
+  min-height: 32px;
+}
+.curve-tools .ant-segmented {
+  background: var(--chrome);
+  font-size: 13px;
+}
+.curve-tools .ant-checkbox-wrapper {
+  color: var(--muted);
+  font-size: 13px;
+}
+.cell-legend {
+  margin: 8px 0 2px;
+  gap: 4px 8px;
+}
+.cell-legend button,
+.cell-info .link,
+.trace-label,
+.step-controls,
+.signal-caption .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cell-legend button {
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+.multi-key button {
+  padding: 3px 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cell-legend button:hover {
+  background: var(--hover);
+}
+.cell-legend button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+.cell-legend i,
+.cell-info i,
+.trace-label i {
+  display: inline-block;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+.cell-legend .reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: auto;
+}
+.reference i {
+  height: 0;
+  width: 20px;
+  border-top: 1px dashed var(--warning);
+  border-radius: 0;
+}
+.line-plot,
+.loading-plot {
+  height: clamp(178px, 25vh, 330px);
+  width: 100%;
+}
+.loading-plot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.line-plot canvas {
+  touch-action: pan-y;
+}
+.plot-caption,
+.signal-caption {
+  gap: 4px 16px;
+  min-height: 24px;
+}
+.cycle-detail {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.cell-info {
+  color: var(--muted);
+  padding: 6px 10px;
+  background: var(--chrome);
+  font-size: 12px;
+}
+.cell-info h2 {
+  font-size: 13px;
+  max-width: 55%;
+}
+.cell-info i {
+  margin-right: 7px;
+}
+.cycle-controls {
+  margin: 10px 0 6px;
+}
+.reference-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 26px;
+  margin-bottom: 4px;
+}
+.reference-row .truncate {
+  max-width: 100%;
+  color: var(--text);
+}
+.reference-row .truncate::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  vertical-align: middle;
+  border-top: 1px dashed var(--text);
+  margin-right: 6px;
+}
+.reference-sample {
+  width: 100px;
+}
+.cycle-controls .ant-input-number {
+  width: 68px;
+}
+.cycle-controls .ant-input-number input {
+  text-align: center;
+}
+.reference-row .ant-select {
+  min-width: 120px;
+  max-width: min(230px, 85cqw);
+}
+.reference-row .ant-input-number {
+  width: 85px;
+}
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(293px, 100%), 1fr));
+  gap: 12px;
+  margin: 8px 0;
+}
+.signal-grid section {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.signal-grid h3 {
+  font-size: 12px;
+  display: flex;
+  gap: 12px;
+  font-weight: 500;
+  margin: 9px 12px 0;
+}
+.signal-grid .line-plot {
+  height: clamp(178px, 23vh, 287px);
+}
+.signal-controls {
+  gap: 6px 12px;
+}
+.signal-controls .ant-select {
+  width: 148px;
+}
+.trace-label {
+  font-size: 12px;
+}
+.sampled {
+  color: var(--link);
+}
+.readout {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+  padding-top: 8px;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.readout > span,
+.readout label {
+  display: flex;
+  flex-direction: column;
+  min-width: 55px;
+  gap: 2px;
+}
+.readout small,
+.readout label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.readout span {
+  font-variant-numeric: tabular-nums;
+}
+.readout .ant-input-number {
+  width: 100px;
+}
+.readout .row-message {
+  grid-column: 2 / -1;
+}
+@container (min-width: 850px) {
+  .curves:has(.reference-row) .line-plot {
+    height: clamp(164px, calc(50vh - 245px), 330px);
+  }
+  .readout {
+    display: grid;
+    grid-template-columns: 105px 1.25fr repeat(5, 1fr);
+    column-gap: 10px;
+  }
+  .readout + .readout {
+    border: none;
+    margin: 0;
+    padding-top: 4px;
+  }
+  .readout:has(small) + .readout small {
+    display: none;
+  }
+  .readout > span {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+}
+.cell-comparison .ant-table {
+  font-size: 13px;
+}
+.cell-comparison .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.cell-comparison th .trace-label {
+  max-width: 100%;
+  text-align: left;
+}
+.cell-comparison .metric-name {
+  color: var(--muted);
+}
+.cell-comparison .ant-table-tbody > tr > td.current-cell {
+  background: color-mix(in srgb, var(--active) 52%, var(--surface));
+}
+.cell-comparison code {
+  font-size: 11px;
+}
+@container (max-width: 750px) {
+  .curves .desktop,
+  .curves .spacer {
+    display: none;
+  }
+  .curves .readout {
+    justify-content: flex-start;
+  }
+  .cell-info h2 {
+    max-width: 100%;
+  }
+}
+@container (max-width: 450px) {
+  .curve-tools h1 {
+    width: 100%;
+  }
+  .curves .curve-tools .ant-segmented-item-label {
+    padding-inline: 6px;
+  }
+  .signal-controls .ant-select {
+    width: calc(50% - 6px);
+    min-width: 110px;
+  }
+  .cycle-controls,
+  .cell-info,
+  .readout {
+    gap: 5px 10px;
+  }
+}
+.ica-help {
+  max-width: min(342px, 78vw);
+  font-size: 13px;
+}
+.ica-help p {
+  margin: 4px 0;
+}
+.curves .incremental-readout {
+  display: flex;
+  justify-content: flex-start;
+  gap: 6px 22px;
+}
+.curves .incremental-readout button {
+  padding: 4px 2px;
+}
+.incremental-controls {
+  margin-bottom: 4px;
+}
+@container (min-width: 850px) {
+  .curves:has(.incremental-controls) .line-plot {
+    height: clamp(164px, calc(50vh - 266px), 330px);
+  }
+}
+.curve-picker,
+.curve-picker-fields,
+.curve-peers,
+.curve-peers > span,
+.multi-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.curve-picker {
+  margin: 0 0 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.curve-picker > .context {
+  max-width: min(390px, 50cqw);
+}
+.curve-peers {
+  flex-basis: 100%;
+}
+.curve-peers > span {
+  max-width: 255px;
+  background: var(--chrome);
+  padding: 3px 6px;
+  flex-wrap: nowrap;
+}
+.curve-picker-fields {
+  margin: 12px 0;
+}
+.curve-picker-fields > * {
+  flex: 1 1 167px;
+  min-width: 0;
+}
+.multi-cycle .line-plot {
+  height: clamp(190px, 24vh, 310px);
+}
+.multi-cycle h3 {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 9px 0;
+}
+.multi-cycle .cycle-controls {
+  padding: 8px 0;
+}
+.multi-key {
+  max-height: 125px;
+  overflow: auto;
+  gap: 4px;
+}
+.curves .incremental-readout > span {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+.multi-key button:hover,
+.multi-key button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--link);
+}
+.multi-key i {
+  height: 4px;
+  width: 13px;
+}

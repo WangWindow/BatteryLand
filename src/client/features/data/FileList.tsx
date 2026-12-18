@@ -1,282 +1,296 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, Button, Drawer, Empty, Input, Pagination, Select, Table, type TableColumnsType, Tag } from "antd"
-import { ArrowLeft, Copy, FilterX, Search } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { Alert, Button, Checkbox, Empty, Pagination, Segmented, Spin } from "antd"
+import { ChevronRight, FolderOpen, LayoutGrid, List } from "lucide-react"
+import { useEffect, useState } from "react"
 import {
   defaultQuery,
   type FileQuery,
   type IndexedFile,
   pageSize,
-  type Selection,
   type Source,
+  selectedFiles,
 } from "../../../contracts/http/data"
-import { count, dateTime, size } from "../../ui/format"
-import { filesQuery } from "./queries"
+import { count } from "../../ui/format"
+import { CartBar } from "./CartBar"
+import { useCurveComparison } from "./CurveComparison"
+import { hasFileFilters, scopeTitle } from "./catalog"
+import { FileDetails } from "./FileDetails"
+import { BatteryTile, FileGrid, FolderTile } from "./FileGrid"
+import { FileTable } from "./FileTable"
+import { InspectionButton, InspectionProgress } from "./Inspection"
+import { filesQuery, type SelectionChange } from "./queries"
 import { totals } from "./summary"
-
-const filters = {
-  all: "全部文件",
-  matched: "有效寿命标签",
-  unmatched: "标签未匹配",
-  invalid: "标签值无效",
-  duplicates: "跨组同名",
-  selected: "已选文件",
-} satisfies Record<FileQuery["filter"], string>
 
 interface FileListProps {
   source: Source
   options: FileQuery
   busy: boolean
+  visible: boolean
   onQuery: (next: FileQuery) => void
-  onSelect: (change: Selection) => void
+  onSelect: (change: SelectionChange) => void
+  onDataset: (id: string) => void
+  onPreview: (files: IndexedFile[], cycle?: number) => void
 }
 
-function labelStatus(file: IndexedFile) {
-  if (file.cycles !== null) return <span className="positive">有效</span>
-  if (file.labelKey !== null) return <span className="negative">值无效</span>
-  return <span className="caution">未匹配</span>
-}
+type Display = "grid" | "list"
 
-function Detail({ file, onClose }: { file: IndexedFile; onClose: () => void }) {
-  return (
-    <Drawer title="文件信息" open size="min(440px, 95vw)" onClose={onClose}>
-      <h2 className="filename">{file.name}</h2>
-      <dl className="metadata">
-        <dt>数据分组</dt>
-        <dd>{file.group}</dd>
-        <dt>相对路径</dt>
-        <dd>
-          <code>
-            {file.group}/{file.name}
-          </code>
-        </dd>
-        <dt>文件大小</dt>
-        <dd>
-          {size(file.bytes)} · {count(file.bytes)} 字节
-        </dd>
-        <dt>修改时间</dt>
-        <dd>{dateTime(file.modifiedAt)}</dd>
-        <dt>同名文件</dt>
-        <dd>{file.copies} 条路径</dd>
-        <dt>索引标识</dt>
-        <dd>
-          <code>{file.id}</code>
-        </dd>
-      </dl>
-      <h2>寿命标签</h2>
-      <dl className="metadata">
-        <dt>匹配状态</dt>
-        <dd>{labelStatus(file)}</dd>
-        <dt>循环次数</dt>
-        <dd>{file.cycles === null ? "—" : count(file.cycles)}</dd>
-        <dt>原始数值</dt>
-        <dd>{file.rawLabel ?? "—"}</dd>
-        <dt>标签文件</dt>
-        <dd>{file.labelFile ? `Life labels/${file.labelFile}` : "未找到分组标签文件"}</dd>
-        <dt>匹配键</dt>
-        <dd>{file.labelKey ?? "未匹配"}</dd>
-      </dl>
-      {file.labelKey && file.labelKey !== file.name && (
-        <p className="fine-print">此记录按 Tongji 的文件名别名规则匹配。</p>
-      )}
-      <p className="fine-print">信息来自上次索引。登记过程未读取 PKL 内容，同名文件也可能属于不同电芯。</p>
-    </Drawer>
-  )
-}
-
-export default function FileList({ source, options, busy, onQuery, onSelect }: FileListProps) {
+export default function FileList({
+  source,
+  visible,
+  options,
+  busy,
+  onQuery,
+  onSelect,
+  onPreview,
+  onDataset,
+}: FileListProps) {
   const cache = useQueryClient()
-  const { data, isLoading, error, refetch } = useQuery(filesQuery(source.id, options))
-  const [text, setText] = useState(options.search)
   const [detail, setDetail] = useState<IndexedFile>()
-  const tableBox = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState({ width: window.innerWidth, height: 360 })
-  const compact = box.width < 540
+  const [display, setDisplay] = useState<Display>(() =>
+    !hasFileFilters(options) && options.page > 1 ? "list" : "grid",
+  )
+  const context = scopeTitle(options)
+  const root = !options.group && !context
+  const folders = root && display === "grid"
+  const { data, isLoading, error, refetch } = useQuery({
+    ...filesQuery(source.id, options),
+    enabled: visible && !folders,
+  })
   const total = totals(source)
-  const update = (patch: Partial<FileQuery>) => onQuery({ ...options, page: 1, ...patch })
+  const rows = data?.items ?? []
+  const quantity = folders ? total.files : (data?.total ?? 0)
+  const selected = folders ? total.selected : (data?.selected ?? 0)
+  const outside = root ? 0 : Math.max(0, total.selected - selected)
+  const blocked = busy || (!folders && (!data || !!error))
+  const full = quantity > 0 && selected === quantity
+  const comparison = useCurveComparison({ sourceId: source.id, selected: total.selected, busy, onPreview })
+  const openRoot = () => {
+    setDisplay("grid")
+    onQuery(defaultQuery)
+  }
+  const selectFolders = (names: string[] | "all", checked: boolean) =>
+    onSelect({ folders: names, scannedAt: source.scannedAt, selected: checked })
+  const selectAll = (checked: boolean) => {
+    if (blocked || !quantity || (checked ? full : !selected)) return
+    if (folders) selectFolders("all", checked)
+    else if (data) onSelect({ query: options, expected: data.membership, mode: checked ? "add" : "remove" })
+  }
+
   useEffect(() => {
-    const el = tableBox.current
-    if (!el) return
-    const observer = new ResizeObserver(() =>
-      setBox({ width: el.clientWidth, height: Math.max(120, el.clientHeight - 40) }),
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  useEffect(() => {
-    setText(options.search)
-  }, [options.search])
-  useEffect(() => {
-    if (text === options.search) return
-    const timer = window.setTimeout(() => onQuery({ ...options, search: text, page: 1 }), 250)
-    return () => window.clearTimeout(timer)
-  }, [text, options, onQuery])
-  useEffect(() => {
-    if (!data || data.page * pageSize >= data.total) return
+    if (!visible || folders || !data || data.page * pageSize >= data.total) return
     const timer = window.setTimeout(() => {
       void cache.prefetchQuery(filesQuery(source.id, { ...options, page: data.page + 1 }))
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [cache, source.id, data, options])
+  }, [visible, folders, cache, source.id, data, options])
 
-  const order = (field: FileQuery["sort"]) =>
-    options.sort === field ? (options.order === "asc" ? "ascend" : "descend") : null
-  const columns: TableColumnsType<IndexedFile> = [
-    {
-      title: "文件名",
-      dataIndex: "name",
-      sorter: true,
-      sortOrder: order("name"),
-      render: (name: string, file) => (
-        <div className="file-cell">
-          <button type="button" className="link truncate" title={name} onClick={() => setDetail(file)}>
-            <span className="truncate">{name}</span>
-            {compact && <small className="context truncate">{file.group}</small>}
-          </button>
-          {file.copies > 1 && (
-            <span className="copies" title={`同一数据源中有 ${file.copies} 个同名文件`}>
-              <Copy size={12} />
-              {file.copies}
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: "分组",
-      dataIndex: "group",
-      width: 130,
-      sorter: true,
-      sortOrder: order("group"),
-      ellipsis: true,
-      hidden: compact,
-    },
-    {
-      title: compact ? "寿命 (圈)" : "寿命 / 循环",
-      dataIndex: "cycles",
-      width: compact ? 103 : 116,
-      align: "right",
-      sorter: true,
-      sortOrder: order("cycles"),
-      render: (value, file) => (value === null ? (compact ? labelStatus(file) : "—") : count(value)),
-    },
-    { title: "标签", width: 90, render: (_, file) => labelStatus(file), hidden: compact },
-    {
-      title: "文件大小",
-      hidden: box.width < 750,
-      dataIndex: "bytes",
-      width: 125,
-      align: "right",
-      sorter: true,
-      sortOrder: order("bytes"),
-      render: size,
-    },
-    {
-      title: "修改时间",
-      hidden: box.width < 935,
-      dataIndex: "modifiedAt",
-      width: 186,
-      sorter: true,
-      sortOrder: order("modifiedAt"),
-      render: dateTime,
-    },
-  ]
-  const rows = data?.items ?? []
-  const selected = rows.filter((file) => file.selected).map((file) => file.id)
+  useEffect(() => {
+    if (!visible) return
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "a"
+      )
+        return
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        (target !== document.body && !target.closest(".file-list")) ||
+        target.closest("input:not([type=checkbox]),textarea,select,[contenteditable=true]") ||
+        document.querySelector(".ant-modal-wrap,.ant-drawer-open,.ant-select-open")
+      )
+        return
+      event.preventDefault()
+      if (!event.repeat && !full) selectAll(true)
+    }
+    document.addEventListener("keydown", shortcut)
+    return () => document.removeEventListener("keydown", shortcut)
+  })
+
+  const scope = context ? "当前结果" : options.group ? "当前文件夹" : "整个数据源"
+  const description = `全选${scope}的 ${count(quantity)} 个文件`
+  const all = (
+    <Checkbox
+      checked={full}
+      indeterminate={selected > 0 && !full}
+      aria-label={description}
+      title={`${description} (Ctrl+A)`}
+      disabled={blocked || !quantity}
+      onChange={(e) => selectAll(e.target.checked)}
+    >
+      {display === "grid" ? "全选" : undefined}
+    </Checkbox>
+  )
+  const page = data?.page ?? options.page
   return (
     <div className="page file-list">
       <div className="page-heading">
         <div className="file-heading">
-          <h1>文件目录</h1>
+          <h1>电池目录</h1>
+          <span className="context truncate" title={source.name}>
+            {source.name}
+          </span>
+        </div>
+        <div className="file-heading">
+          <InspectionButton
+            id={source.id}
+            disabled={busy}
+            context={{ source, query: options, preferSelection: true }}
+          />
+          {comparison.action}
+        </div>
+      </div>
+      <div className="directory-bar">
+        {display === "grid" && all}
+        <div className="directory-path">
+          <button type="button" className="link" onClick={openRoot} aria-label="返回全部文件夹" title="全部文件夹">
+            <FolderOpen size={16} /> 全部文件夹
+          </button>
           {options.group && (
-            <Tag closable onClose={() => update({ group: "" })}>
-              {options.group}
-            </Tag>
+            <>
+              <ChevronRight size={14} />
+              <button
+                type="button"
+                className="truncate"
+                title={options.group}
+                onClick={() => onQuery({ ...defaultQuery, group: options.group })}
+              >
+                {options.group}
+              </button>
+            </>
+          )}
+          {(context || (root && !folders)) && (
+            <>
+              <ChevronRight size={14} />
+              <span className="truncate" title={context || "全部文件"}>
+                {context || "全部文件"}
+              </span>
+            </>
           )}
         </div>
-        <span className="context">当前数据源已选 {count(total.selected)} 个文件</span>
-      </div>
-      <div className="file-tools">
-        <Input
-          aria-label="搜索文件名或分组"
-          prefix={<Search size={15} />}
-          placeholder="搜索文件名或分组"
-          maxLength={255}
-          value={text}
-          allowClear
-          onChange={(e) => setText(e.target.value)}
-        />
-        <Select
-          aria-label="筛选文件"
-          value={options.filter}
-          onChange={(filter) => update({ filter })}
-          options={Object.entries(filters).map(([value, label]) => ({ value, label }))}
-        />
-        <Button
-          icon={<FilterX size={15} />}
-          onClick={() => {
-            setText("")
-            onQuery(defaultQuery)
+        <span className="directory-count">
+          {selected > 0 && `已选 ${count(selected)} / `}
+          {count(quantity)} 个文件
+        </span>
+        <span className="spacer" />
+        <Segmented<Display>
+          aria-label="目录视图"
+          value={display}
+          onChange={(value) => {
+            setDisplay(value)
+            if (root && value === "grid") onQuery(defaultQuery)
           }}
-        >
-          重置
-        </Button>
+          options={[
+            { value: "grid", icon: <LayoutGrid size={15} />, label: "图标" },
+            { value: "list", icon: <List size={15} />, label: "列表" },
+          ]}
+        />
       </div>
-      {error && (
+      {comparison.tray}
+      <InspectionProgress id={source.id} onFailed={() => onQuery({ ...defaultQuery, review: "failed" })} />
+      {!folders && error && (
         <Alert type="error" title={error.message} action={<Button onClick={() => void refetch()}>重试</Button>} />
       )}
-      <div className="file-table" ref={tableBox}>
-        <Table<IndexedFile>
-          rowKey="id"
-          size="small"
+      {folders ? (
+        <FileGrid key="folders" label="电池文件夹" busy={busy} onSelect={selectFolders}>
+          {source.groups.map((group) => (
+            <FolderTile
+              key={group.name}
+              group={group}
+              busy={busy}
+              onSelect={(checked) => selectFolders([group.name], checked)}
+              onOpen={() => onQuery({ ...defaultQuery, group: group.name })}
+            />
+          ))}
+        </FileGrid>
+      ) : display === "list" ? (
+        <FileTable
+          rows={rows}
+          options={options}
+          selectAll={all}
+          busy={blocked}
           loading={isLoading}
-          pagination={false}
-          columns={columns}
-          dataSource={rows}
-          tableLayout="fixed"
-          scroll={{ y: box.height, scrollToFirstRowOnChange: true }}
-          sortDirections={["ascend", "descend", "ascend"]}
-          showSorterTooltip={false}
-          locale={{
-            emptyText: (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的文件">
-                <Button icon={<ArrowLeft size={14} />} onClick={() => onQuery(defaultQuery)}>
-                  查看全部文件
-                </Button>
-              </Empty>
-            ),
-          }}
-          onChange={(_, __, sorter) => {
-            if (!Array.isArray(sorter) && sorter.field)
-              update({ sort: sorter.field as FileQuery["sort"], order: sorter.order === "descend" ? "desc" : "asc" })
-          }}
-          rowSelection={{
-            selectedRowKeys: selected,
-            columnWidth: 38,
-            getCheckboxProps: (file) => ({ disabled: busy, "aria-label": `选择 ${file.group}/${file.name}` }),
-            getTitleCheckboxProps: () => ({ disabled: busy, title: "选择本页文件", "aria-label": "选择本页文件" }),
-            onChange: (keys) => {
-              const ids = rows.filter((item) => keys.includes(item.id) !== item.selected).map((item) => item.id)
-              if (ids.length) onSelect({ ids, selected: keys.length > selected.length })
-            },
-          }}
+          onSelect={onSelect}
+          onQuery={onQuery}
+          tools={comparison.tools}
+          onOpen={setDetail}
+          onRoot={openRoot}
         />
-      </div>
+      ) : isLoading ? (
+        <div className="center">
+          <Spin />
+        </div>
+      ) : !rows.length ? (
+        <div className="center">
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这里还没有文件">
+            <Button onClick={openRoot}>返回全部文件夹</Button>
+          </Empty>
+        </div>
+      ) : (
+        <FileGrid
+          key={`${data?.membership}.${page}`}
+          label="电池文件"
+          busy={blocked}
+          onSelect={(ids, selected) => onSelect({ ids, selected })}
+        >
+          {rows.map((file) => (
+            <BatteryTile
+              key={file.id}
+              file={file}
+              busy={blocked}
+              showFolder={!options.group}
+              actions={comparison.tools(file)}
+              onOpen={() => setDetail(file)}
+              onSelect={(selected) => onSelect({ ids: [file.id], selected })}
+            />
+          ))}
+        </FileGrid>
+      )}
       <footer className="pagination">
         <span>
-          共 {count(data?.total ?? 0)} 个文件 <span className="desktop">· 全选仅限本页</span>
+          {folders ? `${count(source.groups.length)} 个文件夹` : `${scope} · ${count(quantity)} 个文件`}
+          {display === "grid" && <span className="marquee-tip"> · 拖动框选，Alt + 拖动移出</span>}
         </span>
-        <Pagination
-          size="small"
-          showLessItems
-          current={data?.page ?? options.page}
-          pageSize={pageSize}
-          total={data?.total}
-          showSizeChanger={false}
-          onChange={(page) => onQuery({ ...options, page })}
-        />
+        {!folders && (
+          <Pagination
+            size="small"
+            hideOnSinglePage
+            showLessItems
+            current={page}
+            pageSize={pageSize}
+            total={quantity}
+            showSizeChanger={false}
+            onChange={(page) => onQuery({ ...options, page })}
+          />
+        )}
       </footer>
-      {detail && <Detail file={detail} onClose={() => setDetail(undefined)} />}
+      <CartBar
+        source={source}
+        onSelect={onSelect}
+        busy={busy}
+        query={options}
+        onDataset={onDataset}
+        outside={outside}
+        visible={visible}
+        showSelected={() => onQuery(selectedFiles)}
+      />
+      {visible && detail && (
+        <FileDetails
+          key={detail.id}
+          sourceId={source.id}
+          onOpen={setDetail}
+          file={rows.find((row) => row.id === detail.id) ?? detail}
+          onClose={() => setDetail(undefined)}
+          onPreview={(cycle) => {
+            setDetail(undefined)
+            onPreview([detail], cycle)
+          }}
+        />
+      )}
     </div>
   )
 }

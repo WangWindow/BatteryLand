@@ -3,16 +3,19 @@ import { TooltipComponent } from "echarts/components"
 import { init, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
 import { useEffect, useRef } from "react"
-import type { FileQuery, Source } from "../../contracts/http/data"
+import type { FileQuery } from "../../contracts/http/data"
+import type { Category } from "../features/data/flows"
 import { count } from "../ui/format"
 import { palette } from "../ui/theme"
 
 use([CanvasRenderer, SankeyChart, TooltipComponent])
 
 interface CompositionProps {
-  source: Source
+  rows: { path: Category[]; files: number }[]
+  height: number
   dark: boolean
-  onBrowse: (options?: Partial<FileQuery>) => void
+  onBrowse?: (options?: Partial<FileQuery>) => void
+  onChoose?: (path: [number, string][]) => void
 }
 
 type Node = {
@@ -29,48 +32,64 @@ interface Edge {
 }
 
 /** Keep filesystem names out of ECharts node IDs and HTML tooltip rendering. */
-export default function Composition({ source, dark, onBrowse }: CompositionProps) {
+export default function Composition({ rows, height, dark, onBrowse, onChoose }: CompositionProps) {
   const element = useRef<HTMLDivElement>(null)
-  const open = useRef(onBrowse)
-  open.current = onBrowse
+  const open = useRef({ onBrowse, onChoose })
+  open.current = { onBrowse, onChoose }
+  const unit = onChoose ? "块电池" : "个文件"
   useEffect(() => {
     if (!element.current) return
     const color = palette(dark)
     const chart = init(element.current)
+    const labels = new Map<string, [number, string]>()
     const names = new Map<string, string>()
     const actions = new Map<string, Partial<FileQuery>>()
     const nodes: Node[] = []
     const links: Edge[] = []
-    const statuses = [
-      { key: "matched", title: "有效标签", color: color.success },
-      { key: "unmatched", title: "未匹配", color: color.warning },
-      { key: "invalid", title: "值无效", color: color.danger },
-    ] as const
-    let total = 0
-    for (const [index, group] of source.groups.entries()) {
-      const id = `g${index}`
-      names.set(id, group.name)
-      actions.set(id, { group: group.name })
-      nodes.push({ name: id, depth: 1, itemStyle: { color: color.accent } })
-      links.push({ source: "root", target: id, value: group.files })
-      total += group.files
-      const values = {
-        matched: group.matched,
-        invalid: group.invalid,
-        unmatched: group.files - group.matched - group.invalid,
+    const categories = new Map<string, string>()
+    const edges = new Map<string, Edge>()
+    const counts = new Map<string, number>()
+    for (const { path, files } of rows) {
+      let previous: string | undefined
+      for (const [depth, category] of path.entries()) {
+        const key = JSON.stringify([depth, category.text, category.query])
+        let id = categories.get(key)
+        if (!id) {
+          id = `n${categories.size}`
+          categories.set(key, id)
+          names.set(id, category.text)
+          labels.set(id, [depth, category.text])
+          actions.set(id, category.query)
+          nodes.push({
+            name: id,
+            depth,
+            label: depth === path.length - 1 ? { position: "left" } : undefined,
+            itemStyle: {
+              color: category.color
+                ? color[category.color]
+                : ([
+                    color.accent,
+                    color.success,
+                    dark ? "#ba97f4" : "#805db1",
+                    dark ? "#eda663" : "#bd761e",
+                    color.link,
+                  ][depth % 5] ?? color.accent),
+            },
+          })
+        }
+        counts.set(id, (counts.get(id) ?? 0) + files)
+        if (previous) {
+          const pair = `${previous}-${id}`
+          const existing = edges.get(pair)
+          if (existing) existing.value += files
+          else {
+            const link = { source: previous, target: id, value: files }
+            edges.set(pair, link)
+            links.push(link)
+          }
+        }
+        previous = id
       }
-      for (const { key } of statuses) {
-        if (values[key]) links.push({ source: id, target: key, value: values[key] })
-      }
-    }
-    names.set("root", "全部文件")
-    actions.set("root", {})
-    nodes.push({ name: "root", depth: 0, itemStyle: { color: color.accent } })
-    for (const { key, title, color } of statuses) {
-      if (!links.some((link) => link.target === key)) continue
-      names.set(key, title)
-      actions.set(key, { filter: key })
-      nodes.push({ name: key, depth: 2, label: { position: "left" }, itemStyle: { color } })
     }
 
     const chartLabel = (id: string) => names.get(id) ?? ""
@@ -86,8 +105,8 @@ export default function Composition({ source, dark, onBrowse }: CompositionProps
           textStyle: { color: color.text, fontSize: 13 },
           formatter: ({ data }: { data: Node | Edge }) =>
             "source" in data
-              ? `${chartLabel(data.source)} → ${chartLabel(data.target)}  ${count(data.value)} 个文件`
-              : chartLabel(data.name),
+              ? `${chartLabel(data.source)} → ${chartLabel(data.target)}  ${count(data.value)} ${unit}`
+              : `${chartLabel(data.name)}  ${count(counts.get(data.name) ?? 0)} ${unit}`,
         },
         series: [
           {
@@ -105,13 +124,14 @@ export default function Composition({ source, dark, onBrowse }: CompositionProps
             label: {
               color: color.text,
               fontSize: 12,
-              width: narrow ? 80 : 176,
+              width: Math.min(
+                narrow ? 85 : 176,
+                Math.max(44, chart.getWidth() / Math.max(4, rows[0]?.path.length ?? 0) - 24),
+              ),
               overflow: "truncate",
               textBorderColor: color.surface,
               textBorderWidth: 3,
               formatter: ({ name, value }: { name: string; value: number }) => {
-                if (name === "root") return narrow ? "" : `全部文件  ${count(total)}`
-                if (narrow && actions.get(name)?.filter) return ""
                 return narrow ? chartLabel(name) : `${chartLabel(name)}  ${count(value)}`
               },
             },
@@ -123,8 +143,16 @@ export default function Composition({ source, dark, onBrowse }: CompositionProps
     }
     chart.on("click", ({ data }) => {
       const node = data as Node | Edge
-      if ("source" in node) open.current({ ...actions.get(node.source), ...actions.get(node.target) })
-      else open.current(actions.get(node.name))
+      const ids = "source" in node ? [node.source, node.target] : [node.name]
+      const { onChoose, onBrowse } = open.current
+      if (onChoose)
+        onChoose(
+          ids.flatMap((id) => {
+            const entry = labels.get(id)
+            return entry ? [entry] : []
+          }),
+        )
+      else onBrowse?.(Object.assign({}, ...ids.map((id) => actions.get(id))))
     })
     draw()
     const observer = new ResizeObserver(() => {
@@ -136,6 +164,6 @@ export default function Composition({ source, dark, onBrowse }: CompositionProps
       observer.disconnect()
       chart.dispose()
     }
-  }, [source, dark])
-  return <div className="composition" ref={element} style={{ height: Math.max(280, source.groups.length * 27) }} />
+  }, [rows, dark, unit])
+  return <div className="composition" ref={element} style={{ height }} />
 }

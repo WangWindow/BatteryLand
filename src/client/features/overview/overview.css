@@ -1,0 +1,366 @@
+.overview-tabs,
+.analysis-actions,
+.axis-tags,
+.trace-key,
+.check-summary,
+.analysis-loading,
+.audit-examples,
+.scope-back,
+.axis-tools,
+.index-numbers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overview-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 8px 0 14px;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.overview-tabs button {
+  white-space: nowrap;
+  color: var(--muted);
+  padding: 6px 1px 9px;
+  border-bottom: 2px solid transparent;
+}
+.overview-tabs button[aria-current] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.overview-tabs b,
+.axis-tags b {
+  color: var(--link);
+  padding-left: 5px;
+}
+.overview .metrics {
+  border: 0;
+  padding: 4px 0;
+  margin-bottom: 16px;
+}
+.overview-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(264px, 26cqw, 344px);
+  align-items: start;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.overview-panel {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.overview-panel + .overview-panel {
+  margin-top: 14px;
+}
+.overview-panel .section-heading {
+  margin-bottom: 10px;
+}
+.overview-panel h3,
+.cell-audit h3 {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.overview-panel .context,
+.cell-audit p {
+  font-size: 12px;
+}
+.overview-checks .context {
+  margin: 6px 0 0;
+}
+.overview-checks .ant-progress {
+  display: flex;
+}
+.index-numbers {
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 4px;
+}
+.index-numbers button,
+.review-links button,
+.life-bars button {
+  padding: 4px 0;
+}
+.index-numbers b,
+.life-bars strong,
+.review-links strong {
+  font-weight: 600;
+}
+.life-bars,
+.review-links {
+  display: grid;
+  gap: 2px;
+}
+.life-bars button {
+  display: grid;
+  grid-template-columns: 82px 1fr 42px;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  text-align: left;
+}
+.life-bars strong {
+  text-align: right;
+}
+.bar-track {
+  display: block;
+  background: var(--chrome);
+}
+.bar-track i {
+  background: var(--accent);
+  opacity: 0.85;
+  display: block;
+  height: 7px;
+  min-width: 1px;
+}
+.review-links button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.analysis-loading {
+  justify-content: center;
+  min-height: 180px;
+  color: var(--muted);
+}
+.analysis-actions .ant-input-affix-wrapper {
+  width: 200px;
+}
+.analysis-actions .ant-input-number {
+  width: 103px;
+}
+.analysis-actions .ant-select {
+  min-width: 145px;
+}
+.analysis-actions .ant-btn-text,
+.axis-tags button {
+  color: var(--muted);
+}
+.axis-presets {
+  margin: 6px 0 12px;
+}
+.axis-presets .ant-btn-text {
+  padding: 2px 3px;
+  color: var(--link);
+}
+.axis-presets .context {
+  margin-left: auto;
+}
+.composition-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.axis-editors {
+  display: flex;
+  gap: 2px;
+  justify-content: space-between;
+}
+.axis-editors > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: var(--chrome);
+  padding: 3px 0;
+}
+.axis-editors > div:first-child {
+  align-items: start;
+}
+.axis-editors > div:last-child {
+  align-items: end;
+}
+.axis-editors .ant-select {
+  min-width: 98px;
+  font-size: 12px;
+}
+.axis-tools {
+  gap: 3px;
+  color: var(--muted);
+  padding: 0 6px;
+}
+.axis-tools button {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 18px;
+}
+.composition-modes {
+  margin: 6px 0 9px;
+  overflow: auto;
+}
+.flow-axes {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+.axis-tags {
+  margin-bottom: 20px;
+}
+.axis-tags button,
+.scope-back {
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 3px;
+}
+.check-summary {
+  margin: 8px 0 12px;
+}
+.check-summary button {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 98px;
+  align-items: start;
+  font-size: 12px;
+  color: var(--muted);
+}
+.axis-tools button:hover:where(:enabled),
+.axis-tags button:hover,
+.scope-back:hover {
+  color: var(--link);
+  background: var(--active);
+}
+.index-numbers button:hover,
+.life-bars button:hover:where(:enabled),
+.review-links button:hover,
+.overview-tabs button:hover,
+.check-summary button:hover {
+  color: var(--link);
+}
+.check-summary b {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+.cell-name {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.cell-audit {
+  display: grid;
+  grid-template-columns: minmax(310px, 1fr) minmax(490px, 1.3fr);
+  gap: 14px;
+  max-width: calc(100cqw - 56px);
+  font-size: 12px;
+}
+.cell-audit dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-content: start;
+  gap: 5px 10px;
+}
+.cell-audit dt,
+.window-details th {
+  font-weight: 400;
+  color: var(--muted);
+}
+.cell-audit dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.audit-examples {
+  grid-column: 1 / -1;
+}
+.window-details {
+  overflow: auto;
+}
+.window-details table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+.window-details :is(th, td) {
+  padding: 3px 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.window-details :is(th, td):first-child {
+  text-align: left;
+}
+.trajectory-panel .line-plot {
+  height: clamp(275px, 40vh, 520px);
+  width: 100%;
+}
+.trace-tools {
+  margin: 12px 0;
+}
+.trace-tools .spacer {
+  flex: 1;
+}
+.trace-key {
+  padding: 8px 0;
+  gap: 5px 14px;
+  max-height: 105px;
+  overflow: auto;
+  margin-bottom: 6px;
+}
+.trace-key span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.overview .metrics button {
+  gap: 2px;
+}
+.overview .metrics svg {
+  color: var(--accent);
+}
+.overview .metrics span {
+  color: var(--text);
+}
+.trace-key i,
+.trajectory-panel .cell-name i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+@container (max-width: 930px) {
+  .overview-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-checks {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 246px), 1fr));
+  }
+  .overview-checks .overview-panel {
+    margin: 0;
+  }
+  .cell-audit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 530px) {
+  .overview-panel {
+    padding: 9px;
+  }
+  .overview-tabs {
+    gap: 12px;
+  }
+  .analysis-actions {
+    gap: 5px;
+  }
+  .overview .metrics strong {
+    font-size: 19px;
+  }
+  .overview .metrics small {
+    font-size: 11px;
+  }
+}

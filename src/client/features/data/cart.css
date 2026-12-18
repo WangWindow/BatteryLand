@@ -1,0 +1,92 @@
+.cart-bar,
+.cart-tools,
+.cart-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cart-bar {
+  border-top: 1px solid var(--line);
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding-top: 8px;
+  z-index: 3;
+}
+.cart-summary,
+.cart-note {
+  font-size: 12px;
+}
+.cart-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  container-type: inline-size;
+}
+.cart-tools {
+  flex-wrap: wrap;
+}
+.cart-tools .ant-input-affix-wrapper {
+  max-width: 330px;
+  min-width: 160px;
+  flex: 1;
+}
+.cart-folders {
+  min-height: 100px;
+  flex: 1;
+  overflow: hidden;
+}
+.cart-folders .ant-tree-node-content-wrapper,
+.cart-folders .ant-tree-title {
+  min-width: 0;
+  display: block;
+}
+.cart-folders .ant-tree-treenode {
+  width: 100%;
+}
+.cart-item,
+.cart-file {
+  color: var(--text);
+  min-height: 30px;
+  font-size: 13px;
+}
+.cart-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 88px 136px minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 10px;
+}
+.cart-file button {
+  height: 24px;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.cart-file button:hover {
+  color: var(--danger);
+}
+@container (max-width: 780px) {
+  .cart-file {
+    grid-template-columns: minmax(0, 1.3fr) 66px minmax(0, 1fr) 22px;
+    gap: 5px;
+  }
+  .cart-digest,
+  .cart-size {
+    display: none;
+  }
+}
+@media (max-width: 704px) {
+  .cart-bar {
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .cart-summary {
+    width: 100%;
+    order: 4;
+  }
+  .cart-bar .ant-btn {
+    padding: 4px 6px;
+  }
+}

@@ -3,7 +3,7 @@ import type { Group, Source } from "../../../contracts/http/data"
 import { count, size } from "../../ui/format"
 import type { Browse } from "./Overview"
 
-export default function GroupTable({ source, onBrowse }: { source: Source; onBrowse: Browse }) {
+export default function GroupTable({ source, onBrowse }: { source: Pick<Source, "groups">; onBrowse: Browse }) {
   return (
     <Table<Group>
       className="group-table"

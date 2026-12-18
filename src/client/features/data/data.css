@@ -82,6 +82,18 @@
   color: var(--muted);
   line-height: 1.7;
 }
+.upload-fields {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.upload-fields label {
+  flex: 1;
+  min-width: 160px;
+}
+.upload-fields input {
+  margin-top: 4px;
+}
 .welcome {
   display: flex;
   align-items: safe center;
@@ -141,7 +153,6 @@
 .section-heading,
 .legend,
 .file-heading,
-.file-tools,
 .pagination {
   display: flex;
   align-items: center;
@@ -203,6 +214,38 @@
   width: 15px;
   height: 15px;
 }
+.index-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+.index-dialog p {
+  margin: 0;
+  line-height: 1.65;
+}
+.index-dialog .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.index-source {
+  overflow-wrap: anywhere;
+}
+.flow-axes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.flow-axes {
+  justify-content: space-between;
+  padding: 0 6px;
+  font-weight: 600;
+}
 .section-heading h2 {
   font-size: 15px;
 }
@@ -253,17 +296,110 @@
 .file-list .page-heading {
   margin-bottom: 12px;
 }
-.file-tools {
-  gap: 8px;
-  margin-bottom: 14px;
+.node-title .folder-count-selected {
+  color: var(--link);
+  font-weight: 600;
 }
-.file-tools .ant-input-affix-wrapper {
+.selection-groups,
+.quality-examples,
+.inspection-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.inspection-row {
+  margin-bottom: 10px;
+}
+.selection-groups {
+  max-height: 24vh;
+  overflow: auto;
+  background: var(--chrome);
+  padding: 10px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.selection-groups span {
+  overflow-wrap: anywhere;
+}
+.selection-groups b {
+  color: var(--link);
+}
+.inspection-row {
+  padding: 6px 10px;
+  font-size: 13px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+}
+.inspection-row .ant-progress {
+  max-width: 125px;
   flex: 1;
-  max-width: 400px;
-  min-width: 155px;
+  min-width: 80px;
 }
-.file-tools .ant-select {
-  min-width: 142px;
+.inspection-row .truncate {
+  flex: 2;
+  min-width: 80px;
+}
+.related-files {
+  margin-bottom: 15px;
+  max-height: 35vh;
+  overflow: auto;
+}
+.related-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.related-file .link {
+  text-align: left;
+  font-size: 13px;
+}
+.related-file .link:where(:disabled) {
+  opacity: 1;
+  color: var(--text);
+  cursor: default;
+}
+.related-file small {
+  grid-column: 1 / -1;
+}
+.quality-rule {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.quality-examples {
+  margin-top: 3px;
+}
+.curve-picks,
+.curve-pick-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.curve-picks {
+  border-block: 1px solid var(--line);
+  background: var(--chrome);
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.curve-pick-items {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.curve-pick-items .ant-btn {
+  max-width: min(176px, 100%);
+  font-size: 12px;
+}
+.curve-pick-items svg {
+  flex-shrink: 0;
+}
+.curve-picks > .ant-btn {
+  margin-left: auto;
 }
 .file-table {
   flex: 1;
@@ -306,6 +442,18 @@
   color: var(--link);
   font-size: 15px;
 }
+.preview-files {
+  max-height: 24vh;
+  overflow: auto;
+  padding: 8px 12px;
+  margin: 0;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.8;
+}
 @container (max-width: 680px) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -321,13 +469,6 @@
   }
 }
 @container (max-width: 475px) {
-  .file-tools .ant-input-affix-wrapper {
-    flex: 1 0 100%;
-    max-width: none;
-  }
-  .file-tools .ant-select {
-    flex: 1;
-  }
   .legend {
     gap: 4px 10px;
   }
@@ -349,4 +490,26 @@
   .welcome-heading h1 {
     font-size: 19px;
   }
+}
+.file-statistics {
+  overflow: auto;
+}
+.file-statistics table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.file-statistics :is(th, td) {
+  text-align: right;
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--line);
+}
+.file-statistics th {
+  font-weight: 500;
+  color: var(--muted);
+}
+.file-statistics :is(th, td):first-child {
+  text-align: left;
+  padding-left: 0;
 }
