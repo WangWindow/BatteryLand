@@ -1,0 +1,62 @@
+.simulation {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.simulation-row {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding: 8px 0;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.room-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 145px 95px 95px;
+  gap: 12px;
+  margin: 14px 0;
+}
+.room-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.room-strategy {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  margin: 8px 0;
+}
+.room-strategy .ant-input-number {
+  width: 100%;
+}
+.client-list {
+  font-size: 13px;
+  padding: 0;
+  margin: 4px 0 12px;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.client-list li {
+  display: grid;
+  grid-template-columns: 2rem minmax(100px, 0.55fr) minmax(0, 1fr) 4rem auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.client-list span:nth-last-child(2) {
+  text-align: right;
+}
+@media (max-width: 610px) {
+  .client-list li {
+    grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+  }
+  .room-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .client-list li > div {
+    grid-column: 2 / 5;
+    grid-row: 2;
+  }
+}
