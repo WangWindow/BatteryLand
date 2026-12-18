@@ -1,10 +1,30 @@
-import { useEffect, useState } from "react"
+import { Blocks, Box, ChartNoAxesCombined, ChartScatter, Files, FlaskConical, Layers3, ListChecks } from "lucide-react"
+import { createContext, useContext, useEffect, useState } from "react"
 import { defaultQuery, type FileQuery, type Library } from "../../contracts/http/data"
 import { getPreference, setPreference } from "../ui/preferences"
+import { isPage, type Page } from "./pages"
+
+export { isPage, type Page, pages } from "./pages"
+
+/** Resource pickers inside a page are a fallback when the persistent navigator is hidden. */
+export const ResourceSidebar = createContext(false)
+export const useResourceSidebar = () => useContext(ResourceSidebar)
+
+export const sections = {
+  overview: { label: "概览", title: "数据概览", icon: ChartNoAxesCombined },
+  files: { label: "目录", title: "电池目录", icon: Files },
+  datasets: { label: "数据集", title: "数据集与划分", icon: Layers3 },
+  studies: { label: "域分析", title: "域差异分析", icon: ChartScatter },
+  experiments: { label: "实验", title: "实验", icon: FlaskConical },
+  runs: { label: "运行", title: "运行与结果", icon: ListChecks },
+  components: { label: "组件", title: "组件库", icon: Blocks },
+  models: { label: "模型", title: "模型库", icon: Box },
+}
 
 interface View {
   sourceId: string
-  page: "overview" | "files"
+  page: Page
+  versionId?: string
   query: FileQuery
 }
 
@@ -12,7 +32,7 @@ function restore(key: string): View {
   const empty: View = { sourceId: "", page: "overview", query: defaultQuery }
   try {
     const saved: View | null = JSON.parse(getPreference(key) ?? "null")
-    if (saved && (saved.page === "overview" || saved.page === "files") && typeof saved.query?.group === "string") {
+    if (saved && isPage(saved.page) && typeof saved.query?.group === "string") {
       return { ...saved, query: { ...defaultQuery, ...saved.query } }
     }
   } catch {
@@ -28,7 +48,7 @@ export function useNavigation(library: Library) {
   const [activeDocument, activate] = useState("")
   const source = library.sources.find((source) => source.id === view.sourceId) ?? library.sources[0]
   const hasSource = source?.id === view.sourceId
-  const page = hasSource ? view.page : "overview"
+  const page = view.page === "files" && !hasSource ? "overview" : view.page
   const query =
     hasSource && (!view.query.group || source?.groups.some((group) => group.name === view.query.group))
       ? view.query
@@ -36,14 +56,14 @@ export function useNavigation(library: Library) {
   const id = source?.id ?? ""
 
   useEffect(() => {
-    setPreference(key, JSON.stringify({ sourceId: id, page, query }))
-  }, [key, id, page, query])
+    setPreference(key, JSON.stringify({ sourceId: id, page, query, versionId: view.versionId }))
+  }, [key, id, page, query, view.versionId])
 
-  function navigate(next: "overview" | "files", options: FileQuery = query, sourceId = id) {
+  function navigate(next: View["page"], options: FileQuery = query, sourceId = id, versionId = view.versionId) {
     activate("")
-    setView({ sourceId, page: next, query: options })
+    setView({ sourceId, page: next, query: options, versionId })
   }
-  return { source, page, query, activeDocument, activate, navigate }
+  return { source, page, query, versionId: view.versionId, activeDocument, activate, navigate }
 }
 
 export function useNarrowWindow() {
@@ -55,4 +75,18 @@ export function useNarrowWindow() {
     return () => media.removeEventListener("change", update)
   }, [media])
   return narrow
+}
+
+/** Keep saved object references separate for each library and browser origin. */
+export function useSelection(instance: string, kind: "study" | "run" | "model" | "component") {
+  const key = `focus.${instance}.${kind}`
+  const [id, setId] = useState(() => {
+    const value = getPreference(key)
+    const valid = kind === "component" ? /^[a-z]+\/[a-z][a-z\d_]{0,63}$/ : /^[a-f0-9-]{36}$/
+    return value && valid.test(value) ? value : ""
+  })
+  useEffect(() => {
+    setPreference(key, id)
+  }, [key, id])
+  return [id, setId] as const
 }

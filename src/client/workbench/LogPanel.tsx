@@ -1,21 +1,24 @@
 import { useQuery } from "@tanstack/react-query"
 import { Button, Select } from "antd"
-import { ChevronDown, Download, RefreshCw } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { Download, History, RefreshCw } from "lucide-react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import type { LogEntry } from "../../contracts/http/system"
 import { request } from "../api/http"
+import { feature } from "../ui/feature"
 import { dateTime } from "../ui/format"
+import { downloadLogs, levels, scopes } from "./logs"
+import { openSettings } from "./settingsLocation"
 
-const levels = { info: "信息", warn: "警告", error: "错误" }
-const scopes = { system: "服务", library: "数据" }
+const LogHistory = feature(() => import("./LogHistory"))
 
-export function LogPanel({ onClose }: { onClose: () => void }) {
+export function LogPanel({ onRun }: { onRun: (id: string) => void }) {
   const logs = useQuery({
     queryKey: ["logs"],
     queryFn: ({ signal }) => request<LogEntry[]>("logs", { signal }),
     refetchInterval: 3000,
     staleTime: 0,
   })
+  const [history, setHistory] = useState(false)
   const [filter, setFilter] = useState("all")
   const [follow, setFollow] = useState(true)
   const view = useRef<HTMLDivElement>(null)
@@ -24,22 +27,12 @@ export function LogPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (follow && view.current && latest) view.current.scrollTop = view.current.scrollHeight
   }, [latest, follow])
-  const download = () => {
-    const blob = new Blob(
-      rows.map((entry) => `${JSON.stringify(entry)}\n`),
-      { type: "application/x-ndjson" },
-    )
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement("a")
-    anchor.href = url
-    anchor.download = "batteryland-system.jsonl"
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
   return (
-    <section className="log-panel" aria-label="系统日志">
-      <header>
-        <h2>系统日志</h2>
+    <>
+      <div className="panel-actions">
+        <Button type="link" size="small" onClick={() => openSettings("logs")}>
+          操作日志
+        </Button>
         <span className="context desktop">最近 {rows.length} 条</span>
         <div className="spacer" />
         {!follow && (
@@ -74,18 +67,20 @@ export function LogPanel({ onClose }: { onClose: () => void }) {
           aria-label="导出当前日志"
           title="导出当前日志"
           icon={<Download size={14} />}
-          onClick={download}
+          onClick={() => downloadLogs(rows)}
           disabled={!rows.length}
         />
         <Button
           type="text"
           size="small"
-          aria-label="收起日志"
-          title="收起日志"
-          icon={<ChevronDown size={15} />}
-          onClick={onClose}
-        />
-      </header>
+          icon={<History size={14} />}
+          title="查看历史并检索日志"
+          aria-label="日志历史"
+          onClick={() => setHistory(true)}
+        >
+          <span className="desktop">历史</span>
+        </Button>
+      </div>
       <div
         className="log-rows"
         ref={view}
@@ -94,6 +89,11 @@ export function LogPanel({ onClose }: { onClose: () => void }) {
           setFollow(box.scrollHeight - box.scrollTop - box.clientHeight < 12)
         }}
       >
+        {logs.data?.some((entry) => entry.memoryOnly) && (
+          <div className="log-warning caution" role="status">
+            有日志未写入磁盘，请检查持久目录的空间和权限，及时导出记录。
+          </div>
+        )}
         {logs.error && <p className="negative">{logs.error.message}</p>}
         {!rows.length && !logs.error && <span className="context">没有符合条件的日志</span>}
         {rows.map((entry) => (
@@ -101,10 +101,18 @@ export function LogPanel({ onClose }: { onClose: () => void }) {
             <time>{dateTime(entry.at)}</time>
             <span className={entry.level}>{levels[entry.level]}</span>
             <span>{scopes[entry.scope]}</span>
-            <span>{entry.message}</span>
+            <span>
+              {entry.memoryOnly && <strong className="caution">仅内存 · </strong>}
+              {entry.message}
+            </span>
           </div>
         ))}
       </div>
-    </section>
+      {history && (
+        <Suspense fallback={null}>
+          <LogHistory onRun={onRun} initial={filter} onClose={() => setHistory(false)} />
+        </Suspense>
+      )}
+    </>
   )
 }

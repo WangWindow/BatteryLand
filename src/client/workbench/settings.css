@@ -1,0 +1,144 @@
+.settings-menu {
+  height: 100%;
+  background: var(--chrome);
+  overflow: auto;
+  padding-block: 14px;
+}
+.settings-menu strong,
+.settings-menu h2 {
+  display: block;
+  padding: 0 14px;
+}
+.settings-menu h2 {
+  margin: 18px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.settings-menu button {
+  width: 100%;
+  display: block;
+  padding: 7px 22px;
+  text-align: left;
+}
+.settings-menu button:hover {
+  background: var(--hover);
+}
+.settings-menu button[aria-current] {
+  color: var(--link);
+  background: var(--hover);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+.settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-items: center;
+  padding: 12px 16px;
+  gap: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.settings-header .ant-select {
+  flex: 1;
+  min-width: min(245px, 100%);
+  max-width: 520px;
+}
+.settings-body {
+  padding: 24px clamp(18px, 5cqw, 54px);
+  max-width: 850px;
+  line-height: 1.8;
+}
+.settings-body.expanded-settings {
+  max-width: 1500px;
+  padding: 18px clamp(12px, 2.5cqw, 32px);
+}
+.settings-body h1 {
+  margin: 6px 0 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-body h2 {
+  margin: 22px 0 10px;
+}
+.settings-body .metadata {
+  grid-template-columns: clamp(84px, 17cqw, 130px) minmax(0, 1fr);
+}
+.resource-refresh {
+  margin-bottom: 14px;
+}
+.resource-refresh .context {
+  margin-right: auto;
+}
+.hardware-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+  gap: 10px;
+}
+.hardware-summary > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.settings-body .hardware-summary h2 {
+  margin: 0 0 8px;
+}
+.resource-meter {
+  margin-top: 8px;
+}
+.resource-meter .ant-progress {
+  display: flex;
+  margin-bottom: 6px;
+}
+.logical-cores {
+  margin: 10px 0;
+}
+.logical-cores summary {
+  color: var(--link);
+  cursor: pointer;
+}
+.logical-cores > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 3px;
+  margin-top: 8px;
+}
+.resource-meter > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.logical-cores span {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.gpu-heading,
+.resource-footer {
+  margin-top: 16px;
+}
+.settings-body .gpu-heading h2 {
+  margin: 0;
+}
+.gpu-heading {
+  margin-bottom: 12px;
+}
+.log-page-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+.operation-page .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.operation-page .ant-select {
+  min-width: 110px;
+}

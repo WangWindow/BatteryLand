@@ -1,0 +1,40 @@
+.editor-groups {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.page-view,
+.editor-groups .work-tabs,
+.group-slot,
+.group-slot > div {
+  height: 100%;
+}
+.editor-groups .ant-tabs-extra-content {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+}
+.side-editor {
+  display: grid;
+  height: 100%;
+  grid-template-rows: 36px minmax(0, 1fr);
+}
+.side-editor > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--chrome);
+  padding: 0 9px;
+  font-size: 13px;
+}
+.side-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.side-editor > header .tab-label {
+  max-width: calc(100% - 100px);
+}

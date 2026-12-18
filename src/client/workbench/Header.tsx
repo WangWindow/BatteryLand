@@ -2,6 +2,7 @@ import { Button, Dropdown, Input, type InputRef } from "antd"
 import { ChevronDown, FilePlus2, FolderOpen, Moon, PanelBottom, PanelLeft, Search, Sun } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import logo from "../ui/battery.svg"
+import { openSettings } from "./settingsLocation"
 
 interface HeaderProps {
   dark: boolean
@@ -11,23 +12,67 @@ interface HeaderProps {
   onOpen: () => void
   onNew: () => void
   onResources: () => void
-  onLog: () => void
+  onPanel: () => void
+  onGuide: () => void
 }
 
-export function Header({ dark, canSearch, onTheme, onSearch, onOpen, onNew, onResources, onLog }: HeaderProps) {
+export function Header({
+  dark,
+  canSearch,
+  onTheme,
+  onSearch,
+  onOpen,
+  onNew,
+  onResources,
+  onPanel,
+  onGuide,
+}: HeaderProps) {
   const [search, setSearch] = useState("")
   const input = useRef<InputRef>(null)
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (!canSearch || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k")
+      if (
+        event.key === "F1" &&
+        !event.defaultPrevented &&
+        !event.repeat &&
+        !event.isComposing &&
+        !(event.target instanceof Element && event.target.closest(".monaco-editor,.ant-modal,.ant-drawer"))
+      ) {
+        event.preventDefault()
+        onGuide()
         return
-      if (event.target instanceof Element && event.target.closest(".monaco-editor")) return
-      event.preventDefault()
-      input.current?.focus({ cursor: "all" })
+      }
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.shiftKey ||
+        event.altKey ||
+        !(event.ctrlKey || event.metaKey)
+      )
+        return
+      const target = event.target
+      if (target instanceof Element && target.closest(".monaco-editor,.ant-modal,.ant-drawer,[contenteditable=true]"))
+        return
+      const key = event.key.toLowerCase()
+      if (key === ",") {
+        event.preventDefault()
+        openSettings()
+      } else if (key === "k" && canSearch && input.current?.input?.offsetWidth) {
+        event.preventDefault()
+        input.current.focus({ cursor: "all" })
+      } else if (
+        (key === "b" || key === "j") &&
+        !(target instanceof Element && target.closest("input,textarea,select"))
+      ) {
+        event.preventDefault()
+        if (key === "b") onResources()
+        else onPanel()
+      }
     }
     window.addEventListener("keydown", keydown)
     return () => window.removeEventListener("keydown", keydown)
-  }, [canSearch])
+  }, [canSearch, onPanel, onResources, onGuide])
 
   return (
     <header className="top-bar">
@@ -54,7 +99,7 @@ export function Header({ dark, canSearch, onTheme, onSearch, onOpen, onNew, onRe
         size="small"
         onClick={onResources}
         icon={<PanelLeft size={16} />}
-        title="切换资源栏"
+        title="切换资源栏 (Ctrl+B)"
         aria-label="切换资源栏"
       />
       <div className="quick-search">
@@ -81,10 +126,10 @@ export function Header({ dark, canSearch, onTheme, onSearch, onOpen, onNew, onRe
       <Button
         type="text"
         size="small"
-        title="切换日志"
-        aria-label="切换日志"
+        title="切换底部面板 (Ctrl+J)"
+        aria-label="切换底部面板"
         icon={<PanelBottom size={16} />}
-        onClick={onLog}
+        onClick={() => onPanel()}
       />
       <Button
         type="text"

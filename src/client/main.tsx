@@ -5,6 +5,7 @@ import { StrictMode, useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { queryClient } from "./api/query"
 import { getPreference, setPreference } from "./ui/preferences"
+import { listenForErrors } from "./ui/problems"
 import { palette, workbenchTheme } from "./ui/theme"
 import { Workbench } from "./workbench/Workbench"
 import "./ui/base.css"
@@ -23,6 +24,7 @@ function Product() {
   }, [])
   useEffect(() => {
     setPreference("theme", preference)
+    listenForErrors()
     const root = document.documentElement
     root.style.colorScheme = dark ? "dark" : "light"
     for (const [key, value] of Object.entries(palette(dark))) root.style.setProperty(`--${key}`, value)

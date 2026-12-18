@@ -1,0 +1,57 @@
+.schedule-head {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.schedule .schedule-head h2 {
+  margin: 0;
+}
+.schedule-gpu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(194px, 1fr));
+  gap: 6px;
+}
+.schedule-gpu span {
+  border-left: 2px solid var(--accent);
+  padding: 5px 10px;
+  background: var(--chrome);
+}
+.schedule-row,
+.schedule-index {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.schedule-row {
+  display: grid;
+  align-items: center;
+  gap: 8px 14px;
+  grid-template-columns: minmax(160px, 1fr) minmax(98px, 0.4fr) auto 95px;
+}
+.schedule-row small {
+  display: block;
+  font-size: 12px;
+}
+.schedule-row button.link {
+  text-align: left;
+}
+.schedule-action {
+  text-align: right;
+}
+.schedule .ant-tabs-nav {
+  margin: 8px 0 2px;
+}
+@container (max-width: 730px) {
+  .schedule-row {
+    grid-template-columns: minmax(130px, 1fr) auto;
+  }
+  .schedule-row > div:nth-child(2) {
+    text-align: right;
+  }
+  .schedule .ant-tabs-nav {
+    flex-wrap: wrap;
+  }
+}

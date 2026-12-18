@@ -1,0 +1,46 @@
+.status-bar .status-problem {
+  position: sticky;
+  right: 0;
+  background: var(--chrome);
+}
+.problem-list,
+.log-panel > .ant-result,
+.log-panel > .center {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  overflow: auto;
+  padding: 5px 14px;
+}
+.problem-list summary {
+  cursor: pointer;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.problem-list summary svg {
+  margin: 0 8px 0 2px;
+}
+.problem-list summary:hover {
+  background: var(--hover);
+}
+.problem-list time {
+  margin-left: 16px;
+  white-space: nowrap;
+}
+.problem-detail {
+  padding: 6px 0 6px 22px;
+}
+.problem-detail button {
+  margin-right: 6px;
+}
+.problem-detail pre {
+  background: var(--chrome);
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.status-bar .status-problem svg {
+  width: 16px;
+  height: 16px;
+}
