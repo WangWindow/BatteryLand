@@ -1,30 +1,33 @@
+import type { BigIntStats } from "node:fs"
 import { lstat, readdir, realpath } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 import type { IndexedFile } from "../../contracts/http/data"
 import { UserError } from "../errors"
 import { overlaps } from "../storage/paths"
-import { readLabels } from "./labels"
+import { labelFiles, readLabels } from "./labels"
 
 const maxFiles = 100_000
 
-export async function sourceRoot(path: string, dataDir: string) {
+/** Stable across identical scans. The content hash is computed separately on explicit open. */
+export function fileId(sourceId: string, group: string, name: string, info: BigIntStats) {
+  const key = [sourceId, group, name, info.size, info.mtimeNs].join("\0")
+  return new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 32)
+}
+
+export async function sourceRoot(path: string, dataDir: string, workDir: string) {
   if (!isAbsolute(path) || /[\r\n\0]/.test(path)) throw new UserError("请填写服务器上的绝对目录路径。")
   const root = await realpath(path).catch(() => {
     throw new UserError("无法访问数据源。请检查目录路径、挂载状态及读取权限。", 422)
   })
-  if (overlaps(root, dataDir)) throw new UserError("数据源和持久目录必须互相独立，不能嵌套。")
+  if (overlaps(root, dataDir) || overlaps(root, workDir))
+    throw new UserError("数据源不能与持久目录、计算缓存目录互相嵌套。")
   return root
 }
 
 /** Index exactly <root>/<group>/*.pkl. Never open a pickle or follow child symlinks. */
 export async function scan(root: string, sourceId: string) {
   const entries = await readdir(root, { withFileTypes: true })
-  const labels = new Set<string>()
-  if (entries.some((entry) => entry.name === "Life labels" && entry.isDirectory())) {
-    for (const item of await readdir(join(root, "Life labels"), { withFileTypes: true })) {
-      if (item.isFile() && item.name.endsWith("_labels.json")) labels.add(item.name)
-    }
-  }
+  const labels = await labelFiles(root)
 
   const files: IndexedFile[] = []
   const nameCounts = new Map<string, number>()
@@ -44,11 +47,8 @@ export async function scan(root: string, sourceId: string) {
         candidates.slice(offset, offset + 32).map(async ({ name }) => {
           const info = await lstat(join(dir, name), { bigint: true })
           if (!info.isFile()) throw new UserError("扫描期间文件发生变化，请重新扫描。", 409)
-          // Stable for selection across scans. This is a metadata fingerprint, not a content digest.
-          const key = [sourceId, group, name, info.size, info.mtimeNs].join("\0")
-          const id = new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 32)
           return {
-            id,
+            id: fileId(sourceId, group, name, info),
             group,
             name,
             bytes: Number(info.size),
