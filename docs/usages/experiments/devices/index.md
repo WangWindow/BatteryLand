@@ -2,7 +2,7 @@
 
 打开“环境 → 系统资源”，先核对服务器可见的 NVIDIA 显卡和可用显存。在“环境 → 模型训练”检查 CUDA 版 PyTorch。没有可用显卡时，工作台提示检查驱动和 `CUDA_VISIBLE_DEVICES`，PyTorch 任务无法启动。
 
-演示前在目标电脑上[配置环境](../../environments/index.mdx)。联邦模拟需要额外安装 Flower。CPU 版 PyTorch 无法用于训练。
+演示前在目标电脑上[配置环境](../../environments/index.mdx)。CPU 版 PyTorch 无法用于训练。
 
 ## 选择显卡
 
@@ -14,7 +14,7 @@
 | `cuda:0` 等 | 指定工作台的可见编号，同一张卡的任务依次执行。缺少设备、初始化失败或显存不足会报告错误 |
 | `cpu` | 仅用于 ONNX 推理和评估，由模型库生成的配置自动填写 |
 
-训练、微调、联邦模拟、训练权重校验和评估、模型表征分析、从训练权重导出 ONNX 均需 CUDA。数据索引、原始信号和物理特征分析可独立运行。已有 ONNX 模型由 ONNX Runtime 在 CPU 上执行。
+训练、微调、训练权重校验和评估、模型表征分析、从训练权重导出 ONNX 均需 CUDA。数据索引、原始信号和物理特征分析可独立运行。已有 ONNX 模型由 ONNX Runtime 在 CPU 上执行。
 
 Linux 启动时可用 `CUDA_VISIBLE_DEVICES=3,0 ./scripts/run.sh` 限定并排序可见显卡。在 Windows 的程序目录中打开 PowerShell，先执行 `$env:CUDA_VISIBLE_DEVICES = "3,0"`，再执行 `.\BatteryLand.exe`。此时 `cuda:0` 对应物理卡 3，`cuda:1` 对应物理卡 0。工作台识别整卡数字编号或唯一 GPU UUID 前缀，暂不支持 MIG 分区。实验中保存请求的设备，运行的“产物”和 `context.json` 记录实际使用的显卡、库版本和分配时可用的显存。
 

@@ -25,7 +25,7 @@ class Squared:
 
 内置基线集中在 `src/compute/batteryland_compute/models/`。沿用当前 EOL 输入、输出和训练参数时，在 `cycle.py` 实现网络、加入内置网络列表，在 `catalog.json` 中以类名登记说明及是否使用注意力头。目录的第一项是新实验的默认模型。工作台直接读取这份说明，准备训练环境时会核对目录与网络实现。模型需要保留预测头和特征提取接口，处理短观察窗口。若修改已有模型的权重结构，还需更新计算契约中的模型版本，避免错误恢复旧权重。
 
-从已有的 CPMLP 路径追踪一次输入。先确认观察窗口、通道、每圈点数和张量形状，再核对训练、检查点恢复和导出是否使用同一套网络定义。调整 YAML 字段时，同步更新 `src/contracts/http/experiments.ts` 里的参数范围与默认值。
+从已有的 CPMLP 路径追踪一次输入。先确认观察窗口、通道、每圈点数和张量形状，再核对训练、检查点恢复和导出是否使用同一套网络定义。调整 YAML 字段后，在 deeplatform 中运行 `python -m tools.component_catalog all > schemas/deeplatform.catalog.json` 并提交，工作台的组件目录和参数提示随之更新。
 
 ## 接入已有模型
 
