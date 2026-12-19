@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite"
+import type { Dirent } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { parse } from "yaml"
@@ -102,15 +103,32 @@ export function fileDigest(path: string) {
   })
 }
 
-/** 实验目录里的全部文件，路径相对于运行目录，按路径排序。 */
+/**
+ * 实验目录里的全部文件，路径相对于运行目录，按路径排序。
+ * 排队中的运行还没有目录；平台边运行边写文件，扫描到的条目可能在读取大小之前被替换，这两种情况都跳过。
+ */
 export async function files(dir: string): Promise<Artifact[]> {
   const found: Artifact[] = []
+  const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT"
   async function walk(relative: string) {
-    for (const entry of await readdir(join(dir, relative), { withFileTypes: true })) {
+    let entries: Dirent[]
+    try {
+      entries = await readdir(join(dir, relative), { withFileTypes: true })
+    } catch (error) {
+      if (missing(error)) return
+      throw error
+    }
+    for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "tmp") continue
       const name = relative ? `${relative}/${entry.name}` : entry.name
       if (entry.isDirectory()) await walk(name)
-      else if (entry.isFile()) found.push({ name, bytes: (await stat(join(dir, name))).size })
+      else if (entry.isFile()) {
+        try {
+          found.push({ name, bytes: (await stat(join(dir, name))).size })
+        } catch (error) {
+          if (!missing(error)) throw error
+        }
+      }
     }
   }
   await walk("")
