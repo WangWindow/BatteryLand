@@ -29,7 +29,12 @@ import { partitionRows, sampledRows, snapshot } from "./members"
 import { planTraining } from "./plan"
 import { resolveSource } from "./transfer"
 
-export function validated(db: Database, text: string, experimentName?: string): ExperimentConfig {
+export async function validated(
+  db: Database,
+  dataDir: string,
+  text: string,
+  experimentName?: string,
+): Promise<ExperimentConfig> {
   // 划分在配置里以固定名称出现，数据集改名不影响已有草稿。
   const lookup = bindingLookup(db)
   const { config, problems, name } = parseConfig(text, (binding) => lookup.get(binding) ?? undefined, registry(db))
@@ -38,11 +43,11 @@ export function validated(db: Database, text: string, experimentName?: string): 
   if (!config) throw new UserError("请检查实验配置。", 422)
   if (name !== undefined && experimentName !== undefined && name !== experimentName)
     throw new UserError("mate.experiment 与提交的实验名称不一致。", 422)
-  return bindReference(db, config)
+  return bindReference(db, dataDir, config)
 }
 
 /** 配置只记录已有权重的位置。摘要按持久目录里的记录补全，执行前仍会重新核对。 */
-function bindReference(db: Database, config: ExperimentConfig): ExperimentConfig {
+async function bindReference(db: Database, dataDir: string, config: ExperimentConfig): Promise<ExperimentConfig> {
   const { pretrain_path, ...rest } = config as ExperimentConfig & { pretrain_path?: string }
   if (!pretrain_path) return rest as ExperimentConfig
   const reference = parseReference(pretrain_path)
@@ -51,7 +56,7 @@ function bindReference(db: Database, config: ExperimentConfig): ExperimentConfig
     return { ...rest, model_sha256: asset.manifest?.modelSha256 ?? "" } as ExperimentConfig
   }
   const weight = reference
-    ? trainedModels(db, reference.id)[0]?.weights.find((item) => item.name === reference.file)
+    ? (await trainedModels(db, dataDir, reference.id))[0]?.weights.find((item) => item.name === reference.file)
     : undefined
   if (!weight) throw new UserError("没有找到配置引用的权重，请从模型库重新选择。", 422)
   return (
@@ -176,10 +181,10 @@ export function getExperiment(db: Database, id: string, revision?: number) {
   return draft(row)
 }
 
-function checkedDraft(db: Database, input: SaveExperiment) {
+async function checkedDraft(db: Database, dataDir: string, input: SaveExperiment) {
   const name = input.name.trim()
   if (!name || /\p{Cc}/u.test(name)) throw new UserError("请填写有效的实验名称。")
-  const config = validated(db, input.yaml, name)
+  const config = await validated(db, dataDir, input.yaml, name)
   const pins = JSON.stringify(extensionDigests(config.extensions))
   if (pins !== (input.componentPins ?? "{}"))
     throw new UserError("组件源码已更新，请刷新组件库并核对新版本后保存。", 409)
@@ -187,9 +192,13 @@ function checkedDraft(db: Database, input: SaveExperiment) {
 }
 
 /** Run the same input and lineage checks as submission without persisting or executing a draft. */
-export function validateExperiment(db: Database, input: SaveExperiment): ValidationSummary {
-  const { config } = checkedDraft(db, input)
-  const plan = planTraining(db, config)
+export async function validateExperiment(
+  db: Database,
+  dataDir: string,
+  input: SaveExperiment,
+): Promise<ValidationSummary> {
+  const { config } = await checkedDraft(db, dataDir, input)
+  const plan = await planTraining(db, dataDir, config)
   const counts = { train: 0, validation: 0, test: 0 }
   let unlabelled = 0
   for (const { role, eol } of plan.cells) {
@@ -201,17 +210,17 @@ export function validateExperiment(db: Database, input: SaveExperiment): Validat
     unlabelled,
     signature: plan.testKey,
     clients: plan.clients?.length ?? 0,
-    runs: isTransfer(config) ? transferRunCount(config, plan.sourceModel?.source) : 1,
+    runs: isTransfer(config) ? transferRunCount(config) : 1,
   }
 }
 
-export function saveExperiment(db: Database, input: SaveExperiment, existing?: string) {
+export async function saveExperiment(db: Database, dataDir: string, input: SaveExperiment, existing?: string) {
   if ((existing !== undefined) !== (input.revision !== undefined)) throw new UserError("更新实验时请提供当前修订号。")
-  const { name, config, pins } = checkedDraft(db, input)
+  const { name, config, pins } = await checkedDraft(db, dataDir, input)
   if (isOnnx(config)) resolveAsset(db, config)
-  if (isWeightEvaluation(config)) resolveWeight(db, config)
-  if (isTransfer(config)) resolveSource(db, config)
-  if (isFederated(config)) planTraining(db, config)
+  if (isWeightEvaluation(config)) await resolveWeight(db, dataDir, config)
+  if (isTransfer(config)) await resolveSource(db, dataDir, config)
+  if (isFederated(config)) await planTraining(db, dataDir, config)
   const id = existing ?? crypto.randomUUID()
   return db.transaction(() => {
     if (

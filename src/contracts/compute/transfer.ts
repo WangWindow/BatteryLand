@@ -1,7 +1,6 @@
 import type { Extensions } from "../http/components"
 import type { ExperimentConfig } from "../http/experiments"
 import type { SourceModel, TransferConfig, TransferMethod, Trial } from "../http/transfer"
-import { needsScale } from "../http/weights"
 
 /** Model arguments are mappings. Reordering their keys in YAML does not change the model. */
 function modelSignature(extensions?: Extensions) {
@@ -63,19 +62,15 @@ export function transferSeeds(config: Pick<TransferConfig, "seed" | "seed_repeat
   return Array.from({ length: config.seed_repeats ?? 1 }, (_, i) => config.seed + i)
 }
 
-export function transferRunCount(config: TransferConfig, source?: SourceModel) {
-  return (
-    Number(!needsScale(source)) +
-    transferSeeds(config).length * config.target_train_sizes.length * (1 + config.transfer_strategies.length)
-  )
+export function transferRunCount(config: TransferConfig) {
+  // 一次源模型的直接预测，加上每个样本量和种子的对照组与微调
+  return 1 + transferSeeds(config).length * config.target_train_sizes.length * (1 + config.transfer_strategies.length)
 }
 
 /** One fixed source prediction. Each repetition owns a matched control at every sample size. */
 export function trials(config: TransferConfig, series: string, source: SourceModel) {
-  const reference = { series, sourceNumber: source.number, ...(source.external ? { imported: true } : {}) }
-  const records: Trial[] = needsScale(source)
-    ? []
-    : [{ ...reference, method: "direct", trainCount: 0, seed: config.seed }]
+  const reference = { series, sourceNumber: source.number }
+  const records: Trial[] = [{ ...reference, method: "direct", trainCount: 0, seed: config.seed }]
   const sizes = [...config.target_train_sizes].sort((a, b) => a - b)
   for (const trainCount of sizes) {
     for (const seed of transferSeeds(config)) {

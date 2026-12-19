@@ -2,21 +2,16 @@ import type { Database } from "bun:sqlite"
 import { realpath, rm } from "node:fs/promises"
 import type { SystemLog } from "../logs"
 import { assetPath } from "../models/catalog"
-import { runDirectory, weightDirectory } from "./artifacts"
+import { runDirectory } from "./artifacts"
 
 interface Pending {
-  kind: "model" | "run" | "weight"
+  kind: "model" | "run"
   id: string
 }
 
 /** Reclaim only a specific managed directory after its transaction committed. Never follow a replacement link. */
 export async function reclaim(db: Database, dataDir: string, logs: SystemLog, { kind, id }: Pending) {
-  const path =
-    kind === "run"
-      ? runDirectory(dataDir, id)
-      : kind === "weight"
-        ? weightDirectory(dataDir, id)
-        : assetPath(dataDir, id)
+  const path = kind === "run" ? runDirectory(dataDir, id) : assetPath(dataDir, id)
   try {
     const actual = await realpath(path).catch((error) => {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error

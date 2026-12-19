@@ -226,8 +226,5 @@ export function transferYaml(
     target,
     name,
   )
-  // 上传的权重保存在持久目录的 weights 下，运行归档的权重在 runs 下。
-  return source.external
-    ? updateYaml(yaml, () => [["mate.pretrain_path", `weights/${source.id}/${weight.name}`]])
-    : yaml
+  return yaml
 }

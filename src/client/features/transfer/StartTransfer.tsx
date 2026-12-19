@@ -2,8 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
-import { type WeightRef, weightLabel } from "../../../contracts/http/transfer"
-import { needsScale, sourceLabel } from "../../../contracts/http/weights"
+import { sourceLabel, type WeightRef, weightLabel } from "../../../contracts/http/transfer"
 import { partitionIssue, transferOptionIssue, windowLimit } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { type TransferMethod, transferMethods, transferYaml } from "../experiments/yaml"
@@ -116,9 +115,7 @@ function SelectDomains({
             onChange={setCheckpoint}
             options={source.weights.map((w) => ({
               value: w.name,
-              label: source.external
-                ? source.external.file + (needsScale(source) ? " · 无标签缩放，仅微调" : "")
-                : `${weightLabel(w.name, w.epoch)} · ${w.digest.slice(0, 12)}…`,
+              label: `${weightLabel(w.name, w.epoch)} · ${w.digest.slice(0, 12)}…`,
             }))}
           />
           <label htmlFor="transfer-method">微调方式</label>
@@ -184,11 +181,7 @@ function SelectDomains({
             />
           ) : (
             <span className="fine-print">
-              {source.external
-                ? source.external.origin
-                  ? "将核对来源运行中的训练电芯。"
-                  : "缺少源域数据，请确认当前划分和原训练数据相互独立。"
-                : "按内容和电芯标识核对独立性。可用同一数据集的不同划分，排除不属于该域的电芯。下一步可以诊断两个域的差异。"}
+              按内容和电芯标识核对独立性。可用同一数据集的不同划分，排除不属于该域的电芯。下一步可以诊断两个域的差异。
             </span>
           )}
         </div>

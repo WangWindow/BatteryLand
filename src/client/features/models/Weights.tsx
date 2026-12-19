@@ -2,13 +2,11 @@ import { Button, Select } from "antd"
 import { useState } from "react"
 import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { size } from "../../ui/format"
+import { decimal, size } from "../../ui/format"
 import { weightYaml } from "../experiments/yaml"
 import { StartTransfer } from "../transfer/StartTransfer"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { Export } from "./Export"
-import { LabelScale } from "./LabelScale"
-import { RegisteredWeight } from "./RegisteredWeight"
 
 interface Props extends EvaluationActions {
   run: SourceModel
@@ -18,8 +16,6 @@ interface Props extends EvaluationActions {
 export function Weights({ run, onRun, onSelect, ...props }: Props) {
   const [key, setKey] = useState("")
   const weight = run.weights.find((w) => w.name === key) ?? run.weights[0]
-  if (run.external)
-    return <RegisteredWeight run={run} meta={run.external} onRun={onRun} onSelect={onSelect} {...props} />
   if (!weight) return <p>此运行没有可用的训练权重。请核对运行产物。</p>
   const { config } = run
   return (
@@ -50,9 +46,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
           每块电芯前 {config.early_cycles} 条记录 · 电压、倍率、相对容量 · 每圈 {config.points_per_cycle} 点
         </dd>
         <dt>标签缩放</dt>
-        <dd>
-          <LabelScale run={run} />
-        </dd>
+        <dd>{run.labels ? `均值 ${decimal(run.labels.mean)} · 尺度 ${decimal(run.labels.scale)}` : "—"}</dd>
         <dt>检查点</dt>
         <dd>
           <div className="model-line">

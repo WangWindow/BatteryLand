@@ -4,7 +4,7 @@ import { ArrowLeftRight } from "lucide-react"
 import { useId } from "react"
 import { models } from "../../../contracts/http/experiments"
 import type { StudyGroup, StudySpec } from "../../../contracts/http/studies"
-import { sourceLabel } from "../../../contracts/http/weights"
+import { sourceLabel } from "../../../contracts/http/transfer"
 import { count } from "../../ui/format"
 import { weightsQuery } from "../models/queries"
 
@@ -94,7 +94,6 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
           checkpoint: w.name,
           digest: w.digest,
           cycles: run.config.early_cycles,
-          external: !!run.external,
         })),
     )
   const selected = spec.weights ? `${spec.weights.id}/${spec.weights.checkpoint}` : spec.random
@@ -112,8 +111,7 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
           showSearch={{ optionFilterProp: "label" }}
           loading={query.isLoading}
           options={[
-            { label: "训练记录", options: weights.filter((w) => !w.external) },
-            { label: "外部权重", options: weights.filter((w) => w.external) },
+            { label: "训练记录", options: weights },
             { label: "随机初始化", options: models.map((value) => ({ value, label: `${value} · 随机初始化` })) },
           ].filter((g) => g.options.length)}
           onChange={(value) => {

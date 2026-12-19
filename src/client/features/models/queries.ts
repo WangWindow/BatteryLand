@@ -6,8 +6,6 @@ import { request } from "../../api/http"
 export const weightsQuery = queryOptions({
   queryKey: ["weights"],
   queryFn: ({ signal }) => request<SourceModel[]>("weights", { signal }),
-  refetchInterval: (q) =>
-    q.state.data?.some((w) => w.external && ["preparing", "queued"].includes(w.external.state)) ? 1200 : false,
   staleTime: 2500,
 })
 

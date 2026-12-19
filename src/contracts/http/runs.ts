@@ -1,4 +1,4 @@
-import type { ClientRound, Prediction } from "../compute/training"
+import type { Prediction } from "../compute/training"
 import type { Gpu } from "./devices"
 import type { Binding, ExperimentConfig } from "./experiments"
 import { isEvaluation } from "./experiments"
@@ -44,8 +44,7 @@ export interface Run extends Binding {
   revision: number
   config: ExperimentConfig
   state: RunState
-  prepared: number
-  reused: number
+  /** 每轮指标到达时更新的进度。 */
   epoch: number
   bestEpoch: number | null
   validation: number | null
@@ -91,41 +90,19 @@ export interface RunEnvironment {
   engine?: "deeplatform"
 }
 
-/** 接入平台之前的运行写出的文件。 */
-const legacyArtifacts = ["config.yaml", "context.json", "best.npz", "last.npz", "report.json"] as const
-/** deeplatform 在实验目录里写出的文件。 */
-export const platformArtifacts = [
-  "config.yaml",
-  "status.json",
-  "train.log",
-  "metrics.jsonl",
-  "best_result.json",
-  "checkpoint/model.safetensors",
-  "checkpoint/label_scaler",
-  "checkpoint/life_class_scaler",
-  "checkpoint/scalers.json",
-] as const
-export const artifactNames = [...legacyArtifacts, ...platformArtifacts.slice(1)] as const
-export function expectedArtifacts(run: Run) {
-  return legacyArtifacts.filter(
-    (name) => !name.endsWith(".npz") || (!onlyPredicts(run) && (name === "last.npz" || run.counts.validation > 0)),
-  )
-}
-
-export type ArtifactName = (typeof artifactNames)[number]
+/** 实验目录里的一个文件，路径相对于运行目录。 */
 export interface Artifact {
-  name: ArtifactName
-  digest: string
+  name: string
   bytes: number
 }
 
 export interface RunReport extends Run {
   yaml: string
+  /** 指标、预测和产物都从实验目录里读取。 */
   environment: RunEnvironment
-  clientMetrics: { client: number; metrics: Metrics }[]
   estimates: Estimate[]
   artifacts: Artifact[]
-  parameters: number | null
+  /** 标签缩放，保存在实验目录的 checkpoint/scalers.json。 */
   mean: number | null
   scale: number | null
   sourceId: string
@@ -134,7 +111,6 @@ export interface RunReport extends Run {
 export interface RunDetail extends RunReport, LogSlice {
   /** 每轮指标，由实验配置里的 metric 组件决定有哪些键。 */
   history: EpochRecord[]
-  clientRounds: ClientRound[]
 }
 
 export interface HistoryFilter {

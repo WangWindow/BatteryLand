@@ -1,7 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { NetworkConfig } from "./experiments"
 import type { CheckpointName } from "./models"
-import type { SourceNetwork, WeightMetadata } from "./weights"
 
 export const strategies = ["head", "full", "staged"] as const
 export type Strategy = (typeof strategies)[number]
@@ -18,10 +17,12 @@ export interface TransferOptions {
   source_cycles?: number
 }
 export type TransferConfig = NetworkConfig & TransferOptions
+/** 可用作模型特征来源的网络结构，不绑定数据集版本和划分。 */
+export type SourceNetwork = Omit<NetworkConfig, "split_id" | "dataset_version_id"> &
+  Partial<Pick<NetworkConfig, "split_id" | "dataset_version_id">>
 export interface Trial {
   series: string
   sourceNumber: number
-  imported?: boolean
   method: TransferMethod
   trainCount: number
   seed?: number
@@ -32,6 +33,11 @@ export interface WeightRef {
   bytes: number
   epoch: number
 }
+/** 训练运行的编号。 */
+export function sourceLabel(source: { number: number }) {
+  return `R${source.number}`
+}
+
 export function weightLabel(name: string, epoch: number | null) {
   if (name === "checkpoint") return `平台权重 · 第 ${epoch ?? "—"} 轮`
   return `${name === "best.npz" ? "验证最佳" : "末轮"} · 第 ${epoch ?? "—"} 轮`
@@ -41,7 +47,6 @@ export interface SourceModel {
   id: string
   number: number
   name: string
-  external?: WeightMetadata
   labels?: { mean: number; scale: number }
   config: SourceNetwork
   dataset: string

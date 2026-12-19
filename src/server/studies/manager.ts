@@ -48,14 +48,14 @@ export class Studies {
 
   async preview(spec: StudySpec) {
     await this.cache.status()
-    return plan(this.db, this.cache, spec).summary
+    return (await plan(this.db, this.config.dataDir, this.cache, spec)).summary
   }
 
   async submit({ name, spec, key }: CreateStudy) {
     if (!name.trim() || /[\p{Cc}]/u.test(name)) throw new UserError("请填写分析名称，不能包含控制字符。")
     await this.cache.status()
     this.queue.requireOpen()
-    const { inputs, summary } = plan(this.db, this.cache, spec)
+    const { inputs, summary } = await plan(this.db, this.config.dataDir, this.cache, spec)
     if (summary.key !== key) throw new UserError("分析输入已变化，请重新核对文件和权重。", 409)
     this.reader.requireSelected()
     if (spec.space === "model") this.training.requireSelected()

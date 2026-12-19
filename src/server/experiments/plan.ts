@@ -27,7 +27,7 @@ export interface Plan {
   cells: InputCell[]
   datasetSignature: string
   splitSignature: string
-  sourceModel?: ReturnType<typeof resolveSource>
+  sourceModel?: Awaited<ReturnType<typeof resolveSource>>
   testKey: string
 }
 
@@ -50,8 +50,9 @@ function verifySize(total: number, config: ExperimentConfig) {
     throw new UserError("本次输入张量超过 512 MiB，请减少成员、观察圈数或采样点。", 413)
 }
 
-function planPartition(
+async function planPartition(
   db: Database,
+  dataDir: string,
   config: ExperimentConfig,
   split: ReturnType<typeof snapshot>,
   trial?: Trial | null,
@@ -62,9 +63,9 @@ function planPartition(
   const role = evaluationRole(config)
   const size = split.counts[role]
   const sourceModel = transfer
-    ? resolveSource(db, config)
+    ? await resolveSource(db, dataDir, config)
     : isWeightEvaluation(config)
-      ? resolveWeight(db, config)
+      ? await resolveWeight(db, dataDir, config)
       : undefined
   const limit = transfer ? (trial?.trainCount ?? Math.max(...config.target_train_sizes)) : train
   if (isEvaluation(config)) {
@@ -108,11 +109,17 @@ function planPartition(
 }
 
 /** A client may own a subset of a version. Only participating cells can conflict. */
-export function planTraining(db: Database, config: ExperimentConfig, trial?: Trial | null, historical = false): Plan {
+export async function planTraining(
+  db: Database,
+  dataDir: string,
+  config: ExperimentConfig,
+  trial?: Trial | null,
+  historical = false,
+): Promise<Plan> {
   const primary = snapshot(db, config.split_id, historical)
   if (primary.versionId !== config.dataset_version_id) throw new UserError("该划分不属于所选数据集版本。", 422)
   if (!isFederated(config)) {
-    const { cells, sourceModel } = planPartition(db, config, primary, trial)
+    const { cells, sourceModel } = await planPartition(db, dataDir, config, primary, trial)
     return {
       cells,
       sourceModel,
@@ -141,7 +148,7 @@ export function planTraining(db: Database, config: ExperimentConfig, trial?: Tri
         `客户端 C${client} 有 ${shared} 块电芯与其他客户端重复，请核对文件、内容摘要和电芯编号。`,
         422,
       )
-    const part = planPartition(db, config, participant)
+    const part = await planPartition(db, dataDir, config, participant)
     for (const cell of part.cells) cells.push({ ...cell, client })
   }
   return {
@@ -154,12 +161,12 @@ export function planTraining(db: Database, config: ExperimentConfig, trial?: Tri
 }
 
 /** Rebuild the submitted binding using the same rules for execution and retrospective checks. */
-export function restorePlan(db: Database, run: RunReport) {
+export async function restorePlan(db: Database, dataDir: string, run: RunReport): Promise<Plan> {
   const { config, environment } = run
   const model = isOnnx(config) ? config.model_sha256 : modelVersion
   if (environment.features !== featureVersion || environment.model !== model)
     throw new UserError("当前模型或预处理版本与提交时不一致，请使用原版本。", 409)
-  const plan = planTraining(db, config, run.trial, true)
+  const plan = await planTraining(db, dataDir, config, run.trial, true)
   // A display-name edit changes neither the members nor their frozen identities.
   const identity = ({ dataset: _name, ...rest }: Participant) => rest
   if (!isDeepStrictEqual(run.clients.map(identity), (plan.clients ?? []).map(identity)))

@@ -1,28 +1,25 @@
+import { join } from "node:path"
 import { makeZip } from "client-zip"
-import { expectedArtifacts, type RunDetail, type RunReport } from "../../contracts/http/runs"
+import type { RunDetail } from "../../contracts/http/runs"
 import { UserError } from "../errors"
 import { checkedFile, runDirectory } from "../storage/artifacts"
+import { fileDigest } from "./outcome"
 
-export async function verifiedArtifacts(dataDir: string, run: RunReport, signal: AbortSignal) {
+/** 把运行目录里的产物连同运行记录打包；校验清单在打包时计算。 */
+export async function downloadRun(dataDir: string, run: RunDetail, signal: AbortSignal) {
   if (run.state !== "succeeded") throw new UserError("仅已完成的运行有完整归档。", 409)
   const dir = runDirectory(dataDir, run.id)
-  const files = new Map<string, Bun.BunFile>()
-  for (const name of expectedArtifacts(run)) {
+  const entries = new Map<string, Bun.BunFile | string>()
+  const checksums: string[] = []
+  for (const item of run.artifacts) {
     signal.throwIfAborted()
-    const item = run.artifacts.find((entry) => entry.name === name)
-    if (!item) throw new UserError(`归档缺少 ${name}，请检查备份。`, 409)
     try {
-      files.set(name, await checkedFile(dir, item))
+      entries.set(item.name, await checkedFile(dir, item))
+      checksums.push(`${await fileDigest(join(dir, item.name))}  ${item.name}\n`)
     } catch {
-      throw new UserError(`${name} 丢失或校验失败，请核对持久目录和备份。`, 409)
+      throw new UserError(`${item.name} 丢失或无法读取，请核对持久目录和备份。`, 409)
     }
   }
-  if (files.size !== run.artifacts.length) throw new UserError("归档清单与运行类型不符。", 409)
-  return files
-}
-
-export async function downloadRun(dataDir: string, run: RunDetail, signal: AbortSignal) {
-  const files = await verifiedArtifacts(dataDir, run, signal)
   const summary = JSON.stringify(
     {
       format: "batteryland.run.v1",
@@ -44,13 +41,10 @@ export async function downloadRun(dataDir: string, run: RunDetail, signal: Abort
     null,
     2,
   )
-  const checksums =
-    run.artifacts.map((item) => `${item.digest}  ${item.name}\n`).join("") +
-    `${new Bun.CryptoHasher("sha256").update(summary).digest("hex")}  run.json\n`
+  checksums.push(`${new Bun.CryptoHasher("sha256").update(summary).digest("hex")}  run.json\n`)
   signal.throwIfAborted()
-  const entries = new Map<string, Bun.BunFile | string>(files)
   entries.set("run.json", summary)
-  entries.set("SHA256SUMS", checksums)
+  entries.set("SHA256SUMS", checksums.join(""))
   // Stream directly to the caller. No persistent copy of the archive or of model weights.
   const lastModified = run.finishedAt ?? run.createdAt
   const items = Array.from(entries, ([name, input]) => ({ name, input, lastModified, mode: 0o600 }))

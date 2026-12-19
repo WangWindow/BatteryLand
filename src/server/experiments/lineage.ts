@@ -25,7 +25,6 @@ export function weightSources(db: Database, id: string) {
   const rows = db
     .query<{ id: string }, [string]>(`WITH RECURSIVE ancestors(id) AS (
     SELECT ?1
-    UNION SELECT w.source_id FROM ancestors a JOIN weight_assets w ON w.id=a.id WHERE w.source_id IS NOT NULL
     UNION SELECT json_extract(r.config,'$.source_run_id') FROM ancestors a JOIN runs r ON r.id=a.id
         WHERE r.trial IS NOT NULL AND json_extract(r.trial,'$.method')<>'scratch'
    ) SELECT r.id FROM ancestors a JOIN runs r ON r.id=a.id`)

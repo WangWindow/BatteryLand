@@ -18,7 +18,6 @@ const LearningCurves = feature(() => import("./LearningCurves"))
 interface Props {
   dark: boolean
   run: RunDetail
-  onWeight: (id: string) => void
   onOpen: (id: string) => void
   onCompare: (id: string, reference: string) => void
 }
@@ -34,7 +33,7 @@ function benefit(current: SeriesEntry, reference?: SeriesEntry) {
   )
 }
 
-export function Series({ dark, run, onWeight, onOpen, onCompare }: Props) {
+export function Series({ dark, run, onOpen, onCompare }: Props) {
   const id = run.trial?.series ?? run.id
   const { modal, message } = App.useApp()
   const client = useQueryClient()
@@ -158,13 +157,8 @@ export function Series({ dark, run, onWeight, onOpen, onCompare }: Props) {
         <h2>
           目标域对照 · {rows.filter((r) => !!r.metrics).length} / {rows.length} 已完成
         </h2>
-        <button
-          className="link"
-          type="button"
-          onClick={() => (run.trial?.imported ? onWeight(config.source_run_id) : onOpen(config.source_run_id))}
-        >
-          来源 {run.trial.imported ? "W" : "R"}
-          {run.trial.sourceNumber} · {config.source_checkpoint}
+        <button className="link" type="button" onClick={() => onOpen(config.source_run_id)}>
+          来源 R{run.trial.sourceNumber} · {config.source_checkpoint}
         </button>
         <span className="spacer" />
         <Segmented<"table" | "curves">

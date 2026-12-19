@@ -10,7 +10,6 @@ import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
 import type { Task } from "../../contracts/http/system"
 import type { AnalyzeDomains } from "../../contracts/http/transfer"
-import type { UploadWeight } from "../../contracts/http/weights"
 import type { Config } from "../config"
 import type { Signals } from "../data/signals"
 import type { EnvironmentManager } from "../environments/manager"
@@ -19,8 +18,6 @@ import { type Plan, restorePlan } from "../experiments/plan"
 import type { SystemLog } from "../logs"
 import { getModel, updateModel } from "../models/catalog"
 import { ModelLibrary } from "../models/library"
-import { finishWeight, registeredWeight } from "../models/weightCatalog"
-import { WeightLibrary } from "../models/weightLibrary"
 import type { DeviceInventory } from "../runtime/devices"
 import type { ComputeEnvironment } from "../runtime/environments"
 import { runDirectory } from "../storage/artifacts"
@@ -28,11 +25,10 @@ import { FeatureCache } from "../storage/features"
 import { JobFiles } from "../storage/jobs"
 import { Studies } from "../studies/manager"
 import { Diagnostics, getAnalysis } from "./diagnostics"
-import { readResult, readScalers } from "./experiment"
 import {
   dataRoots,
+  finishExperiment,
   prepareExperiment,
-  publishExperiment,
   recordEpoch,
   runExperiment,
   stageComponents,
@@ -60,7 +56,6 @@ export class Scheduler {
   private readonly root: string
   readonly queue: ComputeQueue
   readonly studies: Studies
-  private readonly weights: WeightLibrary
   private readonly jobs: JobFiles
 
   constructor(
@@ -72,7 +67,6 @@ export class Scheduler {
   ) {
     this.jobs = new JobFiles(config.workDir, logs)
     this.diagnostics = new Diagnostics(db, config.dataDir, logs, this.jobs)
-    this.weights = new WeightLibrary(db, config.dataDir, logs, this.jobs)
     this.models = new ModelLibrary(db, config.dataDir, config.computeDir, logs)
     this.root = join(config.dataDir, "runs")
     this.env = environments.training
@@ -136,7 +130,6 @@ export class Scheduler {
   async open() {
     await this.jobs.open(this.db)
     await this.models.open()
-    await this.weights.open()
     this.diagnostics.interrupt()
     this.studies.interrupt()
     await mkdir(this.root, { recursive: true, mode: 0o700 })
@@ -172,19 +165,6 @@ export class Scheduler {
     this.queue.wake()
     return model
   }
-  async uploadWeight(input: UploadWeight, file: File) {
-    await this.devices.requireGpu()
-    this.requireOpen()
-    const item = await this.weights.upload(input, file)
-    this.queue.wake()
-    return item
-  }
-  cancelWeight(id: string) {
-    const item = registeredWeight(this.db, id)
-    if (this.queue.running(id)) this.queue.cancel(id)
-    else if (item.external.state === "queued") finishWeight(this.db, id, "cancelled", "已取消排队。")
-    return registeredWeight(this.db, id)
-  }
   async uploadModel(name: string, data: ArrayBuffer) {
     this.requireOpen(this.onnx)
     const model = await this.models.upload(name, data)
@@ -205,13 +185,14 @@ export class Scheduler {
   async submit(experiment: string, request: Submission) {
     const devices = await this.devices.status()
     this.queue.requireOpen()
-    const { run, newRun } = enqueue(
+    const { run, newRun } = await enqueue(
       this.db,
       this.config,
       devices,
       experiment,
       request,
       () => this.env.requireSelected().name,
+      this.config.dataDir,
     )
     if (newRun)
       this.logs.write(
@@ -235,18 +216,17 @@ export class Scheduler {
     return runSummary(this.db, id)
   }
 
-  cancelSeries(id: string) {
-    for (const job of seriesEntries(this.db, id)) {
+  async cancelSeries(id: string) {
+    for (const job of await seriesEntries(this.db, this.config.dataDir, id)) {
       if (job.state === "queued" || this.queue.running(job.id)) this.cancel(job.id)
     }
-    return seriesEntries(this.db, id)
+    return seriesEntries(this.db, this.config.dataDir, id)
   }
   async close() {
     const draining = this.queue.close()
     this.env.close()
     this.onnx.close()
     await draining
-    this.weights.interrupt()
     await this.models.interruptPending()
     await this.diagnostics.interrupt()
     this.studies.interrupt()
@@ -276,8 +256,6 @@ export class Scheduler {
   private async compute(job: Task, active: Active) {
     const { signal } = active.stop
     if (job.kind === "study") return this.studies.process(job.id, active)
-    if (job.kind === "weight")
-      return this.weights.process(job.id, this.env, signal, active.card?.uuid, active.card?.info.index)
     if (job.kind === "diagnose")
       return this.diagnostics.process(job.id, this.env, this.signals, this.cache, signal, active.card?.uuid)
     if (job.kind === "model") return this.models.process(job.id, this.env, signal)
@@ -316,7 +294,7 @@ export class Scheduler {
     const dir = runDirectory(this.config.dataDir, id)
     await mkdir(dir, { mode: 0o700 })
     const run = await detail(this.db, id, { dir })
-    const plan = restorePlan(this.db, run)
+    const plan = await restorePlan(this.db, this.config.dataDir, run)
     const reference = weightReference(run.config, run.trial)
     if (reference && !["checkpoint", "model.onnx"].includes(reference.file))
       throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
@@ -374,33 +352,22 @@ export class Scheduler {
           ? "正在用源模型直接预测目标域测试电芯。"
           : `正在用已有权重的 checkpoint 预测${evaluationLabel(run.config)}电芯。`,
       )
-    const stopping = "components" in run.config ? run.config.components?.earlyStop : undefined
-    const monitor = stopping?.monitor ?? "mae"
+    const monitor = ("components" in run.config ? run.config.components?.earlyStop?.monitor : undefined) ?? "mae"
     const selection = run.counts.validation ? `按验证集 ${monitor.toUpperCase()} 选优。` : "没有验证组，保留末轮权重。"
     // 分阶段微调的每个阶段从第 1 轮重新计数，运行记录使用连续的轮次
     let count = 0
-    let offset = 0
-    let stage: string | undefined
     await runExperiment(
       this.env,
       dir,
       card?.uuid ?? "",
       signal,
       (metrics) => {
-        if (stage !== undefined && metrics.stage !== stage) offset = count
-        stage = metrics.stage
         count++
         recordEpoch(this.db, id, metrics, count)
       },
       predicting
         ? async () => {}
         : async () => {
-            const scalers = await readScalers(dir)
-            this.db.run("UPDATE runs SET label_mean=?,label_scale=? WHERE id=?", [
-              scalers?.mean ?? null,
-              scalers?.scale ?? null,
-              id,
-            ])
             const trial = run.trial
               ? `${methodName[run.trial.method]} · ${run.trial.trainCount} 块目标域训练电芯，`
               : ""
@@ -409,23 +376,6 @@ export class Scheduler {
       components,
     )
     signal.throwIfAborted()
-    const result = await readResult(dir)
-    if (predicting) {
-      await publishExperiment(this.db, id, dir, plan, signal, true, { epoch: 0, best: null })
-      return
-    }
-    // 平台按验证指标保存最佳模型；没有验证组时 best_result.json 记录的是末轮
-    const best = run.counts.validation ? offset + (result?.epoch ?? 0) : null
-    const early =
-      stopping && count < ("epochs" in run.config ? run.config.epochs : 0) ? "验证指标未继续改善，提前结束。" : ""
-    transition(
-      this.db,
-      id,
-      "evaluating",
-      !run.counts.test
-        ? `训练结束，正在归档权重和每轮指标。${early}`
-        : `使用第 ${best ?? count} 轮的权重评估测试电芯。${early}`,
-    )
-    await publishExperiment(this.db, id, dir, plan, signal, false, { epoch: count, best })
+    await finishExperiment(this.db, id, dir, plan, predicting)
   }
 }

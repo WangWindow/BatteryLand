@@ -3,12 +3,6 @@ import Ajv from "ajv"
 import { Hono } from "hono"
 import { type Rename, type RestoreSelection, renameSchema, restoreSelectionSchema } from "../../contracts/http/datasets"
 import { type ExportOptions, exportSchema, maxModelBytes } from "../../contracts/http/models"
-import {
-  type UpdateWeight,
-  type UploadWeight,
-  updateWeightSchema,
-  uploadWeightSchema,
-} from "../../contracts/http/weights"
 import { resourceName } from "../data/datasets"
 import { UserError } from "../errors"
 import { modelRemoval } from "../experiments/removal"
@@ -18,72 +12,16 @@ import type { Scheduler } from "../runs/scheduler"
 import { reclaim } from "../storage/removal"
 import { assetFile, getModel, listModels } from "./catalog"
 import { trainedModels } from "./checkpoints"
-import { editWeight, references, registeredWeight, removeWeight } from "./weightCatalog"
-import { originalWeight } from "./weightLibrary"
 
 const ajv = new Ajv()
 const validRename = ajv.compile<Rename>(renameSchema)
 const validRemoval = ajv.compile<RestoreSelection>(restoreSelectionSchema)
-const validUpload = ajv.compile<UploadWeight>(uploadWeightSchema)
-const validEdit = ajv.compile<UpdateWeight>(updateWeightSchema)
 const validExport = ajv.compile<ExportOptions>(exportSchema)
 
 export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler, logs: SystemLog) {
   const api = new Hono()
-  api.get("/weights", (c) => c.json(trainedModels(db, undefined, false, true)))
-  api.post("/weights", async (c) => {
-    if (
-      !c.req.header("content-type")?.startsWith("multipart/form-data") ||
-      c.req.header("x-batteryland-trusted") !== "yes"
-    )
-      throw new UserError("请核对上传的权重来源。")
-    const form = await c.req.formData().catch(() => null)
-    const file = form?.get("file"),
-      spec = form?.get("spec")
-    if (!(file instanceof File) || typeof spec !== "string" || spec.length > 16384)
-      throw new UserError("请选择权重文件并指定网络结构。")
-    let input: unknown
-    try {
-      input = JSON.parse(spec)
-    } catch {
-      throw new UserError("权重配置 JSON 无效。")
-    }
-    if (!validUpload(input)) throw new UserError("权重名称、网络参数或标签缩放设置无效。")
-    const result = await scheduler.uploadWeight(input, file)
-    logs.write("operation", "info", "上传权重并提交 CUDA 校验。", { action: "import", target: input.name })
-    return c.json(result, 202)
-  })
-  api.get("/weights/:id/usage", (c) => c.json(references(db, c.req.param("id"))))
-  api.post("/weights/:id/cancel", (c) => c.json(scheduler.cancelWeight(c.req.param("id"))))
-  api.get("/weights/:id/file", async (c) => {
-    const weight = registeredWeight(db, c.req.param("id"))
-    const file = await originalWeight(dataDir, weight)
-    return new Response(file, {
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(weight.external.file)}`,
-      },
-    })
-  })
-  api.patch("/weights/:id", async (c) => {
-    const id = c.req.param("id")
-    editWeight(db, id, await body(c, validEdit))
-    logs.write("operation", "info", `已编辑权重 ${id.slice(0, 8)}。`, {
-      action: "update",
-      target: `权重 ${id.slice(0, 8)}`,
-    })
-    return c.body(null, 204)
-  })
-  api.delete("/weights/:id", async (c) => {
-    const id = c.req.param("id")
-    const { key } = await body(c, validRemoval)
-    db.transaction(() => removeWeight(db, id, key))()
-    logs.write("operation", "info", `已删除权重 ${id.slice(0, 8)}。`, {
-      action: "delete",
-      target: `权重 ${id.slice(0, 8)}`,
-    })
-    return c.json({ cleaned: await reclaim(db, dataDir, logs, { kind: "weight", id }) })
-  })
+  // 可用作已有权重的训练运行
+  api.get("/weights", async (c) => c.json(await trainedModels(db, dataDir)))
   api.get("/models", (c) => c.json(listModels(db)))
   api.get("/models/:id/usage", (c) => c.json(modelRemoval(db, c.req.param("id")).preview))
   api.patch("/models/:id", async (c) => {

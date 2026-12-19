@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { active, type LogSlice, type RunDetail } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { count, dateTime } from "../../ui/format"
+import { dateTime } from "../../ui/format"
 import { stateNames } from "./queries"
 
 export function Events({ run }: { run: RunDetail }) {
@@ -130,10 +130,7 @@ export function Events({ run }: { run: RunDetail }) {
         ))}
       </ol>
       <p className="context">
-        已准备 {count(run.prepared)} 块电芯
-        {run.environment.engine === "deeplatform"
-          ? " · 由 deeplatform 直接读取"
-          : ` · 复用特征 ${count(run.reused)} 块`}
+        电芯由 deeplatform 按文件名从数据源直接读取
         {page?.older && " · 每页最多 150 条，可向前翻阅"}
         {running && !paused && !before && " · 正在跟随最新日志"}
       </p>

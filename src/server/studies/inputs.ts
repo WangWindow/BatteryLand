@@ -1,8 +1,7 @@
 import type { Database } from "bun:sqlite"
 import { baseline } from "../../contracts/compute/components/templates"
 import type { StudyGroup, StudyPlan, StudySpec } from "../../contracts/http/studies"
-import type { SourceNetwork } from "../../contracts/http/weights"
-import { sourceLabel } from "../../contracts/http/weights"
+import { type SourceNetwork, sourceLabel } from "../../contracts/http/transfer"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { trainedModels } from "../models/checkpoints"
@@ -27,7 +26,6 @@ export interface Inputs {
   files: StudyFile[]
   groups: StudyGroup[]
   architecture?: SourceNetwork
-  external?: boolean
 }
 
 export function options(db: Database): Option[] {
@@ -86,10 +84,11 @@ function members(db: Database, item: Option) {
   return files
 }
 
-function network(
+async function network(
   db: Database,
+  dataDir: string,
   spec: StudySpec,
-): { architecture?: SourceNetwork; network?: string; external?: boolean } {
+): Promise<{ architecture?: SourceNetwork; network?: string }> {
   if (spec.space === "physical") return {}
   const ref = spec.weights
   if (spec.random && ref) throw new UserError("请选择一份已登记的权重或一种随机初始化网络。", 422)
@@ -98,7 +97,7 @@ function network(
     return { architecture: config, network: `${spec.random} · 随机初始化 · 种子 ${spec.seed}` }
   }
   if (!ref) throw new UserError("请选择权重或随机初始化网络。", 422)
-  const origin = trainedModels(db, ref.id)[0]
+  const origin = (await trainedModels(db, dataDir, ref.id))[0]
   if (!origin?.weights.some((w) => w.name === ref.checkpoint && w.digest === ref.digest))
     throw new UserError("未找到对应权重及版本，请重新选择。", 422)
   if (origin.config.extensions?.model)
@@ -106,7 +105,6 @@ function network(
   return {
     architecture: origin.config,
     network: `${origin.config.model} · ${sourceLabel(origin)} · ${ref.checkpoint}`,
-    external: !!origin.external,
   }
 }
 
@@ -117,11 +115,16 @@ export function cacheKey(spec: StudySpec, digest: string) {
   return fingerprint(["study.v1", digest, model, spec.stride, spec.limit])
 }
 
-export function plan(db: Database, cache: FeatureCache, spec: StudySpec): { summary: StudyPlan; inputs: Inputs } {
+export async function plan(
+  db: Database,
+  dataDir: string,
+  cache: FeatureCache,
+  spec: StudySpec,
+): Promise<{ summary: StudyPlan; inputs: Inputs }> {
   if (spec.pool === 1) throw new UserError("池化维度应为 0 或至少 2。")
   const groups = options(db)
-  const { architecture, network: label, external } = network(db, spec)
-  const inputs: Inputs = { groups: [], files: [], architecture, external }
+  const { architecture, network: label } = await network(db, dataDir, spec)
+  const inputs: Inputs = { groups: [], files: [], architecture }
   const summary: StudyPlan = {
     groups: [],
     bytes: 0,

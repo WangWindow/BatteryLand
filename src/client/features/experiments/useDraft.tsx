@@ -7,11 +7,9 @@ import { extensionDigests } from "../../../contracts/http/components"
 import { deviceName } from "../../../contracts/http/devices"
 import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
 import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
-import { needsScale } from "../../../contracts/http/weights"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
 import { useRemoval } from "../../ui/ResourceActions"
 import { registryQuery } from "../components/queries"
-import { sourcesQuery } from "../transfer/queries"
 import { bindSplit, changeConfig, chooseType, createFrom, documentFor, type Local, renameDocument } from "./document"
 import { archive, type ExperimentGroup, type ExperimentRequest, partitionsQuery, save, submit } from "./queries"
 
@@ -213,7 +211,6 @@ export function useDraft(
     if (!runtime) return
     const key = crypto.randomUUID()
     const transfer = isTransfer(config) ? config : undefined
-    const source = transfer && client.getQueryData(sourcesQuery.queryKey)?.find((m) => m.id === transfer.source_run_id)
     modal.confirm({
       title: transfer
         ? "确认目标域数据与整组迁移对照？"
@@ -240,11 +237,8 @@ export function useDraft(
             <p>
               目标训练样本数为 {transfer.target_train_sizes.join("、")} 块，种子为 {transferSeeds(transfer).join("、")}
               。将运行
-              {transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，
-              {needsScale(source)
-                ? "另含各组从头训练。将用目标训练组估计标签缩放，跳过源模型直接预测"
-                : "另含源模型直接预测与各组从头训练"}
-              ，共 {transferRunCount(transfer, source)} 次。
+              {transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，另含源模型直接预测与各组从头训练， 共{" "}
+              {transferRunCount(transfer)} 次。
             </p>
           )}
           {Object.keys(pins).length > 0 && (

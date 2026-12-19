@@ -11,7 +11,6 @@ import {
   isWeightEvaluation,
   type SampleSummary,
 } from "../../../contracts/http/experiments"
-import { needsScale } from "../../../contracts/http/weights"
 import { request } from "../../api/http"
 import { modelsQuery, weightsQuery } from "../models/queries"
 import { sourcesQuery } from "../transfer/queries"
@@ -102,7 +101,6 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     if (weightConfig) {
       if (!weightRun?.weights.some((item) => item.name === weightConfig.checkpoint))
         return { message: "未找到与摘要一致的归档权重。请从模型库重新选择。" }
-      if (needsScale(weightRun)) return { message: "此权重没有标签缩放参数，请选择微调。" }
       const shape = weightRun.config
       if (
         shape.model !== weightConfig.model ||

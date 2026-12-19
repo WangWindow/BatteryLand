@@ -65,7 +65,7 @@ export function intersectReports(base: RunReport, partners: Alignment[]) {
   if (!shared.length) return []
   return entries.map(({ rows, report: r }): RunReport => {
     const estimates = shared.map((e) => rows.get(e.digest)).filter((row) => row !== undefined)
-    return { ...r, estimates, metrics: evaluateEstimates(estimates, r.config.metrics), clientMetrics: [] }
+    return { ...r, estimates, metrics: evaluateEstimates(estimates, r.config.metrics) }
   })
 }
 

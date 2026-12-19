@@ -10,24 +10,16 @@ import {
   isOnnx,
   isWeightEvaluation,
 } from "../../contracts/http/experiments"
-import {
-  type Artifact,
-  type EpochRecord,
-  type Estimate,
-  type Metrics,
-  type MetricValues,
-  onlyPredicts,
-  platformArtifacts,
-  type RunDetail,
-} from "../../contracts/http/runs"
+import { type EpochRecord, onlyPredicts, type RunDetail } from "../../contracts/http/runs"
 import type { Trial } from "../../contracts/http/transfer"
 import { sourceText } from "../components/catalog"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
 import { assetFile, resolveAsset } from "../models/catalog"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { checkedFile, inspect, runDirectory } from "../storage/artifacts"
-import { readLog, readResult, readScalers, readStatus } from "./experiment"
+import { runDirectory } from "../storage/artifacts"
+import { readLog, readResult, readStatus } from "./experiment"
+import { fileDigest } from "./outcome"
 import { transition } from "./records"
 
 /** 本次运行读取的已有权重：评估取被评估的模型，微调取源模型，从头训练的对照组不读取权重。 */
@@ -58,17 +50,15 @@ export async function stagePretrain(
     return join(dir, "pretrain")
   }
   if (reference.file !== "checkpoint") throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
-  const row = db.query<{ artifacts: string }, [string]>("SELECT artifacts FROM runs WHERE id=?").get(reference.id)
-  const files: Artifact[] = JSON.parse(row?.artifacts ?? "[]")
-  const model = files.find((file) => file.name === "checkpoint/model.safetensors")
-  if (!model || model.digest !== reference.digest)
+  // 配置里记着权重的摘要：复制之前核对源运行目录里的文件仍是这一份
+  const checkpoint = join(runDirectory(dataDir, reference.id), "checkpoint")
+  if ((await fileDigest(join(checkpoint, "model.safetensors"))) !== reference.digest)
     throw new UserError("没有找到与配置摘要一致的平台权重，请从模型库重新选择。", 422)
   await mkdir(join(dir, "pretrain"), { mode: 0o700 })
   for (const name of ["model.safetensors", "label_scaler", "life_class_scaler", "scalers.json"]) {
-    const item = files.find((file) => file.name === `checkpoint/${name}`)
-    if (!item) continue
     signal.throwIfAborted()
-    await Bun.write(join(dir, "pretrain", name), await checkedFile(runDirectory(dataDir, reference.id), item))
+    const source = Bun.file(join(checkpoint, name))
+    if (await source.exists()) await Bun.write(join(dir, "pretrain", name), source)
   }
   return join(dir, "pretrain")
 }
@@ -271,9 +261,6 @@ export async function runExperiment(
   }
 }
 
-/** 平台的 mape 是 0 到 1 的比例，工作台按百分数展示；准确率已经是百分数。 */
-const percent = (name: string, value: number) => (name === "mape" ? value * 100 : value)
-
 /** 每轮指标到达时更新进度，并写一条运行记录。 */
 export function recordEpoch(db: Database, id: string, metrics: EpochRecord, epoch: number) {
   const shown = (value: unknown) => (typeof value === "number" ? Number(value.toPrecision(6)) : "—")
@@ -295,46 +282,13 @@ export function recordEpoch(db: Database, id: string, metrics: EpochRecord, epoc
   })()
 }
 
-/** 展示的指标取自平台：YAML 里声明的 metric 组件各有 best_result.json 中的一项。 */
-function platformMetrics(test: MetricValues, specs: RunDetail["config"]["metrics"], rows: Estimate[]): Metrics | null {
-  const evaluated = rows.filter((row) => row.actual !== null).length
-  if (!evaluated) return null
-  const value = (name: string) => {
-    if (typeof test[name] !== "number") throw new UserError(`平台没有输出 ${name} 指标，请检查运行目录。`, 409)
-    return test[name] as number
-  }
-  return {
-    evaluated,
-    mae: value("mae"),
-    rmse: value("rmse"),
-    mape: percent("mape", value("mape")),
-    requested: specs?.map(({ name, type }) => ({
-      name,
-      value: percent(name, value(name)),
-      percent: type === "mape" || type === "accuracy",
-    })),
-    coverage: null,
-    meanWidth: null,
-  }
-}
-
-/** 运行成功后归档平台写出的文件。预测按文件名对应到本次运行的测试电芯。 */
-export async function publishExperiment(
-  db: Database,
-  id: string,
-  dir: string,
-  plan: Plan,
-  signal: AbortSignal,
-  predicting: boolean,
-  final: { epoch: number; best: number | null },
-) {
-  const run = db.query<{ state: string; config: string }, [string]>("SELECT state,config FROM runs WHERE id=?").get(id)
+/** 平台结束后核对其结果覆盖了本次运行的测试电芯。结果留在实验目录里，按需读取。 */
+export async function finishExperiment(db: Database, id: string, dir: string, plan: Plan, predicting: boolean) {
   const result = await readResult(dir)
-  if (run?.state !== "evaluating" || !result) throw new UserError("平台没有写出完整的结果，请检查运行目录。", 409)
+  if (!result) throw new UserError("平台没有写出结果，请检查运行目录。", 409)
   // 评估运行只带一组电芯，它们全部放在平台的 test 组
   const cells = predicting ? plan.cells : plan.cells.filter((cell) => cell.role === "test")
   const byName = new Map(cells.map((cell) => [cell.name, cell]))
-  const rows: Estimate[] = []
   for (const item of result.test_predictions) {
     const cell = byName.get(item.file_name)
     // 真值沿用该电池的标签；平台的标签是浮点数，按相对误差 1e-6 核对
@@ -342,56 +296,12 @@ export async function publishExperiment(
       !!cell &&
       (item.target === null || cell.eol === null || Math.abs(item.target - cell.eol) <= 1e-6 * Math.max(1, cell.eol))
     if (!close) throw new UserError("平台的预测与本次运行的测试电芯不一致。", 409)
-    rows.push({
-      id: cell.id,
-      estimate: item.prediction,
-      lower: null,
-      upper: null,
-      sourceId: cell.sourceId,
-      digest: cell.digest,
-      name: cell.name,
-      group: cell.group,
-      actual: item.target,
-    })
   }
-  if (rows.length !== cells.length) throw new UserError("平台的预测没有覆盖全部测试电芯。", 409)
-  // 评估运行不保存权重，标签缩放取自它读取的 checkpoint
-  const scalers = (await readScalers(dir)) ?? (await readScalers(join(dir, "pretrain")))
-  const files: Artifact[] = []
-  for (const name of platformArtifacts) {
-    signal.throwIfAborted()
-    try {
-      files.push(await inspect(dir, name))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    }
-  }
-  if (!files.some((file) => file.name === "config.yaml") || !files.some((file) => file.name === "status.json"))
-    throw new UserError("平台没有写出完整的产物，请检查运行目录。", 409)
-  signal.throwIfAborted()
-  db.transaction(() => {
-    // 最佳轮次由平台的早停规则选出，验证误差取该轮的验证 MAE
-    db.run(
-      "UPDATE runs SET estimates=?,metrics=?,artifacts=?,label_mean=?,label_scale=?,epoch=?,best_epoch=?,validation=? WHERE id=?",
-      [
-        JSON.stringify(rows),
-        JSON.stringify(platformMetrics(result.test, JSON.parse(run.config).metrics, rows)),
-        JSON.stringify(files),
-        scalers?.mean ?? null,
-        scalers?.scale ?? null,
-        final.epoch,
-        final.best,
-        result.validation?.mae ?? null,
-        id,
-      ],
-    )
-    transition(
-      db,
-      id,
-      "succeeded",
-      rows.length
-        ? `已归档结果，完成 ${rows.length} 块电芯的预测。`
-        : "训练已完成，已归档权重和每轮指标。本次未设置测试组。",
-    )
-  })()
+  if (result.test_predictions.length !== cells.length) throw new UserError("平台的预测没有覆盖全部测试电芯。", 409)
+  transition(
+    db,
+    id,
+    "succeeded",
+    cells.length ? `已完成 ${cells.length} 块电芯的预测。` : "训练已完成。本次未设置测试组。",
+  )
 }

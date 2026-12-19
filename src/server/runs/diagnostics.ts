@@ -67,8 +67,8 @@ export class Diagnostics {
       await this.discardLegacy(id)
     }
   }
-  submit(input: AnalyzeDomains) {
-    const config = validated(this.db, input.yaml)
+  async submit(input: AnalyzeDomains) {
+    const config = await validated(this.db, this.dataDir, input.yaml)
     if (!isTransfer(config) || !config.target_train_sizes.includes(input.size))
       throw new UserError("请选择迁移实验中的目标训练电芯数。", 422)
     const { source_run_id: source, source_checkpoint: weight, split_id: split, seed } = config
@@ -77,7 +77,7 @@ export class Diagnostics {
     if (!this.db.query("SELECT 1 FROM runs WHERE id=?").get(source))
       throw new UserError("模型特征诊断需要可追溯的源运行。", 422)
     const found = findAnalysis(this.db, source, weight, split, seed, input.size, cutoff)
-    projectionInputs(this.db, config, input.size)
+    await projectionInputs(this.db, this.dataDir, config, input.size)
     if (found) return found
     const id = crypto.randomUUID()
     const spec: Spec = { config, size: input.size }
@@ -128,7 +128,7 @@ export class Diagnostics {
       if (!row) throw new UserError("未找到诊断配置。", 404)
       const { config, size }: Spec = JSON.parse(row.spec)
       this.update(id, "preparing", "正在核对源域和目标域。")
-      const { cells, weight, sourceCount } = projectionInputs(this.db, config, size)
+      const { cells, weight, sourceCount } = await projectionInputs(this.db, this.dataDir, config, size)
       if (env.status().state !== "ready") {
         await signals.verifyLabels(cells, signal)
         this.update(id, "preparing", "正在准备 CPU 计算环境。")

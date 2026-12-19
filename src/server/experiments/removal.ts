@@ -51,7 +51,6 @@ export function runRemoval(db: Database, id: string) {
     ${drafts} WHERE i.source_id=?1
     UNION ALL ${runs} WHERE json_extract(config,'$.source_run_id')=?1 OR json_extract(config,'$.weight_run_id')=?1
     UNION ALL SELECT 'model',id,name FROM model_assets WHERE source_id=?1
-    UNION ALL SELECT 'weight',id,name FROM weight_assets WHERE source_id=?1
     UNION ALL SELECT 'analysis',id,'进行中的域诊断' FROM domain_analyses WHERE source_id=?1 AND state IN ('queued','preparing')
     UNION ALL ${runs} WHERE id=?1 AND finished_at IS NULL ORDER BY 1,2`)
     .all(id)

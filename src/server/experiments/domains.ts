@@ -89,12 +89,19 @@ export function difference(name: string, a: number[], b: number[]): Difference {
   }
 }
 
-export function diagnose(db: Database, id: string, split: string, seed: number, size: number): Diagnosis {
-  const source = sourceModels(db, id)[0]
+export async function diagnose(
+  db: Database,
+  dataDir: string,
+  id: string,
+  split: string,
+  seed: number,
+  size: number,
+): Promise<Diagnosis> {
+  const source = (await sourceModels(db, dataDir, id))[0]
   if (!source) throw new UserError("未找到可用的源模型。", 404)
   if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647 || !Number.isInteger(size) || size < 1)
     throw new UserError("请核对训练种子和目标域电芯数。")
-  if (!source.config.split_id) throw new UserError("外部权重没有登记源域，无法核对源域分布。", 422)
+  if (!source.config.split_id) throw new UserError("这个源模型没有登记训练时的划分，无法核对源域分布。", 422)
   const a = summarize(trainingCells(db, source.config.split_id))
   const cells = trainingCells(db, split)
   const subset = trainingSubset(cells, seed, size)

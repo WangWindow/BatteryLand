@@ -37,7 +37,7 @@ const validAnalysis = ajv.compile<AnalyzeDomains>(analysisSchema)
 const validLimit = ajv.compile<{ parallelism: number }>(parallelSchema)
 const validSubmission = ajv.compile<Submission>(submissionSchema)
 
-export function experimentRoutes(db: Database, scheduler: Scheduler, logs: SystemLog) {
+export function experimentRoutes(db: Database, dataDir: string, scheduler: Scheduler, logs: SystemLog) {
   const api = new Hono()
   api.put("/training/parallelism", async (c) => {
     const { parallelism } = await body(c, validLimit, 256)
@@ -73,10 +73,11 @@ export function experimentRoutes(db: Database, scheduler: Scheduler, logs: Syste
       ),
     ),
   )
-  api.get("/transfer/:source/domains/:split", (c) =>
+  api.get("/transfer/:source/domains/:split", async (c) =>
     c.json(
-      diagnose(
+      await diagnose(
         db,
+        dataDir,
         c.req.param("source"),
         c.req.param("split"),
         Number(c.req.query("seed")),
@@ -102,7 +103,7 @@ export function experimentRoutes(db: Database, scheduler: Scheduler, logs: Syste
     ),
   )
   api.post("/transfer/analyses/:id/cancel", (c) => c.json(scheduler.cancelDiagnosis(c.req.param("id"))))
-  api.get("/transfer/sources", (c) => c.json(sourceModels(db)))
+  api.get("/transfer/sources", async (c) => c.json(await sourceModels(db, dataDir)))
   api.get("/experiments", (c) => c.json(listExperiments(db)))
   api.get("/experiments/:id/usage", (c) => c.json(experimentRemoval(db, c.req.param("id")).preview))
   api.delete("/experiments/:id", async (c) => {
@@ -119,9 +120,11 @@ export function experimentRoutes(db: Database, scheduler: Scheduler, logs: Syste
   api.get("/experiments/:id/revisions/:revision", (c) =>
     c.json(revisionText(db, c.req.param("id"), Number(c.req.param("revision")))),
   )
-  api.post("/experiments/validate", async (c) => c.json(validateExperiment(db, await body(c, validDraft, 96 * 1024))))
+  api.post("/experiments/validate", async (c) =>
+    c.json(await validateExperiment(db, dataDir, await body(c, validDraft, 96 * 1024))),
+  )
   api.post("/experiments", async (c) => {
-    const draft = saveExperiment(db, await body(c, validDraft, 96 * 1024))
+    const draft = await saveExperiment(db, dataDir, await body(c, validDraft, 96 * 1024))
     logs.write("operation", "info", `新建实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 1。`, {
       action: "create",
       target: draft.name,
@@ -130,7 +133,7 @@ export function experimentRoutes(db: Database, scheduler: Scheduler, logs: Syste
   })
   api.put("/experiments/:id", async (c) => {
     const input = await body(c, validDraft, 96 * 1024)
-    const draft = saveExperiment(db, input, c.req.param("id"))
+    const draft = await saveExperiment(db, dataDir, input, c.req.param("id"))
     if (draft.revision !== input.revision)
       logs.write("operation", "info", `更新实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 ${draft.revision}。`, {
         action: "update",

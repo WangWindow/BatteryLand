@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { existsSync } from "node:fs"
-import { copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { makeZip } from "client-zip"
 import { Document, parseDocument } from "yaml"
@@ -15,10 +15,11 @@ import {
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import type { SystemLog } from "../logs"
+import { fileDigest } from "../runs/outcome"
 import { runExperiment } from "../runs/platform"
-import { detail } from "../runs/records"
+import { report } from "../runs/records"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { checkedFile, inspect, runDirectory } from "../storage/artifacts"
+import { inspect, runDirectory } from "../storage/artifacts"
 import { availableBytes } from "../storage/paths"
 import { assetPath, getModel, previous, queueModel, updateModel } from "./catalog"
 import infer from "./infer.py" with { type: "text" }
@@ -40,14 +41,16 @@ interface PlatformManifest {
   maxAbsoluteError?: number
 }
 
-/** 只有 deeplatform 训练并归档的运行能导出：权重是它实验目录里的 checkpoint/。 */
-async function source(db: Database, runId: string, name: ExportOptions["checkpoint"], dir: string) {
-  const run = await detail(db, runId, { dir })
-  const weights = run.artifacts.find((a) => a.name === "checkpoint/model.safetensors")
-  if (name !== "checkpoint" || !weights || run.environment.engine !== "deeplatform")
+/** 只有 deeplatform 训练并归档的运行能导出：权重是它实验目录里的 checkpoint/model.safetensors。 */
+async function source(db: Database, runId: string, dir: string) {
+  const run = await report(db, runId, dir)
+  const model = join(dir, "checkpoint", "model.safetensors")
+  const digest = await fileDigest(model)
+  if (!digest || run.environment.engine !== "deeplatform")
     throw new UserError("只能导出由 deeplatform 训练成功并归档的 checkpoint。", 409)
   if (run.state !== "succeeded" || !(run.bestEpoch ?? run.epoch))
     throw new UserError("只能导出训练成功并归档的权重。", 409)
+  const weights = { name: "checkpoint/model.safetensors", digest, bytes: (await stat(model)).size }
   if (run.environment.features !== featureVersion || run.environment.model !== modelVersion)
     throw new UserError("当前版本不支持该运行使用的预处理或模型结构。", 422)
   return { run, weights, epoch: run.bestEpoch ?? run.epoch }
@@ -195,7 +198,7 @@ export class ModelLibrary {
   }
 
   async export(id: string, options: ExportOptions) {
-    const { run, weights, epoch } = await source(this.db, id, options.checkpoint, runDirectory(this.dataDir, id))
+    const { run, weights, epoch } = await source(this.db, id, runDirectory(this.dataDir, id))
     if (run.config.extensions?.model?.digest !== options.trusted_model_sha256)
       throw new UserError("导出自定义模型需要确认信任归档的源码版本。", 409)
     const precision = options.precision ?? "fp32"
@@ -238,14 +241,8 @@ export class ModelLibrary {
    */
   private async writeExport(asset: ModelAsset, dir: string) {
     if (!asset.sourceId) throw new UserError("模型缺少权重来源。", 409)
-    const spec = await source(
-      this.db,
-      asset.sourceId,
-      asset.checkpoint ?? "checkpoint",
-      runDirectory(this.dataDir, asset.sourceId),
-    )
-    const base = runDirectory(this.dataDir, spec.run.id)
-    await checkedFile(base, spec.weights)
+    const base = runDirectory(this.dataDir, asset.sourceId)
+    const spec = await source(this.db, asset.sourceId, base)
     const bound = parseDocument(await readFile(join(base, "config.yaml"), "utf8"))
     const model = bound.get("model", true)
     if (!model) throw new UserError("运行目录的配置里没有模型结构。", 409)
@@ -315,7 +312,7 @@ export class ModelLibrary {
         updateModel(this.db, id, "preparing", "deeplatform 正在转换 ONNX 并核对 CPU 输出。")
         const platform = await this.platform(env, spec.experiment, "export/manifest.json", signal, spec.components)
         await copyFile(join(spec.experiment, "export", "model.onnx"), join(dir, "model.onnx"))
-        const model = await inspect(dir, "model.onnx")
+        const model = await inspect(dir, "model.onnx", { digest: true })
         info = {
           format: "batteryland.eol.onnx.v1",
           edge_device_type: "cpu",
@@ -340,7 +337,7 @@ export class ModelLibrary {
           checkpoint: "checkpoint",
           model: spec.run.config.model,
         }
-        validate(info, model.digest)
+        validate(info, model.digest ?? "")
         if (
           info.precision !== asset.precision ||
           info.runId !== spec.run.id ||
@@ -367,7 +364,7 @@ export class ModelLibrary {
         await writeFile(join(experiment, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
         updateModel(this.db, id, "preparing", "deeplatform 正在检查 ONNX 结构和 CPU 输出。")
         const platform = await this.platform(env, experiment, "check.json", signal)
-        const model = await inspect(dir, "model.onnx")
+        const model = await inspect(dir, "model.onnx", { digest: true })
         // 上传时以文件摘要作为登记标识
         const uploaded = this.db
           .query<{ signature: string }, [string]>("SELECT signature FROM model_assets WHERE id=?")
@@ -387,14 +384,14 @@ export class ModelLibrary {
           versions: platform.versions,
           benchmark: platform.benchmark,
         }
-        validate(info, model.digest)
+        validate(info, model.digest ?? "")
         await writeFile(join(dir, "manifest.json"), JSON.stringify(info, null, 2), { flag: "wx", mode: 0o600 })
       }
       signal.throwIfAborted()
       const files: ModelAsset["files"] = []
       for (const name of modelFiles) {
         if (name === "cpu.zip" && !exporting) continue
-        files.push(await inspect(dir, name))
+        files.push(await inspect(dir, name, { digest: true }))
       }
       updateModel(this.db, id, "ready", exporting ? "已核对 CPU 数值并生成推理包。" : "ONNX 结构和 CPU 试运行通过。", {
         manifest: info,

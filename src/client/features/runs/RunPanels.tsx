@@ -7,7 +7,7 @@ import type { Line } from "../../charts/curves/LinePlot"
 import { AsyncView } from "../../ui/AsyncView"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { feature } from "../../ui/feature"
-import { count, decimal, size } from "../../ui/format"
+import { decimal, size } from "../../ui/format"
 import { palette } from "../../ui/theme"
 import { Events } from "./Events"
 import { RunArchive } from "./RunArchive"
@@ -174,7 +174,6 @@ export function Artifacts({ run }: { run: RunDetail }) {
         <dt>模型</dt>
         <dd>
           {run.config.model} · <code>{model}</code>
-          {run.parameters !== null && ` · ${count(run.parameters)} 个参数`}
         </dd>
         <dt>预处理</dt>
         <dd>
@@ -220,7 +219,6 @@ export function Artifacts({ run }: { run: RunDetail }) {
                   name={`R${run.number}-${file.name}`}
                 />
               </div>
-              <code>SHA-256　{file.digest}</code>
             </li>
           ))}
         </ul>

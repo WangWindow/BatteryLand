@@ -4,7 +4,7 @@ import { ArrowLeft, Plus, Upload } from "lucide-react"
 import { useRef, useState } from "react"
 import { sourceMismatch, transferRunCount } from "../../../contracts/compute/transfer"
 import { isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
-import { needsScale, sourceLabel } from "../../../contracts/http/weights"
+import { sourceLabel, weightLabel } from "../../../contracts/http/transfer"
 import type { EditorTarget } from "../../editor/completions"
 import { weightKey } from "../models/queries"
 import { Domains } from "../transfer/Domains"
@@ -183,24 +183,13 @@ export default function Experiments({
             )}
             {transfer && source && weights && (
               <div className="experiment-row partition-selection">
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => (source.external ? onModel(weightKey(source.id)) : onRun(source.id))}
-                >
+                <button type="button" className="link" onClick={() => onRun(source.id)}>
                   源权重 {sourceLabel(source)} · {source.dataset}
                 </button>
                 <span className="context">
-                  {source.external?.file ?? `${weights.name} · 第 ${weights.epoch} 轮`} · 共{" "}
-                  {transferRunCount(transfer, source)} 次运行
+                  {weightLabel(weights.name, weights.epoch)} · 共 {transferRunCount(transfer)} 次运行
                 </span>
-                {source.external && (
-                  <p className="context">
-                    {!source.external.origin && "请核对外部权重的训练集与目标域是否独立。"}
-                    {needsScale(source) && "缺少缩放参数，仅微调并与从头训练比较。"}
-                  </p>
-                )}
-                {!source.external && part && !part.overlap && !sourceMismatch(transfer, source) && (
+                {part && !part.overlap && !sourceMismatch(transfer, source) && (
                   <Domains dark={dark} config={transfer} source={source} target={part} />
                 )}
               </div>

@@ -106,18 +106,6 @@ export async function readResult(dir: string): Promise<ExperimentResult | null> 
   return result
 }
 
-/** 标签缩放保存在 checkpoint/scalers.json，不需要加载 pickle。 */
-export async function readScalers(dir: string): Promise<{ mean: number; scale: number } | null> {
-  const value = (await json(join(dir, "checkpoint"), "scalers.json")) as
-    | { label?: { mean?: unknown; scale?: unknown } }
-    | undefined
-  if (!value?.label || !Array.isArray(value.label.mean) || !Array.isArray(value.label.scale)) return null
-  const mean = value.label.mean[0]
-  const scale = value.label.scale[0]
-  if (typeof mean !== "number" || typeof scale !== "number" || !(scale > 0)) return null
-  return { mean, scale }
-}
-
 /** 块尾的多字节字符可能只写了一半，游标退到它之前。 */
 function complete(buffer: Buffer, length: number) {
   const last = buffer[length - 1]

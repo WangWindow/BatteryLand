@@ -82,7 +82,6 @@ function json(runs: RunReport[], intersection: boolean) {
       config: item.config,
       environment: item.environment,
       trial: item.trial,
-      ...(item.clients.length ? { clients: item.clients, clientMetrics: item.clientMetrics } : {}),
       metrics: item.metrics,
       testKey: item.testKey,
       evaluationScope: intersection ? "common-labelled" : "all",

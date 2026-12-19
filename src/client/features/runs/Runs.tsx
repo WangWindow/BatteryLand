@@ -2,7 +2,6 @@ import { type UseQueryResult, useQueries, useQuery, useQueryClient } from "@tans
 import { Alert, Button, Empty, Progress, Segmented, Select, Spin } from "antd"
 import { CopyPlus, GitCompareArrows, History, ListChecks, Trash2 } from "lucide-react"
 import { useState } from "react"
-import { aggregation } from "../../../contracts/compute/federation"
 import { deviceName } from "../../../contracts/http/devices"
 import {
   evaluationLabel,
@@ -16,7 +15,6 @@ import { preparationMessage } from "../../api/environment"
 import { count, dateTime } from "../../ui/format"
 import { useRemoval } from "../../ui/ResourceActions"
 import { useResourceSidebar } from "../../workbench/navigation"
-import { ClientRounds } from "../federation/ClientRounds"
 import { Export } from "../models/Export"
 import { weightKey } from "../models/queries"
 import { type PreviewEstimate, Results } from "../results/Results"
@@ -104,7 +102,7 @@ function Details({
     : prediction
       ? 0
       : config.epochs
-  const done = preparing ? run.prepared : run.epoch
+  const done = run.epoch
   const running = active(run.state)
   return (
     <>
@@ -146,15 +144,11 @@ function Details({
         </Button>
       </div>
       <div className="run-row context run-info">
-        {federated ? (
-          <button type="button" className="link" onClick={() => setSection("联邦详情")}>
-            {aggregation(run.config)} · {run.clients.length} 个客户端
-          </button>
-        ) : (
+        {
           <button type="button" className="link" onClick={() => onBrowse(config.dataset_version_id, config.split_id)}>
             {run.dataset} D{run.version} / S{run.split}
           </button>
-        )}
+        }
         <span>
           {!prediction && (
             <>
@@ -217,7 +211,6 @@ function Details({
             ...(run.trial ? ["迁移对照"] : []),
             { label: "结果", value: "结果", disabled: !hasResult },
             ...(!prediction ? ["训练过程"] : []),
-            ...(federated ? ["联邦详情"] : []),
             "配置",
             "产物",
             "日志",
@@ -233,7 +226,6 @@ function Details({
         <>
           {selected === "迁移对照" && (
             <Series
-              onWeight={(id) => onModel(weightKey(id))}
               dark={dark}
               run={run}
               onOpen={(id) => {
@@ -255,7 +247,6 @@ function Details({
             <Results run={run} dark={dark} peers={peers} onPreview={onPreview} />
           )}
           {selected === "训练过程" && <Training run={run} dark={dark} />}
-          {selected === "联邦详情" && <ClientRounds run={run} onBrowse={onBrowse} />}
           {selected === "配置" && ready && <Configuration run={run} dark={dark} peers={peers} />}
           {selected === "日志" &&
             (run.environment.engine === "deeplatform" ? <Terminal run={run} /> : <Events run={run} key={run.id} />)}

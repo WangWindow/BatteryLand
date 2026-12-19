@@ -37,7 +37,7 @@ export function runTitle(run: Run, compact = false) {
   const { trial, config } = run
   if (!trial || isEvaluation(config)) return `R${run.number} · ${run.name}`
   const label = `R${run.number} · ${shortMethod[trial.method]}`
-  if (trial.method === "direct") return `${label} · ${trial.imported ? "W" : "R"}${trial.sourceNumber}`
+  if (trial.method === "direct") return `${label} · R${trial.sourceNumber}`
   const group = `${label} · ${trial.trainCount} 块`
   return compact ? group : `${group} · 种子 ${trial.seed ?? config.seed}`
 }

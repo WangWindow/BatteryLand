@@ -24,7 +24,7 @@ import { useDeferredValue, useEffect, useRef, useState } from "react"
 import { scopeLabels } from "../../contracts/compute/components/catalog"
 import { isEvaluation } from "../../contracts/http/experiments"
 import { active } from "../../contracts/http/runs"
-import { sourceLabel } from "../../contracts/http/weights"
+import { sourceLabel } from "../../contracts/http/transfer"
 import { componentId, registryQuery } from "../features/components/queries"
 import { datasetsQuery } from "../features/datasets/queries"
 import { type ExperimentGroup, experimentGroups, experimentsQuery, inGroup } from "../features/experiments/queries"
@@ -299,9 +299,7 @@ export function ModelNavigator({ id, onOpen }: Picker) {
           label: `${sourceLabel(w)} · ${w.name}`,
           icon: Box,
           section: w.config.model,
-          detail: w.external
-            ? `${modelStates[w.external.state]} · ${w.external.file}`
-            : `${w.weights.length} 份权重 · ${w.config.early_cycles} 圈 × ${w.config.points_per_cycle} 点`,
+          detail: `${w.weights.length} 份权重 · ${w.config.early_cycles} 圈 × ${w.config.points_per_cycle} 点`,
           open: () => onOpen(weightKey(w.id)),
         }))}
       />

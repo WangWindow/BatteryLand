@@ -9,8 +9,8 @@ import { resolveSource } from "./transfer"
 
 export const projectionVersion = "batteryland.domains.v1"
 
-export function projectionInputs(db: Database, config: TransferConfig, size: number) {
-  const { source, weight } = resolveSource(db, config)
+export async function projectionInputs(db: Database, dataDir: string, config: TransferConfig, size: number) {
+  const { source, weight } = await resolveSource(db, dataDir, config)
   // At most 128 MiB across both domains and 512 independent cells per side.
   const limit = Math.min(512, Math.floor((64 * 1024 ** 2) / (config.early_cycles * 3 * config.points_per_cycle * 4)))
   function cohort(versionId: string, splitId: string, count?: number) {
@@ -21,7 +21,7 @@ export function projectionInputs(db: Database, config: TransferConfig, size: num
     return available.filter((m) => chosen.has(m.id)).map((m) => inputCell(config, m))
   }
   if (source.config.extensions?.model) throw new UserError("模型特征诊断需要内置网络的圈内和跨圈特征层。", 422)
-  if (!source.config.dataset_version_id || !source.config.split_id || source.external)
+  if (!source.config.dataset_version_id || !source.config.split_id)
     throw new UserError("模型特征诊断需要可追溯的训练运行。", 422)
   const a = cohort(source.config.dataset_version_id, source.config.split_id)
   const b = cohort(config.dataset_version_id, config.split_id, size)

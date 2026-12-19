@@ -5,7 +5,7 @@ import { UserError } from "../errors"
 import { diagnostic } from "../runtime/diagnostic"
 import { type ComputeEnvironment, workerStorage } from "../runtime/environments"
 import { decodeError } from "../runtime/python"
-import { checkedFile, runDirectory, weightDirectory } from "../storage/artifacts"
+import { checkedFile, runDirectory } from "../storage/artifacts"
 import type { Inputs, StudyFile } from "./inputs"
 
 export interface Prepared extends StudyFile {
@@ -96,7 +96,7 @@ export async function writePlan(
   signal.throwIfAborted()
   if (spec.weights && files.some((f) => !f.cached)) {
     const { id, checkpoint, digest } = spec.weights
-    const root = inputs.external ? weightDirectory(dataDir, id) : runDirectory(dataDir, id)
+    const root = runDirectory(dataDir, id)
     const file = Bun.file(join(root, checkpoint))
     await checkedFile(root, { name: checkpoint, digest, bytes: file.size })
     await copyFile(join(root, checkpoint), join(dir, "weights.npz"))

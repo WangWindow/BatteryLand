@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
 import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
-import { weightLabel } from "../../../contracts/http/transfer"
-import { sourceLabel } from "../../../contracts/http/weights"
+import { sourceLabel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { count, dateTime, size } from "../../ui/format"
 import { useRemoval, useRename } from "../../ui/ResourceActions"
@@ -12,7 +11,6 @@ import { inferenceYaml } from "../experiments/yaml"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { cancel, modelsQuery, modelStates as states, weightKey, weightsQuery } from "./queries"
 import { Upload } from "./Upload"
-import { UploadWeight } from "./UploadWeight"
 import { Weights } from "./Weights"
 import "./models.css"
 
@@ -248,7 +246,11 @@ export default function Models(props: Props) {
             onClick={() => void (native ? trained.refetch() : refetch())}
           />
         )}
-        {native ? <UploadWeight onSelect={onSelect} /> : <Upload onSelect={onSelect} />}
+        {native ? (
+          <span className="context">训练成功的运行会出现在这里，权重是实验目录里的 checkpoint/</span>
+        ) : (
+          <Upload onSelect={onSelect} />
+        )}
       </div>
       {native ? (
         <>

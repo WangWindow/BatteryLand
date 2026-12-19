@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { clientCounts } from "../../contracts/compute/federation"
-import { type ClientRound, featureVersion, modelVersion } from "../../contracts/compute/training"
+import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { isTransfer, methodName, trials } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
@@ -21,16 +21,23 @@ import type { Config } from "../config"
 import { UserError } from "../errors"
 import { binding, bindingColumns, bindingJoin, type CountsRow, getExperiment, validated } from "../experiments/drafts"
 import { planTraining } from "../experiments/plan"
-import { perClient } from "../results/metrics"
+import { runDirectory } from "../storage/artifacts"
 import { eventSlice } from "./events"
-import { readMetrics } from "./experiment"
+import { estimates, files, scalers as labelScalers, history as metrics, outcome, summarize } from "./outcome"
 
-type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics"> &
-  CountsRow & { clients: string | null; config: string; metrics: string | null; trial: string | null }
+type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics" | "bestEpoch" | "validation"> &
+  CountsRow & {
+    clients: string | null
+    config: string
+    trial: string | null
+    yaml: string
+    environment: string
+    sourceId: string
+  }
 const select = `SELECT x.id,x.number,x.experiment_id AS experimentId,x.name,x.revision,x.config,x.state,x.trial,x.clients,
-  x.prepared,x.reused,x.epoch,x.best_epoch AS bestEpoch,x.validation,x.created_at AS createdAt,
-  x.started_at AS startedAt,x.finished_at AS finishedAt,x.metrics,x.message,x.test_key AS testKey,
-  ${bindingColumns} FROM runs x ${bindingJoin}`
+  x.yaml,x.environment,x.epoch,x.created_at AS createdAt,x.started_at AS startedAt,x.finished_at AS finishedAt,
+  x.message,x.test_key AS testKey,v.source_id AS sourceId,${bindingColumns}
+  FROM runs x ${bindingJoin}`
 
 function decode(row: Row): Run {
   const result = binding(row)
@@ -54,17 +61,17 @@ function decode(row: Row): Run {
       counts.validation = 0
     }
   }
-  return {
-    ...result,
-    targetPool,
-    clients,
-    trial,
-    config,
-    metrics: row.metrics ? JSON.parse(row.metrics) : null,
-  }
+  // 指标和最佳轮次在实验目录里，由 report 和 detail 读取；这里只看数据库
+  return { ...result, targetPool, clients, trial, config, metrics: null, bestEpoch: null, validation: null }
 }
 
-export function listRuns(db: Database, page: number, experiment?: string, filter: HistoryFilter = {}) {
+export async function listRuns(
+  db: Database,
+  dataDir: string,
+  page: number,
+  experiment?: string,
+  filter: HistoryFilter = {},
+) {
   const conditions: string[] = []
   const args: string[] = []
   if (experiment) {
@@ -74,7 +81,7 @@ export function listRuns(db: Database, page: number, experiment?: string, filter
   if (filter.federated) conditions.push("json_array_length(x.clients)>0")
   if (filter.completed || filter.compatibleWith) conditions.push("x.state='succeeded'")
   if (filter.compatibleWith) {
-    conditions.push("x.test_key=(SELECT test_key FROM runs WHERE id=?) AND json_array_length(x.estimates)>0")
+    conditions.push("x.test_key=(SELECT test_key FROM runs WHERE id=?)")
     args.push(filter.compatibleWith)
   }
   const query = filter.search?.trim()
@@ -89,87 +96,76 @@ export function listRuns(db: Database, page: number, experiment?: string, filter
     }
   }
   const clause = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""
-  const total =
-    db.query<{ count: number }, string[]>(`SELECT count(*) AS count FROM runs x${clause}`).get(...args)?.count ?? 0
-  const runs = db
+  const rows = db
     .query<Row, (number | string)[]>(
-      `${select}${clause} ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC LIMIT 50 OFFSET ?`,
+      `${select}${clause} ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`,
     )
-    .all(...args, (page - 1) * 50)
-    .map(decode)
-  return { total, runs }
+    .all(...args)
+  const runs: Run[] = []
+  for (const row of rows) {
+    // 可比较的运行需要有预测结果；结果在实验目录里，逐个读取
+    if (filter.compatibleWith && !(await outcome(runDirectory(dataDir, row.id)))) continue
+    runs.push(await summarize(decode(row), runDirectory(dataDir, row.id)))
+  }
+  const total = runs.length
+  return { total, runs: runs.slice((page - 1) * 50, page * 50) }
 }
 
-export function runSummary(db: Database, id: string) {
+/** 只看数据库的运行记录：队列、取消和删除用，不含指标。 */
+export function runSummary(db: Database, id: string): Run {
   const row = db.query<Row, [string]>(`${select} WHERE x.id=?`).get(id)
   if (!row) throw new UserError("未找到这条运行记录。", 404)
   return decode(row)
 }
 
-export function seriesEntries(db: Database, id: string): SeriesEntry[] {
+export async function seriesEntries(db: Database, dataDir: string, id: string): Promise<SeriesEntry[]> {
   const run = runSummary(db, id)
-  if (!run.trial) throw new UserError("该运行不属于迁移对照组。", 404)
-  type Entry = Omit<SeriesEntry, "trial" | "metrics"> & { trial: string; metrics: string | null }
+  if (!run.trial) throw new UserError("该运行不属于迁移对照组。", 409)
   return db
-    .query<
-      Entry,
-      [string]
-    >(`SELECT id,number,trial,metrics,epoch,best_epoch AS bestEpoch,validation,state,message,test_key AS testKey
-    FROM runs WHERE trial IS NOT NULL AND json_extract(trial,'$.series')=? ORDER BY number`)
+    .query<{ id: string }, [string]>(
+      `SELECT id FROM runs WHERE trial IS NOT NULL AND json_extract(trial,'$.series')=? ORDER BY number`,
+    )
     .all(run.trial.series)
-    .map((row) => ({ ...row, trial: JSON.parse(row.trial), metrics: row.metrics ? JSON.parse(row.metrics) : null }))
+    .map((row) => row.id)
+    .reduce(
+      async (all, runId) => [...(await all), pick(await report(db, runId, runDirectory(dataDir, runId)))],
+      Promise.resolve<SeriesEntry[]>([]),
+    )
 }
 
-export function report(db: Database, id: string): RunReport {
-  const run = runSummary(db, id)
-  const row = db
-    .query<
-      {
-        yaml: string
-        environment: string
-        estimates: string | null
-        artifacts: string | null
-        parameters: number | null
-        mean: number | null
-        scale: number | null
-        sourceId: string
-      },
-      [string]
-    >(`SELECT x.yaml,x.environment,x.estimates,x.artifacts,x.parameters,x.label_mean AS mean,x.label_scale AS scale,
-    v.source_id AS sourceId FROM runs x JOIN split_versions s ON s.id=x.split_id
-    JOIN dataset_versions v ON v.id=s.version_id WHERE x.id=?`)
-    .get(id)
-  if (!row) throw new UserError("运行缺少绑定的数据版本。", 409)
-  const estimates: RunReport["estimates"] = row.estimates ? JSON.parse(row.estimates) : []
+function pick(run: RunReport): SeriesEntry {
+  const { id, number, trial, metrics, bestEpoch, epoch, validation, state, message, testKey } = run
+  return { id, number, trial, metrics, bestEpoch, epoch, validation, state, message, testKey }
+}
+
+/** 指标、预测、标签缩放和产物都从实验目录里读取。 */
+export async function report(db: Database, id: string, dir: string): Promise<RunReport> {
+  const row = db.query<Row, [string]>(`${select} WHERE x.id=?`).get(id)
+  if (!row) throw new UserError("未找到这条运行记录。", 404)
+  const run = await summarize(decode(row), dir)
+  const scalers = await labelScalers(dir)
   return {
     ...run,
-    ...row,
-    environment: JSON.parse(row.environment),
-    estimates,
-    clientMetrics: perClient(run.clients, estimates),
-    artifacts: row.artifacts ? JSON.parse(row.artifacts) : [],
+    yaml: row.yaml,
+    environment: JSON.parse(row.environment) as RunEnvironment,
+    sourceId: row.sourceId,
+    estimates: await estimates(db, run, dir),
+    artifacts: await files(dir),
+    mean: scalers?.mean ?? null,
+    scale: scalers?.scale ?? null,
   }
 }
 
-/** Comparison needs the archived outcomes, without the complete per-epoch trace. */
+/** Comparison needs the archived outcomes and the per-epoch metrics of the experiment directory. */
 export async function detail(
   db: Database,
   id: string,
-  options: { dir?: string; allEvents?: boolean } = {},
+  options: { dir: string; allEvents?: boolean },
 ): Promise<RunDetail> {
-  const run = report(db, id)
+  const run = await report(db, id, options.dir)
   const logs = eventSlice(db, id, { all: options.allEvents })
-  // 每轮指标在实验目录的 metrics.jsonl 里
-  const history: EpochRecord[] = options.dir ? await readMetrics(options.dir) : []
-  const clientRounds = run.clients.length
-    ? db
-        .query<ClientRound, [string]>(
-          `SELECT epoch,client,loss,local_mae AS localMAE,training,validation,test FROM client_rounds
-     WHERE run_id=? ORDER BY epoch,client`,
-        )
-        .all(id)
-    : []
-  return { ...run, ...logs, history, clientRounds }
+  const history: EpochRecord[] = (await metrics(options.dir)) ?? []
+  return { ...run, ...logs, history }
 }
 
 function event(db: Database, id: string, state: RunState, message: string, at: number) {
@@ -190,13 +186,14 @@ export function transition(db: Database, id: string, state: RunState, message: s
   })()
 }
 
-export function enqueue(
+export async function enqueue(
   db: Database,
   runtime: Pick<Config, "version" | "buildId">,
   devices: Devices,
   experimentId: string,
   input: Submission,
   selected: () => string,
+  dataDir: string,
 ) {
   const { key, revision } = input
   const existing = db
@@ -211,13 +208,13 @@ export function enqueue(
   }
   const draft = getExperiment(db, experimentId, revision)
   if (draft.archived) throw new UserError("请还原实验后再提交。", 409)
-  const config = validated(db, draft.yaml, draft.name)
+  const config = await validated(db, dataDir, draft.yaml, draft.name)
   if (draft.componentPins !== JSON.stringify(extensionDigests(config.extensions)))
     throw new UserError("组件源码有新版本，请重新核对并保存实验。", 409)
   const warning = deviceWarning(config.device, devices)
   if (warning) throw new UserError(warning, 409)
   const pythonEnvironment = selected()
-  const { testKey, sourceModel, clients } = planTraining(db, config)
+  const { testKey, sourceModel, clients } = await planTraining(db, dataDir, config)
   const environment: RunEnvironment = {
     pythonEnvironment,
     application: runtime.version,
