@@ -4,7 +4,6 @@ import { parseConfig } from "../../contracts/compute/config"
 import { isFederated } from "../../contracts/compute/federation"
 import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
-import type { RoleCounts } from "../../contracts/http/datasets"
 import {
   type ArchiveExperiment,
   type Experiment,
@@ -23,6 +22,7 @@ import { cycleNumberLimit, memberState } from "../data/datasets"
 import { UserError } from "../errors"
 import { getModel, resolveAsset } from "../models/catalog"
 import { resolveWeight, trainedModels } from "../models/checkpoints"
+import { binding, bindingColumns, bindingJoin, type CountsRow } from "../runs/rows"
 import { indexInputs } from "./inputs"
 import { modelSources, overlaps, weightSources } from "./lineage"
 import { partitionRows, sampledRows, snapshot } from "./members"
@@ -64,16 +64,6 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
       ? { ...rest, model_sha256: weight.digest }
       : { ...rest, source_sha256: weight.digest }
   ) as ExperimentConfig
-}
-
-// The same immutable partition summary is used for drafts and runs.
-export const bindingColumns = `coalesce(d.original_name,d.name) AS dataset, v.version, s.version AS split, b.train, b.validation AS validationCount, b.test, b.excluded`
-export const bindingJoin = `JOIN split_versions s ON s.id=x.split_id
-  JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
-  JOIN split_counts b ON b.split_id=s.id`
-export type CountsRow = Omit<RoleCounts, "validation"> & { validationCount: number }
-export function binding<T extends CountsRow>({ train, validationCount, test, excluded, ...row }: T) {
-  return { ...row, counts: { train, validation: validationCount, test, excluded } }
 }
 
 const select = `SELECT x.id, x.name, x.revision, x.updated_at AS updatedAt, x.model, x.yaml, x.archived,

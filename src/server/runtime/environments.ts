@@ -227,7 +227,11 @@ export class ComputeEnvironment {
       this.phase = "probe"
       this.detail = "正在载入计算库"
       // 训练环境逐个报告 deeplatform 的直接依赖是否已安装
-      const command = this.command("info", this.purpose, ...(training ? this.manager.recommendations.platform : []))
+      const command = this.command(
+        "info",
+        this.purpose,
+        ...(training ? missingPackages(this.manager.recommendations.platform) : []),
+      )
       if (training) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
       signal.throwIfAborted()
       const info = Bun.spawn({ ...command, signal, stdin: "ignore", timeout: 90_000 })

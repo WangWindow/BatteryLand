@@ -1,11 +1,10 @@
 import type { Database } from "bun:sqlite"
-import { clientCounts } from "../../contracts/compute/federation"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { isTransfer, methodName, trials } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
 import type { Submission } from "../../contracts/http/experiments"
-import { evaluationRole, isEvaluation, isOnnx } from "../../contracts/http/experiments"
+import { isOnnx } from "../../contracts/http/experiments"
 import type {
   EpochRecord,
   HistoryFilter,
@@ -16,54 +15,14 @@ import type {
   RunState,
   SeriesEntry,
 } from "../../contracts/http/runs"
-import type { Trial } from "../../contracts/http/transfer"
 import type { Config } from "../config"
 import { UserError } from "../errors"
-import { binding, bindingColumns, bindingJoin, type CountsRow, getExperiment, validated } from "../experiments/drafts"
+import { getExperiment, validated } from "../experiments/drafts"
 import { planTraining } from "../experiments/plan"
 import { runDirectory } from "../storage/artifacts"
 import { eventSlice } from "./events"
 import { estimates, files, scalers as labelScalers, history as metrics, outcome, summarize } from "./outcome"
-
-type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics" | "bestEpoch" | "validation"> &
-  CountsRow & {
-    clients: string | null
-    config: string
-    trial: string | null
-    yaml: string
-    environment: string
-    sourceId: string
-  }
-const select = `SELECT x.id,x.number,x.experiment_id AS experimentId,x.name,x.revision,x.config,x.state,x.trial,x.clients,
-  x.yaml,x.environment,x.epoch,x.created_at AS createdAt,x.started_at AS startedAt,x.finished_at AS finishedAt,
-  x.message,x.test_key AS testKey,v.source_id AS sourceId,${bindingColumns}
-  FROM runs x ${bindingJoin}`
-
-function decode(row: Row): Run {
-  const result = binding(row)
-  const clients: Run["clients"] = row.clients ? JSON.parse(row.clients) : []
-  if (clients.length) result.counts = clientCounts(clients)
-  const trial: Trial | null = row.trial ? JSON.parse(row.trial) : null
-  const config = JSON.parse(row.config) as Run["config"]
-  const targetPool = trial ? result.counts.train : undefined
-  if (isEvaluation(config)) {
-    const { counts } = result
-    const unused = evaluationRole(config) === "test" ? "validation" : "test"
-    counts.excluded += counts.train + counts[unused]
-    counts.train = 0
-    counts[unused] = 0
-  } else if (trial) {
-    const { counts } = result
-    counts.excluded += counts.train - trial.trainCount
-    counts.train = trial.trainCount
-    if (trial.method === "direct") {
-      counts.excluded += counts.validation
-      counts.validation = 0
-    }
-  }
-  // 指标和最佳轮次在实验目录里，由 report 和 detail 读取；这里只看数据库
-  return { ...result, targetPool, clients, trial, config, metrics: null, bestEpoch: null, validation: null }
-}
+import { decodeRun, type Row, runSelect } from "./rows"
 
 export async function listRuns(
   db: Database,
@@ -98,14 +57,14 @@ export async function listRuns(
   const clause = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""
   const rows = db
     .query<Row, (number | string)[]>(
-      `${select}${clause} ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`,
+      `${runSelect}${clause} ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`,
     )
     .all(...args)
   const runs: Run[] = []
   for (const row of rows) {
     // 可比较的运行需要有预测结果；结果在实验目录里，逐个读取
     if (filter.compatibleWith && !(await outcome(runDirectory(dataDir, row.id)))) continue
-    runs.push(await summarize(decode(row), runDirectory(dataDir, row.id)))
+    runs.push(await summarize(decodeRun(row), runDirectory(dataDir, row.id)))
   }
   const total = runs.length
   return { total, runs: runs.slice((page - 1) * 50, page * 50) }
@@ -113,9 +72,9 @@ export async function listRuns(
 
 /** 只看数据库的运行记录：队列、取消和删除用，不含指标。 */
 export function runSummary(db: Database, id: string): Run {
-  const row = db.query<Row, [string]>(`${select} WHERE x.id=?`).get(id)
+  const row = db.query<Row, [string]>(`${runSelect} WHERE x.id=?`).get(id)
   if (!row) throw new UserError("未找到这条运行记录。", 404)
-  return decode(row)
+  return decodeRun(row)
 }
 
 export async function seriesEntries(db: Database, dataDir: string, id: string): Promise<SeriesEntry[]> {
@@ -140,9 +99,9 @@ function pick(run: RunReport): SeriesEntry {
 
 /** 指标、预测、标签缩放和产物都从实验目录里读取。 */
 export async function report(db: Database, id: string, dir: string): Promise<RunReport> {
-  const row = db.query<Row, [string]>(`${select} WHERE x.id=?`).get(id)
+  const row = db.query<Row, [string]>(`${runSelect} WHERE x.id=?`).get(id)
   if (!row) throw new UserError("未找到这条运行记录。", 404)
-  const run = await summarize(decode(row), dir)
+  const run = await summarize(decodeRun(row), dir)
   const scalers = await labelScalers(dir)
   return {
     ...run,
