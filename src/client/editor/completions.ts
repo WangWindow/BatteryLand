@@ -152,6 +152,7 @@ function completions(model: monaco.editor.ITextModel, position: monaco.Position,
       add("cuda:0", "由工作台分配一张 NVIDIA 显卡")
       for (const gpu of hints.devices?.gpus ?? [])
         if (gpu.index) add(`cuda:${gpu.index}`, `${gpuName(gpu)} · 指定这张显卡`)
+      add("cpu", "由 deeplatform 在 CPU 上执行，不占用显卡")
     }
   } else if (path === "mate.evaluation_role") {
     add("validation", "验证组")

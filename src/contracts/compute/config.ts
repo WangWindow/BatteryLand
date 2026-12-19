@@ -72,7 +72,8 @@ function issue(key: Field, value: unknown) {
       break
     case "checkpoint":
     case "source_checkpoint":
-      if (value !== "best.npz" && value !== "last.npz") return "请选择已归档的最佳或末轮权重。"
+      // 平台把权重保存在实验目录的 checkpoint/ 里，评估和微调都读取这一份
+      if (value !== "checkpoint") return "请选择 deeplatform 保存的 checkpoint 权重目录。"
       break
     case "seed_repeats":
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > maxSeedRepeats)
@@ -115,7 +116,7 @@ function issue(key: Field, value: unknown) {
       break
     case "device":
       if (typeof value !== "string" || !/^(cpu|auto|cuda:(0|[1-9]\d?))$/.test(value))
-        return "训练使用 auto 或 cuda:0 等可见编号。ONNX 使用 cpu。"
+        return "设备使用 auto、cuda:0 等可见编号或 cpu；ONNX 使用 cpu。"
       break
     case "model":
       if (value !== "ONNX" && !models.some((model) => model === value)) return `请选择 ${models.join("、")} 或 ONNX。`
@@ -220,10 +221,7 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       fieldIssue("model", "ONNX 资源需要使用 ONNX 模型。")
       return status
     }
-    if (config.model !== "ONNX" && config.device === "cpu") {
-      fieldIssue("device", "PyTorch 任务需要 NVIDIA 显卡。请将设备改为 auto 或 cuda:0 等可见编号。")
-      return status
-    }
+    // 平台在 cpu 上也能执行实验；auto 和 cuda:N 由调度器分配显卡
     if (isWeightEvaluation(config)) return { ...status, config }
     if (isOnnx(config)) {
       if (config.device !== "cpu") fieldIssue("device", "ONNX 推理目前使用 cpu。")

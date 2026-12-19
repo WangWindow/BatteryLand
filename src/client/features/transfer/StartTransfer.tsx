@@ -115,7 +115,7 @@ function SelectDomains({
             onChange={setCheckpoint}
             options={source.weights.map((w) => ({
               value: w.name,
-              label: `${weightLabel(w.name, w.epoch)} · ${w.digest.slice(0, 12)}…`,
+              label: `${weightLabel(w.epoch)} · ${w.digest.slice(0, 12)}…`,
             }))}
           />
           <label htmlFor="transfer-method">微调方式</label>

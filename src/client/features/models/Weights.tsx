@@ -56,7 +56,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
               onChange={setKey}
               options={run.weights.map((w) => ({
                 value: w.name,
-                label: `${weightLabel(w.name, w.epoch)} · ${w.name}`,
+                label: `${weightLabel(w.epoch)} · ${w.name}`,
               }))}
             />
             <span>{size(weight.bytes)}</span>

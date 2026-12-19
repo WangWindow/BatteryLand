@@ -47,7 +47,7 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
   const items = (precision: Precision) =>
     checkpoints.map(({ name: checkpoint, epoch }) => ({
       key: `${precision}-${checkpoint}`,
-      label: weightLabel(checkpoint, epoch),
+      label: weightLabel(epoch),
       onClick: () => convertChecked({ checkpoint, precision, edge_device_type: "cpu" }),
     }))
   return (

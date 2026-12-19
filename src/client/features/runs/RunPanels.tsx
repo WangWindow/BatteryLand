@@ -203,12 +203,6 @@ export function Artifacts({ run }: { run: RunDetail }) {
             <li key={file.name}>
               <div className="run-row">
                 <strong>{file.name}</strong>
-                {file.name === "best.npz" && (
-                  <span>
-                    验证最佳 · 第 {run.bestEpoch} 轮{run.counts.test > 0 && " · 用于测试"}
-                  </span>
-                )}
-                {file.name === "last.npz" && <span>训练结束 · 第 {run.epoch} 轮</span>}
                 {file.name === "checkpoint/model.safetensors" && (
                   <span>{run.bestEpoch ? `验证最佳 · 第 ${run.bestEpoch} 轮` : `训练结束 · 第 ${run.epoch} 轮`}</span>
                 )}

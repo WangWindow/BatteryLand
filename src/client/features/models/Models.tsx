@@ -135,7 +135,7 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
       </div>
       <div className="model-line context">
         <span>{asset.origin === "upload" ? "自定义 ONNX" : "训练权重导出"}</span>
-        {info?.epoch && <span>{weightLabel(asset.checkpoint ?? "checkpoint", info.epoch)}</span>}
+        {info?.epoch && <span>{weightLabel(info.epoch)}</span>}
         <time>{dateTime(asset.createdAt)}</time>
       </div>
       {info ? (

@@ -1,12 +1,12 @@
 # 计算设备与并行任务
 
-打开“环境 → 系统资源”，先核对服务器可见的 NVIDIA 显卡和可用显存。在“环境 → 模型训练”检查 CUDA 版 PyTorch。没有可用显卡时，工作台提示检查驱动和 `CUDA_VISIBLE_DEVICES`，PyTorch 任务无法启动。
+打开“环境 → 系统资源”，先核对服务器可见的 NVIDIA 显卡和可用显存。在“环境 → 模型训练”检查 CUDA 版 PyTorch。没有可用显卡时，工作台提示检查驱动和 `CUDA_VISIBLE_DEVICES`，实验无法启动。
 
-演示前在目标电脑上[配置环境](../../environments/index.mdx)。CPU 版 PyTorch 无法用于训练。
+演示前在目标电脑上[配置环境](../../environments/index.mdx)。训练环境安装 CUDA 版 PyTorch，指定 `cpu` 的实验也使用这个环境。
 
-## 选择显卡
+## 选择设备
 
-在 YAML 的 `mate.device` 值上按 `Ctrl+Space` 选择自动分配或指定显卡。保留 `runtime.params.device` 对 `"@device"` 的引用。旧训练配置若使用了 `cpu`，请先改成 `auto` 再校验和保存。
+在 YAML 的 `mate.device` 值上按 `Ctrl+Space` 选择自动分配、指定显卡或 CPU。保留 `runtime.params.device` 对 `"@device"` 的引用。
 
 | 配置值 | 执行方式 |
 | --- | --- |

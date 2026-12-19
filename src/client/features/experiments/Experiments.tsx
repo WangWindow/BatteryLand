@@ -187,7 +187,7 @@ export default function Experiments({
                   源权重 {sourceLabel(source)} · {source.dataset}
                 </button>
                 <span className="context">
-                  {weightLabel(weights.name, weights.epoch)} · 共 {transferRunCount(transfer)} 次运行
+                  {weightLabel(weights.epoch)} · 共 {transferRunCount(transfer)} 次运行
                 </span>
                 {part && !part.overlap && !sourceMismatch(transfer, source) && (
                   <Domains dark={dark} config={transfer} source={source} target={part} />
