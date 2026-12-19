@@ -27,6 +27,7 @@ import { Events } from "./Events"
 import { queueQuery, reportQuery, runQuery, runTitle, stateNames } from "./queries"
 import { RunHistory } from "./RunHistory"
 import { Artifacts, Configuration, Training } from "./RunPanels"
+import { Terminal } from "./Terminal"
 import "./runs.css"
 
 interface Props {
@@ -256,7 +257,8 @@ function Details({
           {selected === "训练过程" && <Training run={run} dark={dark} />}
           {selected === "联邦详情" && <ClientRounds run={run} onBrowse={onBrowse} />}
           {selected === "配置" && ready && <Configuration run={run} dark={dark} peers={peers} />}
-          {selected === "日志" && <Events run={run} key={run.id} />}
+          {selected === "日志" &&
+            (run.environment.engine === "deeplatform" ? <Terminal run={run} /> : <Events run={run} key={run.id} />)}
           {selected === "产物" && <Artifacts run={run} />}
         </>
       )}

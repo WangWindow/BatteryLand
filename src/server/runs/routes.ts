@@ -3,7 +3,7 @@ import Ajv from "ajv"
 import { Hono } from "hono"
 import { stream } from "hono/streaming"
 import { type RestoreSelection, restoreSelectionSchema } from "../../contracts/http/datasets"
-import type { Running } from "../../contracts/http/runs"
+import { active, type Running } from "../../contracts/http/runs"
 import type { Config } from "../config"
 import { savedFile } from "../data/files"
 import type { Signals } from "../data/signals"
@@ -15,6 +15,7 @@ import { checkedFile, runDirectory } from "../storage/artifacts"
 import { reclaim } from "../storage/removal"
 import { downloadRun } from "./archive"
 import { downloadEvents, eventSlice } from "./events"
+import { readLog } from "./experiment"
 import { detail, listRuns, report, seriesEntries } from "./records"
 import type { Scheduler } from "./scheduler"
 import { verifyRun } from "./verification"
@@ -116,6 +117,17 @@ export function runRoutes(
   api.get("/runs/:id/events", (c) =>
     c.json(eventSlice(db, c.req.param("id"), { before: c.req.query("before"), q: c.req.query("q") })),
   )
+  // 运行目录里 train.log 的增量；日志初始化之前的启动错误只在 console.log 里
+  api.get("/runs/:id/log", async (c) => {
+    const run = report(db, c.req.param("id"))
+    const cursor = c.req.query("cursor")
+    if (cursor !== undefined && !/^\d{1,15}$/.test(cursor)) throw new UserError("日志游标无效。")
+    const start = Number(cursor ?? 0)
+    const dir = runDirectory(config.dataDir, run.id)
+    let chunk = await readLog(dir, start, "train.log")
+    if (start === 0 && chunk.size === 0) chunk = await readLog(dir, 0, "console.log")
+    return c.json({ ...chunk, active: active(run.state) })
+  })
   api.get("/runs/:id/events/download", (c) => {
     if (!isWorkbench(c.req.header("X-BatteryLand"))) throw new UserError("请通过工作台导出日志。", 403)
     return downloadEvents(db, c.req.param("id"), c.req.raw.signal)

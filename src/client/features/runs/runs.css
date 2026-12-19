@@ -79,6 +79,19 @@
 .event-panel .run-events li:hover {
   background: var(--hover);
 }
+.run-terminal {
+  max-height: clamp(260px, 55dvh, 950px);
+  margin: 12px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .run-artifacts code,
 .run-events time {
   color: var(--muted);
