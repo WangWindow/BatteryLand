@@ -229,6 +229,30 @@ export async function runExperiment(
   }
 }
 
+/** 平台的 mape 和准确率是 0 到 1 的比例，工作台按百分数展示。 */
+const percent = (name: string, value: number) => (name === "mape" || /^acc/.test(name) ? value * 100 : value)
+
+/** 每轮指标到达时更新进度，并写一条运行记录。 */
+export function recordEpoch(db: Database, id: string, metrics: EpochRecord, epoch: number) {
+  const shown = (value: unknown) => (typeof value === "number" ? Number(value.toPrecision(6)) : "—")
+  const parts = [`损失 ${shown(metrics.train.loss)}`]
+  for (const [group, label] of [
+    ["validation", "验证"],
+    ["test", "测试"],
+  ] as const)
+    for (const key of ["mae", "rmse", "mape"])
+      if (typeof metrics[group][key] === "number") parts.push(`${label} ${key} ${shown(metrics[group][key])}`)
+  db.transaction(() => {
+    db.run("UPDATE runs SET epoch=? WHERE id=?", [epoch, id])
+    db.run("INSERT INTO run_events(run_id,at,state,message) VALUES (?,?,?,?)", [
+      id,
+      Date.now(),
+      "training",
+      `第 ${epoch} 轮${metrics.stage ? `（${metrics.stage} 阶段）` : ""} · ${parts.join(" · ")}`,
+    ])
+  })()
+}
+
 /** 展示的指标取自平台：YAML 里声明的 metric 组件各有 best_result.json 中的一项。 */
 function platformMetrics(test: MetricValues, specs: RunDetail["config"]["metrics"], rows: Estimate[]): Metrics | null {
   const evaluated = rows.filter((row) => row.actual !== null).length
@@ -241,10 +265,10 @@ function platformMetrics(test: MetricValues, specs: RunDetail["config"]["metrics
     evaluated,
     mae: value("mae"),
     rmse: value("rmse"),
-    mape: value("mape"),
+    mape: percent("mape", value("mape")),
     requested: specs?.map(({ name, type }) => ({
       name,
-      value: value(name),
+      value: percent(name, value(name)),
       percent: type === "mape" || type === "accuracy",
     })),
     coverage: null,
@@ -260,6 +284,7 @@ export async function publishExperiment(
   plan: Plan,
   signal: AbortSignal,
   predicting: boolean,
+  final: { epoch: number; best: number | null },
 ) {
   const run = db.query<{ state: string; config: string }, [string]>("SELECT state,config FROM runs WHERE id=?").get(id)
   const result = await readResult(dir)
@@ -303,14 +328,21 @@ export async function publishExperiment(
     throw new UserError("平台没有写出完整的产物，请检查运行目录。", 409)
   signal.throwIfAborted()
   db.transaction(() => {
-    db.run("UPDATE runs SET estimates=?,metrics=?,artifacts=?,label_mean=?,label_scale=? WHERE id=?", [
-      JSON.stringify(rows),
-      JSON.stringify(platformMetrics(result.test, JSON.parse(run.config).metrics, rows)),
-      JSON.stringify(files),
-      scalers?.mean ?? null,
-      scalers?.scale ?? null,
-      id,
-    ])
+    // 最佳轮次由平台的早停规则选出，验证误差取该轮的验证 MAE
+    db.run(
+      "UPDATE runs SET estimates=?,metrics=?,artifacts=?,label_mean=?,label_scale=?,epoch=?,best_epoch=?,validation=? WHERE id=?",
+      [
+        JSON.stringify(rows),
+        JSON.stringify(platformMetrics(result.test, JSON.parse(run.config).metrics, rows)),
+        JSON.stringify(files),
+        scalers?.mean ?? null,
+        scalers?.scale ?? null,
+        final.epoch,
+        final.best,
+        result.validation?.mae ?? null,
+        id,
+      ],
+    )
     transition(
       db,
       id,

@@ -1,9 +1,8 @@
-import { Empty, Segmented, Table, type TableProps } from "antd"
+import { Empty, Segmented, Select, Table, type TableProps } from "antd"
 import { useMemo, useState } from "react"
-import type { Epoch } from "../../../contracts/compute/training"
 import { methodName } from "../../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../../contracts/http/devices"
-import type { RunDetail, RunReport } from "../../../contracts/http/runs"
+import type { EpochRecord, RunDetail, RunReport } from "../../../contracts/http/runs"
 import type { Line } from "../../charts/curves/LinePlot"
 import { AsyncView } from "../../ui/AsyncView"
 import { DownloadFile } from "../../ui/DownloadFile"
@@ -16,54 +15,80 @@ import { RunArchive } from "./RunArchive"
 const Plot = feature(async () => ({ default: (await import("../../charts/curves/LinePlot")).LinePlot }))
 const ConfigEditor = feature(() => import("../../editor/ConfigEditor"))
 
+const groups = [
+  ["train", "训练"],
+  ["validation", "验证"],
+  ["test", "测试"],
+] as const
+type Group = (typeof groups)[number][0]
+
+/** 每轮指标来自 metrics.jsonl：指标由实验配置里的 metric 组件决定，选一个指标比较各分组。 */
 export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
   const [cursor, setCursor] = useState<number>()
+  const [picked, setPicked] = useState("mae")
   const colors = palette(dark)
-  const lines: Line[] = useMemo(
-    () => [
-      {
-        id: "train",
-        label: "训练集 MAE",
-        unit: "圈",
-        color: colors.accent,
-        points: run.history.map((e) => [e.epoch, e.training]),
-      },
-      {
-        id: "validation",
-        label: "验证集 MAE",
-        unit: "圈",
-        color: colors.success,
-        points: run.history.map((e) => [e.epoch, e.validation]),
-      },
-    ],
-    [run.history, colors],
-  )
-  const columns: TableProps<Epoch>["columns"] = [
-    { title: "轮次", dataIndex: "epoch", render: (n) => (n === run.bestEpoch ? `${n} · 最佳` : n) },
-    {
-      title: run.clients.length ? "本地加权 MSE" : "标准化 MSE",
-      dataIndex: "loss",
-      align: "right",
-      render: (n) => Number(n.toPrecision(6)),
-    },
-    { title: "训练 MAE（圈）", dataIndex: "training", align: "right", render: decimal },
-    { title: "验证 MAE（圈）", dataIndex: "validation", align: "right", render: decimal },
-  ]
-  if (!run.history.length) return <Events run={run} key={run.id} />
+  const shades: Record<Group, string> = { train: colors.accent, validation: colors.success, test: colors.warning }
+  // 取各分组实际输出过的键
+  const available = useMemo(() => {
+    const keys = new Set<string>()
+    for (const record of run.history)
+      for (const [group] of groups) for (const key of Object.keys(record[group])) keys.add(key)
+    return [...keys]
+  }, [run.history])
+  const metric = available.includes(picked) ? picked : available[0]
+  const value = (record: EpochRecord, group: Group) => {
+    const number = record[group][metric ?? ""]
+    return typeof number === "number" ? number : null
+  }
+  const reported = groups.filter(([group]) => run.history.some((record) => value(record, group) !== null))
+  const unit = metric === "mae" || metric === "rmse" ? "圈" : ""
+  if (!run.history.length || !metric) return <Events run={run} key={run.id} />
   const epoch = run.history.find((item) => item.epoch === cursor) ?? run.history.at(-1)
+  const lines: Line[] = reported.map(([group, label]) => ({
+    id: group,
+    label: `${label}集 ${metric}`,
+    unit,
+    color: shades[group],
+    points: run.history.flatMap((record) => {
+      const point = value(record, group)
+      return point === null ? [] : [[record.epoch, point]]
+    }),
+  }))
+  const columns: TableProps<EpochRecord>["columns"] = [
+    { title: "轮次", dataIndex: "epoch", render: (n: number) => (n === run.bestEpoch ? `${n} · 最佳` : n) },
+    ...(run.history.some((item) => item.stage !== undefined) ? [{ title: "阶段", dataIndex: "stage" }] : []),
+    { title: "损失", align: "right", render: (_, record) => decimal(record.train.loss ?? null) },
+    ...reported.map(([group, label]) => ({
+      title: `${label} ${metric}${unit ? `（${unit}）` : ""}`,
+      align: "right" as const,
+      render: (_: unknown, record: EpochRecord) => decimal(value(record, group)),
+    })),
+  ]
   return (
     <>
       <div className="run-row report-heading">
-        <h2>{run.clients.length ? "全局模型 · " : ""}平均绝对误差 · 圈</h2>
-        <span style={{ color: colors.accent }}>● 训练 {decimal(epoch?.training)}</span>
-        {run.counts.validation > 0 && (
-          <span style={{ color: colors.success }}>● 验证 {decimal(epoch?.validation)}</span>
-        )}
+        <h2>
+          {metric}
+          {unit && ` · ${unit}`}
+        </h2>
+        {reported.map(([group, label]) => (
+          <span key={group} style={{ color: shades[group] }}>
+            ● {label} {decimal(epoch ? value(epoch, group) : null)}
+          </span>
+        ))}
         <span className="context">第 {epoch?.epoch} 轮</span>
         <span className="spacer" />
+        <Select
+          size="small"
+          aria-label="曲线指标"
+          value={metric}
+          options={available.map((key) => ({ value: key, label: key }))}
+          onChange={setPicked}
+          style={{ width: 132 }}
+        />
         <span>
           {run.bestEpoch
-            ? `选中轮次的验证 MAE ${decimal(run.validation)} · 第 ${run.bestEpoch} 轮`
+            ? `选中第 ${run.bestEpoch} 轮 · 验证 MAE ${decimal(run.validation)}`
             : "无验证组 · 使用末轮权重"}
         </span>
       </div>
@@ -71,7 +96,7 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
         <Plot
           dark={dark}
           active
-          lines={run.counts.validation ? lines : lines.slice(0, 1)}
+          lines={lines}
           axis="轮次"
           min={1}
           max={run.epoch}
@@ -79,10 +104,10 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
           onPick={(n) => setCursor(Math.round(n))}
         />
       </AsyncView>
-      <Table<Epoch>
+      <Table<EpochRecord>
         rowKey="epoch"
         size="small"
-        columns={run.counts.validation ? columns : columns.slice(0, -1)}
+        columns={columns}
         dataSource={[...run.history].reverse()}
         onRow={(row) => ({ onClick: () => setCursor(row.epoch) })}
         rowClassName={(row) => (row.epoch === epoch?.epoch ? "picked-estimate" : "")}

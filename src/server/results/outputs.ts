@@ -59,7 +59,7 @@ function commit(db: Database, run: RunDetail, rows: Estimate[], files: Artifact[
 
 /** Publish only closed, verified artifacts. A receipt allows recovery across the final SQLite commit. */
 export async function publish(db: Database, id: string, dir: string, work: string, plan: Plan, signal: AbortSignal) {
-  const run = detail(db, id)
+  const run = await detail(db, id, { dir })
   if (
     run.state !== "evaluating" ||
     (!isEvaluation(run.config) &&
@@ -113,7 +113,7 @@ export async function publish(db: Database, id: string, dir: string, work: strin
 
 export async function recoverReport(db: Database, id: string, dir: string) {
   const files: Artifact[] = JSON.parse(await readFile(join(dir, "receipt.json"), "utf8"))
-  const run = detail(db, id)
+  const run = await detail(db, id, { dir })
   const expected = expectedArtifacts(run)
   if (!Array.isArray(files) || files.length !== expected.length) throw broken()
   for (const [i, file] of files.entries()) {

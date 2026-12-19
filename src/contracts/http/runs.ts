@@ -1,4 +1,4 @@
-import type { ClientRound, Epoch, Prediction } from "../compute/training"
+import type { ClientRound, Prediction } from "../compute/training"
 import type { Gpu } from "./devices"
 import type { Binding, ExperimentConfig } from "./experiments"
 import { isEvaluation } from "./experiments"
@@ -132,7 +132,8 @@ export interface RunReport extends Run {
 }
 
 export interface RunDetail extends RunReport, LogSlice {
-  history: Epoch[]
+  /** 每轮指标，由实验配置里的 metric 组件决定有哪些键。 */
+  history: EpochRecord[]
   clientRounds: ClientRound[]
 }
 

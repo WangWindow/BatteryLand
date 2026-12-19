@@ -39,6 +39,7 @@ import {
   dataRoots,
   prepareExperiment,
   publishExperiment,
+  recordEpoch,
   runExperiment,
   stagePretrain,
   weightReference,
@@ -340,7 +341,7 @@ export class Scheduler {
     const dir = runDirectory(this.config.dataDir, id)
     await mkdir(dir, { mode: 0o700 })
     const work = await this.jobs.create(id)
-    const run = detail(this.db, id)
+    const run = await detail(this.db, id, { dir })
     const { card } = active
     if (run.config.model !== "ONNX" && !card)
       throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
@@ -477,18 +478,7 @@ export class Scheduler {
         if (stage !== undefined && metrics.stage !== stage) offset = count
         stage = metrics.stage
         count++
-        recordTraining(
-          this.db,
-          id,
-          {
-            kind: "epoch",
-            epoch: count,
-            loss: metrics.train.loss ?? 0,
-            training: null,
-            validation: metrics.validation.mae ?? null,
-          },
-          run,
-        )
+        recordEpoch(this.db, id, metrics, count)
       },
       predicting
         ? async () => {}
@@ -507,11 +497,22 @@ export class Scheduler {
     )
     signal.throwIfAborted()
     const result = await readResult(dir)
-    if (!predicting) {
-      // 平台按验证指标保存最佳模型；没有验证组时 best_result.json 记录的是末轮
-      const best = run.counts.validation ? offset + (result?.epoch ?? 0) : 0
-      recordTraining(this.db, id, { kind: "evaluating", bestEpoch: best }, run)
+    if (predicting) {
+      await publishExperiment(this.db, id, dir, plan, signal, true, { epoch: 0, best: null })
+      return
     }
-    await publishExperiment(this.db, id, dir, plan, signal, predicting)
+    // 平台按验证指标保存最佳模型；没有验证组时 best_result.json 记录的是末轮
+    const best = run.counts.validation ? offset + (result?.epoch ?? 0) : null
+    const early =
+      stopping && count < ("epochs" in run.config ? run.config.epochs : 0) ? "验证指标未继续改善，提前结束。" : ""
+    transition(
+      this.db,
+      id,
+      "evaluating",
+      !run.counts.test
+        ? `训练结束，正在归档权重和每轮指标。${early}`
+        : `使用第 ${best ?? count} 轮的权重评估测试电芯。${early}`,
+    )
+    await publishExperiment(this.db, id, dir, plan, signal, false, { epoch: count, best })
   }
 }

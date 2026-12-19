@@ -21,8 +21,8 @@ import type { JobFiles } from "../storage/jobs"
 import { availableBytes } from "../storage/paths"
 import { assetPath, getModel, previous, queueModel, updateModel } from "./catalog"
 
-function checkpoint(db: Database, runId: string, name: ExportOptions["checkpoint"]) {
-  const run = detail(db, runId)
+async function checkpoint(db: Database, runId: string, name: ExportOptions["checkpoint"], dir: string) {
+  const run = await detail(db, runId, { dir })
   const weights = run.artifacts.find((a) => a.name === name)
   const epoch = name === "best.npz" ? run.bestEpoch : run.epoch
   if (run.state !== "succeeded" || !weights || !epoch) throw new UserError("只能导出训练成功并归档的权重。", 409)
@@ -87,8 +87,8 @@ export class ModelLibrary {
     updateModel(this.db, id, "interrupted", "上次服务退出时未完成，请重新发起。")
   }
 
-  export(id: string, options: ExportOptions) {
-    const { run, weights } = checkpoint(this.db, id, options.checkpoint)
+  async export(id: string, options: ExportOptions) {
+    const { run, weights } = await checkpoint(this.db, id, options.checkpoint, runDirectory(this.dataDir, id))
     if (run.config.extensions?.model?.digest !== options.trusted_model_sha256)
       throw new UserError("导出自定义模型需要确认信任归档的源码版本。", 409)
     const precision = options.precision ?? "fp32"
@@ -134,7 +134,12 @@ export class ModelLibrary {
 
   private async create(asset: ModelAsset, dir: string) {
     if (!asset.sourceId || !asset.checkpoint || !asset.precision) throw new UserError("模型缺少权重来源。", 409)
-    const { run, weights, epoch } = checkpoint(this.db, asset.sourceId, asset.checkpoint)
+    const { run, weights, epoch } = await checkpoint(
+      this.db,
+      asset.sourceId,
+      asset.checkpoint,
+      runDirectory(this.dataDir, asset.sourceId),
+    )
     const base = runDirectory(this.dataDir, run.id)
     await checkedFile(base, weights)
     await copyFile(join(base, weights.name), join(dir, "weights.npz"))

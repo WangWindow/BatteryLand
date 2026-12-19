@@ -46,7 +46,8 @@ export function runRoutes(
   api.get("/runs/:id/archive", async (c) => {
     if (!isWorkbench(c.req.header("X-BatteryLand"))) throw new UserError("请通过工作台下载运行归档。", 403)
     if (archiving) throw new UserError("正在生成另一份归档，请稍后再试。", 429)
-    const run = detail(db, c.req.param("id"), true)
+    const id = c.req.param("id")
+    const run = await detail(db, id, { dir: runDirectory(config.dataDir, id), allEvents: true })
     archiving = true
     try {
       const response = await downloadRun(config.dataDir, run, c.req.raw.signal)
@@ -132,7 +133,10 @@ export function runRoutes(
     if (!isWorkbench(c.req.header("X-BatteryLand"))) throw new UserError("请通过工作台导出日志。", 403)
     return downloadEvents(db, c.req.param("id"), c.req.raw.signal)
   })
-  api.get("/runs/:id", (c) => c.json(detail(db, c.req.param("id"))))
+  api.get("/runs/:id", async (c) => {
+    const id = c.req.param("id")
+    return c.json(await detail(db, id, { dir: runDirectory(config.dataDir, id) }))
+  })
   api.get("/runs/:id/series", (c) => c.json(seriesEntries(db, c.req.param("id"))))
   api.post("/runs/:id/series/cancel", (c) => c.json(scheduler.cancelSeries(c.req.param("id"))))
   api.post("/runs/:id/cancel", (c) => c.json(scheduler.cancel(c.req.param("id"))))

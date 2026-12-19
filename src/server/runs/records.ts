@@ -1,18 +1,13 @@
 import type { Database } from "bun:sqlite"
 import { aggregation, clientCounts } from "../../contracts/compute/federation"
-import {
-  type ClientRound,
-  type Epoch,
-  featureVersion,
-  modelVersion,
-  type TrainingEvent,
-} from "../../contracts/compute/training"
+import { type ClientRound, featureVersion, modelVersion, type TrainingEvent } from "../../contracts/compute/training"
 import { isTransfer, methodName, trials } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
 import type { Submission } from "../../contracts/http/experiments"
 import { evaluationRole, isEvaluation, isOnnx } from "../../contracts/http/experiments"
 import type {
+  EpochRecord,
   HistoryFilter,
   Run,
   RunDetail,
@@ -28,6 +23,7 @@ import { binding, bindingColumns, bindingJoin, type CountsRow, getExperiment, va
 import { planTraining } from "../experiments/plan"
 import { perClient } from "../results/metrics"
 import { eventSlice } from "./events"
+import { readMetrics } from "./experiment"
 
 type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics"> &
   CountsRow & { clients: string | null; config: string; metrics: string | null; trial: string | null }
@@ -155,20 +151,45 @@ export function report(db: Database, id: string): RunReport {
   }
 }
 
+interface StoredEpoch {
+  epoch: number
+  loss: number
+  training: number | null
+  validation: number | null
+}
+
 /** Comparison needs the archived outcomes, without the complete per-epoch trace. */
-export function detail(db: Database, id: string, allEvents = false): RunDetail {
+export async function detail(
+  db: Database,
+  id: string,
+  options: { dir?: string; allEvents?: boolean } = {},
+): Promise<RunDetail> {
   const run = report(db, id)
-  const logs = eventSlice(db, id, { all: allEvents })
-  const history = db
-    .query<Epoch, [string]>("SELECT epoch,loss,training,validation FROM epochs WHERE run_id=? ORDER BY epoch")
-    .all(id)
+  const logs = eventSlice(db, id, { all: options.allEvents })
+  // 平台的每轮指标在实验目录的 metrics.jsonl 里
+  const history: EpochRecord[] =
+    run.environment.engine === "deeplatform" && options.dir
+      ? await readMetrics(options.dir)
+      : // 接入平台之前的运行把每轮指标记在数据库里
+        db
+          .query<StoredEpoch, [string]>(
+            "SELECT epoch,loss,training,validation FROM epochs WHERE run_id=? ORDER BY epoch",
+          )
+          .all(id)
+          .map(
+            (row): EpochRecord => ({
+              epoch: row.epoch,
+              train: { loss: row.loss, ...(row.training === null ? {} : { mae: row.training }) },
+              validation: row.validation === null ? {} : { mae: row.validation },
+              test: {},
+            }),
+          )
   const clientRounds = run.clients.length
     ? db
-        .query<
-          ClientRound,
-          [string]
-        >(`SELECT epoch,client,loss,local_mae AS localMAE,training,validation,test FROM client_rounds
-     WHERE run_id=? ORDER BY epoch,client`)
+        .query<ClientRound, [string]>(
+          `SELECT epoch,client,loss,local_mae AS localMAE,training,validation,test FROM client_rounds
+     WHERE run_id=? ORDER BY epoch,client`,
+        )
         .all(id)
     : []
   return { ...run, ...logs, history, clientRounds }
