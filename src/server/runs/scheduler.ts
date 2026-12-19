@@ -1,12 +1,11 @@
 import type { Database } from "bun:sqlite"
-import { copyFile, mkdir, realpath, rm, unlink } from "node:fs/promises"
+import { mkdir, realpath, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { isFederated } from "../../contracts/compute/federation"
 import { methodName } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
 import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
-import { evaluationLabel, isEvaluation } from "../../contracts/http/experiments"
+import { evaluationLabel } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
 import type { Task } from "../../contracts/http/system"
@@ -22,18 +21,14 @@ import { getModel, updateModel } from "../models/catalog"
 import { ModelLibrary } from "../models/library"
 import { finishWeight, registeredWeight } from "../models/weightCatalog"
 import { WeightLibrary } from "../models/weightLibrary"
-import { publish, recoverReport } from "../results/outputs"
 import type { DeviceInventory } from "../runtime/devices"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { runStep } from "../runtime/steps"
-import { train } from "../runtime/training"
 import { runDirectory } from "../storage/artifacts"
 import { FeatureCache } from "../storage/features"
 import { JobFiles } from "../storage/jobs"
 import { Studies } from "../studies/manager"
 import { Diagnostics, getAnalysis } from "./diagnostics"
 import { readResult, readScalers } from "./experiment"
-import { inputWeights, prepareInputs, writeContext } from "./inputs"
 import {
   dataRoots,
   prepareExperiment,
@@ -45,7 +40,7 @@ import {
   weightReference,
 } from "./platform"
 import { type Active, ComputeQueue } from "./queue"
-import { detail, enqueue, recordTraining, runSummary, seriesEntries, transition } from "./records"
+import { detail, enqueue, runSummary, seriesEntries, transition } from "./records"
 
 interface Job {
   id: string
@@ -142,23 +137,13 @@ export class Scheduler {
     await this.jobs.open(this.db)
     await this.models.open()
     await this.weights.open()
-    await this.diagnostics.interrupt()
+    this.diagnostics.interrupt()
     this.studies.interrupt()
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     if ((await realpath(this.root)) !== this.root) throw new Error("请检查运行目录的位置，禁止链接到其他路径。")
-    // Never replay a request to open trusted files after a server restart.
+    // 未完成的运行不恢复：实验目录保留在磁盘上，确认数据后可以重新提交。
     for (const job of this.db.query<Job, []>(pending).all()) {
-      let recovered = false
-      if (job.state === "evaluating") {
-        try {
-          await recoverReport(this.db, job.id, runDirectory(this.config.dataDir, job.id))
-          recovered = true
-          this.logs.write("compute", "info", `运行 R${job.number} 已核对并恢复归档。`)
-        } catch {
-          this.logs.write("compute", "warn", `运行 R${job.number} 缺少完整归档。`)
-        }
-      }
-      if (!recovered) transition(this.db, job.id, "interrupted", "上次服务退出时任务未完成，确认数据后可重新提交。")
+      transition(this.db, job.id, "interrupted", "上次服务退出时任务未完成，确认数据后可重新提交。")
       await this.cleanup(job)
     }
   }
@@ -226,7 +211,7 @@ export class Scheduler {
       devices,
       experiment,
       request,
-      (onnx) => (onnx ? this.onnx : this.env).requireSelected().name,
+      () => this.env.requireSelected().name,
     )
     if (newRun)
       this.logs.write(
@@ -270,23 +255,13 @@ export class Scheduler {
     }
   }
 
-  private async cleanup(job: Pick<Job, "id" | "number">) {
+  private async cleanup(job: Pick<Job, "id">) {
     const dir = runDirectory(this.config.dataDir, job.id)
     try {
-      if ((await realpath(dir)) !== dir) return
       await rm(join(dir, "tmp"), { recursive: true, force: true })
-      const temporary = ["inputs.f32", "source.npz", "weights.onnx", "predictions.json", "receipt.tmp"]
-      const state = this.db.query<{ state: RunState }, [string]>("SELECT state FROM runs WHERE id=?").get(job.id)?.state
-      if (state === "cancelled" || state === "interrupted" || state === "failed")
-        temporary.push("best.npz", "last.npz", "report.json", "receipt.json")
-      for (const name of temporary) {
-        await unlink(join(dir, name)).catch((error) => {
-          if (error.code !== "ENOENT") throw error
-        })
-      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        this.logs.write("compute", "warn", `运行 R${job.number} 的临时输入未能释放，请检查存储。`)
+        this.logs.write("compute", "warn", "运行目录的临时文件未能清理，请检查存储。")
     }
   }
 
@@ -335,86 +310,21 @@ export class Scheduler {
     }
   }
 
+  /** 实验交给 deeplatform：运行目录就是它的实验目录，电芯由平台按文件名从数据源读取。 */
   private async execute(id: string, active: Active) {
-    const { signal } = active.stop
     transition(this.db, id, "preparing", "正在核对数据划分和输入权重。")
     const dir = runDirectory(this.config.dataDir, id)
     await mkdir(dir, { mode: 0o700 })
-    const work = await this.jobs.create(id)
     const run = await detail(this.db, id, { dir })
-    const { card } = active
-    if (run.config.model !== "ONNX" && !card)
-      throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
     const plan = restorePlan(this.db, run)
     const reference = weightReference(run.config, run.trial)
-    // 接入平台之前的 npz 权重暂时仍由工作台自己的计算进程处理
-    if (!reference || ["checkpoint", "model.onnx"].includes(reference.file))
-      return this.experiment(id, run, plan, active, dir, reference)
-    const weights = await inputWeights(this.db, this.config.dataDir, run, plan)
-    signal.throwIfAborted()
-    if (weights) {
-      await Bun.write(join(work, weights.name), weights.file)
-      signal.throwIfAborted()
-    }
-    const env = run.config.model === "ONNX" ? this.onnx : this.env
-    if (env.status().state !== "ready") {
-      // Reject stale labels before an expensive installation. Recheck when input capture begins.
-      await this.signals.verifyLabels(plan.cells, signal)
-      transition(
-        this.db,
-        id,
-        "preparing",
-        run.config.model === "ONNX" ? "正在检查 ONNX 推理环境。" : "正在检查训练环境。",
-      )
-      await env.prepare(signal)
-      signal.throwIfAborted()
-    }
-    if (isFederated(run.config)) env.requireExtra("federation")
-    transition(
-      this.db,
-      id,
-      "preparing",
-      `核对 ${plan.cells.length} 块电芯，提取前 ${run.config.early_cycles} 条循环记录。`,
-    )
-    const progress = this.db.query("UPDATE runs SET prepared=?,reused=? WHERE id=?")
-    await prepareInputs(run.config, plan.cells, work, this.signals, env, this.cache, signal, (done, reused) =>
-      progress.run(done, reused, id),
-    )
-    signal.throwIfAborted()
-    const environment = { ...run.environment, versions: env.status().versions, gpu: card?.info ?? null }
-    this.db.run("UPDATE runs SET environment=? WHERE id=?", [JSON.stringify(environment), id])
-    await stageComponents(this.db, work, run.config.extensions)
-    await writeContext(dir, run, run.yaml, plan, environment)
-    await copyFile(join(dir, "context.json"), join(work, "context.json"))
-    signal.throwIfAborted()
-    if (run.config.model === "ONNX") {
-      transition(this.db, id, "evaluating", `正在使用已登记的 ONNX 模型预测${evaluationLabel(run.config)}电芯。`)
-      await runStep(env, work, "predict", signal)
-    } else if (card) {
-      const selected = gpuName(card.info)
-      transition(this.db, id, "preparing", `输入准备完成，正在 ${selected} 上加载模型。`)
-      await train(
-        env,
-        work,
-        isEvaluation(run.config) || run.trial?.method === "direct" ? 0 : run.config.epochs,
-        signal,
-        (item) => recordTraining(this.db, id, item, run),
-        run.counts.validation,
-        run.clients.map(({ client, counts }) => ({
-          validation: counts.validation,
-          labels: plan.cells.filter((c) => c.client === client && c.role === "test").map((c) => c.eol),
-        })),
-        card.uuid,
-        isEvaluation(run.config) ? undefined : run.config.components?.earlyStop,
-      )
-    }
-    signal.throwIfAborted()
-    await publish(this.db, id, dir, work, plan, signal)
+    if (reference && !["checkpoint", "model.onnx"].includes(reference.file))
+      throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
+    await this.experiment(id, run, plan, active, dir, reference)
   }
 
   /**
    * 实验交给 deeplatform，运行目录就是它的实验目录。
-   * 接入平台之前的 npz 权重暂时仍走工作台自己的计算进程。
    */
   private async experiment(
     id: string,

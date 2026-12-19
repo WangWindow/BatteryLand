@@ -1,12 +1,10 @@
 import type { Database } from "bun:sqlite"
 import Ajv from "ajv"
 import { Hono } from "hono"
-import { stream } from "hono/streaming"
 import { type RestoreSelection, restoreSelectionSchema } from "../../contracts/http/datasets"
 import { active, type Running } from "../../contracts/http/runs"
 import type { Config } from "../config"
 import { savedFile } from "../data/files"
-import type { Signals } from "../data/signals"
 import { UserError } from "../errors"
 import { runRemoval } from "../experiments/removal"
 import { body } from "../input"
@@ -18,24 +16,22 @@ import { downloadEvents, eventSlice } from "./events"
 import { readLog } from "./experiment"
 import { detail, listRuns, report, seriesEntries } from "./records"
 import type { Scheduler } from "./scheduler"
-import { verifyRun } from "./verification"
 
 const validRemoval = new Ajv().compile<RestoreSelection>(restoreSelectionSchema)
 
 export function runRoutes(
   db: Database,
   config: Config,
-  { scheduler, signals, logs }: { scheduler: Scheduler; signals: Signals; logs: SystemLog },
+  { scheduler, logs }: { scheduler: Scheduler; logs: SystemLog },
   isWorkbench: (client: string | undefined) => boolean,
 ) {
   const api = new Hono()
   let archiving = false
-  let verifying = false
   api.get("/runs/:id/usage", (c) => c.json(runRemoval(db, c.req.param("id")).preview))
   api.delete("/runs/:id", async (c) => {
     const id = c.req.param("id")
     const { key } = await body(c, validRemoval)
-    if (archiving || verifying) throw new UserError("请等待运行归档或核对结束。", 409)
+    if (archiving) throw new UserError("请等待运行归档结束。", 409)
     db.transaction(() => runRemoval(db, id).remove(key))()
     logs.write("operation", "info", `删除运行 ${id.slice(0, 8)} 及其结果。`, {
       action: "delete",
@@ -59,34 +55,6 @@ export function runRoutes(
     } finally {
       archiving = false
     }
-  })
-  api.post("/runs/:id/verify", (c) => {
-    if (verifying) throw new UserError("正在核对另一条运行，请稍后再试。", 429)
-    const run = report(db, c.req.param("id"))
-    if (run.state !== "succeeded") throw new UserError("请先选择已完成的运行。", 409)
-    c.header("Content-Type", "application/x-ndjson; charset=UTF-8")
-    return stream(c, async (output) => {
-      const stop = new AbortController()
-      output.onAbort(() => stop.abort())
-      const signal = AbortSignal.any([stop.signal, c.req.raw.signal])
-      verifying = true
-      try {
-        for await (const item of verifyRun(db, config, signals, scheduler.status(run.config.model), run, signal)) {
-          if (signal.aborted) break
-          await output.writeln(JSON.stringify(item))
-          if (item.state !== "checking") {
-            const ok = item.state === "verified"
-            logs.write(
-              "operation",
-              ok ? "info" : "warn",
-              `运行 R${run.number} 的输入与归档核对${ok ? "完成" : "未通过"}，已核对 ${item.checked}/${item.total} 块电芯。`,
-            )
-          }
-        }
-      } finally {
-        verifying = false
-      }
-    })
   })
   api.get("/runs", (c) => {
     const page = Number(c.req.query("page") ?? 1)

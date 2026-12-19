@@ -14,7 +14,7 @@ import { runStep } from "../runtime/steps"
 import { checkedFile, runDirectory } from "../storage/artifacts"
 import type { FeatureCache } from "../storage/features"
 import type { JobFiles } from "../storage/jobs"
-import { prepareInputs } from "./inputs"
+import { prepareInputs } from "./features"
 
 interface Spec {
   config: TransferConfig

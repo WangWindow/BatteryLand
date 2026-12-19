@@ -160,15 +160,6 @@ export interface Running {
   count: number
 }
 
-export interface RunCheck {
-  state: "checking" | "verified" | "failed"
-  checked: number
-  total: number
-  message: string
-  notes: string[]
-  at: number
-}
-
 /** deeplatform 的实验目录里各分组的指标：键由实验配置中的 metric 组件决定，没有样本时为 null。 */
 export type MetricValues = Record<string, number | null>
 

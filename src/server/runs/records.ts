@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
-import { aggregation, clientCounts } from "../../contracts/compute/federation"
-import { type ClientRound, featureVersion, modelVersion, type TrainingEvent } from "../../contracts/compute/training"
+import { clientCounts } from "../../contracts/compute/federation"
+import { type ClientRound, featureVersion, modelVersion } from "../../contracts/compute/training"
 import { isTransfer, methodName, trials } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
@@ -151,13 +151,6 @@ export function report(db: Database, id: string): RunReport {
   }
 }
 
-interface StoredEpoch {
-  epoch: number
-  loss: number
-  training: number | null
-  validation: number | null
-}
-
 /** Comparison needs the archived outcomes, without the complete per-epoch trace. */
 export async function detail(
   db: Database,
@@ -166,24 +159,8 @@ export async function detail(
 ): Promise<RunDetail> {
   const run = report(db, id)
   const logs = eventSlice(db, id, { all: options.allEvents })
-  // 平台的每轮指标在实验目录的 metrics.jsonl 里
-  const history: EpochRecord[] =
-    run.environment.engine === "deeplatform" && options.dir
-      ? await readMetrics(options.dir)
-      : // 接入平台之前的运行把每轮指标记在数据库里
-        db
-          .query<StoredEpoch, [string]>(
-            "SELECT epoch,loss,training,validation FROM epochs WHERE run_id=? ORDER BY epoch",
-          )
-          .all(id)
-          .map(
-            (row): EpochRecord => ({
-              epoch: row.epoch,
-              train: { loss: row.loss, ...(row.training === null ? {} : { mae: row.training }) },
-              validation: row.validation === null ? {} : { mae: row.validation },
-              test: {},
-            }),
-          )
+  // 每轮指标在实验目录的 metrics.jsonl 里
+  const history: EpochRecord[] = options.dir ? await readMetrics(options.dir) : []
   const clientRounds = run.clients.length
     ? db
         .query<ClientRound, [string]>(
@@ -219,7 +196,7 @@ export function enqueue(
   devices: Devices,
   experimentId: string,
   input: Submission,
-  selected: (onnx: boolean) => string,
+  selected: () => string,
 ) {
   const { key, revision } = input
   const existing = db
@@ -239,7 +216,7 @@ export function enqueue(
     throw new UserError("组件源码有新版本，请重新核对并保存实验。", 409)
   const warning = deviceWarning(config.device, devices)
   if (warning) throw new UserError(warning, 409)
-  const pythonEnvironment = selected(isOnnx(config))
+  const pythonEnvironment = selected()
   const { testKey, sourceModel, clients } = planTraining(db, config)
   const environment: RunEnvironment = {
     pythonEnvironment,
@@ -287,105 +264,5 @@ export function enqueue(
       event(db, runId, "queued", message, at)
     }
     return { run: runSummary(db, id), newRun: true }
-  })()
-}
-
-export function recordTraining(db: Database, id: string, item: TrainingEvent, { trial, clients, counts, config }: Run) {
-  const clientCount = clients.length
-  const monitor = ((!isEvaluation(config) && config.components?.earlyStop?.monitor) || "mae").toUpperCase()
-  const selection = counts.validation ? `按验证集 ${monitor} 选优。` : "没有验证组，保留末轮权重。"
-  db.transaction(() => {
-    switch (item.kind) {
-      case "started":
-        db.run("UPDATE runs SET parameters=?,label_mean=?,label_scale=? WHERE id=?", [
-          item.parameters,
-          item.mean,
-          item.scale,
-          id,
-        ])
-        if (!isEvaluation(config) && trial?.method !== "direct")
-          transition(
-            db,
-            id,
-            "training",
-            trial
-              ? `${methodName[trial.method]} · ${trial.trainCount} 块目标域训练电芯，${selection}`
-              : clientCount
-                ? `Flower ${aggregation(config)} · ${clientCount} 个本地客户端全员参与。${selection}`
-                : `使用训练集拟合。${selection}`,
-          )
-        break
-      case "batch":
-        event(
-          db,
-          id,
-          "training",
-          `第 ${item.epoch} 轮 · 批次 ${item.batch} · 损失 ${item.loss.toPrecision(5)}`,
-          Date.now(),
-        )
-        break
-      case "phase":
-        transition(
-          db,
-          id,
-          "training",
-          `从第 ${item.epoch} 轮开始${item.headOnly ? "只训练预测头" : "全量微调"} · ${item.trainable.toLocaleString("zh-CN")} 个可训练参数。`,
-        )
-        break
-      case "epoch": {
-        if (item.clients?.length) {
-          const insert = db.query(
-            "INSERT INTO client_rounds(run_id,epoch,client,loss,local_mae,training,validation,test) VALUES(?,?,?,?,?,?,?,?)",
-          )
-          for (const row of item.clients)
-            insert.run(id, item.epoch, row.client, row.loss, row.localMAE, row.training, row.validation, row.test)
-        }
-        const stage = item.clients?.length ? "聚合" : "训练"
-        const val = item.validation === null ? "" : ` · 验证 MAE ${Number(item.validation.toPrecision(6))}`
-        // deeplatform 的训练任务每轮只记录损失，没有训练集 MAE
-        const train = item.training === null ? "" : ` · 训练 MAE ${Number(item.training.toPrecision(6))}`
-        event(
-          db,
-          id,
-          "training",
-          `${stage}第 ${item.epoch} 轮 · 损失 ${Number(item.loss.toPrecision(6))}${train}${val}`,
-          Date.now(),
-        )
-        db.run("INSERT INTO epochs VALUES(?,?,?,?,?)", [id, item.epoch, item.loss, item.training, item.validation])
-        db.run(
-          `UPDATE runs SET epoch=?, best_epoch=CASE WHEN ? IS NULL THEN NULL WHEN validation IS NULL OR validation>? THEN ? ELSE best_epoch END,
-          validation=min(coalesce(validation,?),?) WHERE id=?`,
-          [item.epoch, item.validation, item.validation, item.epoch, item.validation, item.validation, id],
-        )
-        break
-      }
-      case "evaluating":
-        if (item.bestEpoch) {
-          db.run(
-            "UPDATE runs SET best_epoch=?1, validation=(SELECT validation FROM epochs WHERE run_id=?2 AND epoch=?1) WHERE id=?2",
-            [item.bestEpoch, id],
-          )
-          if (!isEvaluation(config) && config.components?.earlyStop) {
-            const steps = db.query<{ epoch: number }, [string]>("SELECT epoch FROM runs WHERE id=?").get(id)?.epoch
-            if (steps && steps < config.epochs)
-              event(db, id, "training", `验证集 ${monitor} 未继续改善，已在第 ${steps} 轮提前停止。`, Date.now())
-          }
-        }
-        transition(
-          db,
-          id,
-          "evaluating",
-          isEvaluation(config)
-            ? "正在使用已归档的训练权重进行评估。"
-            : trial?.method === "direct"
-              ? "正在用源模型直接预测目标域测试电芯。"
-              : !counts.test
-                ? "正在归档训练权重，未设置测试组。"
-                : item.bestEpoch
-                  ? `使用第 ${item.bestEpoch} 轮的权重评估测试电芯。`
-                  : "使用末轮权重评估测试电芯。",
-        )
-        break
-    }
   })()
 }
