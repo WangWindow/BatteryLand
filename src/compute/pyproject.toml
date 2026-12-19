@@ -16,7 +16,20 @@ weights = ["safetensors==0.8.0"]
 federation = ["flwr==1.46.0"]
 projection = ["scikit-learn==1.10.0"]
 export = ["batteryland-compute[inference]", "onnxscript==0.7.2"]
-training = ["batteryland-compute[weights,federation,projection,export]"]
+# Experiments run as deeplatform experiments in this interpreter.
+platform = [
+    "accelerate==1.15.0",
+    "denseweight==0.1.2",
+    "evaluate==0.4.6",
+    "joblib==1.6.0",
+    "matplotlib==3.11.2",
+    "peft==0.21.2",
+    "pyyaml==6.0.3",
+    "reformer-pytorch==1.4.4",
+    "scipy==1.18.1",
+    "tqdm==4.70.1",
+]
+training = ["batteryland-compute[weights,federation,projection,export,platform]"]
 
 # PyTorch is installed separately from the CUDA index selected on the target host.
 [tool.batteryland]

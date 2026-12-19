@@ -84,6 +84,7 @@ lock="$(sha256sum src/compute/uv.lock | cut -d' ' -f1)"
 manifest="$(sha256sum src/compute/pyproject.toml | cut -d' ' -f1)"
 uv_version=0.12.3
 batteryland_copy_compute "$shared/compute"
+batteryland_copy_platform "$shared/deeplatform"
 
 # Obtain the native tool directly from its hash-pinned wheel.
 install_manager() {

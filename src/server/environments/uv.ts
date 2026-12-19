@@ -89,7 +89,10 @@ export interface InstallContext {
 /** The same manifest supplies the UI's suggestions and the installer arguments. */
 export function profiles(dir: string): Recommendations {
   const { project, tool } = Bun.TOML.parse(readFileSync(join(dir, "pyproject.toml"), "utf8")) as {
-    project: { dependencies: string[]; "optional-dependencies": Record<"inference" | TrainingExtra, string[]> }
+    project: {
+      dependencies: string[]
+      "optional-dependencies": Record<"inference" | "platform" | TrainingExtra, string[]>
+    }
     tool: { batteryland: { torch: string } }
   }
   function pinned(input: string[]) {
@@ -106,7 +109,8 @@ export function profiles(dir: string): Recommendations {
   return {
     reader,
     inference: [...reader, ...inference],
-    training: [...reader, torch],
+    // 实验由 deeplatform 在这个环境里执行，它的依赖随训练环境一起安装
+    training: [...reader, ...pinned(extra.platform), torch],
     weights: pinned(extra.weights),
     federation: pinned(extra.federation),
     projection: pinned(extra.projection),

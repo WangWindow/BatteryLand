@@ -47,6 +47,13 @@ batteryland_copy_compute() {
     | tar -C "$1" -xf -
 }
 
+# deeplatform travels with the release: its source and example splits, never experiment outputs.
+batteryland_copy_platform() {
+  mkdir -p -m700 -- "$1"
+  tar -C src/deeplatform --exclude=.git --exclude=__pycache__ --exclude='*.pyc' --exclude=experiment -cf - . \
+    | tar -C "$1" -xf -
+}
+
 # The same development version can have several distinct UI, API and compute builds.
 batteryland_source_id() {
   find src scripts vite.config.ts tsconfig.json package.json bun.lock "${batteryland_registry[@]}" \
