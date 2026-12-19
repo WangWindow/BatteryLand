@@ -26,26 +26,22 @@ export function ImportSplit({
       const result = await importSplit(file, data)
       const preview = await cache.fetchQuery(previewQuery(data.version.id, result.parameters))
       if (preview.blockers.length) throw new Error(preview.blockers.join(" "))
+      // 清单列出的成员固定用途，未列出的成员排除
       if (preview.assignments.some((row) => result.roles.get(row.id) !== row.role))
-        throw new Error("清单中的分配结果与规则、随机种子或当前成员不一致。")
+        throw new Error("划分中的用途与当前成员不一致。")
       const totals = preview.counts
       modal.confirm({
-        title: "将清单载入划分草稿？",
+        title: "将划分载入草稿？",
         content: (
           <>
             <p>
-              {result.kind} · {result.name} → {data.version.name} D{data.version.version}
+              {result.name} → {data.version.name} D{data.version.version}
             </p>
             <p>
               训练 {count(totals.train)} · 验证 {count(totals.validation)} · 测试 {count(totals.test)} · 排除{" "}
               {count(totals.excluded)}
             </p>
-            {result.kind === "BatteryLife" && (
-              <Alert
-                type="warning"
-                title="旧版清单只记录文件名，无法核对文件摘要和历史标签。清单未列出的成员会被排除。"
-              />
-            )}
+            <Alert type="warning" title="划分只记录文件名，按当前版本的成员名匹配。未列出的成员会被排除。" />
             <p className="fine-print">将替换当前版本的未保存草稿。已有数据集与划分版本保持不变。</p>
           </>
         ),
@@ -77,7 +73,7 @@ export function ImportSplit({
         icon={<FileUp size={15} />}
         loading={loading}
         onClick={() => input.current?.click()}
-        title="支持 BatteryLand 清单和原版 BatteryLife train / val / test JSON"
+        title="与 deeplatform 的 data_split 文件相同：dataset 和 train、val、test 文件名列表"
       >
         导入划分草稿
       </Button>

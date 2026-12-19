@@ -2,8 +2,7 @@ import type { FromSchema } from "json-schema-to-ts"
 import { type RoleCounts, roles, saveDatasetSchema } from "./datasets"
 
 const text = { type: "string", minLength: 1, maxLength: 255 } as const
-const label = { type: ["string", "null"], maxLength: 2048 } as const
-const number = { type: ["number", "null"] } as const
+// 与 deeplatform 的 data_split 文件相同：每项只有文件名和用途，按文件名在已登记的数据源中匹配
 const member = {
   type: "object",
   additionalProperties: false,
@@ -12,21 +11,6 @@ const member = {
     file: text,
     role: { enum: roles },
     selected: { type: "string", pattern: "^[a-f0-9]{32}$" },
-    snapshot: {
-      type: "object",
-      additionalProperties: false,
-      required: ["group", "digest", "labels"],
-      properties: {
-        group: { ...text, maxLength: 512 },
-        digest: saveDatasetSchema.properties.key,
-        labels: {
-          type: "object",
-          additionalProperties: false,
-          required: ["cellId", "cycles", "labelKey", "labelFile", "rawLabel"],
-          properties: { cellId: label, cycles: number, labelKey: label, labelFile: label, rawLabel: number },
-        },
-      },
-    },
   },
 } as const
 export const importSchema = {

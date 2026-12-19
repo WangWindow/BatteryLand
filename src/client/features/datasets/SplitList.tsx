@@ -6,7 +6,7 @@ import type { DatasetDetail, SplitParameters, SplitVersion } from "../../../cont
 import { count, dateTime } from "../../ui/format"
 import { ImportSplit } from "./ImportSplit"
 import { usage, useManage } from "./ManageResource"
-import { exportBatteryLife, exportSplit } from "./manifests"
+import { exportSplit } from "./manifests"
 import { splitQuery } from "./queries"
 import type { DraftState } from "./SplitEditor"
 
@@ -39,10 +39,9 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
       onOk: apply,
     })
   }
-  const load = async (s: SplitVersion, action: "edit" | "copy" | "export" | "batteryLife") => {
+  const load = async (s: SplitVersion, action: "edit" | "copy" | "export") => {
     try {
       const preview = await cache.fetchQuery({ ...splitQuery(version.id, s.id), staleTime: 0 })
-      if (action === "batteryLife") return exportBatteryLife(data, s, preview)
       if (action === "export") return exportSplit(data, s, preview)
       begin(preview.parameters, action === "edit" ? s : undefined)
     } catch (error) {
@@ -161,13 +160,8 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
                       {
                         key: "export",
                         icon: <Download size={14} />,
-                        label: "导出完整清单",
+                        label: "导出划分 JSON",
                         onClick: () => void load(s, "export"),
-                      },
-                      {
-                        key: "batteryLife",
-                        label: "导出 BatteryLife JSON",
-                        onClick: () => void load(s, "batteryLife"),
                       },
                     ],
                   }}

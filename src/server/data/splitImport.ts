@@ -43,24 +43,13 @@ function plan(db: Database, input: ImportRequest) {
   const used = new Set<string>()
   const supervised = entries.some((e) => e.role === "train" || e.role === "validation")
   let choices = 0
-  for (const [index, { file, role, selected, snapshot }] of entries.entries()) {
+  for (const [index, { file, role, selected }] of entries.entries()) {
     counts[role]++
-    const matches = (files.get(file) ?? []).filter((m) => !snapshot || snapshot.group === m.group)
+    const matches = files.get(file) ?? []
     choices += matches.length
     if (choices > 200000) throw new UserError("同名候选过多，请拆分清单后再试。", 413)
     const options = matches.map((m) => {
       let issue = m.issue ?? undefined
-      if (!issue && snapshot) {
-        const l = snapshot.labels
-        if (snapshot.digest !== m.digest || l.cellId !== m.cellId) issue = "内容或电池编号不符"
-        else if (
-          l.cycles !== m.cycles ||
-          l.rawLabel !== m.rawLabel ||
-          l.labelFile !== m.labelFile ||
-          l.labelKey !== m.labelKey
-        )
-          issue = "寿命标签不符"
-      }
       if (!issue && role !== "excluded") {
         if (m.unreadableSignal) issue = "信号不可用"
         else if (supervised && m.cycles === null) issue = "缺少有效寿命标签"
@@ -68,13 +57,7 @@ function plan(db: Database, input: ImportRequest) {
       return { id: m.id, sourceId: m.sourceId, source: m.sourceName, path: `${m.group}/${m.name}`, issue }
     })
     const available = options.filter((o) => !o.issue)
-    const pick = selected
-      ? options.find((o) => o.id === selected)
-      : options.length === 1
-        ? options[0]
-        : snapshot && available.length === 1
-          ? available[0]
-          : undefined
+    const pick = selected ? options.find((o) => o.id === selected) : options.length === 1 ? options[0] : undefined
     const match = pick && matches.find((m) => m.id === pick.id)
     const reason = !matches.length
       ? "未找到文件"
@@ -86,7 +69,7 @@ function plan(db: Database, input: ImportRequest) {
             : "没有可用的索引记录"
         : (pick.issue ?? (used.has(pick.id) ? "重复分配同一文件" : ""))
     if (reason || !match?.digest) {
-      issues.push({ index, file: snapshot ? `${snapshot.group}/${file}` : file, reason, options })
+      issues.push({ index, file, reason, options })
       continue
     }
     used.add(match.id)

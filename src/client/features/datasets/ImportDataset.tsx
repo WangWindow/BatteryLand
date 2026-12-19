@@ -38,13 +38,8 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
   const payload = useMemo<ImportRequest | undefined>(
     () =>
       manifest && {
-        entries: manifest.entries.map(({ file, snapshot, role }, index) => ({
-          file,
-          snapshot,
-          role,
-          selected: selection[index],
-        })),
-        inference: manifest.rule?.mode === "inference",
+        entries: manifest.entries.map(({ file, role }, index) => ({ file, role, selected: selection[index] })),
+        inference: false,
       },
     [manifest, selection],
   )
@@ -94,7 +89,8 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
       onOk={() => !blocked && create.mutate(data.signature)}
     >
       <p>
-        在已登记的数据源匹配文件。支持 BatteryLife 的 dataset 与 train、val、test 中任意组，或 BatteryLand 完整清单。
+        按文件名在已登记的数据源匹配文件。JSON 与 deeplatform 的 data_split 文件相同：dataset 名称和 train、val、test
+        三个文件名列表。
       </p>
       <div className="split-bar">
         <input
@@ -121,7 +117,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
         </Button>
         {load.data && (
           <span className="context truncate">
-            {load.data.file} · {manifest?.kind}
+            {load.data.file} · {manifest?.name}
           </span>
         )}
         {payload && (
@@ -150,9 +146,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
             </label>
           </p>
           <p className="context">
-            {manifest.kind === "BatteryLife"
-              ? "该格式只记录文件名，请核对来源。"
-              : "将按导出时的分组固定成员，并核对文件摘要、编号和标签。如需恢复划分规则，请在原数据集中导入草稿。"}
+            划分只记录文件名，按数据集内的成员名匹配。将固定清单中的用途；未列出的成员会被排除。
           </p>
         </>
       )}

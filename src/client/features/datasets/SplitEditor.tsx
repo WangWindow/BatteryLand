@@ -145,7 +145,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
               disabled={!preview}
               onClick={() => preview && exportSplit(data, saved, preview)}
             >
-              导出清单
+              导出划分 JSON
             </Button>
             {!locked && (
               <Button
