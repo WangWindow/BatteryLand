@@ -14,6 +14,8 @@ export interface Config {
   clientDir: string
   docsDir: string
   computeDir: string
+  /** deeplatform 的目录：源码运行时是仓库内的子模块，发行包内是随包的副本。 */
+  platformDir: string
   dataDir: string
   workDir: string
   suggestedPath: string | null
@@ -76,7 +78,12 @@ export function loadConfig(): Config {
   // Explorer and shortcuts can start the executable in a completely different working directory.
   const clientDir = packaged ? join(home, "client") : resolve(process.argv[2] ?? "build/client")
   const computeDir = packaged ? join(home, "compute") : resolve(process.argv[3] ?? "src/compute")
+  const platformDir = packaged ? join(home, "deeplatform") : resolve(process.argv[5] ?? "src/deeplatform")
   const docsDir = packaged ? join(home, "docs") : resolve(process.argv[4] ?? "docs")
+  if (!existsSync(join(platformDir, "main.py")))
+    throw new Error(
+      `找不到 deeplatform：${join(platformDir, "main.py")}。实验由 deeplatform 执行，请核对发行包或子模块。`,
+    )
   if (!existsSync(join(clientDir, "index.html")) || !existsSync(join(clientDir, ".fingerprint")))
     throw new Error(
       windows || packaged
@@ -127,6 +134,7 @@ export function loadConfig(): Config {
     docsDir,
     distribution,
     computeDir,
+    platformDir,
     dataDir: canonicalDataDir,
     workDir,
     suggestedPath,

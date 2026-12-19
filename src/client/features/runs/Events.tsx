@@ -130,7 +130,10 @@ export function Events({ run }: { run: RunDetail }) {
         ))}
       </ol>
       <p className="context">
-        已准备 {count(run.prepared)} 块电芯 · 复用特征 {count(run.reused)} 块
+        已准备 {count(run.prepared)} 块电芯
+        {run.environment.engine === "deeplatform"
+          ? " · 由 deeplatform 直接读取"
+          : ` · 复用特征 ${count(run.reused)} 块`}
         {page?.older && " · 每页最多 150 条，可向前翻阅"}
         {running && !paused && !before && " · 正在跟随最新日志"}
       </p>

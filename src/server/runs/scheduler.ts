@@ -2,12 +2,13 @@ import type { Database } from "bun:sqlite"
 import { copyFile, mkdir, realpath, rm, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { isFederated } from "../../contracts/compute/federation"
+import { isTransfer } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
 import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
 import { evaluationLabel, isEvaluation } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
-import type { RunState } from "../../contracts/http/runs"
+import type { RunDetail, RunEnvironment, RunState } from "../../contracts/http/runs"
 import type { Task } from "../../contracts/http/system"
 import type { AnalyzeDomains } from "../../contracts/http/transfer"
 import type { UploadWeight } from "../../contracts/http/weights"
@@ -16,7 +17,7 @@ import type { Config } from "../config"
 import type { Signals } from "../data/signals"
 import type { EnvironmentManager } from "../environments/manager"
 import { UserError } from "../errors"
-import { restorePlan } from "../experiments/plan"
+import { type Plan, restorePlan } from "../experiments/plan"
 import type { SystemLog } from "../logs"
 import { getModel, updateModel } from "../models/catalog"
 import { ModelLibrary } from "../models/library"
@@ -32,7 +33,9 @@ import { FeatureCache } from "../storage/features"
 import { JobFiles } from "../storage/jobs"
 import { Studies } from "../studies/manager"
 import { Diagnostics, getAnalysis } from "./diagnostics"
+import { readResult, readScalers } from "./experiment"
 import { inputWeights, prepareInputs, writeContext } from "./inputs"
+import { dataRoots, prepareExperiment, publishExperiment, runExperiment } from "./platform"
 import { type Active, ComputeQueue } from "./queue"
 import { detail, enqueue, recordTraining, runSummary, seriesEntries, transition } from "./records"
 
@@ -335,6 +338,8 @@ export class Scheduler {
     if (run.config.model !== "ONNX" && !card)
       throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
     const plan = restorePlan(this.db, run)
+    if (!run.config.extensions && !isEvaluation(run.config) && !isTransfer(run.config))
+      return this.experiment(id, run, plan, active, dir)
     const weights = await inputWeights(this.db, this.config.dataDir, run, plan)
     signal.throwIfAborted()
     if (weights) {
@@ -395,5 +400,79 @@ export class Scheduler {
     }
     signal.throwIfAborted()
     await publish(this.db, id, dir, work, plan, signal)
+  }
+
+  /**
+   * 训练交给 deeplatform，运行目录就是它的实验目录。
+   * 带上传组件、评估或微调的运行暂时仍走工作台自己的计算进程。
+   */
+  private async experiment(id: string, run: RunDetail, plan: Plan, active: Active, dir: string) {
+    const { signal } = active.stop
+    const { card } = active
+    // 平台可以在 CPU 上运行；其余运行由调度器分配一张显卡，进程内固定是 cuda:0
+    const cpu = run.config.device === "cpu"
+    if (!card && !cpu) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
+    if (this.env.status().state !== "ready") await this.env.prepare(signal)
+    signal.throwIfAborted()
+    await this.signals.verifyLabels(plan.cells, signal)
+    transition(this.db, id, "preparing", `正在为 deeplatform 准备 ${plan.cells.length} 块电芯的划分和寿命标签。`)
+    await prepareExperiment(dir, run, plan, dataRoots(this.db, plan.cells), {
+      device: cpu ? "cpu" : "cuda:0",
+      workers: 2,
+    })
+    signal.throwIfAborted()
+    this.db.run("UPDATE runs SET prepared=? WHERE id=?", [plan.cells.length, id])
+    const environment: RunEnvironment = {
+      ...run.environment,
+      versions: this.env.status().versions,
+      gpu: card?.info ?? null,
+      engine: "deeplatform",
+    }
+    this.db.run("UPDATE runs SET environment=? WHERE id=?", [JSON.stringify(environment), id])
+    // CPU 运行时不占用显卡
+    const target = cpu || !card ? "CPU" : gpuName(card.info)
+    transition(this.db, id, "preparing", `输入准备完成，正在 ${target} 上启动 deeplatform。`)
+    const stopping = "components" in run.config ? run.config.components?.earlyStop : undefined
+    const monitor = stopping?.monitor ?? "mae"
+    const selection = run.counts.validation ? `按验证集 ${monitor.toUpperCase()} 选优。` : "没有验证组，保留末轮权重。"
+    await runExperiment(
+      this.env,
+      dir,
+      // 只让进程看到分配到的这一张显卡；CPU 运行时不使用显卡
+      card?.uuid ?? "",
+      signal,
+      (metrics) =>
+        recordTraining(
+          this.db,
+          id,
+          {
+            kind: "epoch",
+            epoch: metrics.epoch,
+            loss: metrics.train.loss ?? 0,
+            training: null,
+            validation: metrics.validation.mae ?? null,
+          },
+          run,
+        ),
+      async () => {
+        const scalers = await readScalers(dir)
+        this.db.run("UPDATE runs SET label_mean=?,label_scale=? WHERE id=?", [
+          scalers?.mean ?? null,
+          scalers?.scale ?? null,
+          id,
+        ])
+        transition(this.db, id, "training", `deeplatform 已开始训练，每轮评估验证集和测试集。${selection}`)
+      },
+    )
+    signal.throwIfAborted()
+    const result = await readResult(dir)
+    // 平台按验证指标保存最佳模型；没有验证组时 best_result.json 记录的是末轮
+    recordTraining(
+      this.db,
+      id,
+      { kind: "evaluating", bestEpoch: run.counts.validation ? (result?.epoch ?? 0) : 0 },
+      run,
+    )
+    await publishExperiment(this.db, id, dir, plan, signal)
   }
 }

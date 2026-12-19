@@ -26,10 +26,12 @@
 | 配置位置 | 用途 |
 | --- | --- |
 | `mate.experiment` | 实验名称，也是平台实验目录名的一部分。最长 80 个字符，不能包含路径 |
-| `mate.device` | `cuda:0` 表示由工作台分配一张显卡，`cuda:1` 等编号指定显卡。仅 ONNX 评估使用 `cpu` |
+| `mate.device` | `cuda:0` 表示由工作台分配一张显卡，`cuda:1` 等编号指定显卡。`cpu` 在 CPU 上运行，适合小规模实验 |
 | `datafactory.params.dataset` | 已保存划分的名称，如 `MATR-D3-S1`。名称在创建划分时确定，重命名数据集或划分不会改变它。在右侧按 `Ctrl+Space` 从已有划分中选择 |
 | `mate.pretrain_path` | 评估和微调读取的已有权重：`runs/<运行编号>/best.npz`、`weights/<权重编号>/last.npz`，ONNX 模型为 `models/<模型编号>`。权重摘要由服务端在保存和执行时核对 |
 | `mate.evaluation_role` | 评估使用的分组，`validation` 或 `test`，默认 `test` |
+
+实验需要在 `metric` 中声明 `mae`、`rmse` 和 `mape`：结果页、迁移对照和模型库用这三个指标比较运行，数值取自 deeplatform 的输出。示例配置已包含它们。
 | `mate.transfer` | 迁移对照的目标训练样本量和种子数，见[迁移学习对照](./transfer/index.md) |
 | `mate` 的其他字段 | 可复用的参数，如 `seed`、`epochs`、`lr`。组件 `params` 中用带引号的 `"@epochs"` 引用 |
 | `task`、`runtime`、`datafactory` | 选择任务、运行环境和数据加载器。`runtime.params.device` 的 `"@device"` 读取 `mate.device` |

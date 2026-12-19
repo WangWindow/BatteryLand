@@ -74,13 +74,14 @@ export const trainingEventSchema = {
       type: "object",
       additionalProperties: false,
       required: ["kind", "epoch", "loss", "training", "validation"],
+      // deeplatform 的训练任务每轮只记录损失，训练集 MAE 为 null
       properties: {
         kind: { const: "epoch" },
         monitor: error,
         clients: { type: "array", items: clientSchema, maxItems: 8 },
         epoch: count,
         loss: error,
-        training: error,
+        training: optionalError,
         validation: optionalError,
       },
     },

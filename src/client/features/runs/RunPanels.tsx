@@ -185,9 +185,15 @@ export function Artifacts({ run }: { run: RunDetail }) {
                   </span>
                 )}
                 {file.name === "last.npz" && <span>训练结束 · 第 {run.epoch} 轮</span>}
+                {file.name === "checkpoint/model.safetensors" && (
+                  <span>{run.bestEpoch ? `验证最佳 · 第 ${run.bestEpoch} 轮` : `训练结束 · 第 ${run.epoch} 轮`}</span>
+                )}
                 <span className="spacer" />
                 <span>{size(file.bytes)}</span>
-                <DownloadFile path={`runs/${run.id}/artifacts/${file.name}`} name={`R${run.number}-${file.name}`} />
+                <DownloadFile
+                  path={`runs/${run.id}/artifacts/${encodeURIComponent(file.name)}`}
+                  name={`R${run.number}-${file.name}`}
+                />
               </div>
               <code>SHA-256　{file.digest}</code>
             </li>

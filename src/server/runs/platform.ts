@@ -1,0 +1,247 @@
+import type { Database } from "bun:sqlite"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { parseDocument } from "yaml"
+import {
+  type Artifact,
+  type EpochRecord,
+  type Estimate,
+  type Metrics,
+  type MetricValues,
+  onlyPredicts,
+  platformArtifacts,
+  type RunDetail,
+} from "../../contracts/http/runs"
+import { UserError } from "../errors"
+import type { Plan } from "../experiments/plan"
+import type { ComputeEnvironment } from "../runtime/environments"
+import { inspect } from "../storage/artifacts"
+import { readLog, readResult, readScalers, readStatus } from "./experiment"
+import { transition } from "./records"
+
+/** 平台按文件名区分电芯。Tongji 的寿命标签把文件名里的 -- 记作 -#。 */
+export function labelKey(name: string) {
+  return name.startsWith("Tongji") ? name.replaceAll("--", "-#") : name
+}
+
+/** 电芯所在的各个数据源目录。平台的 data_root 在这些目录的子目录里按文件名查找电芯。 */
+export function dataRoots(db: Database, cells: Plan["cells"]) {
+  const rows = db
+    .query<{ path: string }, [string]>(
+      `SELECT DISTINCT s.path FROM files f JOIN sources s ON s.id=f.source_id
+       WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY s.path`,
+    )
+    .all(JSON.stringify(cells.map((cell) => cell.liveId)))
+  if (rows.length !== new Set(cells.map((cell) => cell.sourceId)).size)
+    throw new UserError("电芯所在的目录已变化，请刷新目录索引后重新提交。", 409)
+  return rows.map((row) => row.path)
+}
+
+/**
+ * 把运行目录准备成 deeplatform 的实验目录。划分、寿命标签和 seen/unseen 用平台的数据布局，
+ * 配置是实验的 YAML 加上本次运行的绑定：设备、数据目录和并发。
+ */
+export async function prepareExperiment(
+  dir: string,
+  run: RunDetail,
+  plan: Plan,
+  roots: string[],
+  binding: { device: string; workers: number },
+) {
+  const doc = parseDocument(run.yaml)
+  const dataset = doc.getIn(["datafactory", "params", "dataset"])
+  if (doc.errors.length || typeof dataset !== "string" || !dataset.trim())
+    throw new UserError("实验配置缺少 datafactory.params.dataset。", 422)
+  const split = { dataset, train: [] as string[], val: [] as string[], test: [] as string[] }
+  const slot = { train: "train", validation: "val", test: "test" } as const
+  const labels: Record<string, number> = {}
+  const seen: Record<string, string> = {}
+  for (const cell of plan.cells) {
+    // 评估运行只带一组电芯，平台的评估任务从 test 组读取
+    const role = onlyPredicts(run) && cell.role === "validation" ? "test" : cell.role
+    split[slot[role]].push(cell.name)
+    if (cell.eol !== null) labels[labelKey(cell.name)] = cell.eol
+    if (role === "test") seen[cell.name] = "seen"
+  }
+  for (const folder of ["data_split", "Life labels", "seen_unseen_labels"])
+    await mkdir(join(dir, folder), { mode: 0o700 })
+  const json = (name: string, value: unknown) =>
+    writeFile(join(dir, name), JSON.stringify(value, null, 2), { flag: "wx", mode: 0o600 })
+  await Promise.all([
+    json(`data_split/${encodeURIComponent(dataset)}.json`, split),
+    json(`Life labels/${run.id}.json`, labels),
+    json(`seen_unseen_labels/${run.id}.json`, seen),
+  ])
+
+  const params = ["datafactory", "params"]
+  const mate = ["mate"]
+  doc.setIn([...params, "root_path"], dir)
+  doc.setIn([...params, "split_dir"], join(dir, "data_split"))
+  doc.setIn([...params, "data_root"], roots)
+  doc.setIn([...params, "num_workers"], binding.workers)
+  doc.setIn([...mate, "device"], binding.device)
+  // 运行组件写死设备时与 mate.device 一致；@device 引用随 mate.device 变化
+  const device = doc.getIn(["runtime", "params", "device"])
+  if (typeof device === "string" && !device.startsWith("@")) doc.setIn(["runtime", "params", "device"], binding.device)
+  // 没有寿命标签的电芯只参与预测
+  if (plan.cells.some((cell) => cell.eol === null)) doc.setIn([...params, "require_labels"], false)
+  // 平台按验证指标保存最佳模型；没有验证组时保留末轮权重
+  if (!run.counts.validation && !onlyPredicts(run)) doc.setIn([...mate, "save_stopping_checkpoint"], true)
+  await writeFile(join(dir, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
+}
+
+const interval = 1500
+const tail = 16 * 1024
+
+/**
+ * 启动 deeplatform 并跟踪实验目录。每轮指标来自 metrics.jsonl，结束状态来自 status.json。
+ * 日志初始化之前的启动错误不会进入 train.log，所以同时保留进程输出的末尾。
+ */
+export async function runExperiment(
+  env: ComputeEnvironment,
+  dir: string,
+  gpu: string,
+  signal: AbortSignal,
+  record: (metrics: EpochRecord) => void,
+  started: () => Promise<void>,
+) {
+  const command = env.platform(dir)
+  const child = Bun.spawn({
+    ...command,
+    env: { ...command.env, CUDA_VISIBLE_DEVICES: gpu, CUBLAS_WORKSPACE_CONFIG: ":4096:8" },
+    signal,
+  })
+  let output = ""
+  const capture = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder()
+    for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-tail)
+  }
+  const captured = Promise.all([capture(child.stdout), capture(child.stderr)])
+  let cursor = 0
+  let pending = ""
+  let running = false
+  const poll = async () => {
+    const chunk = await readLog(dir, cursor, "metrics.jsonl")
+    cursor = chunk.cursor
+    const lines = (pending + chunk.text).split("\n")
+    pending = lines.pop() ?? ""
+    for (const line of lines) {
+      if (!line.trim()) continue
+      let metrics: EpochRecord
+      try {
+        metrics = JSON.parse(line.replace(/\bNaN\b|-?Infinity/g, "null"))
+      } catch {
+        throw new UserError("deeplatform 写出的 metrics.jsonl 无法解析，详见运行目录。", 409)
+      }
+      if (!running) {
+        running = true
+        await started()
+      }
+      record(metrics)
+    }
+  }
+  try {
+    while (child.exitCode === null) {
+      await Promise.race([child.exited, Bun.sleep(interval)])
+      signal.throwIfAborted()
+      await poll()
+    }
+    const [code] = await Promise.all([child.exited, captured])
+    signal.throwIfAborted()
+    await poll()
+    const status = await readStatus(dir)
+    if (status?.status === "completed") return
+    if (status)
+      throw new UserError(
+        `deeplatform ${status.status === "failed" ? "运行失败" : "被中断"}：${(status.error ?? "详见 train.log").slice(0, 300)}`,
+        422,
+      )
+    await writeFile(join(dir, "console.log"), output, { flag: "wx" }).catch(() => {})
+    const last = output.trim().split("\n").filter(Boolean).at(-1) ?? `退出码 ${code}`
+    throw new UserError(`deeplatform 未能启动：${last.slice(0, 300)}`, 503)
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await Promise.allSettled([child.exited, captured])
+  }
+}
+
+/** 展示的指标取自平台：YAML 里声明的 metric 组件各有 best_result.json 中的一项。 */
+function platformMetrics(test: MetricValues, specs: RunDetail["config"]["metrics"], rows: Estimate[]): Metrics | null {
+  const evaluated = rows.filter((row) => row.actual !== null).length
+  if (!evaluated) return null
+  const value = (name: string) => {
+    if (typeof test[name] !== "number") throw new UserError(`平台没有输出 ${name} 指标，请检查运行目录。`, 409)
+    return test[name] as number
+  }
+  return {
+    evaluated,
+    mae: value("mae"),
+    rmse: value("rmse"),
+    mape: value("mape"),
+    requested: specs?.map(({ name, type }) => ({
+      name,
+      value: value(name),
+      percent: type === "mape" || type === "accuracy",
+    })),
+    coverage: null,
+    meanWidth: null,
+  }
+}
+
+/** 运行成功后归档平台写出的文件。预测按文件名对应到本次运行的测试电芯。 */
+export async function publishExperiment(db: Database, id: string, dir: string, plan: Plan, signal: AbortSignal) {
+  const run = db.query<{ state: string; config: string }, [string]>("SELECT state,config FROM runs WHERE id=?").get(id)
+  const result = await readResult(dir)
+  if (run?.state !== "evaluating" || !result) throw new UserError("平台没有写出完整的结果，请检查运行目录。", 409)
+  const cells = plan.cells.filter((cell) => cell.role === "test")
+  const byName = new Map(cells.map((cell) => [cell.name, cell]))
+  const rows: Estimate[] = []
+  for (const item of result.test_predictions) {
+    const cell = byName.get(item.file_name)
+    if (!cell || (item.target !== null && cell.eol !== null && Math.abs(item.target - cell.eol) > 1e-6))
+      throw new UserError("平台的预测与本次运行的测试电芯不一致。", 409)
+    rows.push({
+      id: cell.id,
+      estimate: item.prediction,
+      lower: null,
+      upper: null,
+      sourceId: cell.sourceId,
+      digest: cell.digest,
+      name: cell.name,
+      group: cell.group,
+      actual: item.target,
+    })
+  }
+  if (rows.length !== cells.length) throw new UserError("平台的预测没有覆盖全部测试电芯。", 409)
+  const scalers = await readScalers(dir)
+  const files: Artifact[] = []
+  for (const name of platformArtifacts) {
+    signal.throwIfAborted()
+    try {
+      files.push(await inspect(dir, name))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+  }
+  if (!files.some((file) => file.name === "config.yaml") || !files.some((file) => file.name === "status.json"))
+    throw new UserError("平台没有写出完整的产物，请检查运行目录。", 409)
+  signal.throwIfAborted()
+  db.transaction(() => {
+    db.run("UPDATE runs SET estimates=?,metrics=?,artifacts=?,label_mean=?,label_scale=? WHERE id=?", [
+      JSON.stringify(rows),
+      JSON.stringify(platformMetrics(result.test, JSON.parse(run.config).metrics, rows)),
+      JSON.stringify(files),
+      scalers?.mean ?? null,
+      scalers?.scale ?? null,
+      id,
+    ])
+    transition(
+      db,
+      id,
+      "succeeded",
+      rows.length
+        ? `已归档结果，完成 ${rows.length} 块电芯的预测。`
+        : "训练已完成，已归档权重和每轮指标。本次未设置测试组。",
+    )
+  })()
+}

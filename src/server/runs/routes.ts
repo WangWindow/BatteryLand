@@ -130,9 +130,10 @@ export function runRoutes(
     if (!estimate) throw new UserError("未找到本次运行中的预测电芯。", 404)
     return c.json(savedFile(db, estimate.sourceId ?? run.sourceId, estimate))
   })
-  api.get("/runs/:id/artifacts/:name", async (c) => {
+  // 名称可能带子目录，例如 checkpoint/model.safetensors
+  api.get("/runs/:id/artifacts/*", async (c) => {
     const run = report(db, c.req.param("id"))
-    const item = run.artifacts.find((a) => a.name === c.req.param("name"))
+    const item = run.artifacts.find((a) => a.name === decodeURIComponent(c.req.param("*") ?? ""))
     if (!item || run.state !== "succeeded") throw new UserError("未找到已归档的文件。", 404)
     const file = await checkedFile(runDirectory(config.dataDir, run.id), item)
     return new Response(file, {

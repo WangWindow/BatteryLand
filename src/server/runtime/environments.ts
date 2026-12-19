@@ -199,6 +199,22 @@ export class ComputeEnvironment {
     }
   }
 
+  /** deeplatform 从它自己的目录启动，只接收准备好的实验目录。 */
+  platform(dir: string) {
+    const { path } = this.requireSelected()
+    const storage = workerStorage(join(this.config.workDir, "tmp"))
+    return {
+      cmd: [path, "-B", "-u", "-X", "utf8", join(this.config.platformDir, "main.py"), "--experiment-dir", dir],
+      cwd: this.config.platformDir,
+      env: { ...workerEnv, ...environmentBin(path), ...storage, PYTHONUTF8: "1" },
+      windowsHide: true,
+      signal: this.stop.signal,
+      stdin: "ignore" as const,
+      stdout: "pipe" as const,
+      stderr: "pipe" as const,
+    }
+  }
+
   private async initialize(cancel: AbortSignal) {
     const signal = AbortSignal.any([this.stop.signal, cancel])
     const training = this.purpose === "training"

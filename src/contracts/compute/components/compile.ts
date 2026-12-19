@@ -248,6 +248,9 @@ export function compile(
 
   const names = new Set(metrics.map((m) => m.name))
   if (metrics.length > 16) problem("metric", "每份实验最多配置 16 个指标。")
+  // 结果页、迁移对照和模型库按这三个指标比较运行，它们取自平台的输出
+  for (const name of ["mae", "rmse", "mape"])
+    if (!names.has(name)) problem("metric", `实验需要声明 ${name} 指标，工作台用它比较运行结果。`)
   if (metrics.length)
     output.metrics = metrics.map((m) => {
       const k = read(m.params.k)

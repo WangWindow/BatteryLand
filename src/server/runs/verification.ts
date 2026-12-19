@@ -80,7 +80,13 @@ export async function* verifyRun(
     yield update("正在核对归档文件和 SHA-256…")
     const files = await verifiedArtifacts(config.dataDir, run, signal)
     const snapshot = await files.get("context.json")?.json()
-    if (!snapshot) throw new UserError("缺少实验上下文，请核对备份。", 409)
+    if (!snapshot)
+      throw new UserError(
+        run.environment.engine === "deeplatform"
+          ? "此运行由 deeplatform 执行，运行目录里没有可供逐块核对的输入快照。"
+          : "缺少实验上下文，请核对备份。",
+        409,
+      )
     const plan = restorePlan(db, run)
     matchSnapshot(snapshot, run, plan)
     yield update("正在核对数据划分、输入权重与寿命标签…")

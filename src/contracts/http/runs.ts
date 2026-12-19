@@ -87,11 +87,27 @@ export interface RunEnvironment {
   model: string
   threads: number
   gpu?: Gpu | null
+  /** 实验由 deeplatform 在运行目录里执行。 */
+  engine?: "deeplatform"
 }
 
-export const artifactNames = ["config.yaml", "context.json", "best.npz", "last.npz", "report.json"] as const
+/** 接入平台之前的运行写出的文件。 */
+const legacyArtifacts = ["config.yaml", "context.json", "best.npz", "last.npz", "report.json"] as const
+/** deeplatform 在实验目录里写出的文件。 */
+export const platformArtifacts = [
+  "config.yaml",
+  "status.json",
+  "train.log",
+  "metrics.jsonl",
+  "best_result.json",
+  "checkpoint/model.safetensors",
+  "checkpoint/label_scaler",
+  "checkpoint/life_class_scaler",
+  "checkpoint/scalers.json",
+] as const
+export const artifactNames = [...legacyArtifacts, ...platformArtifacts.slice(1)] as const
 export function expectedArtifacts(run: Run) {
-  return artifactNames.filter(
+  return legacyArtifacts.filter(
     (name) => !name.endsWith(".npz") || (!onlyPredicts(run) && (name === "last.npz" || run.counts.validation > 0)),
   )
 }

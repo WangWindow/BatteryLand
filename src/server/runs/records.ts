@@ -321,11 +321,13 @@ export function recordTraining(db: Database, id: string, item: TrainingEvent, { 
         }
         const stage = item.clients?.length ? "聚合" : "训练"
         const val = item.validation === null ? "" : ` · 验证 MAE ${Number(item.validation.toPrecision(6))}`
+        // deeplatform 的训练任务每轮只记录损失，没有训练集 MAE
+        const train = item.training === null ? "" : ` · 训练 MAE ${Number(item.training.toPrecision(6))}`
         event(
           db,
           id,
           "training",
-          `${stage}第 ${item.epoch} 轮 · 损失 ${Number(item.loss.toPrecision(6))} · 训练 MAE ${Number(item.training.toPrecision(6))}${val}`,
+          `${stage}第 ${item.epoch} 轮 · 损失 ${Number(item.loss.toPrecision(6))}${train}${val}`,
           Date.now(),
         )
         db.run("INSERT INTO epochs VALUES(?,?,?,?,?)", [id, item.epoch, item.loss, item.training, item.validation])
