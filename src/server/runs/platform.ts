@@ -189,6 +189,14 @@ export async function prepareExperiment(
 
 const interval = 1500
 const tail = 16 * 1024
+/**
+ * 平台收到 SIGTERM 后把中断写进 status.json，然后才清理数据加载的子进程，后者可能要十几秒。
+ * 状态落盘后日志已经完整，随即结束整个进程组；卡在原生代码里时状态迟迟不落盘，超过这段时间也强制结束。
+ */
+const settleStatus = 30_000
+const statusGrace = 500
+/** 进程退出后它的输出端随之关闭。被遗弃的子进程可能仍然持有输出端，不再等它们。 */
+const settle = 2000
 
 /**
  * 启动 deeplatform 并跟踪实验目录。每轮指标来自 metrics.jsonl，结束状态来自 status.json。
@@ -204,17 +212,67 @@ export async function runExperiment(
   components?: string,
 ) {
   const command = env.platform(dir, components)
+  // POSIX 上平台进程自成一个进程组，它启动的子进程都在这个组里
+  const group = process.platform !== "win32"
   const child = Bun.spawn({
     ...command,
     env: { ...command.env, CUDA_VISIBLE_DEVICES: gpu, CUBLAS_WORKSPACE_CONFIG: ":4096:8" },
-    signal,
+    detached: group,
   })
   let output = ""
+  const readers: ReturnType<ReadableStream<Uint8Array>["getReader"]>[] = []
   const capture = async (stream: ReadableStream<Uint8Array>) => {
+    const reader = stream.getReader()
+    readers.push(reader)
     const decoder = new TextDecoder()
-    for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-tail)
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      output = (output + decoder.decode(value, { stream: true })).slice(-tail)
+    }
   }
-  const captured = Promise.all([capture(child.stdout), capture(child.stderr)])
+  // 进程的退出结果：输出流被取消或出错都不改变它
+  const done: Promise<number> = child.exited.then(async (code) => code).catch(() => 1)
+  const exited = Promise.allSettled([done, capture(child.stdout), capture(child.stderr)]).then(() => undefined)
+  const kill = (info?: NodeJS.Signals) => {
+    try {
+      child.kill(info)
+    } catch {
+      // 进程已经退出
+    }
+  }
+  let escalation: ReturnType<typeof setTimeout> | undefined
+  let grace: ReturnType<typeof setTimeout> | undefined
+  let stopping = false
+  const stop = () => {
+    // 中止信号和收尾都会调用，只执行一次
+    if (stopping || child.exitCode !== null) return
+    stopping = true
+    kill()
+    const finish = () => {
+      clearTimeout(grace)
+      try {
+        if (group && child.pid) process.kill(-child.pid, "SIGKILL")
+        else kill("SIGKILL")
+      } catch {
+        kill("SIGKILL")
+      }
+    }
+    escalation = setTimeout(finish, settleStatus)
+    void (async () => {
+      while (child.exitCode === null) {
+        // status.json 是实验目录里最后写出的状态，之后的收尾不产生任何文件
+        const status = await readStatus(dir).catch(() => null)
+        if (status && status.status !== "running") {
+          grace = setTimeout(finish, statusGrace)
+          return
+        }
+        await Bun.sleep(500)
+      }
+    })()
+  }
+  signal.addEventListener("abort", stop, { once: true })
+  if (signal.aborted) stop()
   let cursor = 0
   let pending = ""
   let running = false
@@ -244,7 +302,8 @@ export async function runExperiment(
       signal.throwIfAborted()
       await poll()
     }
-    const [code] = await Promise.all([child.exited, captured])
+    await exited
+    const code = await done
     signal.throwIfAborted()
     await poll()
     const status = await readStatus(dir)
@@ -258,8 +317,21 @@ export async function runExperiment(
     const last = output.trim().split("\n").filter(Boolean).at(-1) ?? `退出码 ${code}`
     throw new UserError(`deeplatform 未能启动：${last.slice(0, 300)}`, 503)
   } finally {
-    if (child.exitCode === null) child.kill()
-    await Promise.allSettled([child.exited, captured])
+    signal.removeEventListener("abort", stop)
+    stop()
+    // 先等进程退出（停止时最多等到强制结束），再限时等输出端关闭
+    await done
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const closed = await Promise.race([
+      exited.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), settle)
+      }),
+    ]).finally(() => clearTimeout(timer))
+    if (!closed) for (const reader of readers) await reader.cancel().catch(() => {})
+    await exited
+    clearTimeout(escalation)
+    clearTimeout(grace)
   }
 }
 
