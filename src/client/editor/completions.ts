@@ -1,6 +1,4 @@
-import { stringify } from "yaml"
 import { components, definitions, type Scope, scopeLabels, taskTypes } from "../../contracts/compute/components/catalog"
-import { strategyDefaults, strategyHints, strategyName } from "../../contracts/compute/strategies"
 import type { Registry } from "../../contracts/http/components"
 import { type Devices, gpuName } from "../../contracts/http/devices"
 import {
@@ -10,7 +8,6 @@ import {
   numberFields,
   type Partition,
 } from "../../contracts/http/experiments"
-import { federationStrategies, serverOptimizers } from "../../contracts/http/federation"
 import { describeField, fieldKey, fieldsIn, normalizePath, type Token } from "./fields"
 import { monaco } from "./monaco"
 
@@ -38,36 +35,13 @@ export function locate(editor: monaco.editor.IStandaloneCodeEditor, target: Edit
 }
 
 type Fields = ReturnType<typeof fieldsIn>
-function federationDefaults({ entries }: Fields): Record<string, string | number> {
-  const strategy = strategyName(entries.get("batteryland.federated.strategy.name")?.value)
-  const optimizer = serverOptimizers.find(
-    (v) => v === entries.get("batteryland.federated.strategy.parameters.server_optimizer")?.value,
-  )
-  return strategy ? { ...strategyDefaults(strategy, optimizer) } : {}
-}
+/** The platform keys of a component, or the workbench's own keys under mate. */
 function keysFor(parent: string, fields: Fields, registry?: Registry) {
   const path = normalizePath(parent)
   if (!path) return Object.keys(scopeLabels)
-  if (path === "mate") return ["seed", "device", "experiment", "epochs", "lr", "cycles", "points"]
-  if (path === "batteryland")
-    return [
-      "name",
-      "split",
-      "evaluation_role",
-      "checkpoint",
-      "mc_samples",
-      "federated",
-      "clients",
-      "weights",
-      "onnx",
-      "transfer",
-    ]
-  if (path === "batteryland.clients") return ["id", "version", "name"]
-  if (path === "batteryland.split") return ["id", "version"]
-  if (path === "batteryland.federated.strategy") return ["name", "parameters"]
-  if (path === "batteryland.federated.strategy.parameters") return Object.keys(federationDefaults(fields))
-  if (path === "batteryland.transfer") return ["strategies", "target_train_sizes", "seed_repeats", "head_epochs"]
-  if (path === "batteryland.federated") return ["expected_clients", "rounds", "local_epochs", "strategy"]
+  if (path === "mate")
+    return ["seed", "device", "experiment", "epochs", "lr", "pretrain_path", "transfer", "evaluation_role"]
+  if (path === "mate.transfer") return ["target_train_sizes", "seed_repeats"]
   const root = path.split(".")[0] as Scope
   if (!Object.hasOwn(components, root)) return []
   if (root === path) return root === "task" ? ["type", "params"] : ["type", "name", "params"]
@@ -107,13 +81,14 @@ function propertyItems(line: string, position: monaco.Position, fields: Fields, 
     const path = parent ? `${parent}.${key}` : key
     if (fields.entries.has(path) && token?.key !== key && !match[1]?.includes("-")) return []
     const help = describeField(path, registry)
-    const number = fieldKey(path) as NumericKey
-    const value =
-      parent === "batteryland.federated.strategy.parameters"
-        ? (federationDefaults(fields)[key] ?? "")
-        : Object.hasOwn(numberFields, number)
-          ? numberFields[number].initial
-          : ""
+    // Constructor defaults come from the platform catalog; other keys are filled in by the user.
+    const owner = /^(\w+)\.params\.(\w+)$/.exec(path)
+    const selected = owner ? fields.entries.get(`${owner[1]}.type`)?.value : undefined
+    const component =
+      owner && selected
+        ? definitions(owner[1] as Scope, registry).find((c) => c.type.toLowerCase() === selected.toLowerCase())
+        : undefined
+    const value = owner ? (component?.defaults[owner[2] ?? ""] ?? "") : ""
     const scope = Object.hasOwn(components, key) ? definitions(key as Scope, registry) : undefined
     const insert = token ? key : !parent && scope ? `${key}:\n  type: ${scope[0]?.type ?? ""}` : `${key}: ${value}`
     return [
@@ -165,38 +140,26 @@ function completions(model: monaco.editor.ITextModel, position: monaco.Position,
             : entry.params.join(", ")
       add(entry.type, entry.registration?.summary || detail || scopeLabels[scope])
     }
-  } else if (fieldKey(path) === "split_id") {
-    for (const p of hints.partitions) {
-      const edits: monaco.editor.ISingleEditOperation[] = []
-      const version = entries.get(path.replace(/\.id$/, ".version"))
-      if (version) edits.push({ range: scalar(version), text: String(p.split) })
-      const dataset = entries.get("datafactory.params.dataset")
-      if (dataset && path === "batteryland.split.id")
-        edits.push({ range: scalar(dataset), text: stringify(p.dataset).trimEnd() })
+  } else if (path === "datafactory.params.dataset") {
+    for (const p of hints.partitions)
       add(
-        p.id,
+        p.binding,
         `${p.dataset} · D${p.version} / S${p.split} ${p.splitName} · 训练 ${p.counts.train} 验证 ${p.counts.validation} 测试 ${p.counts.test}`,
-        edits,
       )
-    }
   } else if (path === "mate.device") {
     if (entries.get("model.type")?.value === "ONNX") add("cpu", "ONNX · CPU")
     else {
-      add("auto", "由调度器分配 NVIDIA 显卡")
-      for (const gpu of hints.devices?.gpus ?? []) add(`cuda:${gpu.index}`, gpuName(gpu))
+      add("cuda:0", "由工作台分配一张 NVIDIA 显卡")
+      for (const gpu of hints.devices?.gpus ?? [])
+        if (gpu.index) add(`cuda:${gpu.index}`, `${gpuName(gpu)} · 指定这张显卡`)
     }
-  } else if (path === "batteryland.evaluation_role") {
+  } else if (path === "mate.evaluation_role") {
     add("validation", "验证组")
     add("test", "测试组")
-  } else if (path === "batteryland.federated.strategy.name") {
-    for (const name of federationStrategies) add(name, strategyHints[name])
-  } else if (path === "batteryland.federated.strategy.parameters.server_optimizer") {
-    for (const name of serverOptimizers) add(name, `服务端优化器 · ${name.toUpperCase()}`)
-  } else if (path === "batteryland.transfer.strategies") {
-    add("[head, full]", "预测头与全量微调")
-    add("[head, full, staged]", "含分阶段微调，需要设置 head_epochs")
-  } else if (path === "batteryland.target_task_type") add("eol", "寿命终点")
-  else if (key === "monitor") for (const value of ["mae", "mape", "rmse"]) add(value, "验证集指标")
+  } else if (key === "used_parameters") {
+    add("ALL", "训练全部参数")
+    add("[head_output]", "只训练预测头 · BatteryLifeFinetune")
+  } else if (key === "monitor") for (const value of ["mae", "mape", "rmse"]) add(value, "验证集指标")
   else {
     const field = fieldKey(path) as NumericKey
     if (Object.hasOwn(numberFields, field)) add(String(numberFields[field].initial), numberFields[field].label)
@@ -204,7 +167,12 @@ function completions(model: monaco.editor.ITextModel, position: monaco.Position,
   if (path.includes(".params.")) {
     const modelParameter = scope === "optimizers" && key === "model"
     for (const item of entries.values()) {
-      if (!modelParameter && item.path.startsWith("mate.") && !item.path.startsWith("mate.experiment"))
+      // experiment、device 等不适合作为数值参数的引用
+      if (
+        !modelParameter &&
+        item.path.startsWith("mate.") &&
+        !/\.(experiment|device|pretrain_path|evaluation_role)$/.test(item.path)
+      )
         add(JSON.stringify(`@${item.key}`), `${item.path} = ${item.value}`)
       if (
         item.key === "type" &&
