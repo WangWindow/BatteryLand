@@ -151,3 +151,44 @@ export interface RunCheck {
   notes: string[]
   at: number
 }
+
+/** deeplatform 的实验目录里各分组的指标：键由实验配置中的 metric 组件决定，没有样本时为 null。 */
+export type MetricValues = Record<string, number | null>
+
+/** metrics.jsonl 的一行：一轮训练结束时的训练、验证和测试指标。 */
+export interface EpochRecord {
+  stage?: string
+  epoch: number
+  train: MetricValues
+  validation: MetricValues
+  test: MetricValues
+}
+
+/** best_result.json：最佳轮次的指标，以及按电池平均的测试预测。 */
+export interface ExperimentResult {
+  stage?: string
+  epoch?: number
+  train?: MetricValues
+  validation?: MetricValues
+  test: MetricValues
+  test_predictions_aggregation: "mean_by_battery"
+  test_predictions: { file_name: string; prediction: number; target: number | null }[]
+}
+
+/** status.json：平台在实验开始和结束时写出。 */
+export interface ExperimentStatus {
+  pid: number
+  device: string | null
+  seed: number
+  status: "running" | "completed" | "failed" | "interrupted"
+  started_at: string
+  finished_at?: string
+  error?: string
+}
+
+/** 日志从字节游标处续读；游标总是停在完整的字符之后。 */
+export interface LogChunk {
+  text: string
+  cursor: number
+  size: number
+}
