@@ -37,6 +37,7 @@ import studySchema from "./migrations/027_studies.sql" with { type: "text" }
 import federationRoundSchema from "./migrations/028_federation_rounds.sql" with { type: "text" }
 import bindingSchema from "./migrations/029_split_binding.sql" with { type: "text" }
 import platformEpochSchema from "./migrations/030_platform_epochs.sql" with { type: "text" }
+import platformModelSchema from "./migrations/031_platform_models.sql" with { type: "text" }
 
 function indexCurrentExperiments(db: Database) {
   const rows = db.query<{ id: string; yaml: string }, []>("SELECT id,yaml FROM experiments")
@@ -118,6 +119,7 @@ const migrations = [
   federationRoundSchema,
   bindingSchema,
   platformEpochSchema,
+  platformModelSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */

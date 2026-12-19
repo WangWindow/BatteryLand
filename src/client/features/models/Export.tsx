@@ -3,7 +3,7 @@ import { App, Button, Dropdown } from "antd"
 import { ChevronDown, Package } from "lucide-react"
 import type { ExportOptions, Precision } from "../../../contracts/http/models"
 import type { RunDetail } from "../../../contracts/http/runs"
-import type { SourceModel } from "../../../contracts/http/transfer"
+import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
 import { convert } from "./queries"
 
@@ -20,13 +20,13 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
       onOpen(asset.id)
     },
   })
-  const checkpoints =
+  // 导出读取 deeplatform 保存在实验目录里的 checkpoint/
+  const checkpoints: { name: "checkpoint"; epoch: number }[] =
     "weights" in run
-      ? // ONNX 导出读取 npz；平台保存的 checkpoint/ 等平台的导出任务接入
-        run.weights.filter((w): w is typeof w & { name: "best.npz" | "last.npz" } => w.name !== "checkpoint")
-      : (["best.npz", "last.npz"] as const)
-          .filter((name) => run.artifacts.some((file) => file.name === name))
-          .map((name) => ({ name, epoch: name === "best.npz" ? run.bestEpoch : run.epoch }))
+      ? run.weights.flatMap((w) => (w.name === "checkpoint" ? [{ name: w.name, epoch: w.epoch }] : []))
+      : run.artifacts.some((file) => file.name === "checkpoint/model.safetensors")
+        ? [{ name: "checkpoint", epoch: run.bestEpoch ?? run.epoch }]
+        : []
   async function convertChecked(options: ExportOptions) {
     if (check.isPending || !(await check.mutateAsync({ purpose: "training", extra: "export" }))) return
     const model = run.config.extensions?.model
@@ -47,7 +47,7 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
   const items = (precision: Precision) =>
     checkpoints.map(({ name: checkpoint, epoch }) => ({
       key: `${precision}-${checkpoint}`,
-      label: `${checkpoint === "best.npz" ? "验证最佳" : "末轮"} · 第 ${epoch} 轮`,
+      label: weightLabel(checkpoint, epoch),
       onClick: () => convertChecked({ checkpoint, precision, edge_device_type: "cpu" }),
     }))
   return (

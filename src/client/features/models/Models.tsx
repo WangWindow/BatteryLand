@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
 import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
+import { weightLabel } from "../../../contracts/http/transfer"
 import { sourceLabel } from "../../../contracts/http/weights"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { count, dateTime, size } from "../../ui/format"
@@ -69,8 +70,8 @@ function Measurements({ info, bytes }: { info: ModelManifest; bytes?: number }) 
       </dd>
       <dt>CPU 推理</dt>
       <dd>
-        中位数 {ms(stats.medianMs)} · P95 {ms(stats.p95Ms)} · 会话创建 {ms(stats.setupMs)} · 进程峰值约{" "}
-        {size(stats.peakRssBytes)}
+        中位数 {ms(stats.medianMs)} · P95 {ms(stats.p95Ms)} · 会话创建 {ms(stats.setupMs)}
+        {stats.peakRssBytes != null && ` · 进程峰值约 ${size(stats.peakRssBytes)}`}
       </dd>
       <dt>测量条件</dt>
       <dd>
@@ -136,11 +137,7 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
       </div>
       <div className="model-line context">
         <span>{asset.origin === "upload" ? "自定义 ONNX" : "训练权重导出"}</span>
-        {info?.epoch && (
-          <span>
-            {asset.checkpoint === "best.npz" ? "验证最佳" : "末轮"} · 第 {info.epoch} 轮
-          </span>
-        )}
+        {info?.epoch && <span>{weightLabel(asset.checkpoint ?? "checkpoint", info.epoch)}</span>}
         <time>{dateTime(asset.createdAt)}</time>
       </div>
       {info ? (

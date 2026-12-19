@@ -78,7 +78,7 @@ export class Scheduler {
     this.jobs = new JobFiles(config.workDir, logs)
     this.diagnostics = new Diagnostics(db, config.dataDir, logs, this.jobs)
     this.weights = new WeightLibrary(db, config.dataDir, logs, this.jobs)
-    this.models = new ModelLibrary(db, config.dataDir, logs, this.jobs)
+    this.models = new ModelLibrary(db, config.dataDir, config.computeDir, logs)
     this.root = join(config.dataDir, "runs")
     this.env = environments.training
     this.onnx = environments.inference
@@ -305,7 +305,7 @@ export class Scheduler {
       return this.weights.process(job.id, this.env, signal, active.card?.uuid, active.card?.info.index)
     if (job.kind === "diagnose")
       return this.diagnostics.process(job.id, this.env, this.signals, this.cache, signal, active.card?.uuid)
-    if (job.kind === "model") return this.models.process(job.id, this.env, this.onnx, signal, active.card?.uuid)
+    if (job.kind === "model") return this.models.process(job.id, this.env, signal)
     try {
       await this.execute(job.id, active)
       this.logs.write("compute", "info", `运行 R${job.number} 已完成计算和归档。`)

@@ -1,6 +1,9 @@
 import type { Database } from "bun:sqlite"
-import { copyFile, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { makeZip } from "client-zip"
+import { Document, parseDocument } from "yaml"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import {
   type ExportOptions,
@@ -9,26 +12,45 @@ import {
   maxModelBytes,
   modelFiles,
 } from "../../contracts/http/models"
-import { stageComponents } from "../components/stage"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import type { SystemLog } from "../logs"
+import { runExperiment } from "../runs/platform"
 import { detail } from "../runs/records"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { runStep } from "../runtime/steps"
-import { checkedFile, inspect, runDirectory, storeArtifact } from "../storage/artifacts"
-import type { JobFiles } from "../storage/jobs"
+import { checkedFile, inspect, runDirectory } from "../storage/artifacts"
 import { availableBytes } from "../storage/paths"
 import { assetPath, getModel, previous, queueModel, updateModel } from "./catalog"
+import infer from "./infer.py" with { type: "text" }
 
-async function checkpoint(db: Database, runId: string, name: ExportOptions["checkpoint"], dir: string) {
+/** deeplatform 的导出或检查任务写出的清单。 */
+interface PlatformManifest {
+  modelSha256: string
+  shape: ModelManifest["shape"]
+  input: string
+  output: string
+  reference: number
+  benchmark: ModelManifest["benchmark"]
+  versions: Record<string, string>
+  precision?: ExportOptions["precision"]
+  floatBytes?: number
+  quantizedOperators?: number
+  floatMaxAbsoluteError?: number
+  sourceReference?: number
+  maxAbsoluteError?: number
+}
+
+/** 只有 deeplatform 训练并归档的运行能导出：权重是它实验目录里的 checkpoint/。 */
+async function source(db: Database, runId: string, name: ExportOptions["checkpoint"], dir: string) {
   const run = await detail(db, runId, { dir })
-  const weights = run.artifacts.find((a) => a.name === name)
-  const epoch = name === "best.npz" ? run.bestEpoch : run.epoch
-  if (run.state !== "succeeded" || !weights || !epoch) throw new UserError("只能导出训练成功并归档的权重。", 409)
+  const weights = run.artifacts.find((a) => a.name === "checkpoint/model.safetensors")
+  if (name !== "checkpoint" || !weights || run.environment.engine !== "deeplatform")
+    throw new UserError("只能导出由 deeplatform 训练成功并归档的 checkpoint。", 409)
+  if (run.state !== "succeeded" || !(run.bestEpoch ?? run.epoch))
+    throw new UserError("只能导出训练成功并归档的权重。", 409)
   if (run.environment.features !== featureVersion || run.environment.model !== modelVersion)
     throw new UserError("当前版本不支持该运行使用的预处理或模型结构。", 422)
-  return { run, weights, epoch }
+  return { run, weights, epoch: run.bestEpoch ?? run.epoch }
 }
 
 function validate(info: ModelManifest, digest: string) {
@@ -58,13 +80,98 @@ function validate(info: ModelManifest, digest: string) {
     throw new UserError("模型清单不完整，无法登记。", 422)
 }
 
-/** Imports and exports use the same immutable, digest-checked graph registry. */
+/** 与平台核对转换结果时相同的合成输入：不包含任何电芯记录。 */
+function synthetic(shape: number[]) {
+  const cycles = shape[1] ?? 0
+  const points = shape[3] ?? 0
+  const values = new Float32Array(cycles * 3 * points)
+  const half = points / 2
+  for (let cycle = 0; cycle < cycles; cycle++) {
+    const decay = cycles === 1 ? 1 : 1 - (0.05 * cycle) / (cycles - 1)
+    for (let i = 0; i < points; i++) {
+      const t = (i < half ? i : i - half) / (half - 1)
+      const charging = i < half
+      const offset = cycle * 3 * points
+      values[offset + i] = charging ? 0.8 + t * 0.2 : 1.0 - t * 0.2
+      values[offset + points + i] = charging ? 1 - t * 0.7 : -1
+      values[offset + 2 * points + i] = t * decay
+    }
+  }
+  return values
+}
+
+/** NumPy 1.0 的 .npy：小端 float32，按 C 顺序。 */
+function numpy(values: Float32Array, shape: number[]) {
+  const header = `{'descr': '<f4', 'fortran_order': False, 'shape': (${shape.join(", ")},), }`
+  const meta = `${header}${" ".repeat((64 - ((10 + header.length + 1) % 64)) % 64)}\n`
+  const bytes = Buffer.alloc(10 + meta.length + values.byteLength)
+  bytes.write("\x93NUMPY", 0, "latin1")
+  bytes[6] = 1
+  bytes.writeUInt16LE(meta.length, 8)
+  bytes.write(meta, 10, "latin1")
+  Buffer.from(values.buffer, values.byteOffset, values.byteLength).copy(bytes, 10 + meta.length)
+  return bytes
+}
+
+function readme(info: ModelManifest, number: number) {
+  const cycles = info.shape[1]
+  const points = info.shape[3]
+  return `# BatteryLand · ${info.model} CPU 推理
+
+来源运行 R${number}，采用第 ${info.epoch} 轮的权重。目标为寿命终点 EOL，单位为圈，模型内部已完成标签还原。
+
+## 首次使用
+
+解压后保留全部文件，在装有 Python 3.12 及以上版本的主机上执行。仅加载自己信任的模型。
+
+\`\`\`bash
+python -m pip install -r requirements.txt
+python infer.py
+\`\`\`
+
+默认输入 \`example.npy\` 是合成的 float32 数组，形状为 ${info.shape.join(" × ")}（批次、循环记录、通道、采样点），只用于数值核对。
+脚本能通过校验时，输出应与清单里的参考值 ${info.reference.toFixed(6)} 圈一致。
+
+导出精度为 ${(info.precision ?? "fp32").toUpperCase()}。INT8 对常量权重做动态量化，部分运算仍为浮点；
+相对训练模型，三组合成输入上的最大绝对偏差为 ${(info.maxAbsoluteError ?? 0).toFixed(6)} 圈。
+精度与性能随硬件和数据变化，请在目标设备上复核。\`python infer.py --benchmark\` 记录单样本的 CPU 耗时和进程内存。
+
+## 使用自己的电芯
+
+\`python infer.py cell.json\` 读取一个 BatteryLife JSON 对象：需要正的 \`nominal_capacity_in_Ah\` 和按采集顺序排列的
+\`cycle_data\`，每条循环包含等长的 \`voltage_in_V\`、\`current_in_A\`、\`charge_capacity_in_Ah\` 和
+\`discharge_capacity_in_Ah\`。按采集顺序选取前 ${cycles} 条记录，请自行确保窗口早于 EOL。
+
+也可以用 \`python infer.py input.npy\` 读取预处理后的 float32 数组，形状为 ${info.shape.join(" × ")}。
+电流达到正负 0.01 C 的点分别进入充电和放电段，去掉无效测量与负容量；按采集顺序线性插值，两段各占 ${points / 2} 个点，
+先充后放。三个通道依次是按本圈峰值归一化的电压、电流倍率和相对额定容量，算法见 \`batteryland_compute/data/features.py\`。
+可复用 \`infer.session\` 与 \`infer.predict\` 完成多次推理。
+`
+}
+
+/** CPU 推理包：模型、清单、推理脚本、特征提取代码、合成示例和依赖清单。 */
+async function bundle(dir: string, info: ModelManifest, number: number, computeDir: string) {
+  const entries: Record<string, Bun.BunFile | string | Uint8Array> = {
+    "manifest.json": JSON.stringify(info, null, 2),
+    "model.onnx": Bun.file(join(dir, "model.onnx")),
+    "infer.py": infer,
+    "example.npy": numpy(synthetic(info.shape), info.shape),
+    "requirements.txt": `numpy==${info.versions.numpy}\nonnxruntime==${info.versions.onnxruntime}\n`,
+    "README.md": readme(info, number),
+  }
+  for (const name of ["__init__.py", "data/__init__.py", "data/features.py", "data/signals.py"])
+    entries[`batteryland_compute/${name}`] = await readFile(join(computeDir, "batteryland_compute", name), "utf8")
+  const items = Object.entries(entries).map(([name, input]) => ({ name, input, lastModified: Date.now(), mode: 0o600 }))
+  return new Response(makeZip(items, { compress: true })).bytes()
+}
+
+/** Imports and exports run as deeplatform experiments and share the same digest-checked registry. */
 export class ModelLibrary {
   constructor(
     private readonly db: Database,
     private readonly dataDir: string,
+    private readonly computeDir: string,
     private readonly logs: SystemLog,
-    private readonly jobs: JobFiles,
   ) {}
 
   async open() {
@@ -88,27 +195,20 @@ export class ModelLibrary {
   }
 
   async export(id: string, options: ExportOptions) {
-    const { run, weights } = await checkpoint(this.db, id, options.checkpoint, runDirectory(this.dataDir, id))
+    const { run, weights, epoch } = await source(this.db, id, options.checkpoint, runDirectory(this.dataDir, id))
     if (run.config.extensions?.model?.digest !== options.trusted_model_sha256)
       throw new UserError("导出自定义模型需要确认信任归档的源码版本。", 409)
     const precision = options.precision ?? "fp32"
-    const key = fingerprint([
-      "export.v2",
-      precision,
-      id,
-      { checkpoint: options.checkpoint, edge_device_type: options.edge_device_type },
-      weights.digest,
-      modelVersion,
-      featureVersion,
-    ])
+    const key = fingerprint(["export.v3", precision, id, weights.digest, modelVersion, featureVersion])
     const found = previous(this.db, key)
     if (found) return getModel(this.db, found)
-    const title = `R${run.number} · ${run.config.model} · ${options.checkpoint === "best.npz" ? "最佳" : "末轮"} · ${precision.toUpperCase()}`
-    return queueModel(this.db, crypto.randomUUID(), title, key, id, options.checkpoint, precision)
+    const title = `R${run.number} · ${run.config.model} · 第 ${epoch} 轮 · ${precision.toUpperCase()}`
+    return queueModel(this.db, crypto.randomUUID(), title, key, id, "checkpoint", precision)
   }
 
   async upload(name: string, bytes: ArrayBuffer) {
-    if (!name.trim() || name.length > 80 || /\p{Cc}/u.test(name)) throw new UserError("模型名称应为 1 至 80 个字符。")
+    if (!name.trim() || name.length > 80 || /\p{Cc}/u.test(name))
+      throw new UserError("模型名称应为 1 至 80 个字符。", 422)
     if (!bytes.byteLength || bytes.byteLength > maxModelBytes)
       throw new UserError("请上传 32 MiB 以内的非空 ONNX 文件。", 413)
     if ((await availableBytes(this.dataDir)) < bytes.byteLength) throw new UserError("模型目录可用空间不足。", 507)
@@ -132,93 +232,171 @@ export class ModelLibrary {
     }
   }
 
-  private async create(asset: ModelAsset, dir: string) {
-    if (!asset.sourceId || !asset.checkpoint || !asset.precision) throw new UserError("模型缺少权重来源。", 409)
-    const { run, weights, epoch } = await checkpoint(
+  /**
+   * 导出实验的配置：模型结构取自那次运行绑定的配置（包括上传的模型组件），
+   * 权重指向它实验目录里的 checkpoint/，输入形状与模型的观察窗口和采样点一致。
+   */
+  private async writeExport(asset: ModelAsset, dir: string) {
+    if (!asset.sourceId) throw new UserError("模型缺少权重来源。", 409)
+    const spec = await source(
       this.db,
       asset.sourceId,
-      asset.checkpoint,
+      asset.checkpoint ?? "checkpoint",
       runDirectory(this.dataDir, asset.sourceId),
     )
-    const base = runDirectory(this.dataDir, run.id)
-    await checkedFile(base, weights)
-    await copyFile(join(base, weights.name), join(dir, "weights.npz"))
-    await stageComponents(this.db, dir, run.config.extensions, true)
-    const request = {
-      precision: asset.precision,
-      config: run.config,
-      runId: run.id,
-      runNumber: run.number,
-      epoch,
-      checkpoint: weights.name,
-      digest: weights.digest,
-      preprocessing: run.environment.features,
+    const base = runDirectory(this.dataDir, spec.run.id)
+    await checkedFile(base, spec.weights)
+    const bound = parseDocument(await readFile(join(base, "config.yaml"), "utf8"))
+    const model = bound.get("model", true)
+    if (!model) throw new UserError("运行目录的配置里没有模型结构。", 409)
+    const param = (name: string, fallback: number) => {
+      const value = bound.getIn(["model", "params", name])
+      return typeof value === "number" ? value : fallback
     }
-    await writeFile(join(dir, "request.json"), JSON.stringify(request), { flag: "wx" })
-    return request
+    const cycles = param("early_cycle_threshold", spec.run.config.early_cycles)
+    const points = param("charge_discharge_length", spec.run.config.points_per_cycle)
+    const experiment = join(dir, "experiment")
+    await mkdir(experiment, { mode: 0o700 })
+    const doc = new Document()
+    doc.setIn(["mate"], {
+      seed: 0,
+      device: "cpu",
+      experiment: "export",
+      pretrain_path: join(base, "checkpoint"),
+      epoch: spec.epoch,
+      cycles,
+      points,
+    })
+    doc.setIn(["task"], {
+      type: "ExportONNX",
+      params: { cycles: "@cycles", points: "@points", precision: asset.precision },
+    })
+    doc.set("model", model)
+    await writeFile(join(experiment, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
+    const components = join(base, "components")
+    return { ...spec, cycles, points, experiment, components: existsSync(components) ? components : undefined }
   }
 
-  async process(
-    id: string,
-    training: ComputeEnvironment,
-    inference: ComputeEnvironment,
+  /** 在一个临时的实验目录里运行平台的任务，返回它写出的清单。 */
+  private async platform(
+    env: ComputeEnvironment,
+    experiment: string,
+    file: string,
     signal: AbortSignal,
-    gpu?: string,
+    components?: string,
   ) {
+    await runExperiment(
+      env,
+      experiment,
+      "",
+      signal,
+      () => {},
+      async () => {},
+      components,
+    )
+    return JSON.parse(await readFile(join(experiment, file), "utf8")) as PlatformManifest
+  }
+
+  async process(id: string, env: ComputeEnvironment, signal: AbortSignal) {
     const dir = assetPath(this.dataDir, id)
     const asset = getModel(this.db, id)
     const exporting = asset.origin === "export"
-    const env = exporting ? training : inference
     const label = exporting ? "模型导出" : "模型检查"
     this.logs.write("compute", "info", `${label} ${id.slice(0, 8)} 已开始。`)
     try {
-      updateModel(this.db, id, "preparing", exporting ? "正在准备训练与导出环境。" : "正在准备 ONNX 推理环境。")
+      updateModel(this.db, id, "preparing", "正在准备 deeplatform 和 ONNX 依赖。")
       await env.prepare(signal)
-      if (exporting) env.requireExtra("export")
       signal.throwIfAborted()
       if (exporting) await mkdir(dir, { mode: 0o700 })
       if ((await realpath(dir)) !== dir) throw new UserError("模型目录位置已变化。", 409)
-      const work = await this.jobs.create(id)
-      const spec = exporting ? await this.create(asset, work) : null
-      if (!spec) {
-        await storeArtifact(dir, work, "model.onnx")
-        const file = await inspect(work, "model.onnx")
-        if (previous(this.db, file.digest) !== id) throw new UserError("上传的文件已变化，请重新选择。", 409)
+      let info: ModelManifest
+      if (exporting) {
+        const spec = await this.writeExport(asset, dir)
+        updateModel(this.db, id, "preparing", "deeplatform 正在转换 ONNX 并核对 CPU 输出。")
+        const platform = await this.platform(env, spec.experiment, "export/manifest.json", signal, spec.components)
+        await copyFile(join(spec.experiment, "export", "model.onnx"), join(dir, "model.onnx"))
+        const model = await inspect(dir, "model.onnx")
+        info = {
+          format: "batteryland.eol.onnx.v1",
+          edge_device_type: "cpu",
+          target_task_type: "eol",
+          modelSha256: platform.modelSha256,
+          shape: platform.shape,
+          preprocessing: featureVersion,
+          input: platform.input,
+          output: platform.output,
+          reference: platform.reference,
+          maxAbsoluteError: platform.maxAbsoluteError,
+          precision: platform.precision,
+          floatBytes: platform.floatBytes,
+          quantizedOperators: platform.quantizedOperators,
+          floatMaxAbsoluteError: platform.floatMaxAbsoluteError,
+          sourceReference: platform.sourceReference,
+          versions: platform.versions,
+          benchmark: platform.benchmark,
+          weightsSha256: spec.weights.digest,
+          epoch: spec.epoch,
+          runId: spec.run.id,
+          checkpoint: "checkpoint",
+          model: spec.run.config.model,
+        }
+        validate(info, model.digest)
+        if (
+          info.precision !== asset.precision ||
+          info.runId !== spec.run.id ||
+          info.epoch !== spec.epoch ||
+          info.shape[1] !== spec.cycles ||
+          info.shape[3] !== spec.points ||
+          !Number.isFinite(info.maxAbsoluteError) ||
+          (info.precision === "int8" ? !info.quantizedOperators : info.quantizedOperators !== 0)
+        )
+          throw new UserError("导出的模型与来源运行不匹配。", 409)
+        await writeFile(join(dir, "manifest.json"), JSON.stringify(info, null, 2), { flag: "wx", mode: 0o600 })
+        updateModel(this.db, id, "preparing", "正在生成 CPU 推理包。")
+        signal.throwIfAborted()
+        await writeFile(join(dir, "cpu.zip"), await bundle(dir, info, spec.run.number, this.computeDir), {
+          flag: "wx",
+          mode: 0o600,
+        })
+      } else {
+        const experiment = join(dir, "experiment")
+        await mkdir(experiment, { mode: 0o700 })
+        const doc = new Document()
+        doc.setIn(["mate"], { seed: 0, device: "cpu", experiment: "check" })
+        doc.setIn(["task"], { type: "CheckONNX", params: { directory: dir } })
+        await writeFile(join(experiment, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
+        updateModel(this.db, id, "preparing", "deeplatform 正在检查 ONNX 结构和 CPU 输出。")
+        const platform = await this.platform(env, experiment, "check.json", signal)
+        const model = await inspect(dir, "model.onnx")
+        // 上传时以文件摘要作为登记标识
+        const uploaded = this.db
+          .query<{ signature: string }, [string]>("SELECT signature FROM model_assets WHERE id=?")
+          .get(id)
+        if (!uploaded || model.digest !== uploaded.signature || platform.modelSha256 !== model.digest)
+          throw new UserError("上传的文件已变化，请重新选择。", 409)
+        info = {
+          format: "batteryland.eol.onnx.v1",
+          edge_device_type: "cpu",
+          target_task_type: "eol",
+          modelSha256: platform.modelSha256,
+          shape: platform.shape,
+          preprocessing: featureVersion,
+          input: platform.input,
+          output: platform.output,
+          reference: platform.reference,
+          versions: platform.versions,
+          benchmark: platform.benchmark,
+        }
+        validate(info, model.digest)
+        await writeFile(join(dir, "manifest.json"), JSON.stringify(info, null, 2), { flag: "wx", mode: 0o600 })
       }
-      updateModel(this.db, id, "preparing", spec ? "转换 ONNX 并核对 CPU 输出。" : "检查 ONNX 结构和 CPU 输出。")
-      await runStep(env, work, spec ? "export" : "validate", signal, gpu)
-      if (spec) {
-        updateModel(this.db, id, "preparing", "独立进程测量 CPU 推理用时并生成部署包。")
-        await runStep(env, work, "package", signal)
-      }
+      signal.throwIfAborted()
       const files: ModelAsset["files"] = []
       for (const name of modelFiles) {
-        if (name === "cpu.zip" && !spec) continue
-        if (exporting || name !== "model.onnx") await storeArtifact(work, dir, name)
+        if (name === "cpu.zip" && !exporting) continue
         files.push(await inspect(dir, name))
       }
-      const info: ModelManifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"))
-      validate(info, files[0]?.digest ?? "")
-      if (
-        spec &&
-        (info.precision !== spec.precision ||
-          !info.benchmark ||
-          !Number.isFinite(info.benchmark.medianMs) ||
-          !Number.isFinite(info.benchmark.p95Ms) ||
-          !Number.isSafeInteger(info.benchmark.peakRssBytes) ||
-          !Number.isSafeInteger(info.floatBytes) ||
-          (info.precision === "int8" ? !info.quantizedOperators : info.quantizedOperators !== 0) ||
-          info.checkpoint !== spec.checkpoint ||
-          info.epoch !== spec.epoch ||
-          info.weightsSha256 !== spec.digest ||
-          info.runId !== spec.runId ||
-          info.shape[1] !== spec.config.early_cycles ||
-          info.shape[3] !== spec.config.points_per_cycle ||
-          !Number.isFinite(info.maxAbsoluteError))
-      )
-        throw new UserError("模型与来源运行不匹配。", 409)
-      signal.throwIfAborted()
-      updateModel(this.db, id, "ready", spec ? "已核对 CPU 数值并生成推理包。" : "ONNX 结构和 CPU 试运行通过。", {
+      updateModel(this.db, id, "ready", exporting ? "已核对 CPU 数值并生成推理包。" : "ONNX 结构和 CPU 试运行通过。", {
         manifest: info,
         files,
       })
@@ -251,10 +429,8 @@ export class ModelLibrary {
         return
       }
       await rm(join(dir, "tmp"), { recursive: true, force: true })
-      for (const name of ["weights.npz", "request.json"])
-        await unlink(join(dir, name)).catch((error) => {
-          if (error.code !== "ENOENT") throw error
-        })
+      // 平台任务的实验目录只是过程文件
+      await rm(join(dir, "experiment"), { recursive: true, force: true })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
         this.logs.write("compute", "warn", `模型 ${id.slice(0, 8)} 的临时目录未能清理。`)

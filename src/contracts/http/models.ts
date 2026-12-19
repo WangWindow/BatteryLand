@@ -9,7 +9,7 @@ export const exportSchema = {
     edge_device_type: { const: "cpu" },
     trusted_model_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
     precision: { enum: ["fp32", "int8"] },
-    checkpoint: { enum: ["best.npz", "last.npz"] },
+    checkpoint: { const: "checkpoint" },
   },
 } as const
 export type ExportOptions = FromSchema<typeof exportSchema>
@@ -29,11 +29,13 @@ export interface Benchmark {
   setupMs: number
   medianMs: number
   p95Ms: number
-  memorySource: "VmHWM" | "ru_maxrss"
-  peakRssBytes: number
+  /** 只有推理包里的 infer.py --benchmark 在独立进程里测量内存。 */
+  memorySource?: "VmHWM" | "ru_maxrss"
+  peakRssBytes?: number
 }
 
 export interface ModelManifest {
+  model?: string
   precision?: Precision
   floatBytes?: number
   quantizedOperators?: number
