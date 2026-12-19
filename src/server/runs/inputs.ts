@@ -25,6 +25,8 @@ export async function inputWeights(db: Database, dataDir: string, run: Run, plan
   }
   if (plan.sourceModel && run.trial?.method !== "scratch") {
     const { source, weight } = plan.sourceModel
+    // 平台保存的权重由 deeplatform 的任务读取，见 runs/platform.ts
+    if (weight.name === "checkpoint") throw new UserError("平台保存的权重只能由 deeplatform 读取，请重新提交。", 409)
     return {
       name: "source.npz",
       file: await checkedFile(

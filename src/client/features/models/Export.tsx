@@ -22,7 +22,8 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
   })
   const checkpoints =
     "weights" in run
-      ? run.weights
+      ? // ONNX 导出读取 npz；平台保存的 checkpoint/ 等平台的导出任务接入
+        run.weights.filter((w): w is typeof w & { name: "best.npz" | "last.npz" } => w.name !== "checkpoint")
       : (["best.npz", "last.npz"] as const)
           .filter((name) => run.artifacts.some((file) => file.name === name))
           .map((name) => ({ name, epoch: name === "best.npz" ? run.bestEpoch : run.epoch }))

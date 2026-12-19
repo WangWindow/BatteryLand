@@ -83,16 +83,19 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
   const query = useQuery(weightsQuery)
   const weights = (query.data ?? [])
     .filter((r) => !r.config.extensions?.model)
+    // 研究功能用工作台自己的模型实现读取 npz 权重；平台的 checkpoint/ 暂不参与
     .flatMap((run) =>
-      run.weights.map((w) => ({
-        value: `${run.id}/${w.name}`,
-        label: `${sourceLabel(run)} · ${run.config.model} · ${run.name} · ${w.name}`,
-        id: run.id,
-        checkpoint: w.name,
-        digest: w.digest,
-        cycles: run.config.early_cycles,
-        external: !!run.external,
-      })),
+      run.weights
+        .filter((w): w is typeof w & { name: "best.npz" | "last.npz" } => w.name !== "checkpoint")
+        .map((w) => ({
+          value: `${run.id}/${w.name}`,
+          label: `${sourceLabel(run)} · ${run.config.model} · ${run.name} · ${w.name}`,
+          id: run.id,
+          checkpoint: w.name,
+          digest: w.digest,
+          cycles: run.config.early_cycles,
+          external: !!run.external,
+        })),
     )
   const selected = spec.weights ? `${spec.weights.id}/${spec.weights.checkpoint}` : spec.random
   const current = weights.find((w) => w.value === selected)

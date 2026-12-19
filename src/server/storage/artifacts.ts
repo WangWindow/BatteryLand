@@ -7,7 +7,8 @@ import { UserError } from "../errors"
 import { availableBytes } from "./paths"
 
 const names = new Set<string>([...artifactNames, ...modelFiles])
-type Key = ArtifactName | ModelFile
+// checkpoint 是平台运行的权重目录，只能由平台任务读取，不作为单个文件下载
+type Key = ArtifactName | ModelFile | "checkpoint"
 const broken = () => new UserError("产物丢失或校验失败，请核对持久目录和备份。", 409)
 
 export function weightDirectory(dataDir: string, id: string) {

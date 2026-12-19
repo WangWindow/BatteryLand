@@ -36,6 +36,9 @@ export function trainedModels(db: Database, id?: string, baselines = false, incl
     for (const file of files) {
       if (file.name === "best.npz" && bestEpoch) weights.push({ ...file, name: file.name, epoch: bestEpoch })
       if (file.name === "last.npz") weights.push({ ...file, name: file.name, epoch })
+      // 平台把最佳模型（没有验证组时是末轮）保存在 checkpoint/ 下
+      if (file.name === "checkpoint/model.safetensors")
+        weights.push({ ...file, name: "checkpoint", epoch: bestEpoch ?? epoch })
     }
     const labels = mean !== null && scale !== null && scale > 0 ? { mean, scale } : undefined
     return { ...source, config: JSON.parse(config), weights, labels }

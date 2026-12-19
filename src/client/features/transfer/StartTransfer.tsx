@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
+import { type WeightRef, weightLabel } from "../../../contracts/http/transfer"
 import { needsScale, sourceLabel } from "../../../contracts/http/weights"
 import { partitionIssue, transferOptionIssue, windowLimit } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
@@ -35,7 +36,7 @@ function SelectDomains({
   onBrowse: () => void
 }) {
   const [id, setId] = useState(from)
-  const [checkpoint, setCheckpoint] = useState("best.npz")
+  const [checkpoint, setCheckpoint] = useState<WeightRef["name"]>("best.npz")
   const [split, setSplit] = useState("")
   const [method, setMethod] = useState<TransferMethod>("full")
   const sources = useQuery(sourcesQuery)
@@ -117,7 +118,7 @@ function SelectDomains({
               value: w.name,
               label: source.external
                 ? source.external.file + (needsScale(source) ? " · 无标签缩放，仅微调" : "")
-                : `${w.name === "best.npz" ? "验证最佳" : "末轮"} · 第 ${w.epoch} 轮 · ${w.digest.slice(0, 12)}…`,
+                : `${weightLabel(w.name, w.epoch)} · ${w.digest.slice(0, 12)}…`,
             }))}
           />
           <label htmlFor="transfer-method">微调方式</label>

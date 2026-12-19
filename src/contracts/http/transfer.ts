@@ -1,6 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { NetworkConfig } from "./experiments"
-import type { ExportOptions } from "./models"
+import type { CheckpointName } from "./models"
 import type { SourceNetwork, WeightMetadata } from "./weights"
 
 export const strategies = ["head", "full", "staged"] as const
@@ -9,7 +9,7 @@ export type TransferMethod = "direct" | "scratch" | Strategy
 
 export interface TransferOptions {
   source_run_id: string
-  source_checkpoint: ExportOptions["checkpoint"]
+  source_checkpoint: CheckpointName
   source_sha256: string
   transfer_strategies: Strategy[]
   target_train_sizes: number[]
@@ -27,11 +27,16 @@ export interface Trial {
   seed?: number
 }
 export interface WeightRef {
-  name: ExportOptions["checkpoint"]
+  name: CheckpointName
   digest: string
   bytes: number
   epoch: number
 }
+export function weightLabel(name: string, epoch: number | null) {
+  if (name === "checkpoint") return `平台权重 · 第 ${epoch ?? "—"} 轮`
+  return `${name === "best.npz" ? "验证最佳" : "末轮"} · 第 ${epoch ?? "—"} 轮`
+}
+
 export interface SourceModel {
   id: string
   number: number

@@ -4,7 +4,7 @@ import type { Extensions } from "./components"
 import type { RoleCounts } from "./datasets"
 import type { Device } from "./devices"
 import type { FederationOptions } from "./federation"
-import type { ExportOptions } from "./models"
+import type { CheckpointName } from "./models"
 import type { RunState } from "./runs"
 import type { TransferOptions } from "./transfer"
 
@@ -71,7 +71,7 @@ export type WeightEvaluation = Evaluation & {
   model: ModelName
   device: Device
   weight_run_id: string
-  checkpoint: ExportOptions["checkpoint"]
+  checkpoint: CheckpointName
 }
 export type EvaluationConfig = InferenceConfig | WeightEvaluation
 export type ExperimentConfig = TrainingConfig | EvaluationConfig

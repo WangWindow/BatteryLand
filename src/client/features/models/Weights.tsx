@@ -1,6 +1,6 @@
 import { Button, Select } from "antd"
 import { useState } from "react"
-import type { SourceModel } from "../../../contracts/http/transfer"
+import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { size } from "../../ui/format"
 import { weightYaml } from "../experiments/yaml"
@@ -62,11 +62,14 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
               onChange={setKey}
               options={run.weights.map((w) => ({
                 value: w.name,
-                label: `${w.name === "best.npz" ? "验证最佳" : "末轮"} · 第 ${w.epoch} 轮 · ${w.name}`,
+                label: `${weightLabel(w.name, w.epoch)} · ${w.name}`,
               }))}
             />
             <span>{size(weight.bytes)}</span>
-            <DownloadFile path={`runs/${run.id}/artifacts/${weight.name}`} name={`R${run.number}-${weight.name}`} />
+            <DownloadFile
+              path={`runs/${run.id}/artifacts/${encodeURIComponent(weight.name === "checkpoint" ? "checkpoint/model.safetensors" : weight.name)}`}
+              name={`R${run.number}-${weight.name}`}
+            />
           </div>
         </dd>
         <dt>SHA-256</dt>

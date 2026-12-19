@@ -11,10 +11,10 @@ export interface Reference {
   path: string
   kind: "asset" | "checkpoint"
   id: string
-  file?: "best.npz" | "last.npz"
+  file?: "best.npz" | "last.npz" | "checkpoint"
 }
 const id = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
-const checkpoint = new RegExp(`^(runs|weights)/(${id})/(best\\.npz|last\\.npz)$`)
+const checkpoint = new RegExp(`^(runs|weights)/(${id})/(best\\.npz|last\\.npz|checkpoint)$`)
 const asset = new RegExp(`^models/(${id})$`)
 export function parseReference(value: unknown): Reference | undefined {
   if (typeof value !== "string") return undefined
@@ -24,13 +24,14 @@ export function parseReference(value: unknown): Reference | undefined {
       path: value,
       kind: "checkpoint",
       id: weights[2] ?? "",
-      file: weights[3] as "best.npz" | "last.npz",
+      file: weights[3] as Reference["file"],
     }
   const model = asset.exec(value)
   return model ? { path: value, kind: "asset", id: model[1] ?? "" } : undefined
 }
 
-export const referenceHint = "runs/<运行编号>/best.npz、weights/<权重编号>/last.npz 或 models/<模型编号>"
+export const referenceHint =
+  "runs/<运行编号>/checkpoint、runs/<运行编号>/best.npz、weights/<权重编号>/last.npz 或 models/<模型编号>"
 
 /** Convert a DeepPlatform config into a worker request. Keep the source paths for diagnostics. */
 export function compile(

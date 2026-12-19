@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { parseDocument } from "yaml"
+import { isMap, isSeq, parseDocument } from "yaml"
+import { isTransfer } from "../../contracts/compute/transfer"
+import { type ExperimentConfig, isWeightEvaluation } from "../../contracts/http/experiments"
 import {
   type Artifact,
   type EpochRecord,
@@ -12,12 +14,46 @@ import {
   platformArtifacts,
   type RunDetail,
 } from "../../contracts/http/runs"
+import type { Trial } from "../../contracts/http/transfer"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { inspect } from "../storage/artifacts"
+import { checkedFile, inspect, runDirectory } from "../storage/artifacts"
 import { readLog, readResult, readScalers, readStatus } from "./experiment"
 import { transition } from "./records"
+
+/** 本次运行读取的已有权重：评估取被评估的模型，微调取源模型，从头训练的对照组不读取权重。 */
+export function weightReference(config: ExperimentConfig, trial: Trial | null) {
+  if (isWeightEvaluation(config))
+    return { id: config.weight_run_id, file: config.checkpoint, digest: config.model_sha256 }
+  if (isTransfer(config) && trial?.method !== "scratch")
+    return { id: config.source_run_id, file: config.source_checkpoint, digest: config.source_sha256 }
+  return undefined
+}
+
+/** 把源运行归档的 checkpoint/ 复制到本次运行目录，核对摘要后交给平台任务读取。 */
+export async function stagePretrain(
+  db: Database,
+  dataDir: string,
+  reference: NonNullable<ReturnType<typeof weightReference>>,
+  dir: string,
+  signal: AbortSignal,
+) {
+  if (reference.file !== "checkpoint") throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
+  const row = db.query<{ artifacts: string }, [string]>("SELECT artifacts FROM runs WHERE id=?").get(reference.id)
+  const files: Artifact[] = JSON.parse(row?.artifacts ?? "[]")
+  const model = files.find((file) => file.name === "checkpoint/model.safetensors")
+  if (!model || model.digest !== reference.digest)
+    throw new UserError("没有找到与配置摘要一致的平台权重，请从模型库重新选择。", 422)
+  await mkdir(join(dir, "pretrain"), { mode: 0o700 })
+  for (const name of ["model.safetensors", "label_scaler", "life_class_scaler", "scalers.json"]) {
+    const item = files.find((file) => file.name === `checkpoint/${name}`)
+    if (!item) continue
+    signal.throwIfAborted()
+    await Bun.write(join(dir, "pretrain", name), await checkedFile(runDirectory(dataDir, reference.id), item))
+  }
+  return join(dir, "pretrain")
+}
 
 /** 平台按文件名区分电芯。Tongji 的寿命标签把文件名里的 -- 记作 -#。 */
 export function labelKey(name: string) {
@@ -37,16 +73,42 @@ export function dataRoots(db: Database, cells: Plan["cells"]) {
   return rows.map((row) => row.path)
 }
 
+/** 迁移对照的每个运行是一个平台实验，由方法决定任务；从头训练的对照组不读取源权重。 */
+function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
+  const trial = run.trial
+  if (trial?.seed != null) doc.setIn(["mate", "seed"], trial.seed)
+  if (trial?.method === "scratch") {
+    doc.deleteIn(["mate", "pretrain_path"])
+    doc.setIn(["task"], { type: "BatteryLifeRun" })
+    // 分阶段微调给两个阶段各配一组组件，对照组取 FT 阶段的那组
+    for (const [scope, name] of [
+      ["optimizers", "optimizer"],
+      ["schedulers", "scheduler"],
+      ["others", "early_stop"],
+    ]) {
+      const node = doc.getIn([scope], true)
+      if (!isSeq(node)) continue
+      const item = node.items.find((entry) => isMap(entry) && String(entry.get("name") ?? "").endsWith("_FT"))
+      if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
+      const copy = item.clone()
+      copy.set("name", name)
+      doc.set(scope, copy)
+    }
+    // 对照组训练全部参数
+    doc.setIn(["optimizers", "params", "used_parameters"], "ALL")
+  } else if (trial?.method === "direct") doc.setIn(["task"], { type: "BatteryLifeEvaluate" })
+}
+
 /**
  * 把运行目录准备成 deeplatform 的实验目录。划分、寿命标签和 seen/unseen 用平台的数据布局，
- * 配置是实验的 YAML 加上本次运行的绑定：设备、数据目录和并发。
+ * 配置是实验的 YAML 加上本次运行的绑定：设备、数据目录、并发和已有权重。
  */
 export async function prepareExperiment(
   dir: string,
   run: RunDetail,
   plan: Plan,
   roots: string[],
-  binding: { device: string; workers: number },
+  binding: { device: string; workers: number; pretrain?: string },
 ) {
   const doc = parseDocument(run.yaml)
   const dataset = doc.getIn(["datafactory", "params", "dataset"])
@@ -87,6 +149,8 @@ export async function prepareExperiment(
   if (plan.cells.some((cell) => cell.eol === null)) doc.setIn([...params, "require_labels"], false)
   // 平台按验证指标保存最佳模型；没有验证组时保留末轮权重
   if (!run.counts.validation && !onlyPredicts(run)) doc.setIn([...mate, "save_stopping_checkpoint"], true)
+  if (binding.pretrain) doc.setIn([...mate, "pretrain_path"], binding.pretrain)
+  applyTrial(doc, run)
   await writeFile(join(dir, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
 }
 
@@ -189,17 +253,28 @@ function platformMetrics(test: MetricValues, specs: RunDetail["config"]["metrics
 }
 
 /** 运行成功后归档平台写出的文件。预测按文件名对应到本次运行的测试电芯。 */
-export async function publishExperiment(db: Database, id: string, dir: string, plan: Plan, signal: AbortSignal) {
+export async function publishExperiment(
+  db: Database,
+  id: string,
+  dir: string,
+  plan: Plan,
+  signal: AbortSignal,
+  predicting: boolean,
+) {
   const run = db.query<{ state: string; config: string }, [string]>("SELECT state,config FROM runs WHERE id=?").get(id)
   const result = await readResult(dir)
   if (run?.state !== "evaluating" || !result) throw new UserError("平台没有写出完整的结果，请检查运行目录。", 409)
-  const cells = plan.cells.filter((cell) => cell.role === "test")
+  // 评估运行只带一组电芯，它们全部放在平台的 test 组
+  const cells = predicting ? plan.cells : plan.cells.filter((cell) => cell.role === "test")
   const byName = new Map(cells.map((cell) => [cell.name, cell]))
   const rows: Estimate[] = []
   for (const item of result.test_predictions) {
     const cell = byName.get(item.file_name)
-    if (!cell || (item.target !== null && cell.eol !== null && Math.abs(item.target - cell.eol) > 1e-6))
-      throw new UserError("平台的预测与本次运行的测试电芯不一致。", 409)
+    // 真值沿用该电池的标签；平台的标签是浮点数，按相对误差 1e-6 核对
+    const close =
+      !!cell &&
+      (item.target === null || cell.eol === null || Math.abs(item.target - cell.eol) <= 1e-6 * Math.max(1, cell.eol))
+    if (!close) throw new UserError("平台的预测与本次运行的测试电芯不一致。", 409)
     rows.push({
       id: cell.id,
       estimate: item.prediction,
@@ -213,7 +288,8 @@ export async function publishExperiment(db: Database, id: string, dir: string, p
     })
   }
   if (rows.length !== cells.length) throw new UserError("平台的预测没有覆盖全部测试电芯。", 409)
-  const scalers = await readScalers(dir)
+  // 评估运行不保存权重，标签缩放取自它读取的 checkpoint
+  const scalers = (await readScalers(dir)) ?? (await readScalers(join(dir, "pretrain")))
   const files: Artifact[] = []
   for (const name of platformArtifacts) {
     signal.throwIfAborted()

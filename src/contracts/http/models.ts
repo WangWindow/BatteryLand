@@ -13,6 +13,8 @@ export const exportSchema = {
   },
 } as const
 export type ExportOptions = FromSchema<typeof exportSchema>
+/** 平台把权重保存在实验目录的 checkpoint/ 下；接入平台之前的运行是 npz 文件。 */
+export type CheckpointName = "checkpoint" | "best.npz" | "last.npz"
 export type Precision = NonNullable<ExportOptions["precision"]>
 export type ModelState = "queued" | "preparing" | "ready" | "failed" | "cancelled" | "interrupted"
 export const modelFiles = ["model.onnx", "manifest.json", "cpu.zip"] as const
