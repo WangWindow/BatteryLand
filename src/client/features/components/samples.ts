@@ -1,6 +1,6 @@
 import { parse, stringify } from "yaml"
-import { baseline, componentYaml } from "../../../contracts/compute/components/templates"
 import type { Registration, UploadScope } from "../../../contracts/http/components"
+import { experimentYaml } from "../experiments/yaml"
 
 export const samples: Record<UploadScope, string> = {
   model: `from torch import nn
@@ -74,12 +74,12 @@ const examples: Record<string, unknown> = {
   metric: { k: 0.2 },
 }
 
-/** Derive built-in parameter examples from the same baseline as the editor. */
+/** Built-in parameter examples come from the same platform examples as new drafts. */
 export function example(item: Registration) {
   const { scope, type } = item
-  const part = { dataset: "数据集名称", id: "", versionId: "", split: 1 }
-  const config = baseline(part, type === "CPTransformer" ? type : undefined)
-  const template = parse(componentYaml(config, "示例", part))
+  const template = parse(
+    experimentYaml("train", "示例", { binding: "示例-D1-S1" }, type === "CPTransformer" ? type : "CPMLP"),
+  )
   const defaults = template[scope]?.params ?? examples[scope] ?? {}
   const params = Object.fromEntries(
     item.parameters.flatMap((p) => {

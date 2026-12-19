@@ -2,11 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
-import { componentYaml } from "../../../contracts/compute/components/templates"
-import { transferConfig } from "../../../contracts/compute/transfer"
 import { needsScale, sourceLabel } from "../../../contracts/http/weights"
 import { partitionIssue, transferOptionIssue, windowLimit } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
+import { type TransferMethod, transferMethods, transferYaml } from "../experiments/yaml"
 import { sourcesQuery } from "./queries"
 import "./transfer.css"
 
@@ -38,6 +37,7 @@ function SelectDomains({
   const [id, setId] = useState(from)
   const [checkpoint, setCheckpoint] = useState("best.npz")
   const [split, setSplit] = useState("")
+  const [method, setMethod] = useState<TransferMethod>("full")
   const sources = useQuery(sourcesQuery)
   const source = sources.data?.find((s) => s.id === id) ?? (!from ? sources.data?.[0] : undefined)
   const parts = useQuery({ ...partitionsQuery({ source: source?.id }), enabled: !!source })
@@ -52,16 +52,8 @@ function SelectDomains({
   const create = () => {
     if (!source || !target || !weight || issue) return
     onClose()
-    onStart(
-      target.versionId,
-      target.id,
-      `${sourceLabel(source)} → ${target.dataset} · 迁移`,
-      componentYaml(
-        transferConfig(source, weight, target),
-        `${sourceLabel(source)} → ${target.dataset} · 迁移`.slice(0, 80),
-        target,
-      ),
-    )
+    const name = `${sourceLabel(source)} → ${target.dataset} · ${transferMethods[method]}`.slice(0, 80)
+    onStart(target.versionId, target.id, name, transferYaml(source, weight, target, name, method))
   }
   return (
     <Modal
@@ -128,6 +120,17 @@ function SelectDomains({
                 : `${w.name === "best.npz" ? "验证最佳" : "末轮"} · 第 ${w.epoch} 轮 · ${w.digest.slice(0, 12)}…`,
             }))}
           />
+          <label htmlFor="transfer-method">微调方式</label>
+          <Select
+            id="transfer-method"
+            value={method}
+            onChange={setMethod}
+            options={(Object.keys(transferMethods) as TransferMethod[]).map((value) => ({
+              value,
+              label: transferMethods[value],
+            }))}
+          />
+          <span className="context">每种方式是一份独立的平台配置。要对比多种方式，请分别创建。</span>
           <label htmlFor="transfer-target">目标域与数据划分</label>
           <Select
             id="transfer-target"

@@ -192,6 +192,8 @@ export interface SplitPreview {
 }
 export interface SplitVersion extends VersionRef {
   name: string
+  /** 实验配置 datafactory.params.dataset 使用的名称，创建后不再改变。 */
+  binding: string
   mode: SplitParameters["mode"]
   experiments: number
   analyses: number

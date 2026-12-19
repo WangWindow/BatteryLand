@@ -11,12 +11,9 @@ import {
   numericKeys,
   type TrainingConfig,
 } from "../http/experiments"
-import type { FederationOptions } from "../http/federation"
 import { strategies, type TransferOptions } from "../http/transfer"
 import { record } from "./components/catalog"
 import { compile, type ResolveSplit } from "./components/compile"
-import { clientSplits, isFederated } from "./federation"
-import { strategyName, validateParameters } from "./strategies"
 import { isTransfer, maxSeedRepeats } from "./transfer"
 
 export interface Problem {
@@ -24,37 +21,27 @@ export interface Problem {
   column: number
   message: string
 }
+type TransferField = Exclude<keyof TransferOptions, "source_sha256">
 export type Field =
   | "weight_run_id"
   | "checkpoint"
   | "evaluation_role"
-  | keyof FederationOptions
-  | Exclude<keyof TrainingConfig, "metrics" | "components" | "extensions">
-  | keyof TransferOptions
   | "model_asset_id"
-  | "model_sha256"
+  | TransferField
+  | Exclude<keyof TrainingConfig, "metrics" | "components" | "extensions" | "mc_samples">
 const common: Field[] = ["schema_version", "dataset_version_id", "split_id", "target_task_type", "model", "device"]
 const training: Field[] = [...common, ...numericKeys]
-const federation: Field[] = [
-  ...training,
-  "federated_strategy",
-  "strategy_parameters",
-  "additional_splits",
-  "local_epochs",
-  "client_names",
-]
 const transfer: Field[] = [
   ...training,
   "source_run_id",
   "source_cycles",
   "source_checkpoint",
-  "source_sha256",
   "transfer_strategies",
   "target_train_sizes",
   "head_epochs",
   "seed_repeats",
 ]
-const evaluation: Field[] = [...common, "evaluation_role", "model_sha256", "early_cycles", "points_per_cycle"]
+const evaluation: Field[] = [...common, "evaluation_role", "early_cycles", "points_per_cycle"]
 const inference: Field[] = [...evaluation, "model_asset_id"]
 const weights: Field[] = [...evaluation, "weight_run_id", "checkpoint"]
 
@@ -63,7 +50,6 @@ export function configFields(model: unknown, has: (key: Field) => boolean): read
   if (model === "ONNX" || has("model_asset_id")) return inference
   if (has("weight_run_id") || has("checkpoint")) return weights
   if (has("source_run_id") || has("transfer_strategies")) return transfer
-  if (has("federated_strategy") || has("additional_splits")) return federation
   return training
 }
 
@@ -78,33 +64,6 @@ function issue(key: Field, value: unknown) {
   switch (key) {
     case "schema_version":
       if (value !== 1) return "仅支持配置版本 1。"
-      break
-    case "federated_strategy":
-      if (!strategyName(value)) return "请选择 FedAvg、FedProx、FedOpt 或 SCAFFOLD。"
-      break
-    case "strategy_parameters":
-      if (!record(value)) return "请使用键值映射填写聚合策略参数。"
-      break
-    case "additional_splits":
-      if (
-        !Array.isArray(value) ||
-        value.length < 1 ||
-        value.length > 7 ||
-        value.some((v) => typeof v !== "string" || !/^[a-f0-9-]{36}$/.test(v))
-      )
-        return "请为附加客户端选择 1 至 7 份数据库中已有的划分。"
-      break
-    case "client_names":
-      if (
-        !Array.isArray(value) ||
-        value.some((name) => typeof name !== "string" || !name.trim() || name.length > 48 || /\p{Cc}/u.test(name))
-      )
-        return "每个客户端需要 1 至 48 个可见字符的名称。"
-      if (new Set(value.map((v) => v.trim())).size !== value.length) return "同一模拟中的客户端名称不能重复。"
-      break
-    case "local_epochs":
-      if (!Number.isInteger(value) || typeof value !== "number" || value < 1 || value > 20)
-        return "本地训练轮数应为 1 至 20 的整数。"
       break
     case "source_cycles":
       return numericIssue("early_cycles", value) ? "源模型记录数应为 1 至 200 的整数。" : undefined
@@ -146,10 +105,6 @@ function issue(key: Field, value: unknown) {
     case "source_run_id":
     case "model_asset_id":
       if (typeof value !== "string" || !/^[0-9a-f-]{36}$/.test(value)) return "请选择已有模型。"
-      break
-    case "source_sha256":
-    case "model_sha256":
-      if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value)) return "模型摘要无效。"
       break
     case "dataset_version_id":
     case "split_id":
@@ -229,6 +184,13 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
     }
     const problem = (path: string, message: string) => mark(offset(path), message)
     const legacy = Object.hasOwn(raw, "schema_version") && !raw.mate && !raw.task
+    if (!legacy && record(raw.batteryland)) {
+      problem(
+        "batteryland",
+        "batteryland 段已停用：划分写在 datafactory.params.dataset，已有权重写在 mate.pretrain_path。请在编辑器中重新打开此实验后再保存。",
+      )
+      return { problems, notes }
+    }
     const result = legacy
       ? { output: raw, name: undefined, sourcePaths: {} as Record<string, string> }
       : compile(raw, resolve, problem, (path, message) => mark(offset(path), message, notes), registry)
@@ -242,16 +204,9 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       }
     if (problems.length) return status
     for (const key of keys) {
-      if (!legacy && !resolve && key === "dataset_version_id") continue
+      if (!legacy && !resolve && (key === "dataset_version_id" || key === "split_id")) continue
       if (!legacy && key === "model" && record(output.extensions) && output.extensions.model) continue
-      if (
-        ((key === "evaluation_role" && keys === inference) ||
-          key === "client_names" ||
-          key === "strategy_parameters" ||
-          key === "seed_repeats" ||
-          key === "source_cycles") &&
-        output[key] === undefined
-      )
+      if ((key === "evaluation_role" || key === "seed_repeats" || key === "source_cycles") && output[key] === undefined)
         continue
       if (output[key] === undefined) fieldIssue(key, `缺少参数 ${sourcePaths[key] ?? key}。`)
       else {
@@ -260,7 +215,6 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       }
     }
     if (problems.length) return status
-    if (keys === federation) output.federated_strategy = strategyName(output.federated_strategy)
     const config = output as ExperimentConfig
     if (keys === inference && config.model !== "ONNX") {
       fieldIssue("model", "ONNX 资源需要使用 ONNX 模型。")
@@ -275,16 +229,6 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       if (config.device !== "cpu") fieldIssue("device", "ONNX 推理目前使用 cpu。")
       return problems.length ? status : { ...status, config }
     }
-    if (isFederated(config)) {
-      const path = sourcePaths.strategy_parameters ?? "strategy_parameters"
-      validateParameters(config.federated_strategy, config.strategy_parameters ?? {}, (key, message) =>
-        problem(`${path}.${key}`, message),
-      )
-      const ids = clientSplits(config)
-      if (config.client_names && config.client_names.length !== ids.length)
-        fieldIssue("client_names", "请为每个客户端分配名称。")
-      if (ids.length !== new Set(ids).size) fieldIssue("additional_splits", "同一划分不能分给多个客户端。")
-    }
     if (isTransfer(config)) {
       if (config.source_cycles !== undefined && config.early_cycles > config.source_cycles)
         fieldIssue("early_cycles", `观察窗口不能超过源模型的 ${config.source_cycles} 条记录。`)
@@ -298,8 +242,6 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
     }
     if (modelCatalog[config.model]?.attention && config.width % config.attention_heads !== 0)
       fieldIssue("attention_heads", "隐藏维度必须能被注意力头数整除。")
-    if (config.mc_samples && (!config.dropout || config.mc_samples < 10))
-      fieldIssue("mc_samples", "随机前向至少需要 10 次且 Dropout 大于零，设为 0 可关闭。")
     return problems.length ? status : { ...status, config }
   } catch {
     return { problems: [{ line: 1, column: 1, message: "请提供有效的 YAML 配置，最多 16,384 个字符。" }], notes }

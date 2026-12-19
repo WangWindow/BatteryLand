@@ -2,13 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Input, Modal, Spin } from "antd"
 import { PencilLine, Square, Trash2 } from "lucide-react"
 import { useContext, useId, useState } from "react"
-import { weightTemplate } from "../../../contracts/compute/components/templates"
 import type { SourceModel } from "../../../contracts/http/transfer"
 import { needsScale, sourceLabel, type WeightMetadata, type WeightReferences } from "../../../contracts/http/weights"
 import { request } from "../../api/http"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { dateTime, size } from "../../ui/format"
 import { OpenReference } from "../../ui/ResourceActions"
+import { weightYaml } from "../experiments/yaml"
 import { StartTransfer } from "../transfer/StartTransfer"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { LabelScale } from "./LabelScale"
@@ -240,7 +240,7 @@ export function RegisteredWeight({ run, meta, onRun, onSelect, ...actions }: Pro
             name={`${sourceLabel(run)} · ${run.name}`}
             cycles={config.early_cycles}
             points={config.points_per_cycle}
-            template={(p, role, title) => weightTemplate(p, run, weight, role, title)}
+            template={(p, role, title) => weightYaml(p, run, weight, role, title)}
           />
         ))}
     </article>

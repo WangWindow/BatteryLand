@@ -1,6 +1,6 @@
 import type { Extensions } from "../http/components"
-import type { ExperimentConfig, Partition } from "../http/experiments"
-import type { SourceModel, TransferConfig, TransferMethod, Trial, WeightRef } from "../http/transfer"
+import type { ExperimentConfig } from "../http/experiments"
+import type { SourceModel, TransferConfig, TransferMethod, Trial } from "../http/transfer"
 import { needsScale } from "../http/weights"
 
 /** Model arguments are mappings. Reordering their keys in YAML does not change the model. */
@@ -57,24 +57,6 @@ export const methodName: Record<TransferMethod, string> = {
 export function isTransfer(config?: ExperimentConfig): config is TransferConfig {
   return !!config && "source_run_id" in config && !!config.source_run_id
 }
-export function transferConfig(source: SourceModel, weights: WeightRef, target: Partition) {
-  const config: TransferConfig = {
-    ...source.config,
-    device: "auto",
-    dataset_version_id: target.versionId,
-    split_id: target.id,
-    source_run_id: source.id,
-    source_cycles: source.config.early_cycles,
-    source_checkpoint: weights.name,
-    source_sha256: weights.digest,
-    target_train_sizes: [target.counts.train],
-    transfer_strategies: ["full"],
-    head_epochs: 0,
-    seed_repeats: 1,
-  }
-  return config
-}
-
 export const maxSeedRepeats = 5
 
 export function transferSeeds(config: Pick<TransferConfig, "seed" | "seed_repeats">) {

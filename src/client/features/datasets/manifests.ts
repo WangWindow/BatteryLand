@@ -26,8 +26,9 @@ export interface Manifest {
 
 export function exportBatteryLife(data: DatasetDetail, version: SplitVersion, split: SplitPreview) {
   const roles = new Map(split.assignments.map((a) => [a.id, a.role]))
+  // dataset 与实验配置里的 datafactory.params.dataset 相同，导出的文件可以直接放进平台的 data_split 目录。
   const json = {
-    dataset: version.name || data.version.name,
+    dataset: version.binding,
     train: [] as string[],
     val: [] as string[],
     test: [] as string[],
@@ -40,7 +41,7 @@ export function exportBatteryLife(data: DatasetDetail, version: SplitVersion, sp
     names.add(member.name)
     json[legacyKeys[role]].push(member.name)
   }
-  download(`batterylife-D${data.version.version}-S${version.version}.json`, JSON.stringify(json, null, 2))
+  download(`${version.binding}.json`, JSON.stringify(json, null, 2))
 }
 
 export function exportSplit(data: DatasetDetail, version: SplitVersion, split: SplitPreview) {

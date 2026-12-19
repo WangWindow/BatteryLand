@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Segmented, Spin } from "antd"
 import { Download, Play, Square } from "lucide-react"
 import { useMemo, useState } from "react"
-import { componentYaml } from "../../../contracts/compute/components/templates"
 import { shortenedWindow } from "../../../contracts/compute/transfer"
 import type { Partition } from "../../../contracts/http/experiments"
 import type { Analysis, AnalyzeDomains, Projection, TransferConfig } from "../../../contracts/http/transfer"
@@ -10,6 +9,7 @@ import { request } from "../../api/http"
 import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
+import { yamlFor } from "../experiments/yaml"
 import { Differences } from "./Differences"
 import "./transfer.css"
 
@@ -155,7 +155,7 @@ export function ProjectionPanel({
   })
   const start = useMutation({
     mutationFn: () => {
-      const body: AnalyzeDomains = { size, yaml: componentYaml(config, "域诊断", target), trusted: true }
+      const body: AnalyzeDomains = { size, yaml: yamlFor(config, target, "域诊断"), trusted: true }
       return request<Analysis>("transfer/analyses", { method: "POST", body: JSON.stringify(body) })
     },
     onSuccess: (job) => {

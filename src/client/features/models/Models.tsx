@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
-import { inferenceTemplate } from "../../../contracts/compute/components/templates"
 import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
 import { sourceLabel } from "../../../contracts/http/weights"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { count, dateTime, size } from "../../ui/format"
 import { useRemoval, useRename } from "../../ui/ResourceActions"
 import { useResourceSidebar } from "../../workbench/navigation"
+import { inferenceYaml } from "../experiments/yaml"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { cancel, modelsQuery, modelStates as states, weightKey, weightsQuery } from "./queries"
 import { Upload } from "./Upload"
@@ -176,7 +176,7 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
             name={asset.name}
             cycles={info.shape[1]}
             points={info.shape[3]}
-            template={(p, role, title) => inferenceTemplate(p, asset.id, info, role, title)}
+            template={(p, role, title) => inferenceYaml(p, info, asset.id, role, title)}
           />
           <Files asset={asset} />
         </>

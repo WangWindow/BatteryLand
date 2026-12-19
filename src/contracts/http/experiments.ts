@@ -25,7 +25,6 @@ export const numberFields = {
   batch_size: { label: "批次大小", min: 1, max: 64, step: 1, initial: 8 },
   learning_rate: { label: "学习率", min: 0.000001, max: 0.1, step: 0.0001, initial: 0.001 },
   seed: { label: "随机种子", min: 0, max: 2147483647, step: 1, initial: 42 },
-  mc_samples: { label: "随机前向次数", min: 0, max: 200, step: 1, initial: 30 },
 } as const
 
 export type NumericKey = keyof typeof numberFields
@@ -39,6 +38,8 @@ type BaseConfig = {
   target_task_type: "eol"
   early_cycles: number
   points_per_cycle: number
+  /** 只出现在接入平台配置之前的运行记录里。MC Dropout 区间不再是实验配置的一部分。 */
+  mc_samples?: number
 }
 export interface TrainingComponents {
   optimizer: "adamBuilder" | "adamWBuilder"
@@ -111,6 +112,8 @@ export interface SampleSummary extends ObservationSummary {
 }
 
 export interface Partition extends Binding, ObservationSummary {
+  /** 划分在实验配置 datafactory.params.dataset 中使用的名称，创建后不再改变。 */
+  binding: string
   splitName: string
   versionId: string
   id: string

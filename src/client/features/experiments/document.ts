@@ -1,8 +1,8 @@
-import { isScalar, parseDocument, stringify } from "yaml"
-import { baseline, componentYaml, type SplitBinding } from "../../../contracts/compute/components/templates"
+import { isMap, isScalar, isSeq, parseDocument } from "yaml"
 import { parseConfig } from "../../../contracts/compute/config"
 import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
 import type { ExperimentStart } from "./queries"
+import { type Change, experimentYaml, updateYaml, yamlFor } from "./yaml"
 
 export interface Local {
   name: string
@@ -11,40 +11,13 @@ export interface Local {
   converted?: string
 }
 
+const unbound = { versionId: "", id: "", split: 0, dataset: "", binding: "" }
+
 export function createFrom(start: ExperimentStart, parts: Partition[]): Local {
   const name = start.name.slice(0, 80)
   if (start.yaml) return documentFor({ name, yaml: start.yaml }, parts, true)
-  const part = parts.find((p) => p.id === start.split && p.versionId === start.version) ?? {
-    versionId: "",
-    id: "",
-    split: 0,
-    dataset: "",
-  }
-  return { name, yaml: componentYaml(baseline(part), name, part) }
-}
-
-type Change = [string, unknown]
-
-/** Replace scalars in-place to keep comments and blank lines, even inside a flow mapping. */
-function updateYaml(yaml: string, change: (doc: ReturnType<typeof parseDocument>) => Change[]) {
-  const doc = parseDocument(yaml)
-  if (doc.errors.length) throw new Error("请先修复 YAML 语法，再使用快捷操作。")
-  const changes = change(doc)
-  const edits: { start: number; end: number; text: string }[] = []
-  for (const [path, value] of changes) {
-    const node = doc.getIn(path.split("."), true)
-    if (isScalar(node) && node.range && !Array.isArray(value)) {
-      edits.push({ start: node.range[0], end: node.range[1], text: stringify(value, { lineWidth: 0 }).trimEnd() })
-    }
-  }
-  if (edits.length === changes.length) {
-    let next = yaml
-    for (const edit of edits.sort((a, b) => b.start - a.start))
-      next = next.slice(0, edit.start) + edit.text + next.slice(edit.end)
-    return next
-  }
-  for (const [path, value] of changes) doc.setIn(path.split("."), doc.createNode(value))
-  return doc.toString({ lineWidth: 0 })
+  const part = parts.find((p) => p.id === start.split && p.versionId === start.version) ?? unbound
+  return { name, yaml: experimentYaml("train", name, part) }
 }
 
 /** Changing a type must never drop user parameters, comments, or nearby sections. */
@@ -52,34 +25,86 @@ export function chooseType(yaml: string, path: string, type: string) {
   return updateYaml(yaml, (doc) => {
     if (!path.endsWith(".type") || !isScalar(doc.getIn(path.split("."), true)))
       throw new Error("请先在此组件内填写 type。")
-    return [[path, type]]
-  })
-}
-
-export function renameDocument(yaml: string, name: string) {
-  return updateYaml(yaml, (doc) => {
-    if (doc.has("schema_version")) return []
-    const changes: Change[] = [["batteryland.name", name]]
-    if (doc.getIn(["mate", "experiment"]) === doc.getIn(["batteryland", "name"]))
-      changes.push(["mate.experiment", name])
+    const changes: Change[] = [[path, type]]
     return changes
   })
 }
 
-/** Open a legacy snapshot as an editable projection. History and on-disk YAML change only on explicit save. */
+export function renameDocument(yaml: string, name: string) {
+  return updateYaml(yaml, () => [["mate.experiment", name]])
+}
+
+/**
+ * 接入平台配置之前的草稿把划分和已有权重写在 batteryland 段。这里按位置改写：
+ * 划分改为 datafactory.params.dataset 中的名称，已有权重改为 mate.pretrain_path。
+ * 联邦模拟和分阶段微调在平台配置里另有写法，保持原文并提示重新创建。
+ */
+function upgrade(text: string, parts: Partition[]): string | undefined {
+  const doc = parseDocument(text)
+  const old = doc.getIn(["batteryland"])
+  if (doc.errors.length || !isMap(doc.contents) || !isMap(old) || doc.hasIn(["batteryland", "clients"])) return
+  const value = (key: string) => {
+    const node = old.get(key)
+    return isScalar(node) ? node.value : undefined
+  }
+  const split = old.get("split")
+  const id = isMap(split) ? split.get("id") : undefined
+  const part = parts.find((p) => p.id === id)
+  if (part) doc.setIn(["datafactory", "params", "dataset"], part.binding)
+  const name = value("name")
+  if (typeof name === "string" && !doc.hasIn(["mate", "experiment"])) doc.setIn(["mate", "experiment"], name)
+  const role = value("evaluation_role")
+  if (role === "validation") doc.setIn(["mate", "evaluation_role"], role)
+  const onnx = old.get("onnx")
+  const weights = old.get("weights")
+  if (isMap(onnx)) doc.setIn(["mate", "pretrain_path"], `models/${onnx.get("id")}`)
+  else if (isMap(weights)) {
+    const run = value("checkpoint")
+    const file = weights.get("file")
+    if (typeof run === "string" && typeof file === "string") doc.setIn(["mate", "pretrain_path"], `runs/${run}/${file}`)
+  }
+  const transfer = old.get("transfer")
+  if (isMap(transfer)) {
+    const strategies = transfer.get("strategies")
+    const list = isSeq(strategies)
+      ? strategies.items.flatMap((item) => (isScalar(item) && typeof item.value === "string" ? [item.value] : []))
+      : []
+    if (list.includes("staged")) return
+    const options: Record<string, unknown> = {}
+    for (const key of ["target_train_sizes", "seed_repeats"]) {
+      const item = transfer.get(key)
+      if (item !== undefined) options[key] = item
+    }
+    doc.setIn(["mate", "transfer"], doc.createNode(options))
+    doc.setIn(["optimizers", "params", "used_parameters"], list.includes("head") ? ["head_output"] : "ALL")
+  }
+  if (doc.getIn(["loss", "type"]) === "mae") doc.setIn(["loss", "type"], "l1")
+  if (doc.getIn(["optimizers", "type"]) === "adamWBuilder") {
+    doc.setIn(["optimizers", "type"], "adamBuilder")
+    if (!doc.hasIn(["optimizers", "params", "weight_decay"])) doc.setIn(["optimizers", "params", "weight_decay"], 0.01)
+  }
+  doc.deleteIn(["batteryland"])
+  return doc.toString({ lineWidth: 0 })
+}
+
+/** Open an older snapshot as an editable document. History and on-disk YAML change only on explicit save. */
 export function documentFor(item: Local, parts: Partition[], rename = false): Local {
   const parsed = parseConfig(item.yaml)
   const c = parsed.config
   if (c && parsed.legacy) {
-    const p = parts.find((p) => p.id === c.split_id)
-    const binding = p ?? {
+    const p = parts.find((part) => part.id === c.split_id) ?? {
+      ...unbound,
       id: c.split_id,
       versionId: c.dataset_version_id,
       split: item.saved?.split ?? 0,
       dataset: item.saved?.dataset ?? "",
     }
-    const yaml = componentYaml(c, item.name, binding, parts)
+    const yaml = yamlFor(c, p, item.name)
     return { ...item, yaml, converted: item.saved?.yaml === item.yaml ? yaml : undefined }
+  }
+  if (!parsed.legacy) {
+    const yaml = upgrade(item.yaml, parts)
+    if (yaml) return { ...item, yaml, converted: item.saved?.yaml === item.yaml ? yaml : undefined }
   }
   if (parsed.legacy || item.saved) return item
   if (parsed.name && !rename) return { ...item, name: parsed.name }
@@ -90,34 +115,21 @@ export function documentFor(item: Local, parts: Partition[], rename = false): Lo
   }
 }
 
-export function bindSplit(yaml: string, part: SplitBinding) {
-  return updateYaml(yaml, (doc) => {
-    if (doc.has("schema_version"))
-      return [
-        ["dataset_version_id", part.versionId],
-        ["split_id", part.id],
-      ]
-    const changes: Change[] = [
-      ["batteryland.split.id", part.id],
-      ["batteryland.split.version", part.split],
-    ]
-    if (doc.hasIn(["datafactory", "params", "dataset"])) changes.push(["datafactory.params.dataset", part.dataset])
-    return changes
-  })
+export function bindSplit(yaml: string, part: Partition) {
+  return updateYaml(yaml, (doc) =>
+    doc.has("schema_version")
+      ? [
+          ["dataset_version_id", part.versionId],
+          ["split_id", part.id],
+        ]
+      : [["datafactory.params.dataset", part.binding]],
+  )
 }
 
-export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>, parts: Partition[]) {
+export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
   return updateYaml(yaml, (doc) => {
     if (doc.has("schema_version")) return Object.entries(patch)
     const changes: Change[] = []
-    if ("additional_splits" in patch && patch.additional_splits) {
-      const clients = [patch.split_id, ...patch.additional_splits].map((id, i) => ({
-        id,
-        version: parts.find((p) => p.id === id)?.split,
-        ...("client_names" in patch && patch.client_names ? { name: patch.client_names[i] } : {}),
-      }))
-      changes.push(["batteryland.clients", clients], ["batteryland.federated.expected_clients", clients.length])
-    }
     if (patch.early_cycles) {
       for (const scope of ["datafactory", "model"]) {
         if (scope === "model" && "source_cycles" in patch) continue

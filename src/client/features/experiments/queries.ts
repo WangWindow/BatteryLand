@@ -13,16 +13,14 @@ import { request } from "../../api/http"
 interface Scope {
   model?: string
   source?: string
-  clients?: string[]
   role?: EvaluationRole
   weights?: string
 }
 export function partitionsQuery(scope: Scope = {}) {
-  const { model, source, clients, role, weights } = scope
+  const { model, source, role, weights } = scope
   const params = new URLSearchParams()
   if (model) params.set("model", model)
   if (source) params.set("source", source)
-  if (clients?.length) params.set("peers", clients.join(","))
   if (role) params.set("role", role)
   if (weights) params.set("weights", weights)
   return queryOptions({

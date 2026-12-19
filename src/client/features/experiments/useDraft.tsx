@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { App, Button, Modal } from "antd"
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { parseConfig } from "../../../contracts/compute/config"
-import { aggregation, clientLabel, isFederated } from "../../../contracts/compute/federation"
 import { isTransfer, methodName, transferRunCount, transferSeeds } from "../../../contracts/compute/transfer"
 import { extensionDigests } from "../../../contracts/http/components"
 import { deviceName } from "../../../contracts/http/devices"
@@ -35,7 +34,7 @@ export function useDraft(
   const parts = library.data ?? []
   const yaml = local?.yaml ?? ""
   const parsed = useMemo(
-    () => parseConfig(yaml, (id) => library.data?.find((p) => p.id === id), registry.data),
+    () => parseConfig(yaml, (binding) => library.data?.find((p) => p.binding === binding), registry.data),
     [yaml, library.data, registry.data],
   )
   const item = local && { ...local, name: parsed.name ?? local.name }
@@ -91,7 +90,7 @@ export function useDraft(
       message.error((error as Error).message)
     }
   }
-  const edit = (patch: Partial<ExperimentConfig>) => revise(() => changeConfig(yaml, patch, parts))
+  const edit = (patch: Partial<ExperimentConfig>) => revise(() => changeConfig(yaml, patch))
   const chooseSplit = (part: Partition) => revise(() => bindSplit(yaml, part))
 
   const persist = async (copy: boolean) => {
@@ -207,45 +206,35 @@ export function useDraft(
     </Modal>
   )
 
-  async function confirm(part: Partition, clients: Partition[]) {
+  async function confirm(partition: Partition) {
     if (!item || !config || !canSave || busy) return
     const purpose = config.model === "ONNX" ? "inference" : "training"
-    const runtime = await check.mutateAsync({ purpose, extra: isFederated(config) ? "federation" : undefined })
+    const runtime = await check.mutateAsync({ purpose })
     if (!runtime) return
     const key = crypto.randomUUID()
-    const federation = isFederated(config) ? config : undefined
     const transfer = isTransfer(config) ? config : undefined
     const source = transfer && client.getQueryData(sourcesQuery.queryKey)?.find((m) => m.id === transfer.source_run_id)
     modal.confirm({
-      title: federation
-        ? "确认所有客户端数据并提交模拟？"
-        : transfer
-          ? "确认目标域数据与整组迁移对照？"
-          : isEvaluation(config)
-            ? "确认模型和评估范围？"
-            : "确认数据来源并提交训练？",
+      title: transfer
+        ? "确认目标域数据与整组迁移对照？"
+        : isEvaluation(config)
+          ? "确认模型和评估范围？"
+          : "确认数据来源并提交训练？",
       width: 510,
       content: (
         <>
           <p>
             {item.name} · {config.model} · {deviceName(config.device)} · {runtime.name}
           </p>
-          {(federation ? clients : [part]).map((p, i) => (
-            <p key={p.id}>
-              {federation && `${clientLabel(federation, i)} · `}
-              {p.dataset} D{p.version} / S{p.split}
-              {!isEvaluation(config) && ` · 训练 ${p.counts.train} · 验证 ${p.counts.validation}`} ·{" "}
-              {evaluationLabel(config)} {p.counts[evaluationRole(config)]}
-              {!!p.unlabelled && `（其中 ${p.unlabelled} 块无有效标签）`}
-            </p>
-          ))}
+          <p>
+            {partition.dataset} D{partition.version} / S{partition.split}
+            {!isEvaluation(config) && ` · 训练 ${partition.counts.train} · 验证 ${partition.counts.validation}`} ·{" "}
+            {evaluationLabel(config)} {partition.counts[evaluationRole(config)]}
+            {!!partition.unlabelled && `（其中 ${partition.unlabelled} 块无有效标签）`}
+          </p>
           <p>
             前 {config.early_cycles} 条循环记录，每圈 {config.points_per_cycle} 点
-            {federation
-              ? `，${aggregation(federation)} 聚合 ${federation.epochs} 轮，每个客户端每次训练 ${federation.local_epochs} 轮。只在本机模拟，未启用隐私保护。`
-              : isEvaluation(config)
-                ? `，只评估${evaluationLabel(config)}组。`
-                : `，训练 ${config.epochs} 轮。`}
+            {isEvaluation(config) ? `，只评估${evaluationLabel(config)}组。` : `，训练 ${config.epochs} 轮。`}
           </p>
           {transfer && (
             <p>

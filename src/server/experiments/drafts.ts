@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite"
+import { parseReference } from "../../contracts/compute/components/compile"
 import { parseConfig } from "../../contracts/compute/config"
 import { isFederated } from "../../contracts/compute/federation"
 import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
@@ -7,6 +8,7 @@ import type { RoleCounts } from "../../contracts/http/datasets"
 import {
   type ArchiveExperiment,
   type Experiment,
+  type ExperimentConfig,
   isOnnx,
   isWeightEvaluation,
   numberFields,
@@ -16,29 +18,47 @@ import {
   type ValidationSummary,
 } from "../../contracts/http/experiments"
 import { registry } from "../components/catalog"
+import { bindingLookup } from "../data/binding"
 import { cycleNumberLimit, memberState } from "../data/datasets"
 import { UserError } from "../errors"
 import { getModel, resolveAsset } from "../models/catalog"
-import { resolveWeight } from "../models/checkpoints"
+import { resolveWeight, trainedModels } from "../models/checkpoints"
 import { indexInputs } from "./inputs"
 import { modelSources, overlaps, weightSources } from "./lineage"
 import { partitionRows, sampledRows, snapshot } from "./members"
 import { planTraining } from "./plan"
 import { resolveSource } from "./transfer"
 
-export function validated(db: Database, text: string, experimentName?: string) {
-  const lookup = db.query<{ versionId: string; split: number; dataset: string }, [string]>(
-    `SELECT s.version_id AS versionId,s.version AS split,d.name AS dataset FROM split_versions s
-      JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
-      WHERE s.id=? AND s.removed=0`,
-  )
-  const { config, problems, name } = parseConfig(text, (id) => lookup.get(id) ?? undefined, registry(db))
+export function validated(db: Database, text: string, experimentName?: string): ExperimentConfig {
+  // 划分在配置里以固定名称出现，数据集改名不影响已有草稿。
+  const lookup = bindingLookup(db)
+  const { config, problems, name } = parseConfig(text, (binding) => lookup.get(binding) ?? undefined, registry(db))
   const problem = problems[0]
   if (problem) throw new UserError(`第 ${problem.line} 行 · ${problem.message}`, 422)
   if (!config) throw new UserError("请检查实验配置。", 422)
   if (name !== undefined && experimentName !== undefined && name !== experimentName)
-    throw new UserError("batteryland.name 与提交的实验名称不一致。", 422)
-  return config
+    throw new UserError("mate.experiment 与提交的实验名称不一致。", 422)
+  return bindReference(db, config)
+}
+
+/** 配置只记录已有权重的位置。摘要按持久目录里的记录补全，执行前仍会重新核对。 */
+function bindReference(db: Database, config: ExperimentConfig): ExperimentConfig {
+  const { pretrain_path, ...rest } = config as ExperimentConfig & { pretrain_path?: string }
+  if (!pretrain_path) return rest as ExperimentConfig
+  const reference = parseReference(pretrain_path)
+  if (reference?.kind === "asset") {
+    const asset = getModel(db, reference.id)
+    return { ...rest, model_sha256: asset.manifest?.modelSha256 ?? "" } as ExperimentConfig
+  }
+  const weight = reference
+    ? trainedModels(db, reference.id)[0]?.weights.find((item) => item.name === reference.file)
+    : undefined
+  if (!weight) throw new UserError("没有找到配置引用的权重，请从模型库重新选择。", 422)
+  return (
+    isWeightEvaluation(rest as ExperimentConfig)
+      ? { ...rest, model_sha256: weight.digest }
+      : { ...rest, source_sha256: weight.digest }
+  ) as ExperimentConfig
 }
 
 // The same immutable partition summary is used for drafts and runs.
@@ -94,7 +114,8 @@ export function partitions(
     .query<
       Summary,
       []
-    >(`SELECT s.id,s.version_id AS versionId,s.version AS split,s.name AS splitName,d.name AS dataset,v.version,
+    >(`SELECT s.id,s.version_id AS versionId,s.version AS split,s.name AS splitName,s.binding AS binding,
+    d.name AS dataset,v.version,
     sum(a.role='train') AS train,sum(a.role='validation') AS validationCount,
     sum(a.role='test') AS test,sum(a.role='excluded') AS excluded,
     sum(a.role='${role}' AND m.cycles IS NULL) AS unlabelled,

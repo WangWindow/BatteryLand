@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { clientSplits, isFederated } from "../../../contracts/compute/federation"
 import { isTransfer, sourceMismatch } from "../../../contracts/compute/transfer"
 import { missingGroups } from "../../../contracts/http/datasets"
 import type { Devices } from "../../../contracts/http/devices"
@@ -10,7 +9,6 @@ import {
   isEvaluation,
   isOnnx,
   isWeightEvaluation,
-  type Partition,
   type SampleSummary,
 } from "../../../contracts/http/experiments"
 import { needsScale } from "../../../contracts/http/weights"
@@ -26,13 +24,10 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const weightConfig = isWeightEvaluation(config) ? config : undefined
   const evaluation = isEvaluation(config)
   const transfer = isTransfer(config) ? config : undefined
-  const federation = isFederated(config) ? config : undefined
-  const splitIds = federation ? clientSplits(federation) : undefined
   const parts = useQuery({
     ...partitionsQuery({
       model: inference?.model_asset_id,
       source: transfer?.source_run_id,
-      clients: splitIds,
       role: evaluation ? evaluationRole(config) : undefined,
       weights: weightConfig?.weight_run_id,
     }),
@@ -65,8 +60,6 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   })
   const sampled = partial ? sample.data : undefined
   const part = selected && sampled ? { ...selected, ...sampled } : selected
-  const clients = splitIds?.map((id, i) => (i === 0 ? part : options.find((p) => p.id === id))) ?? []
-  const participants = clients.filter((p): p is Partition => !!p)
   const devices = useQuery({
     queryKey: ["devices"],
     enabled: visible && !!config && !inference,
@@ -80,9 +73,8 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const weightRun = checkpoints.data?.find((item) => item.id === weightConfig?.weight_run_id)
   const sources = useQuery({ ...sourcesQuery, enabled: visible && !!transfer })
   const source = sources.data?.find((s) => s.id === transfer?.source_run_id)
-  const weights = source?.weights.find(
-    (w) => w.name === transfer?.source_checkpoint && w.digest === transfer?.source_sha256,
-  )
+  // 配置只记录权重的位置；摘要由服务端在保存和执行时核对。
+  const weights = source?.weights.find((w) => w.name === transfer?.source_checkpoint)
   const queries = [
     parts,
     ...(partial ? [sample] : []),
@@ -100,8 +92,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     if (!config || loading || error) return
     const warning = deviceWarning(config.device, devices.data)
     if (warning) return { message: warning }
-    if (inference && asset?.manifest?.modelSha256 !== inference.model_sha256)
-      return { message: "本机缺少与配置匹配的模型，请从模型库重新创建推理实验。" }
+    if (inference && !asset?.manifest) return { message: "本机缺少配置引用的模型，请从模型库重新创建推理实验。" }
     if (
       inference &&
       asset?.manifest &&
@@ -109,11 +100,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     )
       return { message: `模型固定输入为 [${asset.manifest.shape.join(", ")}]，请恢复与模型匹配的记录数和采样点。` }
     if (weightConfig) {
-      if (
-        !weightRun?.weights.some(
-          (item) => item.digest === weightConfig.model_sha256 && item.name === weightConfig.checkpoint,
-        )
-      )
+      if (!weightRun?.weights.some((item) => item.name === weightConfig.checkpoint))
         return { message: "未找到与摘要一致的归档权重。请从模型库重新选择。" }
       if (needsScale(weightRun)) return { message: "此权重没有标签缩放参数，请选择微调。" }
       const shape = weightRun.config
@@ -131,16 +118,13 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
       const mismatch = sourceMismatch(transfer, source)
       if (mismatch) return { message: mismatch }
     }
-    return configurationIssue(config, federation ? clients : [part])
+    return configurationIssue(config, [part])
   }
   const issue = resolveWarning()
   return {
     first,
     part,
     options,
-    clients,
-    participants,
-    splitIds,
     asset,
     weightRun,
     source,
@@ -149,7 +133,6 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     sampled,
     inference,
     transfer,
-    federation,
     issue,
     loading,
     error,

@@ -1,15 +1,15 @@
+import platform from "../../../deeplatform/schemas/deeplatform.catalog.json" with { type: "json" }
 import type { Registration, Registry } from "../../http/components"
-import { models } from "../../http/experiments"
 
+/** deeplatform 的任务类型。联邦模拟不是平台任务，接入平台任务后另行接回。 */
 export const taskTypes = {
   BatteryLifeRun: "模型训练",
   BatteryLifeEvaluate: "模型评估或推理",
-  BatteryLifeFinetune: "迁移学习对照",
-  BatteryLifeFederated: "Flower 单机联邦模拟",
-}
+  BatteryLifeFinetune: "迁移学习：只训练预测头或全量微调",
+  LPFT: "迁移学习：先训练预测头再全量微调",
+} as const
 
 export const scopeLabels = {
-  batteryland: "工作台绑定",
   mate: "运行参数",
   task: "实验任务",
   hook: "批次日志",
@@ -22,80 +22,89 @@ export const scopeLabels = {
   metric: "评估指标",
   validate: "验证",
   others: "其他组件",
+} as const
+
+export type Scope = Exclude<keyof typeof scopeLabels, "mate">
+
+/** 一个组件类型的构造参数。 */
+export interface Definition {
+  type: string
+  /** 构造参数的名称，按构造函数的顺序排列。 */
+  params: string[]
+  required: string[]
+  defaults: Record<string, unknown>
+}
+type Choice = Definition & { registration?: Registration }
+
+/**
+ * 现有计算进程能直接执行的内置组件。其余平台组件（L2SP、知识蒸馏、原生曲线数据工厂等）
+ * 要等训练改为启动平台任务之后才可用，在此之前不进入可选范围。
+ */
+const executable: Record<Scope, readonly string[]> = {
+  task: ["BatteryLifeRun", "BatteryLifeEvaluate", "BatteryLifeFinetune", "LPFT"],
+  runtime: ["accelerator"],
+  datafactory: ["BatteryLifeDatasetFactory"],
+  model: ["CPMLP", "CPTransformer"],
+  optimizers: ["adamBuilder"],
+  schedulers: ["oneCycleLRBuilder"],
+  loss: ["mse", "l1"],
+  metric: ["mae", "mape", "rmse", "mse", "accuracy"],
+  validate: ["batteryLifeValidate"],
+  hook: ["print_batch_log"],
+  others: ["earlystop"],
 }
 
-const network = [
-  "d_ff",
-  "d_model",
-  "charge_discharge_length",
-  "early_cycle_threshold",
-  "dropout",
-  "e_layers",
-  "d_layers",
-]
-const optim = ["model", "lr", "weight_decay", "used_parameters"]
-export const components = {
-  task: Object.keys(taskTypes).map((type) => ({ type, params: [] as string[] })),
-  runtime: [{ type: "accelerator", params: ["device"] }],
-  datafactory: [
-    {
-      type: "BatteryLifeDatasetFactory",
-      params: [
-        "dataset",
-        "batch_size",
-        "early_cycle_threshold",
-        "charge_discharge_len",
-        "root_path",
-        "num_workers",
-        "seq_len",
-        "eval_cycle_min",
-        "eval_cycle_max",
-        "weighted_loss",
-      ],
-    },
-  ],
-  model: [
-    ...models.map((type) => ({
-      type,
-      params: type === "CPTransformer" ? [...network, "n_heads", "activation", "output_num", "factor"] : network,
-    })),
-    { type: "ONNX", params: [] as string[] },
-  ],
-  optimizers: [
-    { type: "adamBuilder", params: optim },
-    { type: "adamWBuilder", params: optim },
-  ],
-  schedulers: [{ type: "oneCycleLRBuilder", params: ["train_epochs", "max_lr", "pct_start"] }],
-  loss: [
-    { type: "mse", params: [] },
-    { type: "mae", params: [] },
-  ],
-  metric: ["mae", "mape", "rmse", "mse", "accuracy"].map((type) => ({
-    type,
-    params: type === "accuracy" ? ["k"] : [],
-  })),
-  validate: [{ type: "batteryLifeValidate", params: ["used_metric"] }],
-  hook: [{ type: "print_batch_log", params: ["interval"] }],
-  others: [
-    {
-      type: "earlystop",
-      params: ["enable", "patience", "least_epoch", "monitor", "which_is_better", "delta", "verbose"],
-    },
-  ],
+function platformTypes(scope: Scope): Definition[] {
+  const group = platform.scopes.find((item) => item.scope === scope)
+  if (!group) return []
+  return group.types
+    .filter((item) => executable[scope].some((type) => type.toLowerCase() === item.type))
+    .map((item) => ({
+      type: item.registered,
+      params: item.params.map((field) => field.name),
+      required: item.required,
+      defaults: item.defaults,
+    }))
 }
-export type Scope = keyof typeof components
+
+/** ONNX 推理由工作台自己完成，不在平台目录里。 */
+const onnx: Definition = { type: "ONNX", params: [], required: [], defaults: {} }
+
+export const components: Record<Scope, Definition[]> = {
+  task: platformTypes("task"),
+  runtime: platformTypes("runtime"),
+  datafactory: platformTypes("datafactory"),
+  model: [...platformTypes("model"), onnx],
+  optimizers: platformTypes("optimizers"),
+  schedulers: platformTypes("schedulers"),
+  loss: platformTypes("loss"),
+  metric: platformTypes("metric"),
+  validate: platformTypes("validate"),
+  hook: platformTypes("hook"),
+  others: platformTypes("others"),
+}
 export const scopes = Object.keys(components) as Scope[]
 export type Source = Record<string, unknown>
 export const record = (value: unknown): value is Source => !!value && typeof value === "object" && !Array.isArray(value)
 export type Warn = (path: string, message: string) => void
 
-type Definition = { type: string; params: string[]; registration?: Registration }
-export function definitions(scope: Scope, registry?: Registry, includeInactive = false): Definition[] {
-  const original = components[scope] as readonly { type: string; params: readonly string[] }[]
-  if (!registry) return original.map((c) => ({ type: c.type, params: [...c.params] }))
-  return registry
-    .filter((item) => item.scope === scope && (includeInactive || item.state === "enabled"))
-    .map((item) => ({ type: item.type, params: item.parameters.map((p) => p.name), registration: item }))
+export function definitions(scope: Scope, registry?: Registry, includeInactive = false): Choice[] {
+  const original: Choice[] = components[scope]
+  if (!registry) return original
+  return [
+    ...original,
+    ...registry
+      .filter((item) => item.scope === scope && (includeInactive || item.state === "enabled"))
+      .map(
+        (item): Choice => ({
+          type: item.type,
+          params: item.parameters.map((p) => p.name),
+          required: item.parameters.filter((p) => p.required).map((p) => p.name),
+          defaults: {},
+          registration: item,
+        }),
+      ),
+  ]
 }
 
 interface Spec {
@@ -116,7 +125,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
       problem(`mate.${key}`, "名称与组件域或框架保留名称冲突。")
   }
   for (const [root, items] of Object.entries(raw)) {
-    if (root === "mate" || root === "batteryland") continue
+    if (root === "mate") continue
     const scope = root.toLowerCase() as Scope
     if (!Object.hasOwn(components, scope)) {
       problem(root, `未登记的组件域 ${root}。请选择 ${scopes.join("、")}。`)
@@ -125,8 +134,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
     if (entries.has(scope)) problem(root, "组件域重复，名称不区分大小写。")
     const multiple = Array.isArray(items)
     const group = multiple ? items : [items]
-    if ((scope === "task" && multiple) || (scope !== "metric" && group.length > 1))
-      problem(root, `当前${scopeLabels[scope]}只支持一个组件。`)
+    if (scope === "task" && multiple) problem(root, "实验任务只能有一个组件。")
     const list: Spec[] = []
     entries.set(scope, list)
     for (const [i, item] of group.entries()) {
@@ -207,11 +215,14 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
   }
   for (const spec of byName.values()) check(spec)
   return {
+    entries,
     first: (scope: Scope, required = false) => {
       const item = entries.get(scope)?.[0]
       if (required && !item) problem(scope, `缺少${scopeLabels[scope]} ${scope}。`)
       return item
     },
+    /** 列表形式的组件域按 name 查找，例如 LPFT 的 optimizer_FT。 */
+    named: (scope: Scope, name: string) => entries.get(scope)?.find((item) => item.name === name),
     metrics: entries.get("metric") ?? [],
   }
 }

@@ -27,7 +27,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
   const yaml = item?.yaml ?? ""
   const { entries, sections } = useMemo(() => fieldsIn(yaml.slice(0, 16384)), [yaml])
   if (!item) return null
-  const key = entries.has(selected) ? selected : (sections[0] ?? "batteryland")
+  const key = entries.has(selected) ? selected : (sections[0] ?? "mate")
   const scope = key.split(".")[0]
   const value = entries.get(key)?.value
   const ref = value?.startsWith("@") ? value.slice(1) : undefined

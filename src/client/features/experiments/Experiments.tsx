@@ -6,9 +6,6 @@ import { sourceMismatch, transferRunCount } from "../../../contracts/compute/tra
 import { isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
 import { needsScale, sourceLabel } from "../../../contracts/http/weights"
 import type { EditorTarget } from "../../editor/completions"
-import { Clients } from "../federation/Clients"
-import { type ClientSet, type Room, roomExperiment } from "../federation/room"
-import { SimulationStatus } from "../federation/SimulationStatus"
 import { weightKey } from "../models/queries"
 import { Domains } from "../transfer/Domains"
 import { StartTransfer } from "../transfer/StartTransfer"
@@ -53,12 +50,10 @@ export default function Experiments({
   const target = focus?.session === draft.session ? focus.target : undefined
   const { item, config, busy, switchTo } = draft
   const inputs = useExperimentInputs(config, visible)
-  const { first, part, asset, weightRun, participants, source, weights, transfer, loading, issue } = inputs
+  const { first, part, asset, weightRun, source, weights, transfer, loading, issue } = inputs
   const input = useRef<HTMLInputElement>(null)
   const { message } = App.useApp()
   const error = experiments.error ?? inputs.error
-  const createRoom = (clients: ClientSet, room: Room) =>
-    switchTo(createFrom(roomExperiment(clients, room), clients.parts))
   const fresh = () => {
     switchTo(
       createFrom(
@@ -135,16 +130,9 @@ export default function Experiments({
           >
             <span className="action-label">导入配置</span>
           </Button>
-          {!item && group === "federated" && (
-            <>
-              <Clients demo onRun={onRun} onBrowse={() => onBrowse()} onChange={createRoom} />
-              <Clients onBrowse={() => onBrowse()} onChange={createRoom} />
-            </>
-          )}
-          {!item && group !== "federated" && (
+          {!item && (
             <>
               <Button onClick={() => onModel("")}>模型评估</Button>
-              <Clients onBrowse={() => onBrowse()} onChange={createRoom} />
               <StartTransfer
                 onBrowse={() => onBrowse()}
                 onStart={(version, split, name, yaml) =>
@@ -157,7 +145,6 @@ export default function Experiments({
             </>
           )}
         </div>
-        {!item && group === "federated" && <SimulationStatus visible={visible} onRun={onRun} />}
         {!item ? (
           <ExperimentList key={group} list={list} group={group} draft={draft} onBrowse={onBrowse} onRun={onRun} />
         ) : (
@@ -166,7 +153,6 @@ export default function Experiments({
               draft={draft}
               list={list}
               part={part}
-              participants={participants}
               blocked={loading || !!error || !!issue}
               dark={dark}
               onRun={onRun}

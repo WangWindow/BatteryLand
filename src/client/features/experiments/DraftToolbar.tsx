@@ -1,7 +1,6 @@
 import { Alert, App, Button, Dropdown } from "antd"
 import { Archive, ArchiveRestore, Copy, Download, Ellipsis, History, Play, Save, Trash2 } from "lucide-react"
 import { useState } from "react"
-import { isFederated } from "../../../contracts/compute/federation"
 import { isTransfer } from "../../../contracts/compute/transfer"
 import type { Experiment, Partition } from "../../../contracts/http/experiments"
 import { isEvaluation } from "../../../contracts/http/experiments"
@@ -16,18 +15,16 @@ interface Props {
   draft: ReturnType<typeof useDraft>
   list: Experiment[]
   part?: Partition
-  participants: Partition[]
   blocked: boolean
   dark: boolean
   onRun: (id: string) => void
 }
 
-export function DraftToolbar({ draft, list, part, participants, blocked, dark, onRun }: Props) {
+export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props) {
   const [history, setHistory] = useState(false)
   const { modal, message } = App.useApp()
   const { item, saved, dirty, busy, canSave, archived, config, problems, saveDraft, converted, old, switchTo } = draft
   if (!item) return null
-  const federation = isFederated(config)
   const transfer = isTransfer(config)
   const inference = isEvaluation(config)
   const restore = () => {
@@ -58,7 +55,7 @@ export function DraftToolbar({ draft, list, part, participants, blocked, dark, o
               : draft.updated
                 ? "组件更新待核对"
                 : converted
-                  ? "旧配置 · 保存后升级为组件格式"
+                  ? "旧配置 · 保存后升级为平台格式"
                   : saved
                     ? `已保存 · 修订 ${saved.revision}`
                     : ""}
@@ -94,19 +91,17 @@ export function DraftToolbar({ draft, list, part, participants, blocked, dark, o
               type="primary"
               icon={<Play size={15} />}
               disabled={!canSave || blocked || !part || busy}
-              onClick={() => part && draft.confirm(part, participants)}
+              onClick={() => part && draft.confirm(part)}
             >
-              {federation
-                ? "运行联邦模拟"
-                : transfer
-                  ? "运行迁移对照"
-                  : inference
-                    ? draft.needsSave
-                      ? "保存并评估"
-                      : "运行评估"
-                    : draft.needsSave
-                      ? "保存并运行"
-                      : "运行实验"}
+              {transfer
+                ? "运行迁移对照"
+                : inference
+                  ? draft.needsSave
+                    ? "保存并评估"
+                    : "运行评估"
+                  : draft.needsSave
+                    ? "保存并运行"
+                    : "运行实验"}
             </Button>
           </>
         )}

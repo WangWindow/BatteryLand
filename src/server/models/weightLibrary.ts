@@ -55,7 +55,6 @@ function network(db: Database, input: UploadWeight): SourceNetwork {
     epochs: 20,
     batch_size: 8,
     learning_rate: 0.001,
-    mc_samples: 0,
   }
 }
 

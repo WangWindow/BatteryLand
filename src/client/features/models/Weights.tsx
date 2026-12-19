@@ -1,9 +1,9 @@
 import { Button, Select } from "antd"
 import { useState } from "react"
-import { weightTemplate } from "../../../contracts/compute/components/templates"
 import type { SourceModel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { size } from "../../ui/format"
+import { weightYaml } from "../experiments/yaml"
 import { StartTransfer } from "../transfer/StartTransfer"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { Export } from "./Export"
@@ -84,7 +84,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
         name={`R${run.number} · ${run.config.model}`}
         cycles={config.early_cycles}
         points={config.points_per_cycle}
-        template={(p, role, title) => weightTemplate(p, run, weight, role, title)}
+        template={(p, role, title) => weightYaml(p, run, weight, role, title)}
       />
     </article>
   )

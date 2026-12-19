@@ -479,7 +479,7 @@ function Report({
               : run.bestEpoch
                 ? "点预测来自验证集 MAE 最低的权重。"
                 : "未设置验证组，点预测使用末轮权重。"}
-        {runs.some((r) => !isEvaluation(r.config) && r.config.mc_samples > 0) &&
+        {runs.some((r) => !isEvaluation(r.config) && (r.config.mc_samples ?? 0) > 0) &&
           "区间取 MC Dropout 输出的第 5 和 95 百分位，未经覆盖率校准。"}
         {evaluated > 0 && evaluated < 10 && "有真值的电芯不足 10 块，指标仅供这组样本参考。"}
       </p>

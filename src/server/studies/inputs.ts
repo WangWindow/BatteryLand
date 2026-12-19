@@ -94,7 +94,7 @@ function network(
   const ref = spec.weights
   if (spec.random && ref) throw new UserError("请选择一份已登记的权重或一种随机初始化网络。", 422)
   if (spec.random) {
-    const config = baseline({ versionId: "", dataset: "", id: "", split: 0 }, spec.random)
+    const config = baseline(spec.random)
     return { architecture: config, network: `${spec.random} · 随机初始化 · 种子 ${spec.seed}` }
   }
   if (!ref) throw new UserError("请选择权重或随机初始化网络。", 422)
