@@ -23,6 +23,7 @@ platform = [
     "evaluate==0.4.6",
     "joblib==1.6.0",
     "matplotlib==3.11.2",
+    "onnxruntime==1.32.0; (sys_platform == 'linux' and platform_machine == 'x86_64') or sys_platform == 'win32'",
     "peft==0.21.2",
     "pyyaml==6.0.3",
     "reformer-pytorch==1.4.4",

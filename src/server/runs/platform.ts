@@ -4,7 +4,12 @@ import { join } from "node:path"
 import { isMap, isSeq, parseDocument } from "yaml"
 import { isTransfer } from "../../contracts/compute/transfer"
 import type { Extensions } from "../../contracts/http/components"
-import { type ExperimentConfig, isWeightEvaluation } from "../../contracts/http/experiments"
+import {
+  type ExperimentConfig,
+  type InferenceConfig,
+  isOnnx,
+  isWeightEvaluation,
+} from "../../contracts/http/experiments"
 import {
   type Artifact,
   type EpochRecord,
@@ -19,6 +24,7 @@ import type { Trial } from "../../contracts/http/transfer"
 import { sourceText } from "../components/catalog"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
+import { assetFile, resolveAsset } from "../models/catalog"
 import type { ComputeEnvironment } from "../runtime/environments"
 import { checkedFile, inspect, runDirectory } from "../storage/artifacts"
 import { readLog, readResult, readScalers, readStatus } from "./experiment"
@@ -26,6 +32,7 @@ import { transition } from "./records"
 
 /** 本次运行读取的已有权重：评估取被评估的模型，微调取源模型，从头训练的对照组不读取权重。 */
 export function weightReference(config: ExperimentConfig, trial: Trial | null) {
+  if (isOnnx(config)) return { id: config.model_asset_id, file: "model.onnx", digest: config.model_sha256 }
   if (isWeightEvaluation(config))
     return { id: config.weight_run_id, file: config.checkpoint, digest: config.model_sha256 }
   if (isTransfer(config) && trial?.method !== "scratch")
@@ -33,14 +40,23 @@ export function weightReference(config: ExperimentConfig, trial: Trial | null) {
   return undefined
 }
 
-/** 把源运行归档的 checkpoint/ 复制到本次运行目录，核对摘要后交给平台任务读取。 */
+/** 把已有的权重或 ONNX 模型复制到本次运行目录，核对摘要后交给平台任务读取。 */
 export async function stagePretrain(
   db: Database,
   dataDir: string,
+  run: RunDetail,
   reference: NonNullable<ReturnType<typeof weightReference>>,
   dir: string,
   signal: AbortSignal,
 ) {
+  if (reference.file === "model.onnx") {
+    await mkdir(join(dir, "pretrain"), { mode: 0o700 })
+    await Bun.write(
+      join(dir, "pretrain", "model.onnx"),
+      await assetFile(dataDir, resolveAsset(db, run.config as InferenceConfig), "model.onnx"),
+    )
+    return join(dir, "pretrain")
+  }
   if (reference.file !== "checkpoint") throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
   const row = db.query<{ artifacts: string }, [string]>("SELECT artifacts FROM runs WHERE id=?").get(reference.id)
   const files: Artifact[] = JSON.parse(row?.artifacts ?? "[]")
@@ -169,6 +185,12 @@ export async function prepareExperiment(
   // 平台按验证指标保存最佳模型；没有验证组时保留末轮权重
   if (!run.counts.validation && !onlyPredicts(run)) doc.setIn([...mate, "save_stopping_checkpoint"], true)
   if (binding.pretrain) doc.setIn([...mate, "pretrain_path"], binding.pretrain)
+  if (isOnnx(run.config)) {
+    // 计算图的输入形状在导出时固定为 [1, N, 3, P]：只取完整窗口，每块电池推理一次
+    doc.setIn(["model"], { type: "ONNX", name: "model", params: { directory: binding.pretrain } })
+    doc.setIn([...params, "eval_cycle_min"], run.config.early_cycles)
+    doc.setIn([...params, "eval_cycle_max"], run.config.early_cycles)
+  }
   applyTrial(doc, run)
   await writeFile(join(dir, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
 }
@@ -249,8 +271,8 @@ export async function runExperiment(
   }
 }
 
-/** 平台的 mape 和准确率是 0 到 1 的比例，工作台按百分数展示。 */
-const percent = (name: string, value: number) => (name === "mape" || /^acc/.test(name) ? value * 100 : value)
+/** 平台的 mape 是 0 到 1 的比例，工作台按百分数展示；准确率已经是百分数。 */
+const percent = (name: string, value: number) => (name === "mape" ? value * 100 : value)
 
 /** 每轮指标到达时更新进度，并写一条运行记录。 */
 export function recordEpoch(db: Database, id: string, metrics: EpochRecord, epoch: number) {

@@ -348,7 +348,8 @@ export class Scheduler {
     const plan = restorePlan(this.db, run)
     const reference = weightReference(run.config, run.trial)
     // 接入平台之前的 npz 权重暂时仍由工作台自己的计算进程处理
-    if (!reference || reference.file === "checkpoint") return this.experiment(id, run, plan, active, dir, reference)
+    if (!reference || ["checkpoint", "model.onnx"].includes(reference.file))
+      return this.experiment(id, run, plan, active, dir, reference)
     const weights = await inputWeights(this.db, this.config.dataDir, run, plan)
     signal.throwIfAborted()
     if (weights) {
@@ -434,7 +435,7 @@ export class Scheduler {
     await this.signals.verifyLabels(plan.cells, signal)
     transition(this.db, id, "preparing", `正在为 deeplatform 准备 ${plan.cells.length} 块电芯的划分和寿命标签。`)
     // 已有权重复制到本次运行目录，平台的任务从 pretrain/ 读取
-    const pretrain = reference && (await stagePretrain(this.db, this.config.dataDir, reference, dir, signal))
+    const pretrain = reference && (await stagePretrain(this.db, this.config.dataDir, run, reference, dir, signal))
     await prepareExperiment(dir, run, plan, dataRoots(this.db, plan.cells), {
       device: cpu ? "cpu" : "cuda:0",
       workers: 2,
