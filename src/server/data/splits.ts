@@ -9,6 +9,7 @@ import type {
   VersionRef,
 } from "../../contracts/http/datasets"
 import { UserError } from "../errors"
+import { nextBinding } from "./binding"
 import { readMembers, resourceName } from "./datasets"
 import { partition, roleCounts } from "./partitions"
 
@@ -112,10 +113,25 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
         .get(versionId)
       if (!allocated) throw new UserError("数据集版本已被删除。", 409)
       version = allocated.version
+      const dataset = db
+        .query<{ name: string }, [string]>(
+          "SELECT d.name FROM dataset_versions v JOIN datasets d ON d.id=v.dataset_id WHERE v.id=?",
+        )
+        .get(versionId)?.name
+      if (!dataset) throw new UserError("数据集版本已被删除。", 409)
       db.run(
-        `INSERT INTO split_versions(id,version_id,version,created_at,parameters,signature,name)
-        VALUES(?,?,?,?,?,?,?)`,
-        [id, versionId, version, Date.now(), JSON.stringify(result.parameters), result.signature, name],
+        `INSERT INTO split_versions(id,version_id,version,created_at,parameters,signature,name,binding)
+        VALUES(?,?,?,?,?,?,?,?)`,
+        [
+          id,
+          versionId,
+          version,
+          Date.now(),
+          JSON.stringify(result.parameters),
+          result.signature,
+          name,
+          nextBinding(db, dataset, version, version),
+        ],
       )
     }
     const save = db.query(

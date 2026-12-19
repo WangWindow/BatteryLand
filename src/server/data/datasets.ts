@@ -183,7 +183,7 @@ export function getDataset(db: Database, id: string): DatasetDetail {
     .query<
       SplitRow,
       [string]
-    >(`SELECT s.id,s.version,s.name,json_extract(s.parameters,'$.mode') AS mode,u.experiments,u.analyses,u.runs,s.created_at AS createdAt,s.signature,
+    >(`SELECT s.id,s.version,s.name,s.binding,json_extract(s.parameters,'$.mode') AS mode,u.experiments,u.analyses,u.runs,s.created_at AS createdAt,s.signature,
     m.train,m.validation,m.test,m.excluded FROM split_versions s
     JOIN split_usage u ON u.id=s.id JOIN split_counts m ON m.split_id=s.id WHERE s.version_id=? AND s.removed=0 ORDER BY s.version DESC`)
     .all(id)

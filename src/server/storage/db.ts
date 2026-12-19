@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite"
 import { join } from "node:path"
 import { isSeq, parseDocument } from "yaml"
 import { parseConfig } from "../../contracts/compute/config"
+import { bindingLookup, nextBinding } from "../data/binding"
 import { normalizedId } from "../data/identity"
 import { indexInputs } from "../experiments/inputs"
 import initialSchema from "./migrations/001_library.sql" with { type: "text" }
@@ -34,12 +35,18 @@ import componentSchema from "./migrations/025_components.sql" with { type: "text
 import taskHistorySchema from "./migrations/026_task_history.sql" with { type: "text" }
 import studySchema from "./migrations/027_studies.sql" with { type: "text" }
 import federationRoundSchema from "./migrations/028_federation_rounds.sql" with { type: "text" }
+import bindingSchema from "./migrations/029_split_binding.sql" with { type: "text" }
 
 function indexCurrentExperiments(db: Database) {
   const rows = db.query<{ id: string; yaml: string }, []>("SELECT id,yaml FROM experiments")
+  const lookup = bindingLookup(db)
   for (const { id, yaml } of rows.iterate()) {
-    const { config } = parseConfig(yaml)
-    if (!config) throw new Error(`无法读取实验 ${id} 的已有配置，未更新数据库。`)
+    const { config } = parseConfig(yaml, (binding) => lookup.get(binding) ?? undefined)
+    // 配置格式早于当前版本的实验在打开时改写。升级继续进行，它们的引用稍后随保存重新索引。
+    if (!config) {
+      console.warn(`实验 ${id} 的配置无法按当前格式读取，未索引它引用的划分。`)
+      continue
+    }
     indexInputs(db, id, config)
   }
 }
@@ -108,7 +115,24 @@ const migrations = [
   taskHistorySchema,
   studySchema,
   federationRoundSchema,
+  bindingSchema,
 ]
+
+/** Existing splits take the dataset name they have now; later renames leave the binding alone. */
+function populateBindings(db: Database) {
+  const rows = db
+    .query<{ id: string; dataset: string; version: number; split: number }, []>(
+      `SELECT s.id,coalesce(d.original_name,d.name) AS dataset,v.version,s.version AS split
+      FROM split_versions s JOIN dataset_versions v ON v.id=s.version_id JOIN datasets d ON d.id=v.dataset_id
+      WHERE s.binding='' ORDER BY s.created_at,s.id`,
+    )
+    .all()
+  for (const row of rows)
+    db.run("UPDATE split_versions SET binding=? WHERE id=?", [
+      nextBinding(db, row.dataset, row.version, row.split),
+      row.id,
+    ])
+}
 
 /** Keep the exclusive reservation separate from the WAL used by actual queries. */
 export function openStorage(stateDir: string) {
@@ -146,6 +170,7 @@ export function openStorage(stateDir: string) {
           if (sql === identitySchema) populateNames(db)
           if (sql === managementSchema) backfillClients(db)
           if (sql === initialSchema) db.run("INSERT INTO instance(id) VALUES (?)", [crypto.randomUUID()])
+          if (sql === bindingSchema) populateBindings(db)
         }
         if (version <= migrations.indexOf(resourcesSchema)) indexCurrentExperiments(db)
         db.run(`PRAGMA user_version = ${migrations.length}`)
