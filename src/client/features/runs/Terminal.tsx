@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { active, type RunDetail } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { append, visible } from "./terminal"
+import { append, visible } from "./terminalText"
 
 interface Chunk {
   text: string
