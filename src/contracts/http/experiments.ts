@@ -1,9 +1,9 @@
 import type { FromSchema } from "json-schema-to-ts"
-import catalog from "../../compute/batteryland_compute/models/catalog.json" with { type: "json" }
 import type { Extensions } from "./components"
 import type { RoleCounts } from "./datasets"
 import type { Device } from "./devices"
 import type { FederationOptions } from "./federation"
+import catalog from "./modelCatalog.json" with { type: "json" }
 import type { CheckpointName } from "./models"
 import type { RunState } from "./runs"
 import type { TransferOptions } from "./transfer"

@@ -1,4 +1,10 @@
-"""Compute using only inputs and an operation selected by BatteryLand."""
+"""Data analysis for BatteryLand, driven by the server.
+
+Experiments, ONNX models and model weights belong to deeplatform. The
+analysis reads cells, builds signal windows and extracts the features
+of the domain diagnosis and the studies. Only the file or cache
+directory supplied by the server is read.
+"""
 
 import errno
 import json
@@ -7,7 +13,6 @@ import pickle
 import platform
 import struct
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
 # A managed environment contains only dependencies. Load this release's code
@@ -19,15 +24,10 @@ if not __package__:
 def report_failure(error: Exception) -> None:
     """Send a short location code, never exception text or filesystem paths."""
     if sys.argv[1] not in (
-        "train",
         "study-cell",
         "study-report",
         "study-embed",
         "diagnose",
-        "validate",
-        "export",
-        "package",
-        "predict",
     ):
         return
     from traceback import walk_tb
@@ -45,18 +45,7 @@ def main() -> int:
     from batteryland_compute.process import guard_worker
 
     parent = None
-    if sys.argv[1] in (
-        "train",
-        "weights",
-        "study-cell",
-        "study-embed",
-        "study-report",
-        "export",
-        "package",
-        "validate",
-        "predict",
-        "diagnose",
-    ):
+    if sys.argv[1] in ("study-cell", "study-embed", "study-report", "diagnose"):
         parent = int(sys.argv[2])
     guard_worker(sys.argv[1], parent)
 
@@ -73,17 +62,6 @@ def main() -> int:
     from batteryland_compute.data.parquet import analyze_cell, read_window
 
     action = sys.argv[1]
-    if action in ("train", "diagnose", "export", "weights", "study-embed"):
-        import torch
-
-        if not os.environ.get("CUDA_VISIBLE_DEVICES"):
-            return 18
-        try:
-            if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-                return 18
-            torch.cuda.init()
-        except RuntimeError:
-            return 18
     # Summary-only scans never use Parquet. Skip Polars for these files.
     table_errors = ()
     if action in (
@@ -115,9 +93,6 @@ def main() -> int:
 
                 import torch
 
-                from batteryland_compute.models.cycle import check_catalog
-
-                check_catalog()
                 result["torch"] = torch.__version__
                 if not torch.version.cuda:
                     return 18
@@ -135,60 +110,10 @@ def main() -> int:
                     except PackageNotFoundError:
                         continue
                 result["packages"] = packages
-                if "flwr" in packages:
-                    result["flower"] = packages["flwr"]
-        elif action == "weights":
-            from batteryland_compute.models.checkpoint import (
-                InvalidWeight,
-                check,
-            )
-
-            try:
-                check()
-            except InvalidWeight as error:
-                print(str(error))
-                return 20
-            return 0
-        elif action == "export":
-            from batteryland_compute.export.edge import export
-
-            with redirect_stdout(sys.stderr):
-                export()
-            return 0
-        elif action == "package":
-            from batteryland_compute.export.bundle import package
-
-            package()
-            return 0
-        elif action in ("validate", "predict"):
-            from batteryland_compute.export.portable import (
-                InvalidModel,
-                evaluate,
-                validate,
-            )
-
-            try:
-                validate() if action == "validate" else evaluate()
-            except InvalidModel as error:
-                print(str(error))
-                return 17
-            return 0
         elif action == "diagnose":
-            from batteryland_compute.training.domains import analyze
+            from batteryland_compute.analysis.domains import analyze
 
             analyze()
-            return 0
-        elif action == "train":
-            from batteryland_compute.training.eol import run
-
-            if not Path("context.json").is_file():
-                return 2
-            try:
-                # Allow only structured progress in the server protocol.
-                with redirect_stdout(sys.stderr):
-                    run()
-            except torch.OutOfMemoryError:
-                return 19
             return 0
         elif action == "study-cell":
             from batteryland_compute.analysis.study_cells import extract
@@ -270,15 +195,10 @@ if __name__ == "__main__":
                 print(error.name)
             sys.exit(21)
         if sys.argv[1] in (
-            "train",
             "study-cell",
             "study-report",
             "study-embed",
             "diagnose",
-            "validate",
-            "export",
-            "package",
-            "predict",
         ):
             report_failure(error)
             sys.exit(1)

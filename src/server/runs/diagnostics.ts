@@ -11,10 +11,11 @@ import { loadProjection, projectionInputs, projectionVersion } from "../experime
 import type { SystemLog } from "../logs"
 import type { ComputeEnvironment } from "../runtime/environments"
 import { runStep } from "../runtime/steps"
-import { checkedFile, runDirectory } from "../storage/artifacts"
+import { runDirectory } from "../storage/artifacts"
 import type { FeatureCache } from "../storage/features"
 import type { JobFiles } from "../storage/jobs"
 import { prepareInputs } from "./features"
+import { modelSection } from "./outcome"
 
 interface Spec {
   config: TransferConfig
@@ -128,7 +129,7 @@ export class Diagnostics {
       if (!row) throw new UserError("未找到诊断配置。", 404)
       const { config, size }: Spec = JSON.parse(row.spec)
       this.update(id, "preparing", "正在核对源域和目标域。")
-      const { cells, weight, sourceCount } = await projectionInputs(this.db, this.dataDir, config, size)
+      const { cells, sourceCount } = await projectionInputs(this.db, this.dataDir, config, size)
       if (env.status().state !== "ready") {
         await signals.verifyLabels(cells, signal)
         this.update(id, "preparing", "正在准备 CPU 计算环境。")
@@ -136,15 +137,25 @@ export class Diagnostics {
         signal.throwIfAborted()
       }
       const dir = await this.jobs.create(id)
-      const weights = await checkedFile(runDirectory(this.dataDir, config.source_run_id), weight)
-      await Bun.write(join(dir, "source.npz"), weights)
-      await writeFile(join(dir, "diagnose.json"), JSON.stringify({ config, count: cells.length }), { flag: "wx" })
+      // 源模型是那次运行实验目录里的模型结构和 deeplatform 保存的权重
+      const source = runDirectory(this.dataDir, config.source_run_id)
+      await writeFile(
+        join(dir, "diagnose.json"),
+        JSON.stringify({
+          model: await modelSection(source),
+          checkpoint: join(source, "checkpoint", "model.safetensors"),
+          shape: [config.early_cycles, 3, config.points_per_cycle],
+          width: config.width,
+          count: cells.length,
+        }),
+        { flag: "wx" },
+      )
       await prepareInputs(config, cells, dir, signals, env, cache, signal, (done, reused) => {
         if (done % 5 === 0 || done === 1)
           this.update(id, "preparing", `检查训练电芯 ${done}/${cells.length} · 复用 ${reused} 块特征。`)
       })
       this.update(id, "preparing", "正在提取源模型特征并计算主成分。")
-      await runStep(env, dir, "diagnose", signal, gpu)
+      await runStep(env, dir, signal, gpu)
       const result = await loadProjection(dir, config, size, cells, sourceCount)
       signal.throwIfAborted()
       this.update(id, "ready", "已完成域诊断。", result)

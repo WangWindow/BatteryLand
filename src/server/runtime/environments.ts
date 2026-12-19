@@ -27,6 +27,8 @@ export function workerStorage(temp: string) {
 
 const workerEnv = {
   ...(windows && { BATTERYLAND_PARENT_PID: String(process.pid) }),
+  // 模型特征提取直接导入 deeplatform 的模型类
+  BATTERYLAND_PLATFORM: "",
   CUDA_VISIBLE_DEVICES: "",
   LC_ALL: "C.UTF-8",
   POLARS_MAX_THREADS: "2",
@@ -173,12 +175,6 @@ export class ComputeEnvironment {
       | "study-cell"
       | "study-report"
       | "study-embed"
-      | "weights"
-      | "train"
-      | "export"
-      | "package"
-      | "validate"
-      | "predict"
       | "diagnose",
     ...args: string[]
   ) {
@@ -189,6 +185,7 @@ export class ComputeEnvironment {
       cmd: [path, "-I", "-B", "-u", "-X", "utf8", entry, action, ...args],
       env: {
         ...workerEnv,
+        BATTERYLAND_PLATFORM: this.config.platformDir,
         ...environmentBin(path),
         ...workerStorage(join(this.config.workDir, "tmp")),
       },

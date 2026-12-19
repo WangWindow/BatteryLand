@@ -1,4 +1,7 @@
-"""Compare two training cohorts through a frozen source encoder."""
+"""Compare two training cohorts through a frozen source encoder of deeplatform.
+
+The encoder is a model class of deeplatform with the weights of a source run.
+"""
 
 import json
 from pathlib import Path
@@ -6,8 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from batteryland_compute.models.cycle import build_model
-from batteryland_compute.training.eol import load_weights
+from batteryland_compute.analysis.model_features import embedding, network, pad
 
 
 def early_features(values: np.ndarray) -> dict[str, np.ndarray]:
@@ -45,29 +47,33 @@ def projection(hidden: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return coords, explained
 
 
-@torch.inference_mode()
 def analyze() -> None:
     spec = json.loads(Path("diagnose.json").read_text(encoding="utf-8"))
-    config = spec["config"]
     torch.set_num_threads(2)
     torch.use_deterministic_algorithms(True)
-    model = build_model(config)
-    load_weights("source.npz", model)
-    model.eval().to("cuda:0")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = network(spec["model"], spec["checkpoint"], 0).to(device)
     array = np.fromfile("inputs.f32", dtype="<f4").reshape(
-        spec["count"], config["early_cycles"], 3, config["points_per_cycle"]
+        spec["count"], *spec["shape"]
     )
+    # 源模型的窗口可能比目标域的观察窗口长。
+    # 与平台一样补零，并用掩码标出观测到的循环。
+    capacity = spec["model"]["params"]["early_cycle_threshold"]
+    observed = spec["shape"][0]
     encoded = []
     for batch in torch.from_numpy(array).split(16):
-        hidden = model.sequence(model.cycles(batch.to("cuda:0")))
-        # Exclude padding from the mean of visible positions.
-        hidden = hidden.reshape(len(batch), -1, config["width"])
+        values = pad(batch, observed, capacity).to(device)
+        mask = torch.zeros(values.shape[:2], device=device)
+        mask[:, :observed] = 1
         encoded.append(
-            hidden[:, : config["early_cycles"]].mean(dim=1).cpu().numpy()
+            embedding(model, values, mask, spec["width"]).cpu().numpy()
         )
     features = np.concatenate(encoded, axis=0)
+    if not np.isfinite(features).all():
+        raise ValueError("Non-finite embeddings")
     coordinates, explained = projection(features)
     result = {
+        "device": device,
         "early": {k: v.tolist() for k, v in early_features(array).items()},
         "hidden": features.T.tolist(),
         "coordinates": coordinates.tolist(),

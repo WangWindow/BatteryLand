@@ -195,7 +195,7 @@ export class Studies {
       progress("核对分析样本。")
       if (!files.some((f) => f.source) || !files.some((f) => !f.source))
         throw new UserError("至少一侧没有有效样本，请检查文件或调整输入窗口。", 422)
-      await writePlan(dir, this.config.dataDir, inputs, files, spec, signal)
+      await writePlan(dir, inputs, files, spec, signal)
       if (spec.space === "model" && files.some((f) => !f.cached)) {
         progress("正在用 NVIDIA 显卡提取模型表示。")
         await embed(this.training, dir, signal, card?.uuid)

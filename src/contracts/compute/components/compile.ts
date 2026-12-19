@@ -11,10 +11,10 @@ export interface Reference {
   path: string
   kind: "asset" | "checkpoint"
   id: string
-  file?: "best.npz" | "last.npz" | "checkpoint"
+  file?: "checkpoint"
 }
 const id = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
-const checkpoint = new RegExp(`^(runs|weights)/(${id})/(best\\.npz|last\\.npz|checkpoint)$`)
+const checkpoint = new RegExp(`^runs/(${id})/checkpoint$`)
 const asset = new RegExp(`^models/(${id})$`)
 export function parseReference(value: unknown): Reference | undefined {
   if (typeof value !== "string") return undefined
@@ -23,15 +23,14 @@ export function parseReference(value: unknown): Reference | undefined {
     return {
       path: value,
       kind: "checkpoint",
-      id: weights[2] ?? "",
-      file: weights[3] as Reference["file"],
+      id: weights[1] ?? "",
+      file: "checkpoint",
     }
   const model = asset.exec(value)
   return model ? { path: value, kind: "asset", id: model[1] ?? "" } : undefined
 }
 
-export const referenceHint =
-  "runs/<运行编号>/checkpoint、runs/<运行编号>/best.npz、weights/<权重编号>/last.npz 或 models/<模型编号>"
+export const referenceHint = "runs/<运行编号>/checkpoint 或 models/<模型编号>"
 
 /** Convert a DeepPlatform config into a worker request. Keep the source paths for diagnostics. */
 export function compile(
@@ -131,7 +130,7 @@ export function compile(
     else if (graph !== (reference.kind === "asset"))
       problem(
         "mate.pretrain_path",
-        graph ? `ONNX 模型使用 models/<模型编号>。` : `原生权重使用 runs/<运行编号>/<权重文件>。`,
+        graph ? `ONNX 模型使用 models/<模型编号>。` : `原生权重使用 runs/<运行编号>/checkpoint。`,
       )
   } else if (reference) problem("mate.pretrain_path", "只有评估和微调任务读取已有权重。")
   if (reference) {

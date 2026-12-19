@@ -35,7 +35,7 @@ function SelectDomains({
   onBrowse: () => void
 }) {
   const [id, setId] = useState(from)
-  const [checkpoint, setCheckpoint] = useState<WeightRef["name"]>("best.npz")
+  const [checkpoint, setCheckpoint] = useState<WeightRef["name"]>("checkpoint")
   const [split, setSplit] = useState("")
   const [method, setMethod] = useState<TransferMethod>("full")
   const sources = useQuery(sourcesQuery)
@@ -99,7 +99,7 @@ function SelectDomains({
             onChange={(value) => {
               setId(value)
               setSplit("")
-              setCheckpoint("best.npz")
+              setCheckpoint("checkpoint")
             }}
           />
           <span className="context">

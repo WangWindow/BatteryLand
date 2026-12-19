@@ -7,7 +7,7 @@ import { difference } from "./domains"
 import { type InputCell, inputCell, partitionRows, trainingSubset } from "./members"
 import { resolveSource } from "./transfer"
 
-export const projectionVersion = "batteryland.domains.v1"
+export const projectionVersion = "batteryland.domains.v2"
 
 export async function projectionInputs(db: Database, dataDir: string, config: TransferConfig, size: number) {
   const { source, weight } = await resolveSource(db, dataDir, config)

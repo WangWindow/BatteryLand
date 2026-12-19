@@ -51,7 +51,7 @@ const spec = {
       type: "object",
       additionalProperties: false,
       required: ["id", "checkpoint", "digest"],
-      properties: { id, checkpoint: { enum: ["best.npz", "last.npz"] }, digest: hash },
+      properties: { id, checkpoint: { const: "checkpoint" }, digest: hash },
     },
   },
 } as const

@@ -1,10 +1,13 @@
 import type { Database } from "bun:sqlite"
+import { join } from "node:path"
 import { baseline } from "../../contracts/compute/components/templates"
 import type { StudyGroup, StudyPlan, StudySpec } from "../../contracts/http/studies"
 import { type SourceNetwork, sourceLabel } from "../../contracts/http/transfer"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { trainedModels } from "../models/checkpoints"
+import { modelSection } from "../runs/outcome"
+import { runDirectory } from "../storage/artifacts"
 import type { FeatureCache } from "../storage/features"
 
 interface Option extends StudyGroup {
@@ -26,6 +29,8 @@ export interface Inputs {
   files: StudyFile[]
   groups: StudyGroup[]
   architecture?: SourceNetwork
+  /** 模型特征的来源：deeplatform 的模型结构和实验目录里的权重。 */
+  embedding?: { model: { type: string; params: Record<string, unknown> }; checkpoint: string }
 }
 
 export function options(db: Database): Option[] {
@@ -88,7 +93,11 @@ async function network(
   db: Database,
   dataDir: string,
   spec: StudySpec,
-): Promise<{ architecture?: SourceNetwork; network?: string }> {
+): Promise<{
+  architecture?: SourceNetwork
+  network?: string
+  embedding?: Inputs["embedding"]
+}> {
   if (spec.space === "physical") return {}
   const ref = spec.weights
   if (spec.random && ref) throw new UserError("请选择一份已登记的权重或一种随机初始化网络。", 422)
@@ -102,9 +111,11 @@ async function network(
     throw new UserError("未找到对应权重及版本，请重新选择。", 422)
   if (origin.config.extensions?.model)
     throw new UserError("请选择具有循环表示接口的 CPMLP 或 CPTransformer 权重。", 422)
+  const dir = runDirectory(dataDir, origin.id)
   return {
     architecture: origin.config,
     network: `${origin.config.model} · ${sourceLabel(origin)} · ${ref.checkpoint}`,
+    embedding: { model: await modelSection(dir), checkpoint: join(dir, "checkpoint", "model.safetensors") },
   }
 }
 
@@ -123,8 +134,8 @@ export async function plan(
 ): Promise<{ summary: StudyPlan; inputs: Inputs }> {
   if (spec.pool === 1) throw new UserError("池化维度应为 0 或至少 2。")
   const groups = options(db)
-  const { architecture, network: label } = await network(db, dataDir, spec)
-  const inputs: Inputs = { groups: [], files: [], architecture }
+  const { architecture, network: label, embedding } = await network(db, dataDir, spec)
+  const inputs: Inputs = { groups: [], files: [], architecture, embedding }
   const summary: StudyPlan = {
     groups: [],
     bytes: 0,

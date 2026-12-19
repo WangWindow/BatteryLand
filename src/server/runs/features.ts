@@ -13,8 +13,8 @@ import type { FeatureCache } from "../storage/features"
 import { availableBytes } from "../storage/paths"
 
 /**
- * 域诊断仍按旧方式逐块提取模型输入。它改用 deeplatform 的模型类和 checkpoint/ 之后，
- * 这个模块随之删除。
+ * 域诊断的输入：逐块电芯提取观察窗口内的充放电曲线（与平台的曲线构造相同），
+ * 写成一个 float32 文件交给分析进程。特征按内容摘要缓存在计算目录。
  */
 
 const prefix = 3 * Float64Array.BYTES_PER_ELEMENT

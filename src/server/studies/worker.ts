@@ -1,11 +1,10 @@
-import { copyFile, readFile, writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { StudyReport, StudySpec } from "../../contracts/http/studies"
 import { UserError } from "../errors"
 import { diagnostic } from "../runtime/diagnostic"
 import { type ComputeEnvironment, workerStorage } from "../runtime/environments"
 import { decodeError } from "../runtime/python"
-import { checkedFile, runDirectory } from "../storage/artifacts"
 import type { Inputs, StudyFile } from "./inputs"
 
 export interface Prepared extends StudyFile {
@@ -73,7 +72,6 @@ async function step(
   })
   const [exit, hint] = await Promise.all([child.exited, diagnostic(child.stderr)])
   signal.throwIfAborted()
-  if (exit === 18) throw new UserError("模型特征提取需要可用的 NVIDIA 显卡和 CUDA 版 PyTorch。", 409)
   if (exit === 12) throw new UserError("计算目录空间不足，请清理缓存。", 507)
   if (exit === 13) throw new UserError("样本超过可用内存，请增大循环步长或降低每块电池的采样上限。", 413)
   if (exit !== 0)
@@ -85,22 +83,8 @@ async function step(
     )
 }
 
-export async function writePlan(
-  dir: string,
-  dataDir: string,
-  inputs: Inputs,
-  files: Prepared[],
-  spec: StudySpec,
-  signal: AbortSignal,
-) {
+export async function writePlan(dir: string, inputs: Inputs, files: Prepared[], spec: StudySpec, signal: AbortSignal) {
   signal.throwIfAborted()
-  if (spec.weights && files.some((f) => !f.cached)) {
-    const { id, checkpoint, digest } = spec.weights
-    const root = runDirectory(dataDir, id)
-    const file = Bun.file(join(root, checkpoint))
-    await checkedFile(root, { name: checkpoint, digest, bytes: file.size })
-    await copyFile(join(root, checkpoint), join(dir, "weights.npz"))
-  }
   await writeFile(join(dir, "study.json"), JSON.stringify({ spec, ...inputs, files }), { mode: 0o600, flag: "wx" })
 }
 export async function embed(env: ComputeEnvironment, dir: string, signal: AbortSignal, gpu?: string) {

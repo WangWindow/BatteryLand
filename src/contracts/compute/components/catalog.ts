@@ -1,18 +1,10 @@
 import platform from "../../../deeplatform/schemas/deeplatform.catalog.json" with { type: "json" }
 import type { Registration, Registry } from "../../http/components"
 
-/** deeplatform 的任务类型。联邦模拟不是平台任务，接入平台任务后另行接回。 */
-export const taskTypes = {
-  BatteryLifeRun: "模型训练",
-  BatteryLifeEvaluate: "模型评估或推理",
-  BatteryLifeFinetune: "迁移学习：只训练预测头或全量微调",
-  LPFT: "迁移学习：先训练预测头再全量微调",
-} as const
-
 export const scopeLabels = {
   mate: "运行参数",
   task: "实验任务",
-  hook: "批次日志",
+  hook: "钩子",
   runtime: "运行环境",
   datafactory: "数据工厂",
   model: "模型",
@@ -26,55 +18,49 @@ export const scopeLabels = {
 
 export type Scope = Exclude<keyof typeof scopeLabels, "mate">
 
-/** 一个组件类型的构造参数。 */
+/** 实验可以选择的任务。检查和导出 ONNX 是工作台调用的工具任务，示例任务不进入实验。 */
+const experimentTasks = new Set(["BatteryLifeRun", "BatteryLifeEvaluate", "BatteryLifeFinetune", "LPFT"])
+export const taskTypes: Record<string, string> = {
+  BatteryLifeRun: "模型训练",
+  BatteryLifeEvaluate: "模型评估或推理",
+  BatteryLifeFinetune: "迁移学习：只训练预测头或全量微调",
+  LPFT: "迁移学习：先训练预测头再全量微调",
+}
+
+/** deeplatform 注册的一个组件类型。 */
 export interface Definition {
   type: string
+  /** 注册时的原始写法。 */
+  registered: string
+  /** 实现所在的模块，例如 components.models.CPMLP。 */
+  module: string
   /** 构造参数的名称，按构造函数的顺序排列。 */
   params: string[]
   required: string[]
   defaults: Record<string, unknown>
-}
-type Choice = Definition & { registration?: Registration }
-
-/**
- * 现有计算进程能直接执行的内置组件。其余平台组件（L2SP、知识蒸馏、原生曲线数据工厂等）
- * 要等训练改为启动平台任务之后才可用，在此之前不进入可选范围。
- */
-const executable: Record<Scope, readonly string[]> = {
-  task: ["BatteryLifeRun", "BatteryLifeEvaluate", "BatteryLifeFinetune", "LPFT"],
-  runtime: ["accelerator"],
-  datafactory: ["BatteryLifeDatasetFactory"],
-  model: ["CPMLP", "CPTransformer"],
-  optimizers: ["adamBuilder"],
-  schedulers: ["oneCycleLRBuilder"],
-  loss: ["mse", "l1"],
-  metric: ["mae", "mape", "rmse", "mse", "accuracy"],
-  validate: ["batteryLifeValidate"],
-  hook: ["print_batch_log"],
-  others: ["earlystop"],
 }
 
 function platformTypes(scope: Scope): Definition[] {
   const group = platform.scopes.find((item) => item.scope === scope)
   if (!group) return []
   return group.types
-    .filter((item) => executable[scope].some((type) => type.toLowerCase() === item.type))
+    .filter((item) => scope !== "task" || experimentTasks.has(item.registered))
     .map((item) => ({
       type: item.registered,
+      registered: item.registered,
+      module: item.module,
       params: item.params.map((field) => field.name),
       required: item.required,
       defaults: item.defaults,
     }))
 }
 
-/** ONNX 推理由工作台自己完成，不在平台目录里。 */
-const onnx: Definition = { type: "ONNX", params: [], required: [], defaults: {} }
-
+/** 内置组件就是 deeplatform 目录快照里的注册类型，实验在平台上运行。 */
 export const components: Record<Scope, Definition[]> = {
   task: platformTypes("task"),
   runtime: platformTypes("runtime"),
   datafactory: platformTypes("datafactory"),
-  model: [...platformTypes("model"), onnx],
+  model: platformTypes("model"),
   optimizers: platformTypes("optimizers"),
   schedulers: platformTypes("schedulers"),
   loss: platformTypes("loss"),
@@ -84,6 +70,7 @@ export const components: Record<Scope, Definition[]> = {
   others: platformTypes("others"),
 }
 export const scopes = Object.keys(components) as Scope[]
+type Choice = Definition & { registration?: Registration }
 export type Source = Record<string, unknown>
 export const record = (value: unknown): value is Source => !!value && typeof value === "object" && !Array.isArray(value)
 export type Warn = (path: string, message: string) => void
@@ -98,6 +85,8 @@ export function definitions(scope: Scope, registry?: Registry, includeInactive =
       .map(
         (item): Choice => ({
           type: item.type,
+          registered: item.type,
+          module: "",
           params: item.parameters.map((p) => p.name),
           required: item.parameters.filter((p) => p.required).map((p) => p.name),
           defaults: {},

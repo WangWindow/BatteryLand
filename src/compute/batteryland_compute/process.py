@@ -95,11 +95,8 @@ def _windows(parent: int | None, limit: bool) -> None:
 def guard_worker(action: str, parent: int | None) -> None:
     """CUDA needs a large virtual address space, unlike decoders and ONNX."""
     cuda = (action == "info" and "training" in sys.argv[2:]) or action in (
-        "train",
-        "weights",
         "study-embed",
         "diagnose",
-        "export",
     )
     if sys.platform == "win32":
         owner = os.environ.get("BATTERYLAND_PARENT_PID")

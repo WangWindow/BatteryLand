@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
+import { parse } from "yaml"
 import type { MetricSpec } from "../../contracts/http/experiments"
 import {
   type Artifact,
@@ -75,6 +76,21 @@ export async function scalers(dir: string) {
     )) ??
     null
   )
+}
+
+/** 实验绑定的配置里的模型：类型和参数。参数引用了变量时不能脱离配置使用。 */
+export async function modelSection(dir: string) {
+  const model = parse(await readFile(join(dir, "config.yaml"), "utf8")).model as {
+    type?: unknown
+    params?: Record<string, unknown>
+  } | null
+  const params = model?.params ?? {}
+  if (
+    typeof model?.type !== "string" ||
+    Object.values(params).some((value) => typeof value === "string" && value.startsWith("@"))
+  )
+    throw new UserError("运行目录的配置里没有可直接使用的模型结构。", 409)
+  return { type: model.type, params }
 }
 
 /** 文件的 SHA-256；文件没有变化时复用上一次的结果。 */

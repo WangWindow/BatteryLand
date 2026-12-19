@@ -1,4 +1,4 @@
-"""Extract pre-head EOL features on the assigned GPU."""
+"""Extract pre-head EOL features with the model classes of deeplatform."""
 
 import json
 from pathlib import Path
@@ -7,22 +7,22 @@ import numpy as np
 import polars as pl
 import torch
 
-from batteryland_compute.models.cycle import build_model
-from batteryland_compute.training.eol import Scale, load_weights
+from batteryland_compute.analysis.model_features import embedding, network, pad
 
 
-@torch.inference_mode()
 def encode() -> None:
     request = json.loads(Path("study.json").read_text(encoding="utf-8"))
-    config = request["architecture"]
     spec = request["spec"]
-    cycles = config["early_cycles"]
-    torch.manual_seed(spec["seed"])
+    source = request["embedding"]
+    width = source["model"]["params"]["d_model"]
+    cycles = request["architecture"]["early_cycles"]
+    capacity = source["model"]["params"]["early_cycle_threshold"]
+    torch.set_num_threads(2)
     torch.use_deterministic_algorithms(True)
-    model = build_model(config)
-    if "weights" in spec:
-        load_weights("weights.npz", model, target=Scale(0.0, 1.0))
-    model.eval().to("cuda:0")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = network(source["model"], source["checkpoint"], spec["seed"]).to(
+        device
+    )
     for item in request["files"]:
         if item["cached"]:
             continue
@@ -43,12 +43,13 @@ def encode() -> None:
                     for i in ends[offset : offset + 32]
                 ]
             )
-            hidden = model.sequence(
-                model.cycles(torch.from_numpy(part).to("cuda:0"))
-            )
-            if hidden.ndim == 3:
-                hidden = hidden.mean(dim=1)
-            rows.append(hidden.flatten(1).cpu().numpy())
+            # 窗口比模型训练时的长度短时，与平台一样补零，
+            # 并用掩码标出观测到的循环。
+            values = pad(torch.from_numpy(part), cycles, capacity).to(device)
+            mask = torch.zeros(values.shape[:2], device=device)
+            mask[:, :cycles] = 1
+            hidden = embedding(model, values, mask, width)
+            rows.append(hidden.cpu().numpy())
         matrix = np.concatenate(rows)
         if not np.isfinite(matrix).all():
             raise ValueError("Non-finite embeddings")
