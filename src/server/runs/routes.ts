@@ -14,6 +14,7 @@ import { reclaim } from "../storage/removal"
 import { downloadRun } from "./archive"
 import { downloadEvents, eventSlice } from "./events"
 import { readLog } from "./experiment"
+import { files } from "./outcome"
 import { detail, listRuns, report, runSummary, seriesEntries } from "./records"
 import type { Scheduler } from "./scheduler"
 
@@ -116,13 +117,24 @@ export function runRoutes(
     if (!estimate) throw new UserError("未找到本次运行中的预测电芯。", 404)
     return c.json(savedFile(db, estimate.sourceId ?? run.sourceId, estimate))
   })
-  // 名称可能带子目录，例如 checkpoint/model.safetensors
-  api.get("/runs/:id/artifacts/*", async (c) => {
+  // 名称可能带子目录，例如 checkpoint/model.safetensors。Hono 5 的通配 * 不出现在参数里，用正则参数取剩余路径。
+  api.get("/runs/:id/artifacts/:name{.+}", async (c) => {
     const id = c.req.param("id")
-    const run = await report(db, id, runDirectory(config.dataDir, id))
-    const item = run.artifacts.find((a) => a.name === decodeURIComponent(c.req.param("*") ?? ""))
-    if (!item || run.state !== "succeeded") throw new UserError("未找到已归档的文件。", 404)
-    const file = await checkedFile(runDirectory(config.dataDir, run.id), item)
+    const name = c.req.param("name")
+    const dir = runDirectory(config.dataDir, id)
+    const run = await report(db, id, dir)
+    // 结束的运行都能下载产物，排查失败的运行需要 train.log
+    const item = run.artifacts.find((a) => a.name === name)
+    if (!item) throw new UserError("未找到该产物。", 404)
+    let file: Awaited<ReturnType<typeof checkedFile>>
+    try {
+      file = await checkedFile(dir, item)
+    } catch (error) {
+      // 列出之后文件仍在写入：按最新的大小再取一次
+      const latest = (await files(dir)).find((a) => a.name === name)
+      if (!latest) throw error
+      file = await checkedFile(dir, latest)
+    }
     return new Response(file, {
       headers: {
         "Content-Type": "application/octet-stream",
