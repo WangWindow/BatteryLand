@@ -11,13 +11,12 @@ import {
   purposeNames,
   purposes,
   recommended,
-  type TrainingExtra,
 } from "../../../contracts/http/environments"
-import { ExtraPackages, TorchFields, type TorchOptions } from "./EnvironmentDialogs"
+import { TorchFields, type TorchOptions } from "./EnvironmentDialogs"
 import { packagesQuery, roles, useChangePackages } from "./queries"
 
 export type Edit =
-  | { action: "recommend"; purpose?: Purpose; extra?: TrainingExtra }
+  | { action: "recommend"; purpose?: Purpose }
   | { action: "install" }
   | { action: "upgrade" | "uninstall"; pkg: PythonPackage }
 
@@ -72,7 +71,6 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
   )
   const [align, setAlign] = useState(false)
   const [options, setOptions] = useState<TorchOptions>({})
-  const [extras, setExtras] = useState<TrainingExtra[]>(edit.action === "recommend" && edit.extra ? [edit.extra] : [])
   const current = new Map(data?.map((item) => [packageKey(item.name), item.version]))
   const key = packageKey(name.trim())
   const other = roles(catalog, entry.id).map((role) => purposeNames[role])
@@ -82,7 +80,7 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
   const existing = current.get("torch")
   const cpu = existing?.includes("+cpu")
   const canKeep = recommend && !!existing && !cpu
-  const specs = recommended(catalog.recommendations, recipe, extras)
+  const specs = recommended(catalog.recommendations, recipe)
   const unchanged =
     recommend &&
     data &&
@@ -94,7 +92,7 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
     })
   const submit = () => {
     let input: ChangePackages
-    if (recommend) input = { action: "recommend", purpose: recipe, align, ...(torch ? { ...options, extras } : {}) }
+    if (recommend) input = { action: "recommend", purpose: recipe, align, ...(torch ? options : {}) }
     else if (uninstall) input = { action: "uninstall", name: key }
     else
       input = {
@@ -138,7 +136,6 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
               onChange={setRecipe}
               options={purposes.map((p) => ({ value: p, label: purposeNames[p] }))}
             />
-            {recipe === "training" && <ExtraPackages catalog={catalog} selected={extras} onChange={setExtras} />}
             {data && <Compare current={current} specs={specs} align={align} />}
             <Checkbox checked={align} onChange={(e) => setAlign(e.target.checked)}>
               将上表中版本不同的包调整至推荐版本

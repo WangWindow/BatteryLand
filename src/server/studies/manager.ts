@@ -145,7 +145,7 @@ export class Studies {
       if (spec.space === "model" && !card) throw new UserError("模型分析需要 NVIDIA 显卡。", 409)
       if (spec.space === "model") {
         await this.training.prepare(signal)
-        this.training.requireExtra("projection")
+        this.training.requirePackages()
       }
       const dir = await this.jobs.create(id)
       await this.reader.prepare(signal)

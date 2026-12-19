@@ -46,8 +46,6 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
   })
   api.get("/devices", async (c) => c.json(await scheduler.devices.status()))
   api.delete("/training/cache", async (c) => c.json(await scheduler.clearFeatures()))
-  api.get("/inference", (c) => c.json(scheduler.status("ONNX")))
-  api.post("/inference/prepare", async (c) => c.json(await scheduler.prepareInference()))
   api.get("/training", async (c) => c.json(await scheduler.trainingStatus()))
   api.post("/training/prepare", async (c) => c.json(await scheduler.trainingStatus(true)))
   api.get("/partitions", (c) =>

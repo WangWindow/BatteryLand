@@ -206,8 +206,7 @@ export function useDraft(
 
   async function confirm(partition: Partition) {
     if (!item || !config || !canSave || busy) return
-    const purpose = config.model === "ONNX" ? "inference" : "training"
-    const runtime = await check.mutateAsync({ purpose })
+    const runtime = await check.mutateAsync({ purpose: "training" })
     if (!runtime) return
     const key = crypto.randomUUID()
     const transfer = isTransfer(config) ? config : undefined

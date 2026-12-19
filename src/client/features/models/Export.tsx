@@ -28,7 +28,7 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
         ? [{ name: "checkpoint", epoch: run.bestEpoch ?? run.epoch }]
         : []
   async function convertChecked(options: ExportOptions) {
-    if (check.isPending || !(await check.mutateAsync({ purpose: "training", extra: "export" }))) return
+    if (check.isPending || !(await check.mutateAsync({ purpose: "training" }))) return
     const model = run.config.extensions?.model
     if (!model) return submit.mutate(options)
     modal.confirm({

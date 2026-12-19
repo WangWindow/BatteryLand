@@ -1,7 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { CachedSummary, WindowData } from "../compute/signals"
 import type { Devices } from "./devices"
-import type { TrainingExtra } from "./environments"
 
 export const comparisonLimit = 6
 
@@ -48,7 +47,8 @@ export interface SignalWindow extends WindowData {
 
 export interface EnvironmentStatus {
   updating: boolean
-  missing?: Partial<Record<TrainingExtra, string[]>>
+  /** 训练环境里缺少的 deeplatform 依赖。 */
+  missing?: string[]
   windows: boolean
   interpreter: string | null
   installed: boolean

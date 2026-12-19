@@ -82,12 +82,6 @@ def main() -> int:
                 "polars": pl.__version__,
                 "numpy": np.__version__,
             }
-            if sys.argv[2] == "inference":
-                import onnx
-                import onnxruntime
-
-                result["onnx"] = onnx.__version__
-                result["onnxruntime"] = onnxruntime.__version__
             if sys.argv[2] == "training":
                 from importlib.metadata import PackageNotFoundError, version
 

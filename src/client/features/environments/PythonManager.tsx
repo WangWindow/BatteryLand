@@ -353,9 +353,7 @@ export default function PythonManager() {
                 <span>
                   {key === "reader"
                     ? "NumPy、Polars · 电池信号与分析索引"
-                    : key === "inference"
-                      ? "ONNX Runtime · CPU 推理"
-                      : "PyTorch、Flower · NVIDIA CUDA"}
+                    : "PyTorch 与 deeplatform 的依赖 · NVIDIA CUDA"}
                 </span>
               </button>
             ))}

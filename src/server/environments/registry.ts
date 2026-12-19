@@ -73,7 +73,7 @@ function safeDirectory(root: string) {
 export class RegistryStore {
   private readonly root: string
   private readonly file: string
-  private data: Registry = { entries: [], selected: { reader: null, inference: null, training: null } }
+  private data: Registry = { entries: [], selected: { reader: null, training: null } }
   readonly issue?: string
 
   constructor(workDir: string) {
@@ -85,6 +85,9 @@ export class RegistryStore {
       if (!info) return
       if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error()
       const data: unknown = JSON.parse(readFileSync(this.file, "utf8"))
+      // 接入平台之前的版本为 ONNX 推理单独选择解释器；实验都在训练环境里运行之后不再需要
+      if (data && typeof data === "object" && "selected" in data && data.selected && typeof data.selected === "object")
+        delete (data.selected as Record<string, unknown>).inference
       if (
         !validate(data) ||
         data.entries.some((entry) => !isAbsolute(entry.path) || !isAbsolute(entry.root)) ||

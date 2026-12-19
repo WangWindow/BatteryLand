@@ -268,11 +268,7 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
       )}
       {noGpu ? (
         <p className="fine-print">
-          当前无法运行训练任务。你仍可查看电芯曲线、建立分析索引或使用{" "}
-          <button type="button" className="link" onClick={() => openSettings("inference")}>
-            ONNX 推理
-          </button>
-          。
+          当前无法使用 NVIDIA 显卡。实验仍可在配置中用 cpu 运行，电芯曲线和分析索引不受影响。
         </p>
       ) : (
         <p className="fine-print">

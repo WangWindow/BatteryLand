@@ -1,6 +1,6 @@
 # Python 环境与软件包
 
-工作台可以独立启动。浏览目录、管理数据集、编辑 YAML 和查阅历史结果都可以先做。需要计算时，在**运行 BatteryLand 的电脑**上选择 64 位 CPython 3.12、3.13 或 3.14。工作台推荐 3.14。
+工作台可以独立启动。浏览目录、管理数据集、编辑 YAML 和查阅历史结果都可以先做。需要计算时，在**运行 BatteryLand 的电脑上**选择 64 位 CPython 3.12、3.13 或 3.14。工作台推荐 3.14。
 
 <OpenPage page="environment/python">打开解释器与软件包</OpenPage>
 
@@ -9,16 +9,15 @@
 | 环境页 | 用途 | 推荐依赖 |
 | --- | --- | --- |
 | 电芯曲线 | 读取信号、建立分析索引、物理特征分析、解析组件 | NumPy、Polars |
-| ONNX 推理 | 检查导入的 ONNX，使用 CPU 评估 | 读取依赖、ONNX、ONNX Runtime |
-| 模型训练 | 训练、迁移和原生权重评估 | 读取依赖、CUDA 版 PyTorch |
+| 模型训练 | deeplatform 的训练、评估、微调和 ONNX 任务，研究的模型特征 | 读取依赖、deeplatform 的依赖、CUDA 版 PyTorch |
+
+工作台只有这两个 Python 环境。实验全部由 deeplatform 执行，模型的训练、评估、微调、ONNX 导出与检查都在“模型训练”环境里运行；工作台自己的 Python 只做数据分析。
 
 第一次看曲线时，打开“电芯曲线”，点击“新建推荐环境”，核对名称、Python 版本和依赖后点击“创建并安装”。工作台优先使用本机兼容解释器，缺少时通过 uv 下载。成功后自动关联本次选择的功能。点击“检查环境”确认能载入计算库。
 
 <OpenPage page="environment/reader">配置电芯曲线</OpenPage>
 
-如果还要演示 ONNX，可以直接创建 ONNX 推理环境，再到“电芯曲线”从下拉框选择同一环境。两个功能共用一份依赖。也可以为不同用途保留独立环境。
-
-<OpenPage page="environment/inference">配置 ONNX 推理</OpenPage>
+同一个解释器可以关联两个功能。模型训练的环境已经包含读取依赖，可以直接在“电芯曲线”页选择它。
 
 ## 接入已有环境
 
@@ -27,22 +26,15 @@
 3. 选中环境，点击“关联功能”选择用途。还可以在各功能页直接切换或清空选择。切换不会安装依赖。
 4. 在功能页点击“检查环境”。如果在终端或 Conda 中改过包，请刷新软件包列表并重新检查。
 
-## 配置训练
+## 配置模型训练
 
-先在“环境 → 系统资源”查看可见显卡。新建训练环境时，明确选择目标电脑的 CUDA 构建，可指定 PyTorch 版本。驱动报告的 CUDA 版本供选型参考，实际安装版本以检查结果为准。请参阅 [NVIDIA 驱动信息](https://docs.nvidia.com/deploy/nvidia-smi/index.html)和 [PyTorch 构建列表](https://pytorch.org/get-started/previous-versions/)。若需要其他构建，可自行配置后登记解释器。没有可用 NVIDIA 显卡时，PyTorch 任务不能运行，工作台不会改装 CPU 版。
+先在“环境 → 系统资源”查看可见显卡。新建训练环境时，明确选择目标电脑的 CUDA 构建，可指定 PyTorch 版本。驱动报告的 CUDA 版本供选型参考，实际安装版本以检查结果为准。请参阅 [NVIDIA 驱动信息](https://docs.nvidia.com/deploy/nvidia-smi/index.html)和 [PyTorch 构建列表](https://pytorch.org/get-started/previous-versions/)。若需要其他构建，可自行配置后登记解释器。
 
 <OpenPage page="environment/training">配置模型训练</OpenPage>
 
-基础训练可直接使用 CUDA 版 PyTorch、NumPy 和 Polars。根据需要勾选附加功能，或稍后从“按需添加的功能”逐项安装。
+训练环境同时安装 deeplatform 的直接依赖：`accelerate`、`peft`、`evaluate`、`safetensors`、`scikit-learn`、`onnx`、`onnxruntime`、`onnxscript` 等。“检查环境”会逐个确认这些包是否已安装，缺少时在功能页列出；提交实验前也会核对，缺少的依赖补齐后再运行。升级 BatteryLand 后，在训练环境点击“安装推荐依赖”即可补上新增加的包。
 
-| 功能 | 额外依赖 |
-| --- | --- |
-| Safetensors 权重导入 | `safetensors` |
-| Flower 联邦模拟 | `flwr` |
-| 模型特征投影 | `scikit-learn` |
-| ONNX 导出 | `onnx`、`onnxruntime`、`onnxscript` |
-
-模型特征分析还需要关联电芯曲线环境。导出后使用 ONNX 评估时，另行选择 ONNX 推理环境。
+没有 NVIDIA 显卡时，使用 CUDA 版 PyTorch 的任务不能运行。实验可以在配置里把 `mate.device` 设为 `cpu`，由 deeplatform 在 CPU 上执行。
 
 ## 管理包与移除环境
 

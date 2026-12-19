@@ -67,7 +67,6 @@ export function runRoutes(
         completed: c.req.query("completed") === "1",
       })),
       environment: scheduler.status(),
-      inferenceEnvironment: scheduler.status("ONNX"),
     })
   })
   api.get("/runs/status", (c) =>

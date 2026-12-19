@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { methodName } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
-import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
+import type { Submission } from "../../contracts/http/experiments"
 import { evaluationLabel } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
@@ -50,7 +50,6 @@ export class Scheduler {
   private readonly diagnostics: Diagnostics
   private readonly models: ModelLibrary
   private readonly env: ComputeEnvironment
-  private readonly onnx: ComputeEnvironment
   private readonly cache: FeatureCache
   readonly devices: DeviceInventory
   private readonly root: string
@@ -70,7 +69,6 @@ export class Scheduler {
     this.models = new ModelLibrary(db, config.dataDir, config.computeDir, logs)
     this.root = join(config.dataDir, "runs")
     this.env = environments.training
-    this.onnx = environments.inference
     this.cache = new FeatureCache(config.workDir)
     this.devices = environments.devices
     this.queue = new ComputeQueue(
@@ -95,19 +93,12 @@ export class Scheduler {
       )
       .all()
     if (
-      pending.some(
-        (task) =>
-          (task.kind === "study" && uses.includes("reader")) ||
-          (task.device === "cpu" ? task.kind !== "study" && uses.includes("inference") : uses.includes("training")),
+      // 分析索引只用读取环境；研究还用训练环境提取模型特征；其余任务都在训练环境里运行
+      pending.some((task) =>
+        task.kind === "study" ? uses.includes("reader") || uses.includes("training") : uses.includes("training"),
       )
     )
       throw new UserError("任务正在使用此 Python 环境，请等待相关任务结束或先取消排队。", 409)
-  }
-
-  async prepareInference() {
-    const env = this.onnx
-    await env.prepare(undefined, true)
-    return env.status()
   }
 
   async trainingStatus(prepare = false) {
@@ -123,8 +114,8 @@ export class Scheduler {
     }
   }
 
-  status(model?: ExperimentConfig["model"]) {
-    return (model === "ONNX" ? this.onnx : this.env).status()
+  status() {
+    return this.env.status()
   }
 
   async open() {
@@ -166,7 +157,7 @@ export class Scheduler {
     return model
   }
   async uploadModel(name: string, data: ArrayBuffer) {
-    this.requireOpen(this.onnx)
+    this.requireOpen()
     const model = await this.models.upload(name, data)
     this.queue.wake()
     return model
@@ -225,7 +216,6 @@ export class Scheduler {
   async close() {
     const draining = this.queue.close()
     this.env.close()
-    this.onnx.close()
     await draining
     await this.models.interruptPending()
     await this.diagnostics.interrupt()

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Checkbox, Input, Modal, Select, Spin } from "antd"
+import { Alert, App, Button, Input, Modal, Select, Spin } from "antd"
 import { RefreshCw } from "lucide-react"
 import { useState } from "react"
 import { driverSummary } from "../../../contracts/http/devices"
@@ -10,14 +10,11 @@ import {
   cudaName,
   type EnvironmentCatalog,
   type EnvironmentOperation,
-  extraNames,
   type Purpose,
   type PythonCandidate,
   purposeNames,
   purposes,
   pythonVersions,
-  type TrainingExtra,
-  trainingExtras,
 } from "../../../contracts/http/environments"
 import { environmentQuery } from "../../api/environment"
 import { request } from "../../api/http"
@@ -96,38 +93,12 @@ export function Requirements({ catalog, purpose }: { catalog: EnvironmentCatalog
   )
 }
 
-export function ExtraPackages({
-  catalog,
-  selected,
-  onChange,
-}: {
-  catalog: EnvironmentCatalog
-  selected: TrainingExtra[]
-  onChange: (items: TrainingExtra[]) => void
-}) {
-  return (
-    <fieldset className="env-extras">
-      <legend>按需添加功能</legend>
-      {trainingExtras.map((key) => (
-        <Checkbox
-          key={key}
-          checked={selected.includes(key)}
-          onChange={({ target }) => onChange(target.checked ? [...selected, key] : selected.filter((k) => k !== key))}
-        >
-          {extraNames[key]} <small className="context">{catalog.recommendations[key].join("、")}</small>
-        </Checkbox>
-      ))}
-    </fieldset>
-  )
-}
-
 export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProps) {
   const cache = useQueryClient()
   const [name, setName] = useState(purpose ? purposeNames[purpose] : "")
   const [profile, setProfile] = useState<Purpose | "empty">(purpose ?? "empty")
   const [python, setPython] = useState<CreateEnvironment["python"]>("3.14")
   const [torch, setTorch] = useState<TorchOptions>({})
-  const [extras, setExtras] = useState<TrainingExtra[]>([])
   const create = useMutation({
     mutationFn: (input: CreateEnvironment) => post<EnvironmentOperation>("", input),
     onSuccess: async (op) => {
@@ -136,8 +107,7 @@ export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProp
     },
   })
   const duplicate = catalog.entries.some((entry) => entry.name.toLowerCase() === name.trim().toLowerCase())
-  const options =
-    profile === "empty" ? {} : { purpose: profile, ...(profile === "training" ? { ...torch, extras } : {}) }
+  const options = profile === "empty" ? {} : { purpose: profile, ...(profile === "training" ? torch : {}) }
   return (
     <Modal
       open
@@ -189,12 +159,7 @@ export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProp
           <>
             <span>推荐依赖</span>
             <Requirements catalog={catalog} purpose={profile} />
-            {profile === "training" && (
-              <>
-                <TorchFields options={torch} update={setTorch} />
-                <ExtraPackages catalog={catalog} selected={extras} onChange={setExtras} />
-              </>
-            )}
+            {profile === "training" && <TorchFields options={torch} update={setTorch} />}
             <p>
               安装成功后会将“{purposeNames[profile]}”关联到新环境。{catalog.selected[profile] && "原环境仍会保留。"}
             </p>

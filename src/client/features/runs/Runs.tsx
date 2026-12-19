@@ -270,7 +270,7 @@ export default function Runs(props: Props) {
   const current = id || list[0]?.id || ""
   const primary = useQuery({ ...runQuery(current), enabled: !!current && visible })
   const run = primary.data
-  const environment = run?.config.model === "ONNX" ? queue.data?.inferenceEnvironment : queue.data?.environment
+  const environment = queue.data?.environment
   const ids = run?.state === "succeeded" && current === compare.id ? compare.peers : []
   const cache = useQueryClient()
   const {

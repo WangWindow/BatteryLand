@@ -2,14 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Select, Spin } from "antd"
 import { Boxes, Copy, FolderInput, PackagePlus, Plus } from "lucide-react"
 import { useState } from "react"
-import {
-  type EnvironmentCatalog,
-  extraNames,
-  type Purpose,
-  purposeNames,
-  type TrainingExtra,
-  trainingExtras,
-} from "../../../contracts/http/environments"
+import { type EnvironmentCatalog, type Purpose, purposeNames } from "../../../contracts/http/environments"
 import type { EnvironmentStatus } from "../../../contracts/http/signals"
 import { request } from "../../api/http"
 import { openPython } from "../../workbench/settingsLocation"
@@ -168,7 +161,7 @@ export function Assignment({
   catalog: EnvironmentCatalog
   missing?: EnvironmentStatus["missing"]
 }) {
-  const [install, setInstall] = useState<{ extra?: TrainingExtra }>()
+  const [install, setInstall] = useState<Record<string, never>>()
   const entry = catalog.entries.find((item) => item.id === catalog.selected[purpose])
   const disabled = !entry?.available || !catalog.canInstall || active(catalog.operation)
   return (
@@ -176,10 +169,8 @@ export function Assignment({
       <EnvironmentTools catalog={catalog} purpose={purpose} />
       <p className="fine-print">
         {purpose === "reader"
-          ? "用于读取电芯、建立分析索引、统计域分析和解析组件。"
-          : purpose === "inference"
-            ? "用于检查已导出的 ONNX 模型和在 CPU 上进行推理。"
-            : "用于训练、迁移和权重评估。联邦模拟、特征投影和导出等功能的依赖可单独添加。"}
+          ? "用于读取电芯、建立分析索引和统计域分析。"
+          : "用于 deeplatform 的训练、评估、微调和 ONNX 任务。"}
         同一个解释器可以关联多个功能。切换只更新关联。
       </p>
       {entry && (
@@ -199,40 +190,19 @@ export function Assignment({
         <summary>推荐依赖 · Python 3.14</summary>
         <Requirements catalog={catalog} purpose={purpose} />
       </details>
-      {purpose === "training" && (
-        <details className="env-spec" open={!!missing}>
-          <summary>按需添加的功能 {missing && "· 已检查软件包"}</summary>
-          {trainingExtras.map((key) => {
-            const specs = catalog.recommendations[key]
-            const needed = missing?.[key]
-            return (
-              <div className="env-extra-info" key={key}>
-                <span>{extraNames[key]}</span>
-                <span className="context">
-                  {needed ? (needed.length ? `缺少 ${needed.join("、")}` : "已安装") : specs.join("、")}
-                </span>
-                {entry?.writable && (!needed || needed.length > 0) && (
-                  <Button
-                    type="link"
-                    size="small"
-                    aria-label={`安装${extraNames[key]}依赖`}
-                    disabled={disabled}
-                    onClick={() => setInstall({ extra: key })}
-                  >
-                    安装
-                  </Button>
-                )}
-              </div>
-            )
-          })}
-        </details>
+      {purpose === "training" && missing && (
+        <p className={missing.length ? "caution" : "context"}>
+          {missing.length
+            ? `deeplatform 的依赖缺少 ${missing.join("、")}，请安装推荐依赖后重新检查。`
+            : "deeplatform 的依赖已安装。"}
+        </p>
       )}
       {entry && install && (
         <PackageDialog
           key={entry.id}
           catalog={catalog}
           entry={entry}
-          edit={{ action: "recommend", purpose, extra: install.extra }}
+          edit={{ action: "recommend", purpose }}
           onClose={() => setInstall(undefined)}
         />
       )}

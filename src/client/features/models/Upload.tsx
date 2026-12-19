@@ -12,7 +12,7 @@ export function Upload({ onSelect }: { onSelect: (id: string) => void }) {
   const { message } = App.useApp()
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File>()
-  const environment = useEnvironmentNotice("inference", () => setFile(undefined), !!file)
+  const environment = useEnvironmentNotice("training", () => setFile(undefined), !!file)
   const [name, setName] = useState("")
   const [trusted, setTrusted] = useState(false)
   const save = useMutation({

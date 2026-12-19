@@ -118,7 +118,7 @@ export const builtins: Registration[] = scopes.flatMap((scope) =>
       parameters: params.map((name) => ({ name, required: required.includes(name) })),
       digest,
       key: fingerprint([scope, type, digest]),
-      filename: module.split(".").at(-1) + ".py",
+      filename: `${module.split(".").at(-1)}.py`,
       origin: "builtin" as const,
       symbol: type,
       state: "enabled" as const,

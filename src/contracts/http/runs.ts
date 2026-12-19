@@ -123,7 +123,6 @@ export interface HistoryFilter {
 export interface Queue {
   runs: Run[]
   environment: EnvironmentStatus
-  inferenceEnvironment: EnvironmentStatus
   total: number
 }
 

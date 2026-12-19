@@ -162,7 +162,7 @@ export async function discover(config: Config, registered: string[]) {
   add(process.env.VIRTUAL_ENV, "当前虚拟环境")
   add(process.env.CONDA_PREFIX, "当前 Conda 环境")
   add(resolve(".venv"), "启动目录")
-  for (const name of ["reader", "inference", "training", "training-cuda"]) {
+  for (const name of ["reader", "training", "training-cuda", "inference"]) {
     add(join(config.workDir, "environments", name), `原有环境 · ${name}`)
   }
   for (const name of ["python", "python3", ...pythonVersions.map((v) => `python${v}`)]) {

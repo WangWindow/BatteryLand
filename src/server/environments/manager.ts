@@ -30,7 +30,6 @@ export class EnvironmentManager {
   private readonly reads = new Map<string, number>()
   readonly devices = new DeviceInventory()
   readonly reader: ComputeEnvironment
-  readonly inference: ComputeEnvironment
   readonly training: ComputeEnvironment
   guard?: (uses: Purpose[]) => void
 
@@ -41,7 +40,6 @@ export class EnvironmentManager {
     this.store = new RegistryStore(config.workDir)
     this.installer = new PackageInstaller(config)
     this.reader = new ComputeEnvironment(config, logs, this, "reader")
-    this.inference = new ComputeEnvironment(config, logs, this, "inference")
     this.training = new ComputeEnvironment(config, logs, this, "training")
     if (this.store.issue) logs.write("compute", "warn", this.store.issue)
   }
@@ -172,7 +170,7 @@ export class EnvironmentManager {
     const name = this.store.name(input.name)
     const id = newId()
     const purpose = input.purpose
-    checkTorchOptions(purpose, input.cuda, input.torch, input.extras)
+    checkTorchOptions(purpose, input.cuda, input.torch)
     if (purpose === "training" && !input.cuda) throw new UserError("请指定 PyTorch 的 CUDA 构建。")
     return this.start(
       id,
@@ -198,7 +196,7 @@ export class EnvironmentManager {
         await this.installer.change(
           entry.path,
           [],
-          { action: "recommend", purpose, cuda: input.cuda, torch: input.torch, extras: input.extras },
+          { action: "recommend", purpose, cuda: input.cuda, torch: input.torch },
           context,
         )
         context.signal.throwIfAborted()

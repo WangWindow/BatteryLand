@@ -1,30 +1,19 @@
 import type { FromSchema } from "json-schema-to-ts"
 
-export const purposes = ["reader", "inference", "training"] as const
+/** 两个 Python 环境：电芯曲线（数据分析）和模型训练（deeplatform 实验）。 */
+export const purposes = ["reader", "training"] as const
 export type Purpose = (typeof purposes)[number]
-export const purposeNames = { reader: "电芯曲线", inference: "ONNX 推理", training: "模型训练" } as const
+export const purposeNames = { reader: "电芯曲线", training: "模型训练" } as const
 
-export const trainingExtras = ["weights", "federation", "projection", "export"] as const
-export type TrainingExtra = (typeof trainingExtras)[number]
-export const extraNames = {
-  weights: "Safetensors 权重导入",
-  federation: "Flower 联邦模拟",
-  projection: "模型特征投影",
-  export: "ONNX 导出",
-} as const
-export type Recommendations = Record<Purpose | TrainingExtra, string[]>
+/** platform 是 deeplatform 的直接依赖，随训练环境一起安装；实验启动前核对它们。 */
+export type Recommendations = Record<Purpose | "platform", string[]>
 
-export function recommended(recipes: Recommendations, purpose: Purpose, extras: TrainingExtra[] = []) {
-  return purpose === "training" ? [...recipes.training, ...extras.flatMap((key) => recipes[key])] : recipes[purpose]
+export function recommended(recipes: Recommendations, purpose: Purpose) {
+  return recipes[purpose]
 }
 
-export function missingExtras(specs: string[], packages: Record<string, string> = {}) {
+export function missingPackages(specs: string[], packages: Record<string, string> = {}) {
   return specs.map((spec) => spec.split("==")[0] ?? spec).filter((name) => !packages[name])
-}
-
-export function extraIssue(extra: TrainingExtra, missing?: string[]) {
-  if (missing?.length)
-    return `缺少 ${missing.join("、")}。请在“环境 → 模型训练”安装“${extraNames[extra]}”的依赖并重新检查。`
 }
 
 // These are Python minor versions supported by the worker and the recommended wheels.
@@ -46,12 +35,6 @@ export const environmentId = { type: "string", pattern: "^[0-9a-f]{32}$" } as co
 const path = { type: "string", minLength: 1, maxLength: 2048, pattern: "^[^\\x00-\\x1f]+$" } as const
 const purpose = { enum: purposes } as const
 const cuda = { enum: cudaBuilds } as const
-const extras = {
-  type: "array",
-  items: { enum: trainingExtras },
-  uniqueItems: true,
-  maxItems: trainingExtras.length,
-} as const
 const version = { type: "string", maxLength: 64, pattern: "^[0-9][a-zA-Z0-9._+!-]*$" } as const
 const packageName = { type: "string", maxLength: 128, pattern: "^[a-zA-Z0-9]+(?:[-_.]+[a-zA-Z0-9]+)*$" } as const
 
@@ -59,7 +42,7 @@ export const createEnvironment = {
   type: "object",
   additionalProperties: false,
   required: ["name", "python"],
-  properties: { name: environmentName, python: { enum: pythonVersions }, purpose, cuda, torch: version, extras },
+  properties: { name: environmentName, python: { enum: pythonVersions }, purpose, cuda, torch: version },
 } as const
 export type CreateEnvironment = FromSchema<typeof createEnvironment>
 
@@ -92,7 +75,7 @@ export const changePackages = {
       type: "object",
       additionalProperties: false,
       required: ["action", "purpose"],
-      properties: { action: { const: "recommend" }, purpose, cuda, torch: version, extras, align: { type: "boolean" } },
+      properties: { action: { const: "recommend" }, purpose, cuda, torch: version, align: { type: "boolean" } },
     },
     {
       type: "object",

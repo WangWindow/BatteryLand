@@ -40,7 +40,6 @@ function snapshot({ version, buildId, distribution, windows }: Library, status: 
     gpus,
     parallelism,
     reader: environment("reader"),
-    inference: environment("inference"),
     training: environment("training"),
   }
 }
@@ -54,7 +53,7 @@ export function StorageSettings({ library }: { library: Library }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const states = useQueries({
-    queries: (["reader", "training", "inference"] as const).map((purpose) => ({
+    queries: (["reader", "training"] as const).map((purpose) => ({
       ...environmentQuery(purpose),
       refetchInterval: false as const,
     })),

@@ -42,7 +42,7 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
   const groups = useQuery(studyOptions)
   const model = spec.space === "model"
   const reader = useEnvironmentNotice("reader")
-  const training = useEnvironmentNotice("training", undefined, model, "projection")
+  const training = useEnvironmentNotice("training", undefined, model)
   const [delayed, setDelayed] = useState(spec)
   useEffect(() => {
     const timer = setTimeout(() => setDelayed(spec), 260)

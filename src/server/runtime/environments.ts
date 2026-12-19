@@ -1,13 +1,5 @@
 import { join } from "node:path"
-import {
-  extraIssue,
-  missingExtras,
-  type Purpose,
-  purposeNames,
-  pythonVersions,
-  type TrainingExtra,
-  trainingExtras,
-} from "../../contracts/http/environments"
+import { missingPackages, type Purpose, purposeNames, pythonVersions } from "../../contracts/http/environments"
 import type { EnvironmentStatus } from "../../contracts/http/signals"
 import type { Config } from "../config"
 import { environmentBin } from "../environments/interpreters"
@@ -90,9 +82,15 @@ export class ComputeEnvironment {
     return this.manager.require(this.purpose)
   }
 
-  requireExtra(extra: TrainingExtra) {
-    const issue = extraIssue(extra, missingExtras(this.manager.recommendations[extra], this.versions?.packages))
-    if (issue) throw new EnvironmentError("training", issue, 422)
+  /** 实验启动前确认 deeplatform 的直接依赖都已安装。 */
+  requirePackages() {
+    const missing = this.status().missing
+    if (missing?.length)
+      throw new EnvironmentError(
+        "training",
+        `训练环境缺少 ${missing.join("、")}。请在“环境 → 模型训练”安装推荐依赖并重新检查。`,
+        422,
+      )
   }
 
   status(): EnvironmentStatus {
@@ -105,11 +103,7 @@ export class ComputeEnvironment {
       interpreter,
       installed,
       updating: !!entry && this.manager.updating(entry.id),
-      missing: packages
-        ? Object.fromEntries(
-            trainingExtras.map((key) => [key, missingExtras(this.manager.recommendations[key], packages)]),
-          )
-        : undefined,
+      missing: packages ? missingPackages(this.manager.recommendations.platform, packages) : undefined,
       name: entry?.name ?? null,
       checkedAt: installed ? this.checkedAt : null,
       mode: entry ? (entry.kind === "managed" ? "managed" : "external") : "unavailable",
@@ -232,8 +226,8 @@ export class ComputeEnvironment {
     try {
       this.phase = "probe"
       this.detail = "正在载入计算库"
-      const optional = training ? trainingExtras.flatMap((key) => missingExtras(this.manager.recommendations[key])) : []
-      const command = this.command("info", this.purpose, ...optional)
+      // 训练环境逐个报告 deeplatform 的直接依赖是否已安装
+      const command = this.command("info", this.purpose, ...(training ? this.manager.recommendations.platform : []))
       if (training) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
       signal.throwIfAborted()
       const info = Bun.spawn({ ...command, signal, stdin: "ignore", timeout: 90_000 })
@@ -257,7 +251,6 @@ export class ComputeEnvironment {
         !pythonVersions.some((v) => versions.python?.startsWith(`${v}.`)) ||
         !versions.numpy ||
         !versions.polars ||
-        (this.purpose === "inference" && (!versions.onnx || !versions.onnxruntime)) ||
         (training && (!versions.torch || !versions.cuda || !versions.packages))
       )
         throw new Error("Invalid compute environment")
@@ -266,8 +259,6 @@ export class ComputeEnvironment {
       this.state = "ready"
       const libraries = [`Python ${versions.python}`, `Polars ${versions.polars}`, `NumPy ${versions.numpy}`]
       if (training) libraries.push(`PyTorch ${versions.torch} · CUDA ${versions.cuda}`)
-      if (versions.flower) libraries.push(`Flower ${versions.flower}`)
-      if (versions.onnxruntime) libraries.push(`ONNX ${versions.onnx}`, `ONNX Runtime ${versions.onnxruntime}`)
       const duration = ((Date.now() - this.startedAt) / 1000).toFixed(1)
       this.logs.write("compute", "info", `${this.title}环境已就绪，用时 ${duration} 秒。${libraries.join("，")}。`)
     } catch (error) {

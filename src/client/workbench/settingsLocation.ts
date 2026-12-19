@@ -13,7 +13,6 @@ export const groups = [
     terms: "venv conda uv pip python 创建 环境 添加 安装 卸载 更新 依赖 包管理",
   },
   { key: "reader", label: "电芯曲线", category: "功能关联", terms: "读取 信号缓存 python polars" },
-  { key: "inference", label: "ONNX 推理", category: "功能关联", terms: "CPU 模型 检查 python" },
   { key: "training", label: "模型训练", category: "功能关联", terms: "GPU CUDA 特征缓存 python torch 联邦学习" },
   { key: "scheduler", label: "任务调度", category: "服务", terms: "并行 并发 索引 进程 内存 资源 队列" },
   { key: "logs", label: "操作日志", category: "服务", terms: "操作 日志 运行 服务 数据 创建 更新 删除 异常" },

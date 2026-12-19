@@ -1,16 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button } from "antd"
 import { deviceWarning } from "../../contracts/http/devices"
-import { extraIssue, type Purpose, purposeNames, type TrainingExtra } from "../../contracts/http/environments"
+import { type Purpose, purposeNames } from "../../contracts/http/environments"
 import { environmentQuery, type Status } from "../api/environment"
 import { openSettings } from "../workbench/settingsLocation"
 
 interface Requirement {
   purpose: Purpose
-  extra?: TrainingExtra
 }
 
-function issue(data: Status | undefined, { purpose, extra }: Requirement) {
+function issue(data: Status | undefined, { purpose }: Requirement) {
   if (!data) return "正在读取环境设置…"
   if (data.updating) return "这个 Python 环境正在更新，请等待安装完成。"
   if ("gpus" in data) {
@@ -19,13 +18,13 @@ function issue(data: Status | undefined, { purpose, extra }: Requirement) {
   }
   if (data.failure) return data.failure
   if (!data.installed) return `请先为${purposeNames[purpose]}选择 Python 环境。`
-  if (extra) return extraIssue(extra, data.missing?.[extra])
+  if (data.missing?.length) return `训练环境缺少 ${data.missing.join("、")}。请安装推荐依赖后重新检查。`
 }
 
 /** Read the current binding before an upload or batch without starting Python. */
-export function useEnvironmentNotice(purpose: Purpose, close?: () => void, enabled = true, extra?: TrainingExtra) {
+export function useEnvironmentNotice(purpose: Purpose, close?: () => void, enabled = true) {
   const { data, error } = useQuery({ ...environmentQuery(purpose), enabled })
-  const reason = error?.message || issue(data, { purpose, extra })
+  const reason = error?.message || issue(data, { purpose })
   const blocked = enabled && !!reason
   const notice = blocked ? (
     <Alert

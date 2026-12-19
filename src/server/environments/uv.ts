@@ -9,7 +9,6 @@ import {
   packageKey,
   type Recommendations,
   recommended,
-  type TrainingExtra,
 } from "../../contracts/http/environments"
 import type { Config } from "../config"
 import { UserError } from "../errors"
@@ -91,7 +90,7 @@ export function profiles(dir: string): Recommendations {
   const { project, tool } = Bun.TOML.parse(readFileSync(join(dir, "pyproject.toml"), "utf8")) as {
     project: {
       dependencies: string[]
-      "optional-dependencies": Record<"inference" | "platform" | TrainingExtra, string[]>
+      "optional-dependencies": Record<"platform", string[]>
     }
     tool: { batteryland: { torch: string } }
   }
@@ -103,23 +102,17 @@ export function profiles(dir: string): Recommendations {
   }
   const extra = project["optional-dependencies"]
   const reader = pinned(project.dependencies)
-  const inference = pinned(extra.inference)
   const torch = tool.batteryland.torch
   if (!/^torch>=[\d.]+,<[\d.]+$/.test(torch)) throw new Error("请核对 PyTorch 的版本范围。")
   return {
     reader,
-    inference: [...reader, ...inference],
-    // 实验由 deeplatform 在这个环境里执行，它的依赖随训练环境一起安装
+    // 实验由 deeplatform 在训练环境里执行，它的依赖随训练环境一起安装
+    platform: pinned(extra.platform),
     training: [...reader, ...pinned(extra.platform), torch],
-    weights: pinned(extra.weights),
-    federation: pinned(extra.federation),
-    projection: pinned(extra.projection),
-    export: [...inference, ...pinned(extra.export.filter((p) => p !== "batteryland-compute[inference]"))],
   }
 }
 
-export function checkTorchOptions(purpose?: Purpose, cuda?: CudaBuild, version?: string, extras?: TrainingExtra[]) {
-  if (purpose !== "training" && extras?.length) throw new UserError("只有模型训练环境支持添加训练扩展依赖。")
+export function checkTorchOptions(purpose?: Purpose, cuda?: CudaBuild, version?: string) {
   if (purpose !== "training" && (cuda || version)) throw new UserError("仅在安装 PyTorch 时指定 CUDA 版本。")
   if (version && (!cuda || !/^\d+(?:\.\d+){1,2}$/.test(version)))
     throw new UserError("请选择 CUDA，并填写 PyTorch 发行版本号，例如 2.11.0。")
@@ -207,11 +200,11 @@ export class PackageInstaller {
     const { cuda } = request
     const profile = request.action === "recommend" ? request.purpose : name === "torch" ? "training" : undefined
     const torch = request.action === "recommend" ? request.torch : name === "torch" ? request.version : undefined
-    checkTorchOptions(profile, cuda, torch, request.action === "recommend" ? request.extras : undefined)
+    checkTorchOptions(profile, cuda, torch)
     const specs: string[] = []
     const constraints: string[] = []
     if (request.action === "recommend") {
-      for (const spec of recommended(this.recommendations, request.purpose, request.extras)) {
+      for (const spec of recommended(this.recommendations, request.purpose)) {
         if (spec.startsWith("torch>=")) continue
         const key = packageKey(spec.slice(0, spec.indexOf("==")))
         const version = installed.get(key)
