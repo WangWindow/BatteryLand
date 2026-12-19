@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { isMap, isSeq, parseDocument } from "yaml"
 import { isTransfer } from "../../contracts/compute/transfer"
+import type { Extensions } from "../../contracts/http/components"
 import { type ExperimentConfig, isWeightEvaluation } from "../../contracts/http/experiments"
 import {
   type Artifact,
@@ -15,6 +16,7 @@ import {
   type RunDetail,
 } from "../../contracts/http/runs"
 import type { Trial } from "../../contracts/http/transfer"
+import { sourceText } from "../components/catalog"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
 import type { ComputeEnvironment } from "../runtime/environments"
@@ -71,6 +73,23 @@ export function dataRoots(db: Database, cells: Plan["cells"]) {
   if (rows.length !== new Set(cells.map((cell) => cell.sourceId)).size)
     throw new UserError("电芯所在的目录已变化，请刷新目录索引后重新提交。", 409)
   return rows.map((row) => row.path)
+}
+
+/**
+ * 上传的组件按内容摘要写进运行目录的 components/。平台启动时把这个目录里每个 .py
+ * 作为独立模块导入并注册，配置用 type 引用它们。
+ */
+export async function stageComponents(db: Database, dir: string, extensions?: Extensions) {
+  if (!extensions) return undefined
+  const folder = join(dir, "components")
+  await mkdir(folder, { mode: 0o700 })
+  for (const [scope, entry] of Object.entries(extensions))
+    if (entry)
+      await writeFile(join(folder, `${scope}_${entry.digest.slice(0, 16)}.py`), sourceText(db, entry.digest), {
+        flag: "wx",
+        mode: 0o600,
+      })
+  return folder
 }
 
 /** 迁移对照的每个运行是一个平台实验，由方法决定任务；从头训练的对照组不读取源权重。 */
@@ -168,8 +187,9 @@ export async function runExperiment(
   signal: AbortSignal,
   record: (metrics: EpochRecord) => void,
   started: () => Promise<void>,
+  components?: string,
 ) {
-  const command = env.platform(dir)
+  const command = env.platform(dir, components)
   const child = Bun.spawn({
     ...command,
     env: { ...command.env, CUDA_VISIBLE_DEVICES: gpu, CUBLAS_WORKSPACE_CONFIG: ":4096:8" },

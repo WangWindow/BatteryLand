@@ -199,12 +199,22 @@ export class ComputeEnvironment {
     }
   }
 
-  /** deeplatform 从它自己的目录启动，只接收准备好的实验目录。 */
-  platform(dir: string) {
+  /** deeplatform 从它自己的目录启动，接收准备好的实验目录和包之外的组件目录。 */
+  platform(dir: string, components?: string) {
     const { path } = this.requireSelected()
     const storage = workerStorage(join(this.config.workDir, "tmp"))
     return {
-      cmd: [path, "-B", "-u", "-X", "utf8", join(this.config.platformDir, "main.py"), "--experiment-dir", dir],
+      cmd: [
+        path,
+        "-B",
+        "-u",
+        "-X",
+        "utf8",
+        join(this.config.platformDir, "main.py"),
+        "--experiment-dir",
+        dir,
+        ...(components ? ["--components", components] : []),
+      ],
       cwd: this.config.platformDir,
       env: { ...workerEnv, ...environmentBin(path), ...storage, PYTHONUTF8: "1" },
       windowsHide: true,

@@ -12,7 +12,6 @@ import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from
 import type { Task } from "../../contracts/http/system"
 import type { AnalyzeDomains } from "../../contracts/http/transfer"
 import type { UploadWeight } from "../../contracts/http/weights"
-import { stageComponents } from "../components/stage"
 import type { Config } from "../config"
 import type { Signals } from "../data/signals"
 import type { EnvironmentManager } from "../environments/manager"
@@ -41,6 +40,7 @@ import {
   publishExperiment,
   recordEpoch,
   runExperiment,
+  stageComponents,
   stagePretrain,
   weightReference,
 } from "./platform"
@@ -347,9 +347,8 @@ export class Scheduler {
       throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
     const plan = restorePlan(this.db, run)
     const reference = weightReference(run.config, run.trial)
-    // 上传组件和接入平台之前的 npz 权重暂时仍由工作台自己的计算进程处理
-    if (!run.config.extensions && (!reference || reference.file === "checkpoint"))
-      return this.experiment(id, run, plan, active, dir, reference)
+    // 接入平台之前的 npz 权重暂时仍由工作台自己的计算进程处理
+    if (!reference || reference.file === "checkpoint") return this.experiment(id, run, plan, active, dir, reference)
     const weights = await inputWeights(this.db, this.config.dataDir, run, plan)
     signal.throwIfAborted()
     if (weights) {
@@ -414,7 +413,7 @@ export class Scheduler {
 
   /**
    * 实验交给 deeplatform，运行目录就是它的实验目录。
-   * 带上传组件的运行和接入平台之前的 npz 权重暂时仍走工作台自己的计算进程。
+   * 接入平台之前的 npz 权重暂时仍走工作台自己的计算进程。
    */
   private async experiment(
     id: string,
@@ -441,6 +440,8 @@ export class Scheduler {
       workers: 2,
       ...(pretrain ? { pretrain } : {}),
     })
+    // 上传的组件由平台在启动时注册
+    const components = await stageComponents(this.db, dir, run.config.extensions)
     signal.throwIfAborted()
     this.db.run("UPDATE runs SET prepared=? WHERE id=?", [plan.cells.length, id])
     const environment: RunEnvironment = {
@@ -494,6 +495,7 @@ export class Scheduler {
               : ""
             transition(this.db, id, "training", `${trial}deeplatform 已开始训练，每轮评估验证集和测试集。${selection}`)
           },
+      components,
     )
     signal.throwIfAborted()
     const result = await readResult(dir)
