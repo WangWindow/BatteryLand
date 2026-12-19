@@ -139,7 +139,8 @@ export class Scheduler {
   async analyzeDomains(input: AnalyzeDomains) {
     await this.devices.requireGpu()
     this.requireOpen()
-    const report = this.diagnostics.submit(input)
+    // 排队记录写入之后再唤醒队列
+    const report = await this.diagnostics.submit(input)
     this.queue.wake()
     return report
   }
@@ -152,7 +153,8 @@ export class Scheduler {
   async exportModel(source: string, options: ExportOptions) {
     await this.devices.requireGpu()
     this.requireOpen()
-    const model = this.models.export(source, options)
+    // 模型库先读取实验目录再写入排队记录，等它写完再唤醒队列
+    const model = await this.models.export(source, options)
     this.queue.wake()
     return model
   }
@@ -322,7 +324,6 @@ export class Scheduler {
     // 上传的组件由平台在启动时注册
     const components = await stageComponents(this.db, dir, run.config.extensions)
     signal.throwIfAborted()
-    this.db.run("UPDATE runs SET prepared=? WHERE id=?", [plan.cells.length, id])
     const environment: RunEnvironment = {
       ...run.environment,
       versions: this.env.status().versions,

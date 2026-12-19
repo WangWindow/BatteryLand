@@ -103,22 +103,24 @@ function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
   const trial = run.trial
   if (trial?.seed != null) doc.setIn(["mate", "seed"], trial.seed)
   if (trial?.method === "scratch") {
+    const staged = doc.getIn(["task", "type"]) === "LPFT"
     doc.deleteIn(["mate", "pretrain_path"])
     doc.setIn(["task"], { type: "BatteryLifeRun" })
-    // 分阶段微调给两个阶段各配一组组件，对照组取 FT 阶段的那组
-    for (const [scope, name] of [
-      ["optimizers", "optimizer"],
-      ["schedulers", "scheduler"],
-      ["others", "early_stop"],
-    ]) {
-      const node = doc.getIn([scope], true)
-      if (!isSeq(node)) continue
-      const item = node.items.find((entry) => isMap(entry) && String(entry.get("name") ?? "").endsWith("_FT"))
-      if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
-      const copy = item.clone()
-      copy.set("name", name)
-      doc.set(scope, copy)
-    }
+    // 分阶段微调给两个阶段各配一组组件，对照组取 FT 阶段的那组；普通实验的组件不按阶段命名
+    if (staged)
+      for (const [scope, name] of [
+        ["optimizers", "optimizer"],
+        ["schedulers", "scheduler"],
+        ["others", "early_stop"],
+      ]) {
+        const node = doc.getIn([scope], true)
+        if (!isSeq(node)) continue
+        const item = node.items.find((entry) => isMap(entry) && String(entry.get("name") ?? "").endsWith("_FT"))
+        if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
+        const copy = item.clone()
+        copy.set("name", name)
+        doc.set(scope, copy)
+      }
     // 对照组训练全部参数
     doc.setIn(["optimizers", "params", "used_parameters"], "ALL")
   } else if (trial?.method === "direct") doc.setIn(["task"], { type: "BatteryLifeEvaluate" })

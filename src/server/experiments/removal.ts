@@ -57,7 +57,7 @@ export function runRemoval(db: Database, id: string) {
   const analyses = db
     .query<{ id: string }, [string]>("SELECT id FROM domain_analyses WHERE source_id=? ORDER BY id")
     .all(id)
-  const effects = ["永久删除本次运行的结果、日志、配置快照、权重和其他产物。保留实验和其他运行。"]
+  const effects = ["永久删除本次运行的实验目录，包括配置、日志、指标、权重和其他产物。保留实验和其他运行。"]
   if (analyses.length) effects.push(`同时清理基于该运行的 ${analyses.length} 份域诊断。`)
   if (run.trial) effects.push("迁移对照中将缺少这一项。")
   const preview: Removal = { name, effects, blocked, key: fingerprint([id, run.state, analyses, blocked]) }
@@ -68,7 +68,6 @@ export function runRemoval(db: Database, id: string) {
       db.run("DELETE FROM domain_analyses WHERE source_id=?", [id])
       db.run("DELETE FROM client_rounds WHERE run_id=?", [id])
       db.run("DELETE FROM run_events WHERE run_id=?", [id])
-      db.run("DELETE FROM epochs WHERE run_id=?", [id])
       db.run("DELETE FROM runs WHERE id=?", [id])
       db.run("INSERT INTO pending_removals VALUES('run',?)", [id])
       releaseSnapshots(db)
