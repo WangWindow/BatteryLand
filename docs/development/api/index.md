@@ -28,9 +28,8 @@
 | `/api/environments/discover` | 查找可登记的解释器路径 |
 | `/api/environments/:id/packages` | 已安装软件包和版本 |
 | `/api/compute` | BatteryLife 读取环境与信号缓存 |
-| `/api/inference` | CPU 推理环境与 ONNX 版本 |
 | `/api/devices` | 可见的 NVIDIA 显卡、显存、利用率和检测问题 |
-| `/api/training` | 训练环境、计算设备与特征缓存 |
+| `/api/training` | 训练环境、deeplatform 依赖是否齐全、计算设备与缓存 |
 | `/api/guide/pages` | 顺序展开的文档目录与全文检索内容 |
 | `/api/guide/README.md` | 合并后的离线手册 |
 | `/api/components` | 已登记的组件、参数和版本摘要 |
@@ -41,7 +40,8 @@
 | `/api/runs/:id/events` | 单次运行的事件，支持 `q` 检索和 `before` 翻页 |
 | `/api/runs/:id/events/download` | 流式导出运行事件 JSONL |
 | `/api/runs/:id/report` | 运行报告 |
-| `/api/weights` | 已归档训练权重、外部权重和检查状态 |
+| `/api/runs/:id/log?cursor=0` | 实验目录里 `train.log` 的增量，按字节游标续读 |
+| `/api/weights` | 可以作为已有权重的训练运行 |
 | `/api/models` | 登记的 ONNX、模型检查及导出状态 |
 | `/api/activity/status` | 当前计算任务、最近 12 条失败记录与环境操作 |
 
@@ -51,7 +51,7 @@
 
 工作台从 `/api/library` 响应获取 `X-BatteryLand` 绑定值，之后的请求通过 `src/client/api/http.ts` 携带它。持久目录、计算目录或程序构建变化时，旧页面需要重新载入。绑定值用于区分实例，不能代替登录验证。
 
-`POST /api/compute/prepare`、`POST /api/inference/prepare` 和 `POST /api/training/prepare` 分别检查已关联的读取、推理和训练环境。检查不会安装依赖。缺少关联或训练设备时会返回 409。
+`POST /api/compute/prepare` 和 `POST /api/training/prepare` 分别检查已关联的读取环境和训练环境。检查不会安装依赖；训练环境会列出缺少的 deeplatform 依赖。缺少关联或训练设备时会返回 409。
 
 ## 环境操作
 
@@ -59,9 +59,9 @@
 
 | 请求 | 操作 |
 | --- | --- |
-| `POST /api/environments` | 按名称和 Python 版本创建环境。可选功能、CUDA 构建和训练附加依赖 |
+| `POST /api/environments` | 按名称和 Python 版本创建环境，可选功能和 CUDA 构建 |
 | `POST /api/environments/register` | 登记可信解释器，读取版本和环境类型 |
-| `PUT /api/environments/selection` | 为 `reader`、`inference` 或 `training` 指定环境，`id` 为 `null` 时解除关联 |
+| `PUT /api/environments/selection` | 为 `reader` 或 `training` 指定环境，`id` 为 `null` 时解除关联 |
 | `PATCH /api/environments/:id` | 更改显示名称 |
 | `POST /api/environments/:id/packages` | 安装推荐依赖、安装、更新或卸载指定包 |
 | `DELETE /api/environments/operations/:id` | 请求取消正在执行的环境操作 |

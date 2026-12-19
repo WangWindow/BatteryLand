@@ -10,9 +10,9 @@ BatteryLand 是一个在本机运行的电池数据研究工作台。它把 Batt
 - **分析索引**：批量提取每块电芯的材料、容量、协议和信号质量，在概览中查看组成、分布和退化轨迹。
 - **数据集与划分**：保存固定的数据集版本，按比例随机、手动指定或仅推理的方式划分训练、验证和测试组；重复或冲突的电芯会被排除并说明原因。
 - **实验**：用与 deeplatform 相同格式的 YAML 配置实验，新草稿取自它的示例配置，带校验和修订历史。可以上传自定义的模型、损失函数、优化器、学习率调度器和钩子。
-- **运行与结果**：任务排队并分配显卡，实时查看日志，比较预测与误差，下载归档或核对复现条件。
+- **实验由 deeplatform 执行**：运行目录就是平台实验目录，终端样式的日志实时显示进程输出，曲线取自平台的每轮指标，可以比较预测与误差、下载归档。
 - **迁移学习与域分析**：比较不同微调策略、目标域样本量和随机种子的效果，诊断两个域之间的差异。
-- **模型库**：导入 ONNX 模型或兼容的训练权重进行评估，导出 ONNX 模型和 CPU 推理包。
+- **模型库**：用平台训练出的权重做评估和微调，导出 ONNX 模型和 CPU 推理包，或导入已有的 ONNX 进行评估。
 - **Python 环境管理**：登记已有解释器或创建推荐环境，并按功能关联。
 
 ## 技术栈
@@ -21,7 +21,8 @@ BatteryLand 是一个在本机运行的电池数据研究工作台。它把 Batt
 | --- | --- |
 | 界面 | React 19、Ant Design 6、TanStack Query、ECharts、Monaco Editor，由 Vite 构建 |
 | 服务 | Bun 单进程，同时提供页面和 API；Hono 路由，SQLite（`bun:sqlite`）保存状态，Ajv 校验请求 |
-| 计算 | Python 包 `batteryland_compute`，由服务按需启动子进程；基础依赖是 NumPy 和 Polars，PyTorch（CUDA）、Flower、scikit-learn、ONNX 和 ONNX Runtime 按功能安装 |
+| 实验 | `src/deeplatform` 子模块：训练、评估、微调和 ONNX 任务都在它的实验目录里运行 |
+| 数据分析 | Python 包 `batteryland_compute`，由服务按需启动子进程，依赖 NumPy 和 Polars |
 | 接口约定 | `src/contracts/` 中的 TypeScript 类型与 JSON Schema，约定界面、服务与 Python 子进程之间交换的数据 |
 | 文档 | Markdown 与 MDX，由服务编译为工作台内的手册 |
 
@@ -30,7 +31,7 @@ BatteryLand 是一个在本机运行的电池数据研究工作台。它把 Batt
 | 场景 | 要求 |
 | --- | --- |
 | 从源码运行、检查和打包 | Linux x86-64；Bun 1.4.5，uv 在创建环境和安装依赖时使用，Ruff 只用于检查脚本；首次启动需要访问依赖仓库 |
-| 计算环境 | 64 位 CPython 3.12 到 3.14（推荐 3.14），可以由工作台创建。训练、权重校验、模型导出和模型特征分析需要 NVIDIA 显卡；只浏览数据或使用 ONNX 推理时不需要 |
+| Python 环境 | 64 位 CPython 3.12 到 3.14（推荐 3.14），可以由工作台创建。实验需要 CUDA 版 PyTorch 和 deeplatform 的依赖，通常使用 NVIDIA 显卡，也可以在配置中指定 CPU |
 | 独立发行包 | Windows x64 或 Linux x86-64（glibc），自带运行时和 uv，启动无需预装 Python、Bun 或 Git |
 
 ## 从源码启动
@@ -41,7 +42,7 @@ cd BatteryLand
 ./scripts/run.sh
 ```
 
-实验配置依赖 DeepPlatform 的组件注册实现，它在子模块 `src/deeplatform` 中，所以克隆时要带上子模块。如果只有主仓库，在项目根目录运行 `git submodule update --init -- src/deeplatform`。
+实验由 DeepPlatform 执行，它在子模块 `src/deeplatform` 中，所以克隆时要带上子模块。如果只有主仓库，在项目根目录运行 `git submodule update --init -- src/deeplatform`。
 
 `run.sh` 会按锁文件安装依赖、构建界面并启动服务，然后在终端打印地址，默认是 `http://127.0.0.1:8000/`。用浏览器打开这个地址，页面底部显示“本机已连接”即可操作；回到终端按 `Ctrl+C` 停止服务。
 

@@ -1,6 +1,6 @@
 # 关于 BatteryLand
 
-BatteryLand 0.1.0 支持登记或上传 BatteryLife 数据、检查质量、分析退化曲线、划分数据、配置并运行 CPMLP 与 CPTransformer、诊断域差异、比较迁移效果、导入 ONNX 模型和导出 CPU 推理包。实验配置与 deeplatform 的配置格式相同。界面、任务调度和数据索引共用一个本地服务。训练、权重校验、原生模型评估和模型导出使用 CUDA。模型库能读取兼容的 DeepPlatform CPMLP 和 CPTransformer 参数。仅使用数据分析和已导出的 ONNX 时可在没有显卡的服务器上运行。
+BatteryLand 0.1.0 支持登记或上传 BatteryLife 数据、检查质量、分析退化曲线、划分数据、配置并运行 CPMLP 与 CPTransformer、诊断域差异、比较迁移效果、导入 ONNX 模型和导出 CPU 推理包。实验全部交给 deeplatform：配置格式、实验目录和产物都是它的。界面、任务调度和数据索引共用一个本地服务，工作台自己的 Python 只做数据分析。实验通常在 CUDA 上运行，也可以在配置中指定 CPU；只做数据分析时不需要显卡。
 
 本版本适用于一名使用者管理的单台服务器。工作台、任务调度和结果归档都运行在这台服务器上。Python 子进程按需读取和计算，客户端可在本机或 SSH 转发的浏览器里访问工作台。
 

@@ -12,11 +12,11 @@
 | --- | --- |
 | `auto` | 从本实例没有占用的可见显卡中分配一张。优先选择可用显存至少 1 GiB 的卡，然后比较利用率和可用显存。所有卡都被本实例占用时排队等待 |
 | `cuda:0` 等 | 指定工作台的可见编号，同一张卡的任务依次执行。缺少设备、初始化失败或显存不足会报告错误 |
-| `cpu` | 仅用于 ONNX 推理和评估，由模型库生成的配置自动填写 |
+| `cpu` | 由 deeplatform 在 CPU 上执行实验，适合小规模实验和 ONNX 评估 |
 
-训练、微调、训练权重校验和评估、模型表征分析、从训练权重导出 ONNX 均需 CUDA。数据索引、原始信号和物理特征分析可独立运行。已有 ONNX 模型由 ONNX Runtime 在 CPU 上执行。
+训练、微调和模型表征分析通常使用 CUDA，指定 `cpu` 时由平台在 CPU 上执行。ONNX 的评估、导出和检查在 CPU 上执行。数据索引、原始信号和物理特征分析不需要显卡。
 
-Linux 启动时可用 `CUDA_VISIBLE_DEVICES=3,0 ./scripts/run.sh` 限定并排序可见显卡。在 Windows 的程序目录中打开 PowerShell，先执行 `$env:CUDA_VISIBLE_DEVICES = "3,0"`，再执行 `.\BatteryLand.exe`。此时 `cuda:0` 对应物理卡 3，`cuda:1` 对应物理卡 0。工作台识别整卡数字编号或唯一 GPU UUID 前缀，暂不支持 MIG 分区。实验中保存请求的设备，运行的“产物”和 `context.json` 记录实际使用的显卡、库版本和分配时可用的显存。
+Linux 启动时可用 `CUDA_VISIBLE_DEVICES=3,0 ./scripts/run.sh` 限定并排序可见显卡。在 Windows 的程序目录中打开 PowerShell，先执行 `$env:CUDA_VISIBLE_DEVICES = "3,0"`，再执行 `.\BatteryLand.exe`。此时 `cuda:0` 对应物理卡 3，`cuda:1` 对应物理卡 0。工作台识别整卡数字编号或唯一 GPU UUID 前缀，暂不支持 MIG 分区。实验中保存请求的设备，运行的“产物”记录实际使用的显卡和库版本。
 
 ## 查看与调整并发
 

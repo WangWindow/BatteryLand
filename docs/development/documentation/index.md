@@ -30,7 +30,7 @@
 <OpenPage page="files">打开文件目录</OpenPage>
 ```
 
-可用页面有 `overview`、`files`、`datasets`、`studies`、`experiments`、`runs`、`models` 和 `components`。环境页面使用 `environment/python`、`environment/reader`、`environment/inference`、`environment/training`、`environment/system` 或 `environment/tasks`。离线 Markdown 手册保留按钮文案。动态 MDX 仅支持上述固定控件，不执行表达式或模块导入。
+可用页面有 `overview`、`files`、`datasets`、`studies`、`experiments`、`runs`、`models` 和 `components`。环境页面使用 `environment/python`、`environment/reader`、`environment/training`、`environment/system` 或 `environment/tasks`。离线 Markdown 手册保留按钮文案。动态 MDX 仅支持上述固定控件，不执行表达式或模块导入。
 
 ## 预览与发布
 

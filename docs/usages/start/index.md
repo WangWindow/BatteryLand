@@ -10,7 +10,7 @@
 ## 首次使用和离线演示
 
 1. 打开“设置 → 目录与空间”，确认显示“独立发行版”。如果系统盘空间有限，先配置计算目录。
-2. 参阅[Python 环境与软件包](../environments/index.mdx)。可以登记已有解释器，或在目标电脑上联网创建所需环境。演示电芯曲线和 ONNX 时，可将同一个 ONNX 推理环境关联到两个功能。
+2. 参阅[Python 环境与软件包](../environments/index.mdx)。可以登记已有解释器，或在目标电脑上联网创建所需环境。模型训练的环境已包含读取依赖，可以关联到两个功能。
 3. Windows 使用 ONNX 前，请确认已安装 [Visual C++ x64 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。在每个要用的功能页点击“检查环境”。
 4. 带上可信的 BatteryLife 目录和模型文件。用演示电脑按[快速开始](../quickstart/index.mdx)打开一块电芯。断网后沿用这台电脑上的环境。更换电脑请重新登记或创建环境。
 
