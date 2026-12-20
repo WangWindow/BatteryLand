@@ -5,7 +5,7 @@ import { useState } from "react"
 import type { EvaluationRole, Partition } from "../../../contracts/http/experiments"
 import { count } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
-import { inferenceIssue, windowLimit } from "../experiments/eligibility"
+import { inferenceIssue, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 
 export interface EvaluationActions {
@@ -56,7 +56,10 @@ export function Evaluation({
         : "test"
   const match = useQuery({ ...partitionsQuery({ ...origin, role }), enabled: visible && !!selected })
   const part = match.data?.find((p) => p.id === selected?.id)
-  const problem = part && inferenceIssue(part, cycles, role)
+  const found = part && inferenceIssue(part, cycles, role)
+  // 记录少于窗口的电芯由平台补零：只提示，仍可评估
+  const problem = found && found.blocking === false ? undefined : found?.message
+  const caution = found?.blocking === false ? found.message : undefined
   const error = splits.error ?? match.error
   const pending = splits.isPending || (!!selected && match.isPending)
   const label = part?.counts[role] && part.unlabelled === part.counts[role] ? "推理" : "评估"
@@ -123,7 +126,7 @@ export function Evaluation({
               {roleLabels[role]}组 {count(part.counts[role])} 块 · 有真值 {count(part.counts[role] - part.unlabelled)}{" "}
               块
             </span>
-            <span>窗口上限 {windowLimit(part)} 条</span>
+            <span>{windowHint(part)}</span>
             <code>
               float32 [1, {cycles}, 3, {points}]
             </code>
@@ -136,6 +139,7 @@ export function Evaluation({
               description="请更换评估组，或在数据集页面调整划分。模型要求的输入尺寸固定。"
             />
           )}
+          {caution && <Alert type="warning" showIcon title={caution} />}
           <p className="fine-print">
             只读取所选组。
             {part.unlabelled

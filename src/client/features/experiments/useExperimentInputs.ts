@@ -118,7 +118,10 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     }
     return configurationIssue(config, [part])
   }
-  const issue = resolveWarning()
+  const found = resolveWarning()
+  // 只提示的问题不挡住运行，例如记录少于观察窗口的电芯
+  const issue = found && found.blocking === false ? undefined : found
+  const caution = found?.blocking === false ? found.message : undefined
   return {
     first,
     part,
@@ -132,6 +135,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     inference,
     transfer,
     issue,
+    caution,
     loading,
     error,
     retry,

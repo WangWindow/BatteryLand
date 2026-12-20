@@ -19,6 +19,20 @@ export function windowLimit(part: Partition) {
   return Math.min(observationLimit(part.minRecords, part.minEol, part.rawLimit), numberFields.early_cycles.max)
 }
 
+/** EOL 给出的硬上限：平台跳过 EOL 不超过观察窗口的电芯。 */
+function eolLimit(part: Partition) {
+  return part.minEol == null ? undefined : Math.max(0, Math.ceil(part.minEol) - 1)
+}
+
+/** 划分对观察窗口的说明：EOL 限制时是上限，否则是让每块电芯都有完整记录的建议。 */
+export function windowHint(part: Partition) {
+  const eol = eolLimit(part)
+  const limit = windowLimit(part)
+  return eol !== undefined && eol <= limit
+    ? `窗口上限 ${eol} 条（最早 EOL ${part.minEol} 圈）`
+    : `窗口建议不超过 ${limit} 条（最短记录 ${part.minRecords ?? "未知"} 条）`
+}
+
 /** Each partition query reports only the participants relevant to its purpose. */
 function membershipIssue(part: Partition, purpose: Purpose, role: EvaluationRole = "test") {
   if (part.overlap) {
@@ -48,18 +62,38 @@ export function partitionIssue(part: Partition, purpose: Purpose = "training", r
   if (!windowLimit(part)) return "没有满足记录数和 EOL 的可用观察窗口"
 }
 
-export function inferenceIssue(part: Partition, required: number, role: EvaluationRole = "test") {
-  return (
-    partitionIssue(part, "inference", role) ??
-    (required > windowLimit(part)
-      ? `模型固定需要 ${required} 条循环记录，所选电芯最多共同提供 ${windowLimit(part)} 条`
-      : undefined)
-  )
+export function inferenceIssue(part: Partition, required: number, role: EvaluationRole = "test"): Issue | undefined {
+  const problem = partitionIssue(part, "inference", role)
+  return problem ? { message: problem } : windowIssue(required, part)
 }
 
-interface Issue {
+export interface Issue {
   message: string
   example?: number
+  /** false 表示只提示，不挡住运行：平台能处理，但结果值得留意。 */
+  blocking?: boolean
+}
+
+/**
+ * 窗口超过划分的上限时有两种情况。EOL 不超过窗口的电芯会被平台跳过，必须拦下；
+ * 记录少于窗口、但 EOL 足够长的电芯由平台补零，只提示。
+ */
+function windowIssue(window: number, part: Partition, prefix = ""): Issue | undefined {
+  const limit = windowLimit(part)
+  if (window <= limit) return
+  // A fixed tutorial example, never a hyperparameter derived from the test labels.
+  const example = limit >= 10 ? 10 : undefined
+  const eol = eolLimit(part)
+  if (eol !== undefined && window > eol)
+    return {
+      example,
+      message: `${prefix}最早 EOL 为 ${part.minEol} 圈，不超过观察窗口 ${window} 条，平台会跳过这块电芯。请缩短至 1–${eol} 条，或把它移出划分。`,
+    }
+  const reason =
+    part.rawLimit === limit
+      ? `有电芯在第 ${limit + 1} 条记录的原始循环号已达到 EOL，而平台按记录条数读取，不按原始循环号`
+      : `有电芯的记录少于观察窗口（最短 ${part.minRecords} 条），平台会为缺失的循环补零并当作真实数据`
+  return { blocking: false, example, message: `${prefix}${reason}。建议缩短至 1–${limit} 条。` }
 }
 
 export function configurationIssue(config: ExperimentConfig, parts: (Partition | undefined)[]): Issue | undefined {
@@ -84,14 +118,6 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   const index = participants.findIndex((p) => windowLimit(p) === limit)
   const limiting = participants[index]
   if (!limiting) return
-  const reason =
-    limiting.rawLimit === limit
-      ? `有电芯在第 ${limit + 1} 条记录的原始循环号已达到 EOL`
-      : `最早 EOL 为 ${limiting.minEol ?? "未知"} 圈，最短记录为 ${limiting.minRecords} 条`
   const prefix = federation ? `客户端 C${index + 1} 的限制最严。` : ""
-  return {
-    message: `${prefix}${reason}。当前窗口为 ${config.early_cycles} 条，请缩短至 1–${limit} 条。`,
-    // A fixed tutorial example, never a hyperparameter derived from the test labels.
-    example: limit >= 10 ? 10 : undefined,
-  }
+  return windowIssue(config.early_cycles, limiting, prefix)
 }

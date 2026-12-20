@@ -3,7 +3,7 @@ import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
 import { sourceLabel, type WeightRef, weightLabel } from "../../../contracts/http/transfer"
-import { partitionIssue, transferOptionIssue, windowLimit } from "../experiments/eligibility"
+import { partitionIssue, transferOptionIssue, windowHint, windowLimit } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { type TransferMethod, transferMethods, transferYaml } from "../experiments/yaml"
 import { sourcesQuery } from "./queries"
@@ -154,7 +154,7 @@ function SelectDomains({
           )}
           {target && !fullPoolIssue && (
             <span className="context">
-              使用全部训练电芯时，目标域可用窗口 1–{windowLimit(target)} 条。
+              使用全部训练电芯时，目标域{windowHint(target)}。
               {windowLimit(target) < source.config.early_cycles
                 ? "源模型的窗口更长，请在下一步缩短观察窗口，所有对照组将共用该设置。"
                 : "支持沿用源模型的观察窗口。"}

@@ -191,13 +191,17 @@ export async function validateExperiment(
   const plan = await planTraining(db, dataDir, config)
   const counts = { train: 0, validation: 0, test: 0 }
   let unlabelled = 0
-  for (const { role, eol } of plan.cells) {
+  let short = 0
+  for (const { role, eol, records } of plan.cells) {
     counts[role]++
     if (eol === null) unlabelled++
+    // 记录少于观察窗口的电芯由平台补零
+    if ((records ?? 0) < config.early_cycles) short++
   }
   return {
     counts,
     unlabelled,
+    short,
     signature: plan.testKey,
     clients: plan.clients?.length ?? 0,
     runs: isTransfer(config) ? transferRunCount(config) : 1,

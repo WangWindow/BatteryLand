@@ -17,7 +17,7 @@ interface Props {
 
 export function Validation({ draft, inputs, locate }: Props) {
   const [open, setOpen] = useState(false)
-  const { problems, item, componentPins, notes } = draft
+  const { problems, item, componentPins, notes, config } = draft
   const check = useMutation({
     mutationFn: (body: string) => request<ValidationSummary>("experiments/validate", { method: "POST", body }),
   })
@@ -62,6 +62,11 @@ export function Validation({ draft, inputs, locate }: Props) {
               {!!report.unlabelled && (
                 <p className="caution">{count(report.unlabelled)} 块电池没有有效标签，只提供预测。</p>
               )}
+              {!!report.short && (
+                <p className="caution">
+                  {count(report.short)} 块电芯的记录少于观察窗口 {config?.early_cycles} 条，平台会为缺失的循环补零。
+                </p>
+              )}
               {!!(report.counts.test || report.counts.validation) && (
                 <p className="context">
                   评估签名 <code title={report.signature}>{report.signature.slice(0, 16)}…</code>
@@ -77,6 +82,7 @@ export function Validation({ draft, inputs, locate }: Props) {
           )}
           {!current && !problems.length && <p>配置已变化，请重新校验。</p>}
           {issue && issue !== check.error?.message && <p className="caution">{issue}</p>}
+          {inputs.caution && <p className="caution">{inputs.caution}</p>}
           {[...problems, ...notes].map(({ line, column, message }, i) => (
             <button
               key={`${line}:${column}${message}`}

@@ -176,6 +176,8 @@ export type SaveExperiment = FromSchema<typeof experimentSchema>
 export interface ValidationSummary {
   counts: Pick<RoleCounts, "train" | "validation" | "test">
   unlabelled: number
+  /** 记录少于观察窗口的电芯数，平台为缺失的循环补零。 */
+  short: number
   clients: number
   runs: number
   signature: string

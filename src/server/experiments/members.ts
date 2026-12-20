@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite"
-import { observationLimit } from "../../contracts/compute/training"
 import type { IncludedRole, MemberState, RoleCounts } from "../../contracts/http/datasets"
 import type { ExperimentConfig } from "../../contracts/http/experiments"
 import { isEvaluation } from "../../contracts/http/experiments"
@@ -21,6 +20,8 @@ export interface InputCell extends FrozenLabels {
   group: string
   eol: number | null
   cellId: string | null
+  /** 已检查到的循环记录数。 */
+  records: number | null
 }
 
 type Binding = Omit<Participant, "counts" | "client">
@@ -65,14 +66,17 @@ export function inputCell(config: ExperimentConfig, member: FileRow): InputCell 
   const { liveId, state, records, rawLimit, nominalAh, eol, ...cell } = member
   if (!liveId || state !== "current")
     throw new UserError(`${cell.name} 的来源、标签或检查状态已变化。请在数据集查看成员状态并核对原始数据。`, 409)
-  const inference = isEvaluation(config)
-  if ((eol === null && !inference) || config.early_cycles > observationLimit(records, eol, rawLimit))
+  if (eol === null && !isEvaluation(config))
+    throw new UserError(`${cell.name} 没有有效寿命标签，不能参与训练或验证。`, 422)
+  // 平台只读取 EOL 之前的循环，并跳过 EOL 不超过观察窗口的电芯：提交前指出，免得运行结束后才发现预测不全。
+  // 记录少于窗口的电芯由平台补零，可以参与。
+  if (eol !== null && config.early_cycles >= Math.ceil(eol))
     throw new UserError(
-      `${cell.name} 仅有 ${records} 圈记录，EOL 为 ${eol ?? "未知"}。${rawLimit !== null ? `第 ${rawLimit + 1} 条的原始编号已达到 EOL。` : "观察窗口必须有足够记录，并在已知 EOL 之前结束。"}`,
+      `${cell.name} 的 EOL 为 ${eol} 圈，不超过观察窗口 ${config.early_cycles} 条，平台会跳过这块电芯。请缩短观察窗口，或把它移出划分。`,
       422,
     )
   if (!nominalAh || nominalAh <= 0) throw new UserError(`${cell.name} 缺少有效额定容量，无法计算倍率。`, 422)
-  return { ...cell, liveId, eol }
+  return { ...cell, liveId, eol, records }
 }
 
 /** Compute a stable nested subset independent of file order, machine paths or strategy. */
