@@ -90,7 +90,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
     >
       <p>
         按文件名在已登记的数据源匹配文件。JSON 与 deeplatform 的 data_split 文件相同：dataset 名称和 train、val、test
-        三个文件名列表。
+        三个文件名列表。同名文件视为同一块电芯：内容相同的副本自动合并，内容不同时取修改时间最新的一份，与平台按文件名读取时一致。
       </p>
       <div className="split-bar">
         <input
@@ -146,7 +146,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
             </label>
           </p>
           <p className="context">
-            划分只记录文件名，按数据集内的成员名匹配。将固定清单中的用途；未列出的成员会被排除。
+            清单固定每块电芯的用途。没有有效寿命标签或信号不可用的电芯会排除并在下方提示，平台训练时同样不使用它们。
           </p>
         </>
       )}

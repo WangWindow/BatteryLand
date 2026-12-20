@@ -41,6 +41,11 @@ export function ImportSplit({
               训练 {count(totals.train)} · 验证 {count(totals.validation)} · 测试 {count(totals.test)} · 排除{" "}
               {count(totals.excluded)}
             </p>
+            {result.notes.map((note) => (
+              <p className="caution" key={note}>
+                {note}
+              </p>
+            ))}
             <Alert type="warning" title="划分只记录文件名，按当前版本的成员名匹配。未列出的成员会被排除。" />
             <p className="fine-print">将替换当前版本的未保存草稿。已有数据集与划分版本保持不变。</p>
           </>

@@ -38,10 +38,12 @@ export function exportSplit(data: DatasetDetail, version: SplitVersion, split: S
   download(`${version.binding}.json`, JSON.stringify(json, null, 2))
 }
 
-interface Imported {
+export interface Imported {
   name: string
   parameters: SplitParameters
   roles: Map<string, Role>
+  /** 清单里被排除的电芯及原因。 */
+  notes: string[]
 }
 
 function object(value: unknown): value is Document {
@@ -66,7 +68,8 @@ export async function readManifest(file: File): Promise<Manifest> {
   }
   if (!object(input) || typeof input.dataset !== "string" || !input.dataset.trim() || input.dataset.length > 256)
     throw new Error("划分缺少有效的 dataset 名称。")
-  const keys = Object.keys(groups)
+  // 检查的是平台的键名：train、val、test
+  const keys: string[] = Object.values(groups)
   if (Object.keys(input).some((key) => key !== "dataset" && !keys.includes(key)) || keys.some((key) => !(key in input)))
     throw new Error("划分需包含 dataset 和 train、val、test 三个文件名列表，与 deeplatform 的 data_split 文件相同。")
   const entries: ManifestEntry[] = []
@@ -96,21 +99,30 @@ export async function importSplit(file: File, data: DatasetDetail): Promise<Impo
   const issues = new Set<string>()
   const assigned = new Map<string, Role>()
   const listed = new Set<string>()
+  const skipped = new Map<string, string[]>()
   const pins: SplitParameters["pins"] = []
   const supervised = entries.some((e) => e.role === "train" || e.role === "validation")
   let inference = false
   for (const { file, role } of entries) {
     // 同名文件视为同一块电芯，取成员顺序中第一份可用的记录
     const found = index.get(file) ?? []
-    const member = found.find((m) => available(m, !supervised))
+    const member = found.find((m) => available(m, !supervised)) ?? (role === "excluded" ? found[0] : undefined)
     if (!found.length) issues.add(`当前版本缺少 ${file}`)
     else if (listed.has(file)) issues.add(`重复分配 ${file}`)
-    else if (!member) issues.add(`标签或信号不可用 ${file}`)
-    else {
+    else if (!member) {
+      // 平台训练时同样不使用没有标签或信号不可用的电芯：排除并提示
+      const first = found[0]
+      if (!first) continue
+      const reason = supervised && first.cycles === null ? "没有有效寿命标签" : "信号不可用"
+      skipped.set(reason, [...(skipped.get(reason) ?? []), file])
       listed.add(file)
+      assigned.set(first.id, "excluded")
+      pins.push({ id: first.id, role: "excluded" })
+    } else {
+      listed.add(file)
+      if (member.cycles === null) inference = true
       assigned.set(member.id, role)
       pins.push({ id: member.id, role })
-      if (member.cycles === null) inference = true
     }
   }
   report(issues)
@@ -121,5 +133,10 @@ export async function importSplit(file: File, data: DatasetDetail): Promise<Impo
     pins.push({ id, role: "excluded" })
   }
   const parameters: SplitParameters = { ...defaultParameters, mode: inference ? "inference" : "manual", pins }
-  return { name, parameters, roles: assigned }
+  const notes = [...skipped].map(([reason, names]) =>
+    names.length > 5
+      ? `共 ${names.length} 块电芯${reason}，已排除（${names.slice(0, 5).join("、")} 等）；平台训练时同样不使用它们。`
+      : `电芯 ${names.join("、")} ${reason}，已排除；平台训练时同样不使用它们。`,
+  )
+  return { name, parameters, roles: assigned, notes }
 }
