@@ -67,6 +67,16 @@ export function Validation({ draft, inputs, locate }: Props) {
                   {count(report.short)} 块电芯的记录少于观察窗口 {config?.early_cycles} 条，平台会为缺失的循环补零。
                 </p>
               )}
+              {!!report.skipped && (
+                <p className="caution">
+                  {count(report.skipped)} 块电芯的 EOL 不超过观察窗口 {config?.early_cycles}{" "}
+                  条，无法提供完整的观察窗口，不参与本次实验
+                  {report.skippedExamples.length
+                    ? `：${report.skippedExamples.join("、")}${report.skipped > 5 ? " 等" : ""}`
+                    : ""}
+                  。{report.skippedWindow ? `要让它们参与，请把观察窗口缩短至 1–${report.skippedWindow} 条。` : ""}
+                </p>
+              )}
               {!!(report.counts.test || report.counts.validation) && (
                 <p className="context">
                   评估签名 <code title={report.signature}>{report.signature.slice(0, 16)}…</code>
@@ -82,7 +92,8 @@ export function Validation({ draft, inputs, locate }: Props) {
           )}
           {!current && !problems.length && <p>配置已变化，请重新校验。</p>}
           {issue && issue !== check.error?.message && <p className="caution">{issue}</p>}
-          {inputs.caution && <p className="caution">{inputs.caution}</p>}
+          {/* 服务端的校验结果列出了实际参与的电芯时，不再重复编辑器的同类提示 */}
+          {inputs.caution && !(report?.skipped || report?.short) && <p className="caution">{inputs.caution}</p>}
           {[...problems, ...notes].map(({ line, column, message }, i) => (
             <button
               key={`${line}:${column}${message}`}

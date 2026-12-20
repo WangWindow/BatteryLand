@@ -173,7 +173,9 @@ export async function enqueue(
   const warning = deviceWarning(config.device, devices)
   if (warning) throw new UserError(warning, 409)
   const pythonEnvironment = selected()
-  const { testKey, sourceModel, clients } = await planTraining(db, dataDir, config)
+  const { testKey, sourceModel, clients, skipped } = await planTraining(db, dataDir, config)
+  // 排队记录里说明哪些电芯不参与，运行页的计数按实际参与的电芯显示
+  const excluded = skipped.length ? `${skipped.length} 块 EOL 不超过观察窗口的电芯不参与本次运行。` : ""
   const environment: RunEnvironment = {
     pythonEnvironment,
     application: runtime.version,
@@ -198,8 +200,8 @@ export async function enqueue(
         : draft.name
       const device = deviceName(config.device)
       const message = trial
-        ? `迁移对照 ${index + 1}/${jobs.length}，源运行 R${trial.sourceNumber}，等待计算资源（${device}）。`
-        : `等待计算资源（${device}）。`
+        ? `迁移对照 ${index + 1}/${jobs.length}，源运行 R${trial.sourceNumber}，等待计算资源（${device}）。${excluded}`
+        : `等待计算资源（${device}）。${excluded}`
       db.run("UPDATE instance SET last_run=last_run+1")
       insert.run(
         runId,

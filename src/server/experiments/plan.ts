@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util"
 import { clientSplits, isFederated } from "../../contracts/compute/federation"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { isTransfer, transferSeeds } from "../../contracts/compute/transfer"
-import { missingGroups } from "../../contracts/http/datasets"
 import {
   type ExperimentConfig,
   evaluationRole,
@@ -19,12 +18,20 @@ import { UserError } from "../errors"
 import { resolveAsset } from "../models/catalog"
 import { resolveWeight } from "../models/checkpoints"
 import { modelSources, overlaps, weightSources } from "./lineage"
-import { type InputCell, inputCell, partitionRows, sampledRows, snapshot } from "./members"
+import { type InputCell, inputCell, partitionRows, sampledRows, snapshot, usable } from "./members"
 import { resolveSource } from "./transfer"
+
+/** 平台无法使用的电芯：EOL 不超过观察窗口，不参与本次实验。 */
+export interface SkippedCell {
+  name: string
+  eol: number
+  role: string
+}
 
 export interface Plan {
   clients?: Participant[]
   cells: InputCell[]
+  skipped: SkippedCell[]
   datasetSignature: string
   splitSignature: string
   sourceModel?: Awaited<ReturnType<typeof resolveSource>>
@@ -50,6 +57,8 @@ function verifySize(total: number, config: ExperimentConfig) {
     throw new UserError("本次输入张量超过 512 MiB，请减少成员、观察圈数或采样点。", 413)
 }
 
+const groupNames: Record<string, string> = { train: "训练", validation: "验证", test: "测试" }
+
 async function planPartition(
   db: Database,
   dataDir: string,
@@ -57,17 +66,15 @@ async function planPartition(
   split: ReturnType<typeof snapshot>,
   trial?: Trial | null,
 ) {
-  const { train, validation, test } = split.counts
   const transfer = isTransfer(config)
   const inference = isEvaluation(config) || trial?.method === "direct"
   const role = evaluationRole(config)
-  const size = split.counts[role]
   const sourceModel = transfer
     ? await resolveSource(db, dataDir, config)
     : isWeightEvaluation(config)
       ? await resolveWeight(db, dataDir, config)
       : undefined
-  const limit = transfer ? (trial?.trainCount ?? Math.max(...config.target_train_sizes)) : train
+  const limit = transfer ? (trial?.trainCount ?? Math.max(...config.target_train_sizes)) : split.counts.train
   if (isEvaluation(config)) {
     const sources = isOnnx(config)
       ? modelSources(db, resolveAsset(db, config))
@@ -76,36 +83,66 @@ async function planPartition(
     if (collisions)
       throw new UserError(`有 ${collisions} 块所选电芯曾参与该模型的训练或验证，请选择独立的评估组。`, 422)
   }
-  if (inference && !size)
+  const rows = partitionRows(db, split.versionId, split.splitId, inference ? role : undefined)
+  const total = inference ? split.counts[role] : split.counts.train + split.counts.validation + split.counts.test
+  if (rows.length !== total) throw new UserError("划分与数据集成员不一致。", 409)
+  // 平台会跳过 EOL 不超过观察窗口的电芯：它们不参与本次实验，也不计入下面的各项检查
+  const skipped: SkippedCell[] = []
+  const kept = rows.filter((row) => {
+    if (usable(row, config)) return true
+    if (row.eol !== null) skipped.push({ name: row.name, eol: row.eol, role: row.role })
+    return false
+  })
+  const has = (group: string) => kept.some((cell) => cell.role === group)
+  // 某一组电芯全部因观察窗口被排除时，说明原因
+  const lost = (group: string) => !has(group) && skipped.some((cell) => cell.role === group)
+  const windowIssue = (group: string) =>
+    `划分中的${groupNames[group]}电芯 EOL 都不超过观察窗口 ${config.early_cycles} 条，平台无法为它们构造完整的观察窗口。请缩短观察窗口或更换划分。`
+  if (inference && !kept.length)
     throw new UserError(
-      `划分中没有${role === "validation" ? "验证" : "测试"}电芯。请修改 evaluation_role 或更换划分。`,
+      lost(role)
+        ? windowIssue(role)
+        : `划分中没有${role === "validation" ? "验证" : "测试"}电芯。请修改 evaluation_role 或更换划分。`,
       422,
     )
   if (!inference && !isEvaluation(config)) {
-    if (config.components?.earlyStop && !validation)
-      throw new UserError("earlystop 需要验证组。可关闭提前停止或更换划分。", 422)
     const cycle = config.components?.scheduler
     const epochs = isFederated(config) ? config.local_epochs : config.epochs
-    const sizes = transfer ? config.target_train_sizes : [train]
+    const sizes = transfer ? config.target_train_sizes : [kept.filter((cell) => cell.role === "train").length]
     if (cycle && sizes.some((size) => cycle.pctStart * (epochs * Math.ceil(size / config.batch_size)) === 1))
       throw new UserError(
         "oneCycleLRBuilder 的升温阶段只有一步，无法计算学习率。请调整 pct_start、批次或训练轮数。",
         422,
       )
+    if (config.components?.earlyStop && !has("validation"))
+      throw new UserError(
+        lost("validation") ? windowIssue("validation") : "earlystop 需要验证组。可关闭提前停止或更换划分。",
+        422,
+      )
   }
-  if (!inference && !train) throw new UserError("训练至少需要一块训练电芯。只有验证组或测试组时，请选择模型评估。", 422)
-  if (transfer && !inference && missingGroups(split.counts).length)
-    throw new UserError("迁移对比实验需要训练、验证和测试电芯，请另存一份完整划分。", 422)
-  verifySize(inference ? size : limit + validation + test, config)
-  const rows = partitionRows(db, split.versionId, split.splitId, inference ? role : undefined)
-  if (rows.length !== (inference ? size : train + validation + test))
-    throw new UserError("划分与数据集成员不一致。", 409)
+  if (!inference && !has("train"))
+    throw new UserError(
+      lost("train") ? windowIssue("train") : "训练至少需要一块训练电芯。只有验证组或测试组时，请选择模型评估。",
+      422,
+    )
+  if (transfer && !inference) {
+    const missing = (["train", "validation", "test"] as const).filter((group) => !has(group))
+    if (missing.length) {
+      const why = missing.filter(lost).map(windowIssue)
+      throw new UserError(
+        `迁移对比实验需要训练、验证和测试电芯，请另存一份完整划分。${why.length ? ` ${why.join(" ")}` : ""}`,
+        422,
+      )
+    }
+  }
+  const held = kept.filter((cell) => cell.role !== "train").length
+  verifySize(inference ? kept.length : limit + held, config)
   const participants =
     transfer && !inference
-      ? sampledRows(rows, limit, trial ? [trial.seed ?? config.seed] : transferSeeds(config))
-      : rows
+      ? sampledRows(kept, limit, trial ? [trial.seed ?? config.seed] : transferSeeds(config))
+      : kept
   const cells = participants.map((row) => inputCell(config, row))
-  return { cells, sourceModel }
+  return { cells, sourceModel, skipped }
 }
 
 /** A client may own a subset of a version. Only participating cells can conflict. */
@@ -119,10 +156,11 @@ export async function planTraining(
   const primary = snapshot(db, config.split_id, historical)
   if (primary.versionId !== config.dataset_version_id) throw new UserError("该划分不属于所选数据集版本。", 422)
   if (!isFederated(config)) {
-    const { cells, sourceModel } = await planPartition(db, dataDir, config, primary, trial)
+    const { cells, sourceModel, skipped } = await planPartition(db, dataDir, config, primary, trial)
     return {
       cells,
       sourceModel,
+      skipped,
       testKey: evaluationKey(config, cells),
       datasetSignature: primary.datasetSignature,
       splitSignature: primary.splitSignature,
@@ -140,6 +178,7 @@ export async function planTraining(
   if (new Set(keys).size !== keys.length) throw new UserError("不同客户端需要使用不同划分。", 422)
   const conflicts = overlaps(db, keys, keys, "clients")
   const cells: InputCell[] = []
+  const skipped: SkippedCell[] = []
   for (const participant of clients) {
     const { client } = participant
     const shared = conflicts.get(participant.splitId)
@@ -150,10 +189,12 @@ export async function planTraining(
       )
     const part = await planPartition(db, dataDir, config, participant)
     for (const cell of part.cells) cells.push({ ...cell, client })
+    skipped.push(...part.skipped)
   }
   return {
     clients,
     cells,
+    skipped,
     testKey: evaluationKey(config, cells),
     datasetSignature: fingerprint(clients.map((c) => c.datasetSignature)),
     splitSignature: fingerprint(clients.map((c) => c.splitSignature)),

@@ -178,6 +178,12 @@ export interface ValidationSummary {
   unlabelled: number
   /** 记录少于观察窗口的电芯数，平台为缺失的循环补零。 */
   short: number
+  /** EOL 不超过观察窗口、被平台跳过而不参与本次实验的电芯数。 */
+  skipped: number
+  /** 其中前几块的名称、EOL 和用途。 */
+  skippedExamples: string[]
+  /** 观察窗口缩短到这个值以内时，这些电芯都能参与；没有被排除的电芯时为 null。 */
+  skippedWindow: number | null
   clients: number
   runs: number
   signature: string

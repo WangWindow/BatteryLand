@@ -15,8 +15,16 @@ export function binding<T extends CountsRow>({ train, validationCount, test, exc
 }
 
 /** 运行在数据库里的一行：标识、所属实验、划分、队列状态和轮次进度。 */
+/** 各组里 EOL 超过观察窗口的电芯数：平台会跳过其余的，它们不参与这次运行。 */
+const usable = (role: string) =>
+  `(SELECT count(*) FROM split_members a JOIN dataset_members m ON m.version_id=v.id AND m.file_id=a.file_id
+    WHERE a.split_id=s.id AND a.role='${role}' AND (m.cycles IS NULL OR m.cycles>json_extract(x.config,'$.early_cycles')))`
+
 export type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics" | "bestEpoch" | "validation"> &
   CountsRow & {
+    usableTrain: number
+    usableValidation: number
+    usableTest: number
     clients: string | null
     config: string
     trial: string | null
@@ -27,7 +35,8 @@ export type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics
   }
 export const runSelect = `SELECT x.id,x.number,x.experiment_id AS experimentId,x.name,x.revision,x.config,x.state,x.trial,x.clients,
   x.yaml,x.environment,x.epoch,x.created_at AS createdAt,x.started_at AS startedAt,x.finished_at AS finishedAt,
-  x.message,x.test_key AS testKey,v.source_id AS sourceId,${bindingColumns}
+  x.message,x.test_key AS testKey,v.source_id AS sourceId,${bindingColumns},
+  ${usable("train")} AS usableTrain,${usable("validation")} AS usableValidation,${usable("test")} AS usableTest
   FROM runs x ${bindingJoin}`
 
 /** 数据库里没有指标和最佳轮次：它们在实验目录里，由 outcome.ts 读取后补上。 */
@@ -38,6 +47,16 @@ export function decodeRun(row: Row): Run {
   const trial: Trial | null = row.trial ? JSON.parse(row.trial) : null
   const config = JSON.parse(row.config) as Run["config"]
   const targetPool = trial ? result.counts.train : undefined
+  // EOL 不超过观察窗口的电芯不参与：计入排除，其余按实际参与的数量显示
+  if (!clients.length)
+    for (const [role, usable] of [
+      ["train", row.usableTrain],
+      ["validation", row.usableValidation],
+      ["test", row.usableTest],
+    ] as const) {
+      result.counts.excluded += result.counts[role] - usable
+      result.counts[role] = usable
+    }
   if (isEvaluation(config)) {
     const { counts } = result
     const unused = evaluationRole(config) === "test" ? "validation" : "test"

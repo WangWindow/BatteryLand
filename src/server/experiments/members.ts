@@ -62,19 +62,20 @@ export function partitionRows(db: Database, version: string, split: string, role
     .all(version, split, role ?? null)
 }
 
+/**
+ * 平台只为 EOL 晚于观察窗口的电芯构造样本，EOL 不超过窗口的电芯会被它直接跳过。
+ * 没有标签的电芯只用于评估，不受这个限制。
+ */
+export function usable(member: { eol: number | null }, config: { early_cycles: number }) {
+  return member.eol === null || member.eol > config.early_cycles
+}
+
 export function inputCell(config: ExperimentConfig, member: FileRow): InputCell {
   const { liveId, state, records, rawLimit, nominalAh, eol, ...cell } = member
   if (!liveId || state !== "current")
     throw new UserError(`${cell.name} 的来源、标签或检查状态已变化。请在数据集查看成员状态并核对原始数据。`, 409)
   if (eol === null && !isEvaluation(config))
     throw new UserError(`${cell.name} 没有有效寿命标签，不能参与训练或验证。`, 422)
-  // 平台只读取 EOL 之前的循环，并跳过 EOL 不超过观察窗口的电芯：提交前指出，免得运行结束后才发现预测不全。
-  // 记录少于窗口的电芯由平台补零，可以参与。
-  if (eol !== null && config.early_cycles >= Math.ceil(eol))
-    throw new UserError(
-      `${cell.name} 的 EOL 为 ${eol} 圈，不超过观察窗口 ${config.early_cycles} 条，平台会跳过这块电芯。请缩短观察窗口，或把它移出划分。`,
-      422,
-    )
   if (!nominalAh || nominalAh <= 0) throw new UserError(`${cell.name} 缺少有效额定容量，无法计算倍率。`, 422)
   return { ...cell, liveId, eol, records }
 }
@@ -82,7 +83,7 @@ export function inputCell(config: ExperimentConfig, member: FileRow): InputCell 
 /** Compute a stable nested subset independent of file order, machine paths or strategy. */
 export function trainingSubset(cells: { id: string; digest: string }[], seed: number, limit: number) {
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > cells.length)
-    throw new UserError(`可用于目标域训练的电芯为 ${cells.length} 块，请减小样本数。`, 422)
+    throw new UserError(`EOL 超过观察窗口、可用于目标域训练的电芯只有 ${cells.length} 块，请减小样本数。`, 422)
   const ranked = cells.map((c) => ({ id: c.id, rank: fingerprint(["batteryland.subset.v1", seed, c.digest]) }))
   ranked.sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0))
   return new Set(ranked.slice(0, limit).map((c) => c.id))

@@ -202,6 +202,15 @@ export async function validateExperiment(
     counts,
     unlabelled,
     short,
+    skipped: plan.skipped.length,
+    skippedExamples: plan.skipped
+      .slice(0, 5)
+      .map(
+        (cell) =>
+          `${cell.name}（EOL ${cell.eol} 圈，${{ train: "训练", validation: "验证", test: "测试" }[cell.role] ?? cell.role}）`,
+      ),
+    // 把观察窗口缩短到这个值以内，被排除的电芯就都能参与
+    skippedWindow: plan.skipped.length ? Math.floor(Math.min(...plan.skipped.map((cell) => cell.eol))) - 1 : null,
     signature: plan.testKey,
     clients: plan.clients?.length ?? 0,
     runs: isTransfer(config) ? transferRunCount(config) : 1,
