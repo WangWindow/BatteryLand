@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="694" height="288" viewBox="0 0 694 288" role="img" aria-labelledby="title desc">
+  <title id="title">充电时实测差分如何选点</title>
+  <desc id="desc">横轴为电压，纵轴为容量。从实测点 A 往后找，跳过电压变化还没达到最小步长的点，取第一个满足条件的实测点 B。两点间的纵向变化除以横向变化就是差分斜率。</desc>
+  <rect width="694" height="288" fill="white"/>
+  <g fill="none" stroke="#161616" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="2">
+      <path d="M79 21 Q77 133 79 249 Q362 247 643 249 M72 33 l7 -12 6 13 M631 242 l12 7 -12 6"/>
+      <path d="M145 195 Q303 132 459 75"/>
+      <path d="M145 196 Q300 197 459 195 L459 75" stroke-width="1.5" stroke-dasharray="5 5"/>
+      <path d="M366 49 Q364 152 366 249" stroke-width="1.4" stroke-dasharray="6 5"/>
+      <path d="M145 222 Q258 220 459 222 M152 217 l-7 5 8 4 M451 217 l8 5 -9 4 M489 76 Q488 137 490 195 M484 84 l5 -8 4 8 M485 187 l5 8 5 -8"/>
+      <path d="M215 40 Q284 36 359 54 l-8 -8 M359 54 l-11 5" stroke-width="1.4"/>
+      <circle cx="145" cy="195" r="5.5" fill="#161616"/>
+      <circle cx="459" cy="75" r="5.5" fill="#161616"/>
+      <g fill="white">
+        <circle cx="229" cy="174" r="4.8"/>
+        <circle cx="296" cy="149" r="4.8"/>
+        <circle cx="342" cy="130" r="4.8"/>
+        <circle cx="534" cy="54" r="4.8"/>
+        <circle cx="594" cy="46" r="4.8"/>
+      </g>
+    </g>
+  </g>
+  <g font-family="KaiTi,STKaiti,Kaiti SC,Noto Serif CJK SC,serif" fill="#141414" font-size="20">
+    <text x="20" y="32">容量</text><text x="606" y="277">电压</text>
+    <text x="120" y="184">A</text><text x="436" y="64">B</text>
+    <text x="103" y="44">最小步长处</text>
+    <text x="511" y="142">ΔQ</text>
+    <rect x="258" y="206" width="88" height="31" fill="white"/>
+    <text x="302" y="228" text-anchor="middle">实际 ΔV</text>
+  </g>
+</svg>

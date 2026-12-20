@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="246" viewBox="0 0 736 246" role="img" aria-labelledby="title desc">
+  <title id="title">打开电芯时如何复用曲线数据</title>
+  <desc id="desc">先按文件内容摘要查找信号缓存。命中后直接读取摘要，未命中时先由 Python 解析电芯，写好缓存再继续。选择循环后只读取对应的信号片段。</desc>
+  <rect width="736" height="246" fill="white"/>
+  <g fill="none" stroke="#161616" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M22 52 Q97 49 170 52 L169 109 Q87 112 21 109 Z M20 53 Q22 83 22 109"/>
+    <path d="M180 80 Q278 77 393 81 l-12 -7 m12 7 -13 6"/>
+    <path d="M95 117 Q94 145 96 183 Q139 182 202 184 l-10 -6 m10 6 -10 6"/>
+    <path d="M214 154 Q300 151 380 154 Q383 181 381 213 Q290 216 214 212 L213 153"/>
+    <path d="M390 184 Q427 182 471 184 L470 120 l-7 11 m7 -11 6 12"/>
+    <path d="M404 52 Q472 50 535 51 L537 109 Q469 111 403 109 L405 50"/>
+    <path d="M546 81 Q565 78 583 80 l-10 -6 m10 6 -9 7"/>
+    <path d="M595 51 Q654 52 714 50 L715 110 Q652 108 595 111 L596 50"/>
+  </g>
+  <g font-family="KaiTi,STKaiti,Kaiti SC,Noto Serif CJK SC,serif" fill="#141414" font-size="20" text-anchor="middle">
+    <text x="96" y="87">按摘要查缓存</text>
+    <text x="281" y="66">已有缓存</text>
+    <text x="150" y="162">首次读取</text>
+    <text x="297" y="190">Python 解析电芯</text>
+    <text x="530" y="174">写入缓存</text>
+    <text x="470" y="87">返回曲线</text>
+    <text x="655" y="87">选择循环</text>
+    <text x="655" y="137" font-size="17">按需读信号</text>
+  </g>
+</svg>

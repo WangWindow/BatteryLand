@@ -1,6 +1,6 @@
 # 开发环境
 
-在 Linux x86-64 上使用带有子模块的源码。只需要在 Windows 演示时，请参阅[安装与访问](../../usages/start/index.md)。若只有主仓库，在项目根目录运行 `git submodule update --init -- src/deeplatform`。启动和打包时要读取 DeepPlatform 的组件注册实现。
+在 Linux x86-64 上使用带有子模块的源码。在 Windows 上使用发行包时，请参阅[安装与访问](../../usages/start/index.md)。若只有主仓库，在项目根目录运行 `git submodule update --init -- src/deeplatform`。启动和打包时要读取 DeepPlatform 的组件注册实现。
 
 源码使用 `package.json` 指定版本的 Bun。初次启动需要访问依赖仓库或准备好缓存。仍从项目根目录运行 `./scripts/run.sh`，它会按锁文件准备依赖并构建界面。
 

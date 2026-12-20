@@ -20,7 +20,7 @@
 
 包内有原生服务程序、前端资源、计算源码、deeplatform 的源码与示例划分、推荐依赖清单和锁、原生 uv、许可文件、动态文档和合并手册。用户另行选择 Python 和 CUDA 构建。发布脚本核对 uv 工具包的 SHA-256，升级 uv 时同步更新两个平台的摘要。启动时服务核对 `version.json`、工作台构建标识和依赖文件摘要。
 
-在产物目录执行 `sha256sum -c *.sha256`。Windows 用户可以使用 `Get-FileHash .\BatteryLand-0.1.0-windows-x64.zip -Algorithm SHA256` 核对 ZIP。演示前请按[安装与访问](../../usages/start/index.md)在目标机器配置环境。
+在产物目录执行 `sha256sum -c *.sha256`。Windows 用户可以使用 `Get-FileHash .\BatteryLand-0.1.0-windows-x64.zip -Algorithm SHA256` 核对 ZIP。首次使用前请按[安装与访问](../../usages/start/index.md)在目标机器配置环境。
 
 ## 构建和磁盘
 

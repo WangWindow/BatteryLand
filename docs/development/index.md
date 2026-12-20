@@ -5,7 +5,7 @@
 1. [开发环境](./prerequest/index.md)
 2. [核心概念](./concepts/index.md)
 3. [架构与数据流](./design/index.md)
-4. [计算与缓存](./compute/index.md)
+4. [计算与实验](./compute/index.md)
 5. [接口参考](./api/index.md)
 6. [调用示例](./example/index.md)
 7. [扩展计算能力](./extensions/index.md)

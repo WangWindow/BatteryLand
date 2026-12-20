@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="238" viewBox="0 0 730 238" role="img" aria-labelledby="title desc">
+  <title id="title">同一个观察窗口，两块电芯能否参与预测</title>
+  <desc id="desc">从第一条记录看到第 N 条。甲的寿命终点在窗口之后，可以使用。乙在窗口结束前已到寿命终点，需要跳过。</desc>
+  <rect width="730" height="238" fill="white"/>
+  <defs>
+    <pattern id="pencil" width="12" height="20" patternUnits="userSpaceOnUse">
+      <path d="M-4 19 Q2 10 9 1 M8 19 Q14 10 21 1" stroke="#181818" stroke-width="1" fill="none"/>
+    </pattern>
+  </defs>
+  <g fill="none" stroke="#181818" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M106 51 l-1 -10 Q241 38 374 41 l1 11"/>
+    <path d="M375 55 Q373 123 376 206" stroke-width="1.5" stroke-dasharray="5 6"/>
+    <path d="M106 93 Q328 90 589 93 l-11 -6 m11 6 -12 6 M105 181 Q356 179 588 182 l-10 -6 m10 6 -10 6"/>
+    <path d="M106 80 Q244 78 375 80 l-1 25 Q241 108 106 105 Z M105 168 Q194 167 272 168 l-1 25 Q197 195 106 193 Z" fill="url(#pencil)"/>
+    <path d="M275 168 Q326 166 374 169 l1 24 -101 1" stroke-dasharray="5 5" stroke-width="1.4"/>
+    <path d="M514 85 C525 85 524 101 514 101 C503 101 503 85 514 85 Z M272 173 C282 173 283 189 272 189 C261 189 262 173 272 173 Z" fill="white"/>
+    <path d="M614 90 q5 6 10 10 l14 -20 M616 173 l17 17 M633 172 l-18 18" stroke-width="3"/>
+  </g>
+  <g font-family="KaiTi,STKaiti,Kaiti SC,Noto Serif CJK SC,serif" fill="#141414" font-size="20" text-anchor="middle">
+    <text x="240" y="29">观察前 N 条记录</text>
+    <text x="52" y="99">电芯甲</text><text x="52" y="188">电芯乙</text>
+    <text x="514" y="73">EOL</text><text x="272" y="161">EOL</text>
+    <text x="675" y="100">保留</text><text x="675" y="189">跳过</text>
+    <text x="105" y="222">1</text><text x="376" y="222">N</text>
+  </g>
+</svg>

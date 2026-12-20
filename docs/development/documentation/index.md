@@ -30,8 +30,35 @@
 <OpenPage page="files">打开文件目录</OpenPage>
 ```
 
-可用页面有 `overview`、`files`、`datasets`、`studies`、`experiments`、`runs`、`models` 和 `components`。环境页面使用 `environment/python`、`environment/reader`、`environment/training`、`environment/system` 或 `environment/tasks`。离线 Markdown 手册保留按钮文案。动态 MDX 仅支持上述固定控件，不执行表达式或模块导入。
+可用页面有 `overview`、`files`、`datasets`、`studies`、`experiments`、`federation`、`models` 和 `components`。环境页面使用 `environment/python`、`environment/reader`、`environment/training`、`environment/system`、`environment/tasks` 或 `environment/tools`。页面名称以 `src/client/workbench/pages.ts` 为准。进入实验结果时使用 `experiments`，联邦模拟使用 `federation`。离线 Markdown 手册保留按钮文案，所以正文也要写明入口。动态 MDX 仅支持上述固定控件，不执行表达式或模块导入。
+
+## 写一段能跟着做的教程
+
+先交代读者准备了哪些数据、想得到什么结果。沿用同一个数据集和实验名称，每一步写清楚要点击的控件、页面上应该出现的变化，以及下一步会用到哪个结果。不同入口如果通向同一页，正文只走其中一条，其他入口放在相关步骤之后。
+
+把算法细节、参数范围和异常处理放到单独的小节。界面里的数量随数据变化时，解释如何判断自己的结果。示例中的样本数、设备编号和文件路径只在影响判断时才需要写出。
+
+## 给操作步骤配图
+
+操作截图放在对应步骤下面，裁到能看清按钮和上下文的范围。用 Playwright 截取页面时，将 `deviceScaleFactor` 设为 3，通过 `locator.screenshot()` 或 `page.screenshot({ clip })` 保存原始 PNG。避开个人路径、标识和调试信息。
+
+```md
+![搜索并行后，列表中出现任务调度](./settings-search@3x.png "选择任务调度，查看当前的并发上限。")
+```
+
+文档将图片水平居中。文件名末尾的 `@2x`、`@3x`、`@4x` 指定截图的像素倍率，点击图片可以查看原图。方括号内写替代文字，需要解释读图方法时再加引号内的图注。
+
+解释时间顺序、分支或数据流时，优先用黑白 SVG 简图。只画当前步骤需要辨认的差别，例如观察窗口的末端与寿命终点的相对位置。图里的术语与正文保持一致。
+
+## 发布前核对
+
+1. 从父页列表进入新章节，再试一次“上一页”和“下一页”，确认阅读顺序。若新增的是深层页面，在直接父页编排即可。
+2. 用正文中的名称跟随操作，检查按钮随草稿、已提交和已归档状态的变化。说明哪一步只做校验，哪一步会启动计算或改变数据。
+3. 例子只展示相关字段时，指明应替换哪一段。区分可用成员、保存时的数量和跨种子去重后的数量。
+4. 保留能帮助定位控件或读懂结果的截图。不要在教程中写入测试记录、调试命令、临时目录或机器专属标识。
 
 ## 预览与发布
 
 在文档视图退出搜索后，目录约每四秒刷新一次，变更章节按需重新解析。源码版读取项目的 `docs/`，发行版读取程序旁的 `docs/`。`./scripts/check.sh` 核对父页、章节链接、标题锚点和页面名。重新打包会同时更新发行包内的章节和 `README.md`。
+
+替换同名图片时，引用它的章节会自动刷新。“下载手册”提供 ZIP，解压后用 Markdown 阅读器打开 `README.md`，并保留旁边的 `docs/` 图片目录。
