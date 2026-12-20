@@ -52,15 +52,20 @@ function Files({ asset }: { asset: ModelAsset }) {
 function Measurements({ info, bytes }: { info: ModelManifest; bytes?: number }) {
   const stats = info.benchmark
   if (!stats) return null
-  const int8 = info.precision === "int8"
+  const converted = info.precision === "fp16" || info.precision === "int8"
   const delta = bytes && info.floatBytes ? (100 * (info.floatBytes - bytes)) / info.floatBytes : undefined
+  const precision: Record<NonNullable<ModelManifest["precision"]>, string> = {
+    fp32: "FP32 浮点权重",
+    fp16: "FP16 半精度权重 · 层归一化等对精度敏感的运算和输入输出保持 float32",
+    int8: `INT8 动态量化 · ${info.quantizedOperators} 个整数矩阵乘法，输入输出保持 float32`,
+  }
   const ms = (value: number) => `${Number(value.toFixed(3))} ms`
   return (
     <>
       <dt>导出精度</dt>
       <dd>
-        {int8 ? `INT8 动态量化 · ${info.quantizedOperators} 个整数矩阵乘法，输入输出保持 float32` : "FP32 浮点权重"}
-        {int8 &&
+        {info.precision ? precision[info.precision] : "导入的模型，未声明精度"}
+        {converted &&
           info.floatBytes &&
           bytes &&
           delta !== undefined &&
@@ -76,7 +81,7 @@ function Measurements({ info, bytes }: { info: ModelManifest; bytes?: number }) 
         {stats.cpu ?? stats.architecture} · {stats.threads} 线程 · 单电芯预热 {stats.warmup} 次后测量 {stats.repeat} 次
         <div className="context">
           合成输入，计时不含文件读取和预处理。峰值内存包含 Python 与运行库。
-          {int8 && "请用真实数据与原模型对照，量化可能改变误差和时延。"}
+          {converted && "请用真实数据与原模型对照，转换可能改变误差和时延。"}
         </div>
       </dd>
     </>
@@ -273,9 +278,10 @@ export default function Models(props: Props) {
           <details className="model-protocol">
             <summary>训练权重如何复用</summary>
             <p>
-              支持本平台 NPZ、safetensors 和 torch.save 保存的纯张量 state_dict（.pt / .pth，ZIP
-              格式），文件及解压后数据各不超过 32 MiB。评估需要原训练的标签缩放方式。 缺少缩放参数可选择仅微调。支持
-              DeepPlatform CPMLP 和默认 ReLU 的 CPTransformer，需核对输入预处理。已导出计算图可切换到 ONNX 直接推理。
+              评估、迁移学习和域诊断直接使用 deeplatform 保存在实验目录里的 checkpoint/（safetensors
+              权重和标签缩放），不需要另行上传。由 deeplatform 训练的 CPMLP、CPTransformer 和注册的自定义模型都可以导出
+              CPU 推理包，导出后可切换到 ONNX 直接推理。接入平台之前上传的 npz 权重不再支持，已有的权重请用 deeplatform
+              重新训练。
             </p>
           </details>
         </>
@@ -304,7 +310,7 @@ export default function Models(props: Props) {
           )}
           <details className="model-protocol" open={!current}>
             <summary>自定义 ONNX 接口规范</summary>
-            <p>单文件，不超过 32 MiB。仅使用标准 ONNX 算子和内嵌权重，不接受子图、控制流、稀疏权重或自定义算子域。</p>
+            <p>单文件，对大小没有限制。仅使用标准 ONNX 算子和内嵌权重，不接受子图、控制流、稀疏权重或自定义算子域。</p>
             <p>
               固定输入 <code>float32 [1, N, 3, P]</code>。前 N 条循环记录（1 至
               200），按归一化电压、倍率、相对容量排列，每圈 P 个点（16 至 512 的偶数）。充放电各占一半，预处理采用{" "}

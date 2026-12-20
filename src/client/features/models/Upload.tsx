@@ -37,7 +37,7 @@ export function Upload({ onSelect }: { onSelect: (id: string) => void }) {
           e.currentTarget.value = ""
           if (!next) return
           if (!next.size || next.size > maxModelBytes || !/\.onnx$/i.test(next.name)) {
-            message.error("请选择 32 MiB 以内的非空 .onnx 文件。")
+            message.error("请选择 1 GiB 以内的非空 .onnx 文件。")
             return
           }
           save.reset()

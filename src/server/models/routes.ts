@@ -55,7 +55,7 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
       c.req.header("x-batteryland-trusted") !== "yes"
     )
       throw new UserError("请核对模型来源并选择单个 ONNX 文件。")
-    if (Number(c.req.header("content-length")) > maxModelBytes) throw new UserError("ONNX 文件上限为 32 MiB。", 413)
+    if (Number(c.req.header("content-length")) > maxModelBytes) throw new UserError("ONNX 文件上限为 1 GiB。", 413)
     const result = await scheduler.uploadModel(name, await c.req.arrayBuffer())
     logs.write("operation", "info", "上传 ONNX 模型并提交结构校验。", { action: "import", target: name })
     return c.json(result, 202)

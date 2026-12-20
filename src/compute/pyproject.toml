@@ -18,6 +18,7 @@ platform = [
     "evaluate==0.4.6",
     "joblib==1.6.0",
     "matplotlib==3.11.2",
+    "onnxconverter-common==1.16.0",
     "onnx==1.23.2",
     "onnxruntime==1.32.0; (sys_platform == 'linux' and platform_machine == 'x86_64') or sys_platform == 'win32'",
     "onnxscript==0.7.2",

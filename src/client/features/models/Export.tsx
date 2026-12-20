@@ -55,9 +55,11 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
       trigger={["click"]}
       menu={{
         items: [
-          { type: "group", key: "fp32", label: "FP32 · 浮点权重", children: items("fp32") },
+          { type: "group", key: "fp32", label: "FP32", children: items("fp32") },
           { type: "divider" },
-          { type: "group", key: "int8", label: "INT8 · 动态量化，输出可能变化", children: items("int8") },
+          { type: "group", key: "fp16", label: "FP16", children: items("fp16") },
+          { type: "divider" },
+          { type: "group", key: "int8", label: "INT8", children: items("int8") },
         ],
       }}
     >

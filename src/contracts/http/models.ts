@@ -1,6 +1,7 @@
 import type { FromSchema } from "json-schema-to-ts"
 
-export const maxModelBytes = 32 * 1024 ** 2
+/** 服务端一次请求的接收上限：上传的文件先完整读入内存。这不是对模型的要求。 */
+export const maxModelBytes = 1024 ** 3
 export const exportSchema = {
   type: "object",
   additionalProperties: false,
@@ -8,7 +9,7 @@ export const exportSchema = {
   properties: {
     edge_device_type: { const: "cpu" },
     trusted_model_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
-    precision: { enum: ["fp32", "int8"] },
+    precision: { enum: ["fp32", "fp16", "int8"] },
     checkpoint: { const: "checkpoint" },
   },
 } as const

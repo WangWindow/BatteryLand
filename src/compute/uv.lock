@@ -206,6 +206,7 @@ platform = [
     { name = "joblib" },
     { name = "matplotlib" },
     { name = "onnx" },
+    { name = "onnxconverter-common" },
     { name = "onnxruntime", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or sys_platform == 'win32'" },
     { name = "onnxscript" },
     { name = "peft" },
@@ -223,6 +224,7 @@ training = [
     { name = "joblib" },
     { name = "matplotlib" },
     { name = "onnx" },
+    { name = "onnxconverter-common" },
     { name = "onnxruntime", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or sys_platform == 'win32'" },
     { name = "onnxscript" },
     { name = "peft" },
@@ -244,6 +246,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'platform'", specifier = "==3.11.2" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "onnx", marker = "extra == 'platform'", specifier = "==1.23.2" },
+    { name = "onnxconverter-common", marker = "extra == 'platform'", specifier = "==1.16.0" },
     { name = "onnxruntime", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'platform') or (sys_platform == 'win32' and extra == 'platform')", specifier = "==1.32.0" },
     { name = "onnxscript", marker = "extra == 'platform'", specifier = "==0.7.2" },
     { name = "peft", marker = "extra == 'platform'", specifier = "==0.21.2" },
@@ -1667,6 +1670,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d9/dd/fe2c55feb437a66054ff99f5547a1068da9e4b937f8337662d47a8fb5ce6/onnx_ir-1.2.0.tar.gz", hash = "sha256:5d853d5d952f78d1d835526950bccad9e14395fefb9a98de2028d0c04a008fe5", size = 174934, upload-time = "2026-12-07T18:00:10.674Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/00/d7/b6073ea61281ced62d52fdaef8ca68351cc08802a2f1dea72148f72c5318/onnx_ir-1.2.0-py3-none-any.whl", hash = "sha256:4dc1fd6db7e4686ba8ac6d69768236f32ac1356fa87bc0499c670d19d661f93f", size = 197959, upload-time = "2026-12-07T18:00:09.195Z" },
+]
+
+[[package]]
+name = "onnxconverter-common"
+version = "1.16.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "packaging" },
+    { name = "protobuf" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/67/8dca1868a6e226f8d3f7d666cb6a48b79a60aad5267b16b24627cd8d9eb8/onnxconverter_common-1.16.0-py2.py3-none-any.whl", hash = "sha256:df39ee96f17fff119dff10dd245467651b60b9e8a96020eb93402239794852f7", size = 89511, upload-time = "2025-08-28T19:37:46.988Z" },
 ]
 
 [[package]]

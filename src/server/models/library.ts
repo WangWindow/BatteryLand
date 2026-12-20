@@ -116,6 +116,17 @@ function numpy(values: Float32Array, shape: number[]) {
   return bytes
 }
 
+function precisionNote(precision: ModelManifest["precision"]) {
+  switch (precision) {
+    case "fp16":
+      return "权重和矩阵乘为半精度，层归一化等对精度敏感的运算和输入输出保持 float32。"
+    case "int8":
+      return "INT8 对常量权重做动态量化，部分运算仍为浮点。"
+    default:
+      return "权重和计算都是单精度。"
+  }
+}
+
 function readme(info: ModelManifest, number: number) {
   const cycles = info.shape[1]
   const points = info.shape[3]
@@ -135,7 +146,7 @@ python infer.py
 默认输入 \`example.npy\` 是合成的 float32 数组，形状为 ${info.shape.join(" × ")}（批次、循环记录、通道、采样点），只用于数值核对。
 脚本能通过校验时，输出应与清单里的参考值 ${info.reference.toFixed(6)} 圈一致。
 
-导出精度为 ${(info.precision ?? "fp32").toUpperCase()}。INT8 对常量权重做动态量化，部分运算仍为浮点；
+导出精度为 ${(info.precision ?? "fp32").toUpperCase()}。${precisionNote(info.precision)}
 相对训练模型，三组合成输入上的最大绝对偏差为 ${(info.maxAbsoluteError ?? 0).toFixed(6)} 圈。
 精度与性能随硬件和数据变化，请在目标设备上复核。\`python infer.py --benchmark\` 记录单样本的 CPU 耗时和进程内存。
 
@@ -213,7 +224,7 @@ export class ModelLibrary {
     if (!name.trim() || name.length > 80 || /\p{Cc}/u.test(name))
       throw new UserError("模型名称应为 1 至 80 个字符。", 422)
     if (!bytes.byteLength || bytes.byteLength > maxModelBytes)
-      throw new UserError("请上传 32 MiB 以内的非空 ONNX 文件。", 413)
+      throw new UserError("请上传 1 GiB 以内的非空 ONNX 文件。", 413)
     if ((await availableBytes(this.dataDir)) < bytes.byteLength) throw new UserError("模型目录可用空间不足。", 507)
     const key = new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
     const found = previous(this.db, key)
