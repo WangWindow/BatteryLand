@@ -35,8 +35,9 @@ export function sourceMismatch(config: TransferConfig, source: SourceModel) {
   const mismatch = modelMismatch(config, source)
   if (mismatch) return mismatch
   const expected = source.config.early_cycles
+  // source_cycles 来自 model.params.early_cycle_threshold，目标窗口来自 datafactory.params.early_cycle_threshold
   if ((config.source_cycles ?? config.early_cycles) !== expected)
-    return `源模型按 ${expected} 条记录训练。请将 source_cycles 设为 ${expected}，用 early_cycles 调整观察截止点。`
+    return `源模型按 ${expected} 条记录训练。请把 model.params.early_cycle_threshold 保持为 ${expected}，只缩短 datafactory.params.early_cycle_threshold 来调整观察窗口。`
   const field = architecture.find((key) => config[key] !== source.config[key])
   if (field) return `参数 ${field} 与源模型不一致，请保持网络结构和每圈采样点数不变。`
 }
