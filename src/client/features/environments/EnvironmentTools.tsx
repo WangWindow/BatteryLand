@@ -171,7 +171,6 @@ export function Assignment({
         {purpose === "reader"
           ? "用于读取电芯、建立分析索引和统计域分析。"
           : "用于 deeplatform 的训练、评估、微调和 ONNX 任务。"}
-        同一个解释器可以关联多个功能。切换只更新关联。
       </p>
       {entry && (
         <div className="env-tools">
