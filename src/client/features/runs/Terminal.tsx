@@ -1,5 +1,5 @@
 import { Button } from "antd"
-import { ChevronDown, Pause } from "lucide-react"
+import { ChevronDown } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { active, type RunDetail } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
@@ -14,14 +14,19 @@ interface Chunk {
 }
 
 const interval = 1500
-/** 运行目录里 train.log 的终端输出：进程的真实输出，运行期间自动跟随。 */
+/** 距底部不超过这个距离时跟随最新输出。 */
+const threshold = 24
+
+/**
+ * 运行目录里 train.log 的终端输出：进程的真实输出。运行期间自动跟随最新内容，
+ * 向上翻阅时停在当前阅读位置，滚回底部或点击“回到最新”后继续跟随。
+ */
 export function Terminal({ run }: { run: RunDetail }) {
   const [text, setText] = useState("")
   // 上一次读取以回车符结尾时，下一次读取覆盖当前一行
   const overwrite = useRef(false)
   const cursor = useRef(0)
   const size = useRef(0)
-  const [total, setTotal] = useState(0)
   const [follow, setFollow] = useState(true)
   const pane = useRef<HTMLPreElement>(null)
   const running = active(run.state)
@@ -36,6 +41,7 @@ export function Terminal({ run }: { run: RunDetail }) {
 
   useEffect(() => {
     setText("")
+    setFollow(true)
     overwrite.current = false
     cursor.current = 0
     // 日志在实验开始后才写出；运行结束且读到末尾后停止
@@ -47,7 +53,6 @@ export function Terminal({ run }: { run: RunDetail }) {
         if (stopped) return
         cursor.current = chunk.cursor
         size.current = chunk.size
-        setTotal(chunk.size)
         if (chunk.text) push(chunk.text)
       } catch {
         // 日志暂时不可读时下一次再试
@@ -62,7 +67,7 @@ export function Terminal({ run }: { run: RunDetail }) {
     // 状态变化时从已读位置继续
   }, [run.id, running, push])
 
-  // 每次渲染后跟随到底部
+  // 跟随时每次渲染后滚到底部
   useEffect(() => {
     if (follow && pane.current) pane.current.scrollTop = pane.current.scrollHeight
   })
@@ -72,26 +77,7 @@ export function Terminal({ run }: { run: RunDetail }) {
     <section className="event-panel" aria-label="运行日志">
       <div className="run-row report-heading">
         <h2>终端输出</h2>
-        <span className="context">
-          {running
-            ? follow
-              ? "正在跟随进程输出"
-              : "已暂停跟随"
-            : cursor.current < total
-              ? "正在读取剩余日志"
-              : "进程已结束"}
-        </span>
         <span className="spacer" />
-        {running && !follow && (
-          <Button size="small" icon={<ChevronDown size={13} />} onClick={() => setFollow(true)}>
-            回到最新
-          </Button>
-        )}
-        {running && follow && (
-          <Button size="small" icon={<Pause size={13} />} onClick={() => setFollow(false)}>
-            暂停跟随
-          </Button>
-        )}
         {saved && (
           <DownloadFile
             path={`runs/${run.id}/artifacts/train.log`}
@@ -100,16 +86,33 @@ export function Terminal({ run }: { run: RunDetail }) {
           />
         )}
       </div>
-      <pre
-        className="run-terminal"
-        ref={pane}
-        onScroll={(event) => {
-          const element = event.currentTarget
-          if (element.scrollHeight - element.clientHeight - element.scrollTop > 28) setFollow(false)
-        }}
-      >
-        {visible(text) || (running ? "等待进程输出…" : "这次运行没有终端输出。")}
-      </pre>
+      <div className="run-terminal-frame">
+        <pre
+          className="run-terminal"
+          ref={pane}
+          onScroll={(event) => {
+            const element = event.currentTarget
+            // 跟随由滚动位置决定：向上翻阅后停止，滚回底部恢复
+            const bottom = element.scrollHeight - element.scrollTop - element.clientHeight <= threshold
+            setFollow((current) => (current === bottom ? current : bottom))
+          }}
+        >
+          {visible(text) || (running ? "等待进程输出…" : "这次运行没有终端输出。")}
+        </pre>
+        {text && !follow && (
+          <Button
+            size="small"
+            className="run-terminal-latest"
+            icon={<ChevronDown size={13} />}
+            onClick={() => {
+              setFollow(true)
+              if (pane.current) pane.current.scrollTop = pane.current.scrollHeight
+            }}
+          >
+            回到最新
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
