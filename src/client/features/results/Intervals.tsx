@@ -45,7 +45,9 @@ export function Intervals({ rows, models, onPick, selected }: ChartRows) {
               title={`${row.group}/${row.name}`}
             >
               <span className="truncate">{row.name}</span>
-              <span style={{ color: model.color }}>R{model.run.number}</span>
+              <span className="truncate" title={model.label} style={{ color: model.color }}>
+                {model.label}
+              </span>
               <span className="interval-track">
                 {lower != null && upper != null && (
                   <span

@@ -6,6 +6,7 @@ import type { IndexedFile } from "../../../contracts/http/data"
 import { isEvaluation } from "../../../contracts/http/experiments"
 import type { Estimate, RunDetail, RunReport } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
+import { comparisonLabel } from "../runs/queries"
 import { ComparisonScores } from "./ComparisonScores"
 import { Errors } from "./Errors"
 import { Intervals } from "./Intervals"
@@ -44,7 +45,8 @@ export function Results({ run, peers, dark, onPreview }: Props) {
   const intersection = partial && subset.length > 0
   const runs = intersection ? subset : matching
   const base = runs[0] ?? run
-  const original = new Map([run, ...peers].map((r) => [r.id, r.estimates.length]))
+  const group = [run, ...peers]
+  const original = new Map(group.map((r) => [r.id, r.estimates.length]))
   return (
     <>
       {comparison.some((item) => item.compatible && item.excluded.length > 0) && (
@@ -54,8 +56,8 @@ export function Results({ run, peers, dark, onPreview }: Props) {
           </Checkbox>
           <span className="context">
             {subset[0]
-              ? `各运行共有 ${count(subset[0].estimates.length)} 块文件内容和真实标签一致的电池`
-              : "所有运行之间没有标签一致的共同电池"}
+              ? `各实验共有 ${count(subset[0].estimates.length)} 块文件内容和真实标签一致的电池`
+              : "所选实验之间没有标签一致的共同电池"}
           </span>
         </div>
       )}
@@ -66,18 +68,18 @@ export function Results({ run, peers, dark, onPreview }: Props) {
             key={c.report.id}
             type="warning"
             showIcon
-            title={`R${c.report.number} 未纳入直接对照 · 内容与标签一致 ${count(c.common)} 块。${c.excluded.join("，")}。`}
+            title={`「${comparisonLabel(c.report, group)}」 未纳入直接对照 · 内容与标签一致 ${count(c.common)} 块。${c.excluded.join("，")}。`}
           />
         ))}
       {runs.length > 1 && (
         <p className="fine-print">
           {intersection
-            ? `仅使用 ${count(base.estimates.length)} 块共同电池重新计算指标。排除非共同、缺失或标签不一致的记录 · ${runs.map((r) => `R${r.number} ${count((original.get(r.id) ?? r.estimates.length) - r.estimates.length)} 条`).join("，")}。`
+            ? `仅使用 ${count(base.estimates.length)} 块共同电池重新计算指标。排除非共同、缺失或标签不一致的记录 · ${runs.map((r) => `${comparisonLabel(r, group)} ${count((original.get(r.id) ?? r.estimates.length) - r.estimates.length)} 条`).join("，")}。`
             : `已按内容和标签对齐 ${count(run.estimates.length)} 块评估电芯。`}
           均观察前 {run.config.early_cycles} 条循环记录。
           {comparison
             .filter((c) => (intersection ? c.compatible : !c.excluded.length) && c.differences.length)
-            .map((c) => `R${c.report.number} 的${c.differences.join("、")}不同。`)
+            .map((c) => `「${comparisonLabel(c.report, group)}」 的${c.differences.join("、")}不同。`)
             .join("")}
         </p>
       )}
@@ -125,7 +127,15 @@ function Report({
   const missing = run.estimates.length - evaluated
   const [showAll, setShowAll] = useState(true)
   const ordinal = !evaluated || (missing > 0 && showAll)
-  const predictions = useMemo(() => runs.slice(1).map((peer) => pairPredictions(run, peer)), [run, runs])
+  const predictions = useMemo(
+    () =>
+      models.slice(1).map((model) => ({
+        ...pairPredictions(run, model.values),
+        id: model.run.id,
+        label: model.label,
+      })),
+    [run, models],
+  )
   const needle = text.trim().toLowerCase()
   const rows = useMemo(
     () =>
@@ -145,7 +155,7 @@ function Report({
     () =>
       visible.map((m) => ({
         styleIndex: models.indexOf(m),
-        name: `R${m.run.number} · ${m.run.config.model}`,
+        name: m.label,
         points: rows.flatMap((row, i) => {
           const value = m.values.get(row.digest)
           const x = ordinal ? i + 1 : row.actual
@@ -196,17 +206,10 @@ function Report({
       width: 100,
       align: "right",
       sorter: (a, b) => (a.actual ?? -1) - (b.actual ?? -1),
-      render: (v) => v ?? "—",
-    },
-    { title: `R${run.number} 预测`, width: 106, dataIndex: "estimate", align: "right", render: decimal },
-    {
-      title: predictions.length ? `R${run.number} 绝对误差` : "绝对误差",
-      width: predictions.length ? 120 : 102,
-      align: "right",
-      sorter: (a, b) => (absoluteError(a) ?? -1) - (absoluteError(b) ?? -1),
-      render: (_, row) => decimal(absoluteError(row)),
+      render: (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })),
     },
   ]
+  if (!run.estimates.some((row) => row.window?.last != null)) columns.splice(1, 1)
   if (clients.length)
     columns.splice(1, 0, {
       title: "客户端",
@@ -214,46 +217,44 @@ function Report({
       ellipsis: true,
       render: (_, row) => clients.find((c) => c.value === row.client)?.label ?? "—",
     })
-  function relativeColumn(model?: (typeof models)[number]) {
-    if (!model) return
-    const error = (row: Estimate) => relativeError(model.values.get(row.digest))
-    columns.push({
-      title: `${models.length > 1 ? `R${model.run.number} ` : ""}相对误差`,
-      align: "right",
-      width: 129,
-      sorter: (a, b) => (error(a) ?? -1) - (error(b) ?? -1),
-      render: (_, row) => {
-        const value = error(row)
-        return value == null ? (
-          "—"
-        ) : (
-          <span className={threshold != null && value > threshold ? "caution" : ""}>{decimal(value)}%</span>
-        )
-      },
-    })
-  }
-  relativeColumn(models[0])
-  for (const [i, match] of predictions.entries()) {
-    const reduction = (row: Estimate) => errorReduction(row, match.estimates.get(row.digest))
-    columns.push(
+  for (const [index, model] of models.entries()) {
+    const estimate = (row: Estimate) => model.values.get(row.digest)
+    const error = (row: Estimate) => absoluteError(estimate(row))
+    const relative = (row: Estimate) => relativeError(estimate(row))
+    const children: NonNullable<TableProps<Estimate>["columns"]> = [
       {
-        title: `R${match.number} 预测`,
-        width: 106,
+        title: "预测 EOL",
+        width: 108,
         align: "right",
-        render: (_, row) => decimal(match.estimates.get(row.digest)?.estimate),
+        render: (_, row) => decimal(estimate(row)?.estimate),
       },
       {
-        title: `R${match.number} 绝对误差`,
-        width: 120,
+        title: "绝对误差",
+        width: 108,
         align: "right",
-        render: (_, row) => decimal(absoluteError(match.estimates.get(row.digest))),
+        sorter: (a, b) => (error(a) ?? -1) - (error(b) ?? -1),
+        render: (_, row) => decimal(error(row)),
       },
-    )
-    relativeColumn(models[i + 1])
-    if (evaluated)
-      columns.push({
-        title: `R${match.number} 误差减少`,
-        width: 135,
+      {
+        title: "相对误差",
+        align: "right",
+        width: 115,
+        sorter: (a, b) => (relative(a) ?? -1) - (relative(b) ?? -1),
+        render: (_, row) => {
+          const value = relative(row)
+          return value == null ? (
+            "—"
+          ) : (
+            <span className={threshold != null && value > threshold ? "caution" : ""}>{decimal(value)}%</span>
+          )
+        },
+      },
+    ]
+    if (index && evaluated) {
+      const reduction = (row: Estimate) => errorReduction(row, estimate(row))
+      children.push({
+        title: "误差减少",
+        width: 115,
         align: "right",
         sorter: (a, b) => (reduction(a) ?? -Number.MAX_VALUE) - (reduction(b) ?? -Number.MAX_VALUE),
         render: (_, row) => {
@@ -268,6 +269,9 @@ function Report({
           )
         },
       })
+    }
+    if (models.length === 1) columns.push(...children)
+    else columns.push({ title: model.label, key: model.run.id, children })
   }
   if (!predictions.length && !isEvaluation(run.config) && run.config.mc_samples)
     columns.push(
@@ -306,10 +310,10 @@ function Report({
     <>
       {!!evaluated && predictions.length > 0 && (
         <div className="paired-errors">
-          <span className="context">与 R{run.number} 对比逐电芯绝对误差</span>
-          {predictions.map(({ number, better, worse, tied }) => (
-            <span key={number}>
-              <strong>R{number}</strong>· 减小 {count(better)} · 增大 {count(worse)} · 相同 {count(tied)}
+          <span className="context">与「{models[0]?.label}」对比逐电芯绝对误差</span>
+          {predictions.map(({ id, label, better, worse, tied }) => (
+            <span key={id}>
+              <strong>{label}</strong> · 减小 {count(better)} · 增大 {count(worse)} · 相同 {count(tied)}
             </span>
           ))}
         </div>
@@ -338,11 +342,11 @@ function Report({
         <ExportPredictions intersection={intersection} base={run} runs={runs} rows={rows} />
       </div>
       <div className="run-row report-controls">
-        {models.map(({ run: item, color, glyph }) => {
+        {models.map(({ run: item, color, glyph, label }) => {
           const shown = visible.some((m) => m.run.id === item.id)
           return models.length === 1 ? (
             <span key={item.id} style={{ color }}>
-              {glyph} R{item.number}
+              {glyph} {label}
             </span>
           ) : (
             <button
@@ -350,7 +354,7 @@ function Report({
               type="button"
               className="prediction-legend"
               title={item.name}
-              aria-label={`显示 R${item.number} 预测`}
+              aria-label={`显示 ${label} 预测`}
               style={{ color }}
               aria-pressed={shown}
               onClick={() => {
@@ -358,7 +362,7 @@ function Report({
                 setHidden((ids) => (shown ? [...ids, item.id] : ids.filter((id) => id !== item.id)))
               }}
             >
-              {glyph} R{item.number}
+              {glyph} {label}
             </button>
           )
         })}

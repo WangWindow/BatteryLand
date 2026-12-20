@@ -127,12 +127,12 @@ function precisionNote(precision: ModelManifest["precision"]) {
   }
 }
 
-function readme(info: ModelManifest, number: number) {
+function readme(info: ModelManifest, name: string) {
   const cycles = info.shape[1]
   const points = info.shape[3]
   return `# BatteryLand · ${info.model} CPU 推理
 
-来源运行 R${number}，采用第 ${info.epoch} 轮的权重。目标为寿命终点 EOL，单位为圈，模型内部已完成标签还原。
+来源实验「${name}」，采用第 ${info.epoch} 轮的权重。目标为寿命终点 EOL，单位为圈，模型内部已完成标签还原。
 
 ## 首次使用
 
@@ -164,14 +164,14 @@ python infer.py
 }
 
 /** CPU 推理包：模型、清单、推理脚本、特征提取代码、合成示例和依赖清单。 */
-async function bundle(dir: string, info: ModelManifest, number: number, computeDir: string) {
+async function bundle(dir: string, info: ModelManifest, name: string, computeDir: string) {
   const entries: Record<string, Bun.BunFile | string | Uint8Array> = {
     "manifest.json": JSON.stringify(info, null, 2),
     "model.onnx": Bun.file(join(dir, "model.onnx")),
     "infer.py": infer,
     "example.npy": numpy(synthetic(info.shape), info.shape),
     "requirements.txt": `numpy==${info.versions.numpy}\nonnxruntime==${info.versions.onnxruntime}\n`,
-    "README.md": readme(info, number),
+    "README.md": readme(info, name),
   }
   for (const name of ["__init__.py", "data/__init__.py", "data/features.py", "data/signals.py"])
     entries[`batteryland_compute/${name}`] = await readFile(join(computeDir, "batteryland_compute", name), "utf8")
@@ -216,7 +216,12 @@ export class ModelLibrary {
     const key = fingerprint(["export.v3", precision, id, weights.digest, modelVersion, featureVersion])
     const found = previous(this.db, key)
     if (found) return getModel(this.db, found)
-    const title = `R${run.number} · ${run.config.model} · 第 ${epoch} 轮 · ${precision.toUpperCase()}`
+    const suffix = ` · ${run.config.model} · 第 ${epoch} 轮 · ${precision.toUpperCase()}`
+    const title =
+      run.name
+        .slice(0, Math.max(1, 80 - suffix.length))
+        .replace(/\p{Cs}/gu, "")
+        .trimEnd() + suffix
     return queueModel(this.db, crypto.randomUUID(), title, key, id, "checkpoint", precision)
   }
 
@@ -309,8 +314,8 @@ export class ModelLibrary {
     const dir = assetPath(this.dataDir, id)
     const asset = getModel(this.db, id)
     const exporting = asset.origin === "export"
-    const label = exporting ? "模型导出" : "模型检查"
-    this.logs.write("compute", "info", `${label} ${id.slice(0, 8)} 已开始。`)
+    const label = `${exporting ? "模型导出" : "模型检查"}「${asset.displayName}」`
+    this.logs.write("compute", "info", `${label}已开始。`)
     try {
       updateModel(this.db, id, "preparing", "正在准备 deeplatform 和 ONNX 依赖。")
       await env.prepare(signal)
@@ -362,7 +367,7 @@ export class ModelLibrary {
         await writeFile(join(dir, "manifest.json"), JSON.stringify(info, null, 2), { flag: "wx", mode: 0o600 })
         updateModel(this.db, id, "preparing", "正在生成 CPU 推理包。")
         signal.throwIfAborted()
-        await writeFile(join(dir, "cpu.zip"), await bundle(dir, info, spec.run.number, this.computeDir), {
+        await writeFile(join(dir, "cpu.zip"), await bundle(dir, info, spec.run.name, this.computeDir), {
           flag: "wx",
           mode: 0o600,
         })
@@ -408,11 +413,11 @@ export class ModelLibrary {
         manifest: info,
         files,
       })
-      this.logs.write("compute", "info", `${label} ${id.slice(0, 8)} 已完成。`)
+      this.logs.write("compute", "info", `${label}已完成。`)
     } catch (error) {
       if (signal.aborted && signal.reason?.message === "cancelled") {
         updateModel(this.db, id, "cancelled", "模型任务已取消。")
-        this.logs.write("compute", "warn", `${label} ${id.slice(0, 8)} 已取消。`)
+        this.logs.write("compute", "warn", `${label}已取消。`)
       } else if (signal.aborted) this.interrupt(id)
       else {
         if (!(error instanceof UserError)) console.error(error)
@@ -422,7 +427,7 @@ export class ModelLibrary {
           "failed",
           error instanceof UserError ? error.message : "模型操作失败，请核对文件、磁盘和计算环境。",
         )
-        this.logs.write("compute", "error", `${label} ${id.slice(0, 8)} 失败，详见模型记录。`)
+        this.logs.write("compute", "error", `${label}失败，详见模型记录。`)
       }
     } finally {
       await this.cleanup(id)

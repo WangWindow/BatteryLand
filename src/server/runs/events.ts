@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite"
+import { downloadPrefix } from "../../contracts/http/format"
 import type { LogSlice, RunEvent } from "../../contracts/http/runs"
 import type { EventHistory, RunLog } from "../../contracts/http/system"
 import { UserError } from "../errors"
+import { attachment } from "../storage/artifacts"
 
 const severity = `CASE e.state WHEN 'failed' THEN 'error'
      WHEN 'cancelled' THEN 'warn' WHEN 'interrupted' THEN 'warn' WHEN 'stopping' THEN 'warn' ELSE 'info' END`
@@ -43,14 +45,14 @@ export function eventHistory(db: Database, query: Record<string, string | undefi
   }
   if (q) {
     if (q.length > 160) throw new UserError("检索内容不能超过 160 个字符。")
-    filters.push("instr(lower(e.message),lower(?))>0")
+    filters.push("instr(lower(r.name || ' ' || e.message),lower(?))>0")
     args.push(q)
   }
   const where = filters.length ? `WHERE ${filters.join(" AND ")}` : ""
   const entries = db
     .query<RunLog, (number | string)[]>(`SELECT 'event-' || e.rowid AS id,
        e.at, e.state, e.message, 'compute' AS scope, ${severity} AS level,
-       r.id AS runId, r.number AS runNumber, r.experiment_id AS experimentId, r.revision
+       r.id AS runId, r.number AS runNumber, r.name AS runName, r.experiment_id AS experimentId, r.revision
        FROM run_events e JOIN runs r ON r.id=e.run_id ${where}
        ORDER BY e.at DESC, e.rowid DESC LIMIT ${limit + 1}`)
     .all(...args)
@@ -60,9 +62,13 @@ export function eventHistory(db: Database, query: Record<string, string | undefi
 }
 
 function checkRun(db: Database, id: string) {
-  const run = db.query<{ number: number }, [string]>("SELECT number FROM runs WHERE id=?").get(id)
+  const run = db
+    .query<{ number: number; name: string; createdAt: number }, [string]>(
+      "SELECT number,name,created_at AS createdAt FROM runs WHERE id=?",
+    )
+    .get(id)
   if (!run) throw new UserError("找不到此运行。", 404)
-  return run.number
+  return run
 }
 
 const pageSize = 150
@@ -93,7 +99,7 @@ export function eventSlice(
 
 /** Snapshot the last event before streaming. A running experiment may continue to append. */
 export function downloadEvents(db: Database, id: string, signal: AbortSignal) {
-  const number = checkRun(db, id)
+  const run = checkRun(db, id)
   const last =
     db.query<{ cursor: number | null }, [string]>("SELECT max(rowid) AS cursor FROM run_events WHERE run_id=?").get(id)
       ?.cursor ?? 0
@@ -110,7 +116,9 @@ export function downloadEvents(db: Database, id: string, signal: AbortSignal) {
       if (tail) {
         next = tail.sequence
         controller.enqueue(
-          encoder.encode(`${rows.map((item) => JSON.stringify({ run: number, ...item })).join("\n")}\n`),
+          encoder.encode(
+            `${rows.map((item) => JSON.stringify({ run: run.number, name: run.name, ...item })).join("\n")}\n`,
+          ),
         )
       }
       if (next >= last) controller.close()
@@ -120,7 +128,7 @@ export function downloadEvents(db: Database, id: string, signal: AbortSignal) {
   return new Response(stream, {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Content-Disposition": `attachment; filename="R${number}.jsonl"`,
+      "Content-Disposition": attachment(`${downloadPrefix(run)}-events.jsonl`),
       "Cache-Control": "no-store",
     },
   })

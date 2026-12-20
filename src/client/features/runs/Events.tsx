@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { active, type LogSlice, type RunDetail } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { dateTime } from "../../ui/format"
+import { dateTime, downloadPrefix } from "../../ui/format"
 import { stateNames } from "./queries"
 
 export function Events({ run }: { run: RunDetail }) {
@@ -100,7 +100,11 @@ export function Events({ run }: { run: RunDetail }) {
         )}
         {paused && <span className="context">{latest !== last && !filter ? "有新日志" : "已暂停跟随"}</span>}
         <span className="spacer" />
-        <DownloadFile path={`runs/${run.id}/events/download`} name={`R${run.number}.jsonl`} label="导出完整日志" />
+        <DownloadFile
+          path={`runs/${run.id}/events/download`}
+          name={`${downloadPrefix(run)}-events.jsonl`}
+          label="导出完整日志"
+        />
       </div>
       {targeted && query.error && (
         <Alert

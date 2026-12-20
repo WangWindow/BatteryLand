@@ -127,8 +127,9 @@ export function createApp(
   app.route("/api/studies", studyRoutes(db, services.scheduler, logs))
   app.route("/api/components", componentRoutes(db, services.reader, logs))
   app.route("/api", modelRoutes(db, config.dataDir, services.scheduler, logs))
-  app.route("/api", runRoutes(db, config, services, isWorkbench))
-  app.route("/api", experimentRoutes(db, config.dataDir, services.scheduler, logs))
+  const archive: { runId?: string } = {}
+  app.route("/api", runRoutes(db, config, services, archive, isWorkbench))
+  app.route("/api", experimentRoutes(db, config.dataDir, services.scheduler, logs, archive))
   app.route("/api", dataRoutes(db, instance, config, services))
 
   app.get("/", () => new Response(Bun.file(join(config.clientDir, "index.html"))))

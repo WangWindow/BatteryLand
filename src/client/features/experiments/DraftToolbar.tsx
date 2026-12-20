@@ -1,10 +1,9 @@
-import { Alert, App, Button, Dropdown } from "antd"
+import { Alert, App, Button, Dropdown, Typography } from "antd"
 import { Archive, ArchiveRestore, Copy, Download, Ellipsis, History, Play, Save, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { isTransfer } from "../../../contracts/compute/transfer"
 import type { Experiment, Partition } from "../../../contracts/http/experiments"
 import { isEvaluation } from "../../../contracts/http/experiments"
-import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import type { useDraft } from "./useDraft"
@@ -17,12 +16,11 @@ interface Props {
   part?: Partition
   blocked: boolean
   dark: boolean
-  onRun: (id: string) => void
 }
 
-export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props) {
+export function DraftToolbar({ draft, list, part, blocked, dark }: Props) {
   const [history, setHistory] = useState(false)
-  const { modal, message } = App.useApp()
+  const { modal } = App.useApp()
   const { item, saved, dirty, busy, canSave, archived, config, problems, saveDraft, converted, old, switchTo } = draft
   if (!item) return null
   const transfer = isTransfer(config)
@@ -31,22 +29,29 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
     const latest = list.find((e) => e.id === saved?.id)
     if (latest) switchTo({ name: latest.name, yaml: latest.yaml, saved: latest })
   }
-  const exportYaml = async () => {
-    if (!item) return
-    try {
-      message.success(await saveCopy("experiment.yaml", item.yaml))
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError"))
-        message.error("无法导出配置，请检查本机目录。")
-    }
-  }
 
   return (
     <>
       <div className="experiment-row draft-heading">
-        <h2 className="experiment-name truncate" title={item.name}>
+        <Typography.Text
+          className="experiment-name"
+          title={item.name}
+          ellipsis={{ tooltip: item.name }}
+          editable={
+            archived || busy
+              ? false
+              : {
+                  text: item.name,
+                  tooltip: "修改实验名称",
+                  maxLength: 80,
+                  onChange: (name) => {
+                    if (name.trim() && name.trim() !== item.name) draft.rename(name)
+                  },
+                }
+          }
+        >
           {item.name || "未命名实验"}
-        </h2>
+        </Typography.Text>
         <span className="context">
           {dirty
             ? "有未保存修改"
@@ -98,7 +103,9 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
                   ? "保存并模拟"
                   : "运行模拟"
                 : transfer
-                  ? "运行迁移对照"
+                  ? draft.needsSave
+                    ? "保存并微调"
+                    : "开始微调"
                   : inference
                     ? draft.needsSave
                       ? "保存并评估"
@@ -124,7 +131,7 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
                 key: "export",
                 icon: <Download size={15} />,
                 label: "导出 YAML",
-                onClick: () => void exportYaml(),
+                onClick: () => void draft.exportYaml(),
               },
               { key: "reload", label: "载入已保存的版本", disabled: !saved, onClick: restore },
               {
@@ -136,7 +143,7 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
                   saved &&
                   modal.confirm({
                     title: "归档这份实验？",
-                    content: "运行、权重与报告会保留。可在归档列表还原。",
+                    content: "草稿和修订历史会保留。可在归档列表还原。",
                     okText: "归档",
                     cancelText: "取消",
                     onOk: () => draft.toggleArchive.mutateAsync(saved),
@@ -170,6 +177,7 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
       {history && saved && (
         <AsyncView label="实验修订历史">
           <RevisionHistory
+            display={draft.names.display}
             key={saved.id}
             saved={saved}
             dark={dark}
@@ -178,11 +186,8 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
             onClose={() => setHistory(false)}
             onLoad={(name, yaml, copy) => {
               setHistory(false)
-              switchTo(copy ? { name, yaml } : { saved, name, yaml })
-            }}
-            onRun={(id) => {
-              setHistory(false)
-              onRun(id)
+              if (copy) draft.duplicate({ name, yaml })
+              else switchTo({ saved, name, yaml })
             }}
           />
         </AsyncView>

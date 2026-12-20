@@ -48,6 +48,7 @@ export interface LogHistory {
 export interface RunLog extends LogEntry {
   runId: string
   runNumber: number
+  runName: string
   experimentId: string
   revision: number
   state: RunState

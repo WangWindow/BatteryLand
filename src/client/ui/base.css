@@ -181,3 +181,14 @@ kbd {
   min-width: 0;
   border: 1px solid var(--line);
 }
+
+.technical-value summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.technical-value code {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin-block: 4px;
+}

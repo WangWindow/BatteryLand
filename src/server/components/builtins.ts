@@ -1,5 +1,5 @@
 import type { Scope } from "../../contracts/compute/components/catalog"
-import { components, scopes, taskTypes } from "../../contracts/compute/components/catalog"
+import { components, scopes, taskSpec } from "../../contracts/compute/components/catalog"
 import { bindingKey, type Registration } from "../../contracts/http/components"
 import { modelCatalog } from "../../contracts/http/experiments"
 import components_datafactory_BatteryLifeDataset_py from "../../deeplatform/components/datafactory/BatteryLifeDataset.py" with {
@@ -97,7 +97,7 @@ const sources: Record<string, string> = {
 }
 
 function description(scope: Scope, type: string) {
-  if (scope === "task") return taskTypes[type] ?? type
+  if (scope === "task") return taskSpec(type)?.description ?? type
   if (scope === "model") return modelCatalog[type]?.description ?? type
   return ""
 }

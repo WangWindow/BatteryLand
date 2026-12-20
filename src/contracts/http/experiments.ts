@@ -144,9 +144,16 @@ export interface Experiment extends Binding {
   versionId: string
   splitId: string
   splitName: string
+  /** 用户提交的主任务。单独发起的迁移对照不参与主任务的状态汇总。 */
   runs: number
+  controls: number
+  controlsRunning: number
+  completed: number
+  planned: number
   runId: string | null
-  runNumber: number | null
+  submittedAt: number | null
+  epoch: number | null
+  epochs: number | null
   state: RunState | null
   running: number
   id: string

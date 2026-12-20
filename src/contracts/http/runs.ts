@@ -36,12 +36,14 @@ export interface Metrics {
 }
 
 export interface Run extends Binding {
+  splitName: string
   targetPool?: number
   trial: Trial | null
   clients: Participant[]
   id: string
   number: number
   experimentId: string
+  experimentName: string
   name: string
   revision: number
   config: ExperimentConfig
@@ -130,6 +132,7 @@ export interface HistoryFilter {
   federated?: boolean
   search?: string
   compatibleWith?: string
+  compareTo?: string
   completed?: boolean
 }
 

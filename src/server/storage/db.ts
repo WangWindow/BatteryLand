@@ -40,6 +40,9 @@ import platformEpochSchema from "./migrations/030_platform_epochs.sql" with { ty
 import platformModelSchema from "./migrations/031_platform_models.sql" with { type: "text" }
 import experimentDirectorySchema from "./migrations/032_experiment_directory.sql" with { type: "text" }
 import halfPrecisionSchema from "./migrations/033_half_precision.sql" with { type: "text" }
+import submissionSchema from "./migrations/034_experiment_submissions.sql" with { type: "text" }
+import namedPartitionsSchema from "./migrations/035_named_partitions.sql" with { type: "text" }
+import { separateSubmissions } from "./submissions"
 
 function indexCurrentExperiments(db: Database) {
   const rows = db.query<{ id: string; yaml: string }, []>("SELECT id,yaml FROM experiments")
@@ -124,6 +127,8 @@ const migrations = [
   platformModelSchema,
   experimentDirectorySchema,
   halfPrecisionSchema,
+  submissionSchema,
+  namedPartitionsSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */
@@ -181,6 +186,7 @@ export function openStorage(stateDir: string) {
           if (sql === bindingSchema) populateBindings(db)
         }
         if (version <= migrations.indexOf(resourcesSchema)) indexCurrentExperiments(db)
+        if (version <= migrations.indexOf(submissionSchema)) separateSubmissions(db)
         db.run(`PRAGMA user_version = ${migrations.length}`)
       })()
     }

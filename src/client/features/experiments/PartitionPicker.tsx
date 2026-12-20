@@ -20,6 +20,7 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
   return (
     <>
       <div className="experiment-row partition-selection">
+        <span className="context binding-label">{transfer ? "目标划分" : "数据划分"}</span>
         {archived ? (
           part && <strong>{partitionLabel(part)}</strong>
         ) : (

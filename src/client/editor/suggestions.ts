@@ -1,14 +1,16 @@
-import { configSections, taskTypes } from "../../contracts/compute/components/catalog"
+import { configSections, taskSpec } from "../../contracts/compute/components/catalog"
 import { strategyDefaults, strategyHints, strategyName } from "../../contracts/compute/strategies"
 import type { Parameter, Registry } from "../../contracts/http/components"
 import { partitionLabel } from "../../contracts/http/datasets"
 import { type Devices, gpuName } from "../../contracts/http/devices"
 import { modelCatalog, type Partition } from "../../contracts/http/experiments"
 import { serverOptimizers, simulationStrategies } from "../../contracts/http/federation"
+import type { referenceIndex } from "../features/experiments/references"
 import { componentAt, describeField } from "./fields"
 import { type Entries, normalizePath, references } from "./yamlFields"
 
 export interface Hints {
+  names?: ReturnType<typeof referenceIndex>
   registry?: Registry
   partitions: Partition[]
   devices?: Devices
@@ -16,13 +18,13 @@ export interface Hints {
 
 function keysFor(parent: string, entries: Entries, registry?: Registry): readonly string[] {
   const path = normalizePath(parent)
-  const task = entries.get("task.type")?.value.toLowerCase()
+  const task = taskSpec(entries.get("task.type")?.value)
   if (!path) return configSections
   if (path === "mate") {
     const keys = ["seed", "device", "experiment", "target_task_type"]
-    if (task !== "batterylifeevaluate") keys.push("epochs", "lr")
-    if (task === "batterylifeevaluate") keys.push("pretrain_path", "evaluation_role")
-    if (task === "lpft" || task === "batterylifefinetune") keys.push("pretrain_path", "transfer")
+    if (task?.kind !== "evaluate") keys.push("epochs", "lr")
+    if (task?.kind === "evaluate") keys.push("pretrain_path", "evaluation_role")
+    if (task?.kind === "transfer") keys.push("pretrain_path", "transfer")
     return keys
   }
   if (path === "mate.transfer") return ["target_train_sizes", "seed_repeats"]
@@ -71,7 +73,7 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
   const key = normalizePath(path)
   const owner = componentAt(path, entries, hints.registry)
   if (owner?.bound) return choices
-  const task = entries.get("task.type")?.value.toLowerCase()
+  const task = taskSpec(entries.get("task.type")?.value)
   const onnx = entries.get("model.type")?.value.toLowerCase() === "onnx"
   const reference = (name: string) => {
     const field = entries.get(`mate.${name}`)
@@ -81,7 +83,7 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
     for (const item of owner.choices) {
       const summary =
         owner.scope === "task"
-          ? taskTypes[item.type]
+          ? taskSpec(item.type)?.description
           : owner.scope === "model"
             ? modelCatalog[item.type]?.description
             : undefined
@@ -103,11 +105,18 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
         .map((e) => e.value),
     )
     for (const p of hints.partitions) {
-      if (key === "mate.federation.clients.dataset" && (!p.counts.train || clients.has(p.binding))) continue
+      const name = hints.names?.label(p.binding) ?? p.binding
+      if (key === "mate.federation.clients.dataset" && (!p.counts.train || clients.has(name))) continue
       choices.set(
-        p.binding,
+        JSON.stringify(name),
         `${partitionLabel(p)} · 训练 ${p.counts.train} 验证 ${p.counts.validation} 测试 ${p.counts.test}`,
       )
+    }
+  } else if (key === "mate.pretrain_path") {
+    for (const item of hints.names?.weights ?? []) {
+      if (task?.kind === "transfer" && !item.transferSource) continue
+      if (item.key.startsWith("models/") === onnx)
+        choices.set(JSON.stringify(item.label), onnx ? "ONNX 模型" : "训练权重")
     }
   } else if (key === "mate.federation.strategy") {
     for (const strategy of simulationStrategies) choices.set(strategy, strategyHints[strategy])
@@ -143,13 +152,13 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
           reference(field.key)
       }
     } else if (key === "optimizers.params.used_parameters") {
-      const lp = task === "lpft" && entries.get(owner.typePath.replace(/\.type$/, ".name"))?.value === "optimizer_LP"
+      const lp = task?.staged && entries.get(owner.typePath.replace(/\.type$/, ".name"))?.value === "optimizer_LP"
       if (!lp) choices.set("ALL", "训练全部参数")
-      if (task === "batterylifefinetune" || lp) choices.set("[head_output]", "只训练预测头")
+      if ((task?.kind === "transfer" && !task.staged) || lp) choices.set("[head_output]", "只训练预测头")
     } else if (key === "model.params.charge_discharge_length" || key === "model.params.early_cycle_threshold") {
       const mate = key.endsWith(".charge_discharge_length") ? "charge_discharge_len" : "early_cycle_threshold"
       const linked = entries.get(`datafactory.params.${mate}`)
-      if (linked?.kind === "number" && (mate !== "early_cycle_threshold" || task === "batteryliferun")) {
+      if (linked?.kind === "number" && (mate !== "early_cycle_threshold" || task?.kind === "train")) {
         choices.set(linked.value, linked.path)
       }
       reference(parameter.name)

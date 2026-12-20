@@ -68,7 +68,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const part = selected && sampled ? { ...selected, ...sampled } : selected
   const devices = useQuery({
     queryKey: ["devices"],
-    enabled: visible && !inference,
+    enabled: visible && !!config && !inference,
     queryFn: ({ signal }) => request<Devices>("devices", { signal }),
     staleTime: 4000,
     refetchInterval: 5000,
@@ -136,6 +136,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     asset,
     weightRun,
     source,
+    sources: sources.data ?? [],
     weights,
     devices: devices.data,
     sampled,

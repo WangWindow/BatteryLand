@@ -1,18 +1,30 @@
 import { Empty, Segmented } from "antd"
 import { useState } from "react"
-import { methodName } from "../../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../../contracts/http/devices"
 import type { RunDetail, RunReport } from "../../../contracts/http/runs"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import { decimal } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactTree } from "./ArtifactTree"
+import { comparisonLabel, runTitle } from "./queries"
 import { RunArchive } from "./RunArchive"
 
 const ConfigEditor = feature(() => import("../../editor/ConfigEditor"))
 
-export function Configuration({ run, peers, dark }: { run: RunDetail; peers: RunReport[]; dark: boolean }) {
+export function Configuration({
+  run,
+  peers,
+  dark,
+  display,
+}: {
+  run: RunDetail
+  peers: RunReport[]
+  dark: boolean
+  display: (yaml: string) => string
+}) {
   const [choice, setChoice] = useState("")
+  const group = [run, ...peers]
   const other = peers.find((r) => r.id === choice) ?? peers[0]
   return (
     <>
@@ -22,26 +34,25 @@ export function Configuration({ run, peers, dark }: { run: RunDetail; peers: Run
           <Segmented
             aria-label="对照配置"
             value={other?.id}
-            options={peers.map((r) => ({ label: `R${r.number}`, value: r.id }))}
+            options={peers.map((r) => ({ label: comparisonLabel(r, group), value: r.id }))}
             onChange={setChoice}
           />
         </div>
       )}
       <p className="fine-print">
         {other
-          ? `对照 R${other.number} 与当前 R${run.number} 的提交配置。红色为对照内容，绿色为当前内容。`
+          ? `对比「${comparisonLabel(other, group)}」和「${comparisonLabel(run, group)}」的提交配置。红色为对照内容，绿色为当前内容。`
           : "当前显示提交时的只读配置。可基于此版本新建实验。"}
       </p>
       {run.trial && (
         <p className="fine-print">
-          本组共用同一份迁移计划。当前执行{methodName[run.trial.method]}，训练电芯 {run.trial.trainCount} 块。
-          {run.trial.seed != null && `种子 ${run.trial.seed}。`}
-          {other?.trial && `对照执行${methodName[other.trial.method]}，训练电芯 ${other.trial.trainCount} 块。`}
-          {other?.trial?.seed != null && `对照种子 ${other.trial.seed}。`}具体成员和权重见 context.json。
+          {other?.trial?.series === run.trial.series && "两项任务共用同一份迁移配置。"}
+          当前执行{runTitle(run)}。{other?.trial && `对照执行${runTitle(other)}。`}
+          具体成员和权重见 context.json。
         </p>
       )}
       <AsyncView label="运行配置">
-        <ConfigEditor dark={dark} text={run.yaml} original={other?.yaml} />
+        <ConfigEditor dark={dark} text={display(run.yaml)} original={other && display(other.yaml)} />
       </AsyncView>
     </>
   )
@@ -85,7 +96,7 @@ export function Artifacts({ run, dark }: { run: RunDetail; dark: boolean }) {
           <>
             <dt>评估标识</dt>
             <dd>
-              <code>{run.testKey}</code>
+              <TechnicalValue value={run.testKey} />
             </dd>
           </>
         )}

@@ -4,7 +4,6 @@ import { ArrowLeftRight } from "lucide-react"
 import { useId } from "react"
 import { models } from "../../../contracts/http/experiments"
 import type { StudyGroup, StudySpec } from "../../../contracts/http/studies"
-import { sourceLabel } from "../../../contracts/http/transfer"
 import { count } from "../../ui/format"
 import { weightsQuery } from "../models/queries"
 
@@ -86,7 +85,7 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
     .flatMap((run) =>
       run.weights.map((w) => ({
         value: `${run.id}/${w.name}`,
-        label: `${sourceLabel(run)} · ${run.config.model} · ${run.name} · ${w.name}`,
+        label: `${run.name} · ${run.config.model} · ${w.name}`,
         id: run.id,
         checkpoint: w.name,
         digest: w.digest,
@@ -127,8 +126,7 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
       {spec.random && <p className="caution">使用未训练的随机网络作参照。网络的输出不能用来衡量预测效果。</p>}
       {current && (
         <p className="context">
-          基于连续 {current.cycles} 条记录的完整窗口提取预测头之前的特征，使用已确认的权重版本{" "}
-          {current.digest.slice(0, 12)}。
+          基于连续 {current.cycles} 条记录的完整窗口提取预测头之前的特征，使用「{current.label}」的权重。
         </p>
       )}
       <p className="context">

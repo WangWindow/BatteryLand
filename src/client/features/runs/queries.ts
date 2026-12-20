@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query"
+import { methodName } from "../../../contracts/compute/transfer"
 import { changingEnvironment, type EnvironmentOperation } from "../../../contracts/http/environments"
 import { isEvaluation } from "../../../contracts/http/experiments"
 import {
@@ -12,6 +13,7 @@ import {
 } from "../../../contracts/http/runs"
 import type { Task } from "../../../contracts/http/system"
 import { request } from "../../api/http"
+import { dateTime } from "../../ui/format"
 
 export const stateNames: Record<RunState, string> = {
   queued: "排队中",
@@ -25,21 +27,23 @@ export const stateNames: Record<RunState, string> = {
   succeeded: "已完成",
 }
 
-const shortMethod = {
-  direct: "源模型直接预测",
-  scratch: "从头训练",
-  head: "仅预测头",
-  full: "全量微调",
-  staged: "分阶段微调",
+export function trialTitle({ trial }: Pick<Run, "trial">, seed: number) {
+  if (!trial) return "主实验"
+  const label = methodName[trial.method]
+  if (trial.method === "direct") return label
+  return `${label} · ${trial.trainCount} 块 · 种子 ${trial.seed ?? seed}`
 }
 
-export function runTitle(run: Run, compact = false) {
-  const { trial, config } = run
-  if (!trial || isEvaluation(config)) return `R${run.number} · ${run.name}`
-  const label = `R${run.number} · ${shortMethod[trial.method]}`
-  if (trial.method === "direct") return `${label} · R${trial.sourceNumber}`
-  const group = `${label} · ${trial.trainCount} 块`
-  return compact ? group : `${group} · 种子 ${trial.seed ?? config.seed}`
+export function runTitle(run: Run) {
+  if (!run.trial || isEvaluation(run.config)) return run.name
+  return trialTitle(run, run.config.seed)
+}
+
+/** 同一迁移实验内用策略区分。跨实验比较时保留来源，同名时再附提交时间。 */
+export function comparisonLabel(run: Run, group: Run[]) {
+  const title = run.trial && group.every((item) => item.experimentId === run.experimentId) ? runTitle(run) : run.name
+  if (!group.some((item) => item.id !== run.id && item.name === run.name)) return title
+  return `${title} · ${dateTime(run.createdAt)}`
 }
 
 export function queueQuery(page = 1, experiment = "", filter: HistoryFilter = {}) {
@@ -48,6 +52,7 @@ export function queueQuery(page = 1, experiment = "", filter: HistoryFilter = {}
   if (filter.search) search.set("search", filter.search)
   if (filter.federated) search.set("federated", "1")
   if (filter.completed) search.set("completed", "1")
+  if (filter.compareTo) search.set("compareTo", filter.compareTo)
   if (filter.compatibleWith) search.set("compatibleWith", filter.compatibleWith)
   return queryOptions({
     queryKey: ["runs", page, experiment, filter],

@@ -4,7 +4,7 @@ import { useState } from "react"
 import type { Source } from "../../../contracts/http/data"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { count } from "../../ui/format"
+import { count, sourceLabel } from "../../ui/format"
 import type { Browse } from "./Overview"
 import { totals } from "./summary"
 
@@ -97,9 +97,7 @@ export function Resources({
             prefix={source.origin === "upload" ? <Upload size={15} /> : <HardDrive size={15} />}
             options={sources.map((item) => ({
               value: item.id,
-              label: sources.some((other) => other.name === item.name && other.id !== item.id)
-                ? `${item.name} · ${item.id.slice(0, 8)}`
-                : item.name,
+              label: sourceLabel(item, sources),
             }))}
           />
           <div className="tree-scroll">

@@ -1,8 +1,9 @@
 import { join } from "node:path"
 import { makeZip } from "client-zip"
+import { downloadPrefix } from "../../contracts/http/format"
 import type { RunDetail } from "../../contracts/http/runs"
 import { UserError } from "../errors"
-import { checkedFile, runDirectory } from "../storage/artifacts"
+import { attachment, checkedFile, runDirectory } from "../storage/artifacts"
 import { fileDigest } from "./outcome"
 
 /** 把运行目录里的产物连同运行记录打包；校验清单在打包时计算。 */
@@ -51,7 +52,7 @@ export async function downloadRun(dataDir: string, run: RunDetail, signal: Abort
   return new Response(makeZip(items, { compress: true }), {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="BatteryLand-R${run.number}.zip"`,
+      "Content-Disposition": attachment(`${downloadPrefix(run)}.zip`),
     },
   })
 }

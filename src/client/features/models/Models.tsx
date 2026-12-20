@@ -3,14 +3,14 @@ import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
 import { useState } from "react"
 import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
-import { sourceLabel, weightLabel } from "../../../contracts/http/transfer"
+import { weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { count, dateTime, size } from "../../ui/format"
+import { count, dateTime, downloadPrefix, size } from "../../ui/format"
 import { useRemoval, useRename } from "../../ui/ResourceActions"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
-import { inferenceYaml } from "../experiments/yaml"
-import { Evaluation, type EvaluationActions } from "./Evaluation"
+import { Evaluation, type EvaluationActions, onnxInput } from "./Evaluation"
 import { cancel, modelsQuery, modelStates as states, weightKey, weightsQuery } from "./queries"
 import { Upload } from "./Upload"
 import { Weights } from "./Weights"
@@ -21,12 +21,13 @@ interface Props extends EvaluationActions {
   id: string
   onSelect: (id: string) => void
   onRun: (id: string) => void
+  onTraining: () => void
 }
 
 function Files({ asset, dark }: { asset: ModelAsset; dark: boolean }) {
   const [preview, setPreview] = useState<ModelAsset["files"][number]>()
   const path = (name: string) => `models/${asset.id}/files/${name}`
-  const prefix = `BatteryLand-${asset.runNumber ? `R${asset.runNumber}-${asset.checkpoint?.split(".")[0]}-${asset.precision}` : asset.id.slice(0, 8)}`
+  const prefix = downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })
   return (
     <section className="model-section">
       <h2>文件</h2>
@@ -117,7 +118,10 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
   const path = `models/${asset.id}`
   const client = useQueryClient()
   const refresh = () =>
-    Promise.all(["models", "logs", "runs", "activity"].map((key) => client.invalidateQueries({ queryKey: [key] })))
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["experiments", "references"] }),
+      ...["models", "logs", "runs", "activity"].map((key) => client.invalidateQueries({ queryKey: [key] })),
+    ])
   const { message } = App.useApp()
   const stop = useMutation({
     mutationFn: cancel,
@@ -127,12 +131,16 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
   return (
     <article className="model-detail">
       <div className="model-line">
-        <h2>{asset.name}</h2>
+        <h2>{asset.displayName}</h2>
         <span className={asset.state === "ready" ? "positive" : asset.state === "failed" ? "negative" : "context"}>
           {states[asset.state]}
         </span>
         <span className="spacer" />
-        <Button type="text" icon={<PencilLine size={14} />} onClick={() => rename(path, "模型", asset.name, refresh)}>
+        <Button
+          type="text"
+          icon={<PencilLine size={14} />}
+          onClick={() => rename(path, "模型", asset.name, refresh, asset.displayName)}
+        >
           重命名
         </Button>
         {asset.finishedAt !== null && (
@@ -156,7 +164,7 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
         )}
         {asset.sourceId && (
           <Button type="link" onClick={() => asset.sourceId && props.onRun(asset.sourceId)}>
-            来源运行 R{asset.runNumber} <ChevronRight size={13} />
+            来源实验 · {asset.sourceName} <ChevronRight size={13} />
           </Button>
         )}
       </div>
@@ -187,19 +195,10 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
             <Measurements info={info} bytes={asset.files.find((f) => f.name === "model.onnx")?.bytes} />
             <dt>SHA-256</dt>
             <dd>
-              <code>{info.modelSha256}</code>
+              <TechnicalValue value={info.modelSha256} />
             </dd>
           </dl>
-          <Evaluation
-            {...props}
-            origin={{ model: asset.id }}
-            preferred={asset.splitId}
-            external={asset.origin === "upload"}
-            name={asset.name}
-            cycles={info.shape[1]}
-            points={info.shape[3]}
-            template={(p, role, title) => inferenceYaml(p, info, asset.id, role, title)}
-          />
+          <Evaluation {...props} {...onnxInput(asset, info)} />
           <Files asset={asset} dark={props.dark} />
         </>
       ) : (
@@ -222,13 +221,14 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
 
 export default function Models(props: Props) {
   const sidebar = useResourceSidebar()
-  const { visible, id, onSelect, onRun } = props
+  const { visible, id, onSelect } = props
   const { data = [], isLoading, error, isFetching, refetch } = useQuery({ ...modelsQuery, enabled: visible })
   const trained = useQuery({ ...weightsQuery, enabled: visible })
   const weights = trained.data ?? []
-  const selected = weights.find((w) => weightKey(w.id) === id) ?? weights[0]
+  const selected =
+    id.startsWith(weightKey("")) && id !== weightKey("") ? weights.find((w) => weightKey(w.id) === id) : weights[0]
   const native = id.startsWith(weightKey("")) || (!id && !data.length && weights.length > 0)
-  const current = data.find((a) => a.id === id) ?? data[0]
+  const current = !id || id === "onnx" || native ? data[0] : data.find((a) => a.id === id)
   return (
     <div className="page models-page">
       <div className="page-heading">
@@ -248,7 +248,10 @@ export default function Models(props: Props) {
             aria-label="选择训练运行"
             showSearch={{ optionFilterProp: "label" }}
             value={selected ? weightKey(selected.id) : undefined}
-            options={weights.map((run) => ({ value: weightKey(run.id), label: `${sourceLabel(run)} · ${run.name}` }))}
+            options={weights.map((run) => ({
+              value: weightKey(run.id),
+              label: `${run.name} · ${dateTime(run.createdAt)}`,
+            }))}
             onChange={onSelect}
           />
         )}
@@ -260,7 +263,7 @@ export default function Models(props: Props) {
             placeholder="选择已登记的模型"
             value={current?.id}
             onChange={onSelect}
-            options={data.map((a) => ({ value: a.id, label: `${a.name} · ${states[a.state]}` }))}
+            options={data.map((a) => ({ value: a.id, label: `${a.displayName} · ${states[a.state]}` }))}
           />
         )}
 
@@ -274,7 +277,7 @@ export default function Models(props: Props) {
           />
         )}
         {native ? (
-          <span className="context">训练成功的运行会出现在这里，权重是实验目录里的 checkpoint/</span>
+          <span className="context">训练完成后，可在这里评估权重或导出 ONNX</span>
         ) : (
           <Upload onSelect={onSelect} />
         )}
@@ -292,9 +295,9 @@ export default function Models(props: Props) {
           ) : trained.isLoading ? (
             <Spin />
           ) : (
-            <Empty description="还没有训练权重">
+            <Empty description={weights.length ? "找不到所选权重，请从模型库重新选择" : "还没有训练权重"}>
               <p className="fine-print">基线、联邦与迁移训练完成后，权重会自动归档到这里。</p>
-              <Button onClick={() => onRun("")}>前往运行与结果</Button>
+              <Button onClick={props.onTraining}>前往模型训练</Button>
             </Empty>
           )}
           <details className="model-protocol">
@@ -321,10 +324,10 @@ export default function Models(props: Props) {
               <Empty
                 image={<Box size={54} strokeWidth={1} />}
                 styles={{ image: { height: 62 } }}
-                description="还没有模型"
+                description={data.length ? "找不到所选模型，请从模型库重新选择" : "还没有模型"}
               >
-                <p className="fine-print">从已完成的运行导出 CPU 推理包，或导入已有的 ONNX 文件。</p>
-                <Button onClick={() => onRun("")}>前往运行与结果</Button>
+                <p className="fine-print">从训练实验导出 CPU 推理包，或导入已有的 ONNX 文件。</p>
+                <Button onClick={props.onTraining}>前往模型训练</Button>
               </Empty>
             )
           )}

@@ -53,13 +53,19 @@ export interface VersionRef {
   version: number
 }
 
-export function splitLabel(split: number, name?: string) {
-  return name ? `划分 ${split}（${name}）` : `划分 ${split}`
+export function splitLabel(split: number, name?: string, dataset?: string) {
+  return name?.trim() || (split === 1 ? dataset || "默认划分" : `划分 ${split}`)
 }
 
 export function partitionLabel(item: { dataset: string; version: number; split: number; splitName?: string }) {
-  const name = item.splitName === item.dataset ? undefined : item.splitName
-  return `${item.dataset} · 数据版本 ${item.version} · ${splitLabel(item.split, name)}`
+  const name = splitLabel(item.split, item.splitName, item.dataset)
+  const label = name === item.dataset || name.startsWith(`${item.dataset} · `) ? name : `${item.dataset} · ${name}`
+  return item.version > 1 ? `${label} · 第 ${item.version} 版` : label
+}
+
+export type PartitionSummary = Pick<SplitVersion, "id" | "version" | "name" | "counts" | "mode">
+export interface DatasetSummary extends DatasetVersion {
+  partitions: PartitionSummary[]
 }
 
 export interface SavedVersion extends VersionRef {
@@ -211,4 +217,10 @@ export interface SplitVersion extends VersionRef {
   createdAt: number
   counts: RoleCounts
   signature: string
+}
+
+/** 同一实验下的所有任务共享划分。旧库中只有任务快照时仍需保护原始成员。 */
+export function splitUsage(split: Pick<SplitVersion, "experiments" | "runs" | "analyses">) {
+  const experiments = split.experiments ? `${split.experiments} 个实验（含历史修订）` : split.runs ? "历史实验" : ""
+  return [experiments, split.analyses && `${split.analyses} 个域诊断`].filter(Boolean).join("、")
 }

@@ -190,14 +190,11 @@ export async function planTraining(
     const { client } = participant
     const shared = conflicts.get(participant.splitId)
     if (shared)
-      throw new UserError(
-        `客户端 C${client} 有 ${shared} 块电芯与其他客户端重复，请核对文件、内容摘要和电芯编号。`,
-        422,
-      )
+      throw new UserError(`客户端 ${client} 有 ${shared} 块电芯与其他客户端重复，请核对文件、内容摘要和电芯编号。`, 422)
     const part = await planPartition(db, dataDir, config, participant)
     verifySize(cells.length + part.cells.length, config)
     for (const cell of part.cells) {
-      if (names.has(cell.name)) throw new UserError(`客户端 C${client} 的 ${cell.name} 与其他客户端重名。`, 422)
+      if (names.has(cell.name)) throw new UserError(`客户端 ${client} 的 ${cell.name} 与其他客户端重名。`, 422)
       names.add(cell.name)
       cells.push({ ...cell, client })
     }

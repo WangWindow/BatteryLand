@@ -3,11 +3,11 @@ import { useState } from "react"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { decimal, size } from "../../ui/format"
+import { decimal, downloadPrefix, size } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
-import { weightYaml } from "../experiments/yaml"
 import { StartTransfer } from "../transfer/StartTransfer"
-import { Evaluation, type EvaluationActions } from "./Evaluation"
+import { Evaluation, type EvaluationActions, weightInput } from "./Evaluation"
 import { Export } from "./Export"
 
 interface Props extends EvaluationActions {
@@ -24,16 +24,14 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
   const { config } = run
   const filename = "model.safetensors"
   const path = `runs/${run.id}/artifacts/${encodeURIComponent(`checkpoint/${filename}`)}`
-  const download = `R${run.number}-${filename}`
+  const download = `${downloadPrefix(run)}-${filename}`
   return (
     <article className="model-detail">
       <div className="model-line">
-        <h2>
-          R{run.number} · {run.name}
-        </h2>
+        <h2>{run.name}</h2>
         <span className="spacer" />
         <Button type="link" onClick={() => onRun(run.id)}>
-          来源运行
+          查看来源实验
         </Button>
         {!("source_run_id" in config) && !("federated_strategy" in config) && (
           <StartTransfer from={run.id} onStart={props.onExperiment} onBrowse={props.onBrowse} />
@@ -46,7 +44,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
             <span>联邦全局权重 · {run.clients.length} 个客户端</span>
             {run.clients.map((p) => (
               <span key={p.client}>
-                C{p.client} · {partitionLabel(p)}
+                客户端 {p.client} · {partitionLabel(p)}
               </span>
             ))}
           </>
@@ -95,22 +93,14 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
         </dd>
         <dt>SHA-256</dt>
         <dd>
-          <code>{weight.digest}</code>
+          <TechnicalValue value={weight.digest} />
         </dd>
       </dl>
       <p className="fine-print">
-        评估时按原运行配置重建网络，从 <code>model.safetensors</code>{" "}
+        评估时按原实验配置重建网络，从 <code>model.safetensors</code>{" "}
         读取权重，并使用同一检查点的标签缩放参数。下载只包含权重文件。需要独立推理时，请导出 CPU 推理包。
       </p>
-      <Evaluation
-        {...props}
-        origin={{ weights: run.id }}
-        preferred={run.clients?.length ? undefined : run.config.split_id}
-        name={`R${run.number} · ${run.config.model}`}
-        cycles={config.early_cycles}
-        points={config.points_per_cycle}
-        template={(p, role, title) => weightYaml(p, run, weight, role, title)}
-      />
+      <Evaluation {...props} {...weightInput(run, weight)} />
     </article>
   )
 }

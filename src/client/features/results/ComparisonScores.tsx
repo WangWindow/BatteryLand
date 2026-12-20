@@ -17,7 +17,7 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
   const primary = first && primaryMetric(first.config)
   const metric =
     (picked && common.get(picked)) || (primary && common.get(metricKey(primary))) || common.values().next().value
-  if (!first || !metric) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前运行没有共同的评估指标" />
+  if (!first || !metric) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选实验没有共同的评估指标" />
   const higher = higherIsBetter(first.config, metric)
   const unit = metricUnit(metric)
   const scores = models.flatMap((m) => {
@@ -41,15 +41,11 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
         />
         <span className="context">{higher ? "越高越好" : "越低越好"}</span>
       </div>
-      {scores.map(({ run: r, score, total, color }) => (
+      {scores.map(({ run: r, score, total, color, label }) => (
         <div className="compare-score" key={r.id}>
           <div className="run-row">
-            <strong>
-              R{r.number} · {r.config.model}
-            </strong>
-            <span>
-              {r.name} · 修订 {r.revision}
-            </span>
+            <strong>{label}</strong>
+            <span>{r.config.model}</span>
             <span className="context">
               {r.clients.length ? `${aggregation(r.config)} · ${r.clients.length} 个客户端` : partitionLabel(r)} ·{" "}
               {evaluationLabel(r.config)} {count(total)} 块

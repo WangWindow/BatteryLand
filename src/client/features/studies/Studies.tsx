@@ -8,7 +8,7 @@ import { request } from "../../api/http"
 import { AsyncView } from "../../ui/AsyncView"
 import { download } from "../../ui/download"
 import { feature } from "../../ui/feature"
-import { count, dateTime, size } from "../../ui/format"
+import { count, dateTime, downloadPrefix, size } from "../../ui/format"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { openSettings } from "../../workbench/settingsLocation"
 import type { OpenPoint } from "./Projection"
@@ -124,7 +124,7 @@ function StudyResult({
           <Button
             size="small"
             icon={<Download size={14} />}
-            onClick={() => download(`study-${job.id.slice(0, 8)}.json`, JSON.stringify(job, null, 2))}
+            onClick={() => download(`${downloadPrefix(job)}.json`, JSON.stringify(job, null, 2))}
           >
             导出报告
           </Button>

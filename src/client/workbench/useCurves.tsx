@@ -33,7 +33,7 @@ export function useCurves(library: Library, dark: boolean, activate: (id: string
   const preview = (files: IndexedFile[], origin: string | undefined, initialCycle?: number, expected?: string) => {
     const target = library.sources.find((s) => s.id === origin)
     if (!target) {
-      message.warning("数据源已移除。历史预测仍可在运行记录查看。")
+      message.warning("数据源已移除。历史预测仍可在实验结果中查看。")
       return
     }
     const first = files[0]

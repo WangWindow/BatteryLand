@@ -54,7 +54,6 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
   const experiments = useQuery({ ...experimentsQuery, enabled: events })
   const [scope, setScope] = useState("all")
   const [experiment, setExperiment] = useState("")
-  const [run, setRun] = useState("")
   const [level, setLevel] = useState(initial)
   const [text, setText] = useState("")
   const [from, setFrom] = useState("")
@@ -64,16 +63,14 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
   const start = from ? new Date(from).getTime() : 0
   const end = until ? new Date(until).getTime() + 60000 : Infinity
   const dateError = !(start >= 0 && start < end)
-  const runError = events && !!run.trim() && !/^R?[1-9]\d{0,11}$/i.test(run.trim())
   const params = new URLSearchParams()
   if (experiment) params.set("experiment", experiment)
-  if (run.trim()) params.set("run", run.trim().replace(/^R/i, ""))
   if (level !== "all") params.set("level", level)
   if (search) params.set("q", text.trim())
   if (from) params.set("from", String(start))
   if (until) params.set("until", String(end))
-  const { query, pending } = useEventQuery(params.toString(), events && !dateError && !runError)
-  const blocked = dateError || runError || (events && pending)
+  const { query, pending } = useEventQuery(params.toString(), events && !dateError)
+  const blocked = dateError || (events && pending)
   const current = events ? query : history
   const rows: (LogEntry | RunLog)[] = blocked
     ? []
@@ -103,7 +100,6 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
     setText("")
     setFrom("")
     setUntil("")
-    setRun("")
     setExperiment("")
     setScope("all")
     setAction("all")
@@ -136,32 +132,23 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
       <Space wrap>
         <Segmented options={["操作记录", "系统日志", "运行事件"]} value={mode} onChange={change(setMode)} />
         {events ? (
-          <>
-            <Select
-              aria-label="按实验检索"
-              style={{ width: 235 }}
-              showSearch={{ optionFilterProp: "label" }}
-              value={experiment}
-              onChange={change(setExperiment)}
-              loading={experiments.isLoading}
-              options={[
-                { label: "全部实验", value: "" },
-                ...(experiments.data ?? []).map((item) => ({
+          <Select
+            aria-label="按实验检索"
+            style={{ width: 235 }}
+            showSearch={{ optionFilterProp: "label" }}
+            value={experiment}
+            onChange={change(setExperiment)}
+            loading={experiments.isLoading}
+            options={[
+              { label: "全部实验", value: "" },
+              ...(experiments.data ?? [])
+                .filter((item) => item.runId)
+                .map((item) => ({
                   value: item.id,
-                  label: `${item.archived ? "已归档 · " : ""}${item.name} · ${item.id.slice(0, 8)}`,
+                  label: `${item.archived ? "已归档 · " : ""}${item.name} · ${dateTime(item.submittedAt ?? item.updatedAt)}`,
                 })),
-              ]}
-            />
-            <Input
-              aria-label="按运行编号检索"
-              placeholder="如 R42"
-              value={run}
-              style={{ width: 115 }}
-              allowClear
-              maxLength={13}
-              onChange={(e) => change(setRun)(e.target.value)}
-            />
-          </>
+            ]}
+          />
         ) : operations ? (
           <Select
             aria-label="操作类别"
@@ -186,7 +173,7 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
         <Input
           aria-label="搜索日志"
           prefix={<Search size={14} />}
-          placeholder={events ? "运行消息" : operations ? "搜索操作或对象" : "消息、批次或标识"}
+          placeholder={events ? "搜索实验名或消息" : operations ? "搜索操作或对象" : "消息、批次或标识"}
           value={text}
           maxLength={160}
           allowClear
@@ -209,7 +196,7 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
       </Space>
       <p className="fine-print">
         {events
-          ? `显示 ${count(rows.length)} 条运行事件，随运行记录保存。点击编号打开运行。`
+          ? `显示 ${count(rows.length)} 条实验事件。点击名称查看详情。`
           : `匹配 ${count(rows.length)} / ${count(history.data?.entries.length ?? 0)} 条。保留当前文件和最近三份轮转文件，每份最多 1 MiB。`}
         时间按本机时区，包含结束分钟。
       </p>
@@ -228,7 +215,6 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
         <Alert type="warning" title={`有 ${count(history.data.skipped)} 个日志文件或记录无法读取，已跳过。`} />
       )}
       {dateError && <Alert type="warning" title="请检查时间范围，开始时间需早于结束分钟的末尾。" />}
-      {runError && <Alert type="warning" title="请输入运行编号，如 R42 或 42。" />}
       <Table<LogEntry | RunLog>
         size="small"
         rowKey="id"
@@ -246,20 +232,20 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
         columns={[
           { title: "时间", dataIndex: "at", width: 178, render: dateTime },
           {
-            title: events ? "运行与阶段" : operations ? "操作与对象" : "来源",
-            width: events ? 143 : operations ? 185 : 62,
+            title: events ? "实验与阶段" : operations ? "操作与对象" : "来源",
+            width: events ? 260 : operations ? 185 : 62,
             render: (_, row) =>
               "runId" in row ? (
                 <button
                   type="button"
                   className="link"
-                  title={`实验 ${row.experimentId.slice(0, 8)} · 修订 ${row.revision}`}
+                  title={`${row.runName} · 修订 ${row.revision} · 日志编号 ${row.runNumber}`}
                   onClick={() => {
                     onRun(row.runId)
                     onClose()
                   }}
                 >
-                  R{row.runNumber} · {stateNames[row.state]}
+                  {row.runName} · {stateNames[row.state]}
                 </button>
               ) : operations ? (
                 <>

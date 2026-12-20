@@ -1,16 +1,12 @@
 import type { Database } from "bun:sqlite"
-import Ajv from "ajv"
 import { Hono } from "hono"
-import { type RestoreSelection, restoreSelectionSchema } from "../../contracts/http/datasets"
+import { downloadPrefix } from "../../contracts/http/format"
 import { active, type Running } from "../../contracts/http/runs"
 import type { Config } from "../config"
 import { savedFile } from "../data/files"
 import { UserError } from "../errors"
-import { runRemoval } from "../experiments/removal"
-import { body } from "../input"
 import type { SystemLog } from "../logs"
 import { artifactResponse, checkedFile, runDirectory } from "../storage/artifacts"
-import { reclaim } from "../storage/removal"
 import { downloadRun } from "./archive"
 import { downloadEvents, eventSlice } from "./events"
 import { readLog } from "./experiment"
@@ -18,43 +14,29 @@ import { files } from "./outcome"
 import { detail, listRuns, report, runSummary, seriesEntries } from "./records"
 import type { Scheduler } from "./scheduler"
 
-const validRemoval = new Ajv().compile<RestoreSelection>(restoreSelectionSchema)
-
 export function runRoutes(
   db: Database,
   config: Config,
   { scheduler, logs }: { scheduler: Scheduler; logs: SystemLog },
+  archive: { runId?: string },
   isWorkbench: (client: string | undefined) => boolean,
 ) {
   const api = new Hono()
-  let archiving = false
-  api.get("/runs/:id/usage", (c) => c.json(runRemoval(db, c.req.param("id")).preview))
-  api.delete("/runs/:id", async (c) => {
-    const id = c.req.param("id")
-    const { key } = await body(c, validRemoval)
-    if (archiving) throw new UserError("请等待运行归档结束。", 409)
-    db.transaction(() => runRemoval(db, id).remove(key))()
-    logs.write("operation", "info", `删除运行 ${id.slice(0, 8)} 及其结果。`, {
-      action: "delete",
-      target: `运行 ${id.slice(0, 8)}`,
-    })
-    return c.json({ cleaned: await reclaim(db, config.dataDir, logs, { kind: "run", id }) })
-  })
   api.get("/runs/:id/archive", async (c) => {
     if (!isWorkbench(c.req.header("X-BatteryLand"))) throw new UserError("请通过工作台下载运行归档。", 403)
-    if (archiving) throw new UserError("正在生成另一份归档，请稍后再试。", 429)
+    if (archive.runId) throw new UserError("正在生成另一份归档，请稍后再试。", 429)
     const id = c.req.param("id")
-    const run = await detail(db, id, { dir: runDirectory(config.dataDir, id), allEvents: true })
-    archiving = true
+    archive.runId = id
     try {
+      const run = await detail(db, id, { dir: runDirectory(config.dataDir, id), allEvents: true })
       const response = await downloadRun(config.dataDir, run, c.req.raw.signal)
-      logs.write("operation", "info", `生成运行 R${run.number} 的归档。`, {
+      logs.write("operation", "info", `生成实验「${run.name}」的归档。`, {
         action: "export",
-        target: `R${run.number}`,
+        target: run.name,
       })
       return response
     } finally {
-      archiving = false
+      archive.runId = undefined
     }
   })
   api.get("/runs", async (c) => {
@@ -64,6 +46,7 @@ export function runRoutes(
       ...(await listRuns(db, config.dataDir, page, c.req.query("experiment"), {
         search: c.req.query("search"),
         compatibleWith: c.req.query("compatibleWith"),
+        compareTo: c.req.query("compareTo"),
         federated: c.req.query("federated") === "1",
         completed: c.req.query("completed") === "1",
       })),
@@ -135,7 +118,11 @@ export function runRoutes(
       if (!latest) throw error
       file = await checkedFile(dir, latest)
     }
-    return artifactResponse(file, `R${run.number}-${item.name}`, c.req.query("preview") === "1")
+    return artifactResponse(
+      file,
+      `${downloadPrefix(run)}-${item.name.replaceAll("/", "-")}`,
+      c.req.query("preview") === "1",
+    )
   })
   return api
 }

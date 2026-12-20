@@ -197,3 +197,13 @@
 .experiment-filters .ant-select {
   width: 120px;
 }
+.yaml-editor[hidden] {
+  display: none;
+}
+.binding-label {
+  min-width: 4em;
+}
+.draft-heading .experiment-name {
+  color: var(--text);
+  font-size: 15px;
+}

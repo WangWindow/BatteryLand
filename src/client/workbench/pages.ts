@@ -8,7 +8,6 @@ export const pages = [
   "studies",
   "experiments",
   "federation",
-  "runs",
   "models",
   "components",
 ] as const

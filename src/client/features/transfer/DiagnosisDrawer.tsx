@@ -15,14 +15,12 @@ export default function DiagnosisDrawer({ task, dark, onClose }: { task: Task; d
   })
   return (
     <Drawer open title={task.name} size="min(980px,98vw)" onClose={onClose}>
-      <p className="fine-print">
-        诊断 {task.id.slice(0, 8)} · {dateTime(task.createdAt)}
-      </p>
+      <p className="fine-print">提交时间 · {dateTime(task.createdAt)}</p>
       {isLoading && <Spin />}
       {error && <Alert type="error" title={error.message} />}
       {data &&
         (data.result ? (
-          <ProjectionResults report={data.result} dark={dark} />
+          <ProjectionResults title={task.name} report={data.result} dark={dark} />
         ) : data.state === "queued" || data.state === "preparing" ? (
           <ActiveDiagnosis data={data} refetch={refetch} />
         ) : (

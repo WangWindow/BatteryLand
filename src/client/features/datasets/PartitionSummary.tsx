@@ -1,6 +1,6 @@
 import { Drawer, Segmented, Table } from "antd"
 import { useState } from "react"
-import { type Role, type RoleCounts, roles } from "../../../contracts/http/datasets"
+import { type DatasetVersion, type Role, type RoleCounts, roles } from "../../../contracts/http/datasets"
 import { count } from "../../ui/format"
 import { AttributeStats, type Scope } from "./AttributeStats"
 import { roleLabels } from "./labels"
@@ -65,7 +65,7 @@ export function GroupStats({
   onChange,
   onClose,
 }: {
-  version: string
+  version: DatasetVersion
   rows: Row[]
   scope: Scope
   onChange: (scope: Scope) => void

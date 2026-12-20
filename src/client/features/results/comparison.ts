@@ -84,8 +84,7 @@ export function errorReduction(base: Estimate, other?: Estimate) {
   return Math.abs(base.estimate - base.actual) - Math.abs(other.estimate - other.actual)
 }
 
-export function pairPredictions(base: RunReport, peer: RunReport) {
-  const estimates = new Map(peer.estimates.map((p) => [p.digest, p]))
+export function pairPredictions(base: RunReport, estimates: Map<string, Estimate>) {
   let better = 0,
     worse = 0,
     tied = 0
@@ -97,8 +96,6 @@ export function pairPredictions(base: RunReport, peer: RunReport) {
     else tied++
   }
   return {
-    number: peer.number,
-    estimates,
     better,
     worse,
     tied,

@@ -47,6 +47,14 @@ export async function checkedFile(dir: string, item: { name: string; bytes: numb
   }
 }
 
+export function attachment(name: string) {
+  const encoded = encodeURIComponent(name.replace(/\p{Cs}/gu, "_")).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16)}`,
+  )
+  return `attachment; filename*=UTF-8''${encoded}`
+}
+
 /** A preview reads at most 4 MiB, even if the log has grown since it was listed. */
 export function artifactResponse(file: Bun.BunFile, name: string, preview: boolean) {
   const headers = new Headers({ "Content-Type": "application/octet-stream" })
@@ -55,7 +63,6 @@ export function artifactResponse(file: Bun.BunFile, name: string, preview: boole
     headers.set("X-Preview-Truncated", file.size > limit ? "1" : "0")
     return new Response(file.slice(0, limit), { headers })
   }
-  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
-  headers.set("Content-Disposition", `attachment; filename*=UTF-8''${encoded}`)
+  headers.set("Content-Disposition", attachment(name))
   return new Response(file, { headers })
 }

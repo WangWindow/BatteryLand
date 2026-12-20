@@ -40,16 +40,18 @@ function estimate(values: Value[]): Estimate {
   return { mean, sampleSD, available }
 }
 
-export function baselineKey(row: SeriesEntry) {
-  return `${row.trial?.seed ?? ""}/${row.trial?.trainCount}`
+export function baselineKey(row: SeriesEntry, seed: number) {
+  return `${row.trial?.series}/${row.trial?.seed ?? seed}/${row.trial?.trainCount}`
 }
 
 export function testScore(row: SeriesEntry | undefined, metric: MetricSpec) {
-  return row?.metrics?.requested.find((m) => m.name === metric.name)?.value ?? null
+  if (row?.state !== "succeeded") return null
+  return row.metrics?.requested.find((m) => m.name === metric.name)?.value ?? null
 }
 
 export function validationScore(row: SeriesEntry | undefined, metric: MetricSpec) {
-  return row?.validationMetrics?.find((m) => m.name === metric.name)?.value ?? null
+  if (row?.state !== "succeeded") return null
+  return row.validationMetrics?.find((m) => m.name === metric.name)?.value ?? null
 }
 
 export function improvement(
@@ -76,7 +78,8 @@ export function learningCurves(
   const higher = higherIsBetter(config, metric)
   const sizes = transferSizes(config, pool).toSorted((a, b) => a - b)
   const seeds = selectedSeed === undefined ? transferSeeds(config) : [selectedSeed]
-  const methods: Method[] = ["scratch", ...config.transfer_strategies]
+  const methods: Method[] = [...config.transfer_strategies]
+  if (rows.some((r) => r.trial?.method === "scratch")) methods.unshift("scratch")
   const byTrial = new Map(
     rows.map((r) => [`${r.trial?.method}/${r.trial?.seed ?? config.seed}/${r.trial?.trainCount}`, r]),
   )

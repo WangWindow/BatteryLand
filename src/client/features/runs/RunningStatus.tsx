@@ -16,7 +16,7 @@ export function RunningStatus({ onOpen }: { onOpen: (item: Task) => void }) {
       if (seen.current.has(task.id)) continue
       const scope =
         task.kind === "run"
-          ? `运行 R${task.number}`
+          ? "实验"
           : task.kind === "study"
             ? "域分析"
             : task.kind === "weight"
@@ -46,15 +46,19 @@ export function RunningStatus({ onOpen }: { onOpen: (item: Task) => void }) {
       {data && (
         <button type="button" title={data.name} onClick={() => onOpen(data)}>
           <Cpu />{" "}
-          {data.kind === "run"
-            ? `R${data.number}`
-            : data.kind === "study"
-              ? "域分析"
-              : data.kind === "weight"
-                ? "权重"
-                : data.kind === "diagnose"
-                  ? "域诊断"
-                  : "模型"}{" "}
+          {data.kind === "run" ? (
+            <span className="truncate" style={{ maxWidth: "min(24vw,220px)" }}>
+              {data.name}
+            </span>
+          ) : data.kind === "study" ? (
+            "域分析"
+          ) : data.kind === "weight" ? (
+            "权重"
+          ) : data.kind === "diagnose" ? (
+            "域诊断"
+          ) : (
+            "模型"
+          )}{" "}
           · {data.state === "ready" ? "已完成" : stateNames[data.state]}
           {data.state === "training" && ` ${data.epoch}/${data.epochs}`}
           {data.count - data.queued > 1 && ` · 并行 ${data.count - data.queued}`}

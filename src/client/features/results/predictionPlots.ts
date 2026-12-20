@@ -1,9 +1,11 @@
 import { useState } from "react"
 import type { Estimate, RunReport } from "../../../contracts/http/runs"
 import { seriesStyle } from "../../charts/series"
+import { comparisonLabel } from "../runs/queries"
 
 export interface ModelSeries extends ReturnType<typeof seriesStyle> {
   run: RunReport
+  label: string
   values: Map<string, Estimate>
 }
 
@@ -11,6 +13,7 @@ export function modelSeries(runs: RunReport[], dark: boolean): ModelSeries[] {
   return runs.map((run, i) => ({
     ...seriesStyle(i, dark),
     run,
+    label: comparisonLabel(run, runs),
     values: new Map(run.estimates.map((row) => [row.digest, row])),
   }))
 }

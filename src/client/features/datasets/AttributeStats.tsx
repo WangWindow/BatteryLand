@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Segmented, Spin, Table } from "antd"
 import { Download } from "lucide-react"
 import { useMemo } from "react"
-import type { DatasetAttributes, Role } from "../../../contracts/http/datasets"
+import type { DatasetAttributes, DatasetVersion, Role } from "../../../contracts/http/datasets"
 import { request } from "../../api/http"
 import { csv, download } from "../../ui/download"
-import { count, decimal } from "../../ui/format"
+import { count, decimal, downloadPrefix } from "../../ui/format"
 import { roleLabels } from "./labels"
 import type { Row } from "./members"
 
@@ -75,14 +75,14 @@ export function AttributeStats({
   scope,
   onChange,
 }: {
-  version: string
+  version: DatasetVersion
   rows: Row[]
   scope: Scope
   onChange: (scope: Scope) => void
 }) {
   const fields = useQuery({
-    queryKey: ["dataset", version, "attributes"],
-    queryFn: ({ signal }) => request<DatasetAttributes>(`datasets/${version}/attributes`, { signal }),
+    queryKey: ["dataset", version.id, "attributes"],
+    queryFn: ({ signal }) => request<DatasetAttributes>(`datasets/${version.id}/attributes`, { signal }),
     staleTime: Infinity,
   })
   const groups = useMemo(
@@ -124,7 +124,7 @@ export function AttributeStats({
           icon={<Download size={14} />}
           size="small"
           disabled={!totals.length}
-          onClick={() => download(`attributes-${version.slice(0, 8)}-${scope}.csv`, csv(totals), "text/csv")}
+          onClick={() => download(`${downloadPrefix(version)}-${scope}.csv`, csv(totals), "text/csv")}
         >
           导出统计
         </Button>

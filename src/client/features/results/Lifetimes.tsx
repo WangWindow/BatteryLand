@@ -66,7 +66,7 @@ function CellLife({ row, dark, models, onInspect }: { row: Estimate; models: Mod
         <span>◇ 实际 {row.actual ?? "—"}</span>
         {models.map((m) => (
           <span key={m.run.id} style={{ color: m.color }}>
-            {m.glyph} R{m.run.number} {decimal(m.values.get(row.digest)?.estimate)}
+            {m.glyph} {m.label} {decimal(m.values.get(row.digest)?.estimate)}
           </span>
         ))}
       </div>

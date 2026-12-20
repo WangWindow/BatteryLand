@@ -1,40 +1,42 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Segmented, Spin, Table, type TableProps } from "antd"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Alert, App, Button, Segmented, Table, type TableProps } from "antd"
 import { Download, Square } from "lucide-react"
 import { useMemo, useState } from "react"
 import { higherIsBetter, metricLabel, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
-import { isTransfer, methodName, transferSeeds } from "../../../contracts/compute/transfer"
+import { isControl, isTransfer, methodName, transferRunCount, transferSeeds } from "../../../contracts/compute/transfer"
 import { active, type RunDetail, type SeriesEntry } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { signed } from "../../ui/format"
+import { downloadPrefix, signed } from "../../ui/format"
 import { metricTitle, scoreText } from "../../ui/metrics"
 import { stateNames } from "../runs/queries"
 import { baselineKey, curveSummary, improvement, learningCurves, testScore, validationScore } from "./learning"
-import { seriesQuery } from "./queries"
 
 const LearningCurves = feature(() => import("./LearningCurves"))
 
 interface Props {
   dark: boolean
   run: RunDetail
+  rows: SeriesEntry[]
+  onSource: (id: string) => void
   onOpen: (id: string) => void
   onCompare: (id: string, reference: string) => void
 }
 
-export function Series({ dark, run, onOpen, onCompare }: Props) {
-  const id = run.trial?.series ?? run.id
+export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) {
+  const id = run.id
   const { modal, message } = App.useApp()
   const client = useQueryClient()
-  const { data: rows = [], error, isLoading, refetch } = useQuery(seriesQuery(id))
+  const main = rows.filter((r) => !isControl(r.trial))
   const cancel = useMutation({
     mutationFn: () => request<SeriesEntry[]>(`runs/${id}/series/cancel`, { method: "POST" }),
     onError: (e) => void message.error(e.message),
-    onSuccess: (entries) => {
-      client.setQueryData(seriesQuery(id).queryKey, entries)
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["series"] })
       void client.invalidateQueries({ queryKey: ["runs"] })
+      void client.invalidateQueries({ queryKey: ["experiments"] })
       void client.invalidateQueries({ queryKey: ["run"] })
     },
   })
@@ -50,9 +52,6 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
       pool && metric && isTransfer(run.config) ? learningCurves(run.config, rows, pool, metric, target, seed) : [],
     [run.config, rows, pool, metric, target, seed],
   )
-  if (isLoading) return <Spin />
-  if (error)
-    return <Alert type="error" title={error.message} action={<Button onClick={() => void refetch()}>重试</Button>} />
   if (!run.trial || !isTransfer(run.config)) return null
   const config = run.config
   if (!metric) return <Alert type="info" title="未配置对照指标" />
@@ -66,17 +65,19 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
   const repeated = seeds.length > 1
   const selected =
     seed === undefined ? rows : rows.filter((r) => r.trial?.method === "direct" || r.trial?.seed === seed)
-  const direct = rows.find((r) => r.trial?.method === "direct")
-  const baseline = new Map(rows.filter((r) => r.trial?.method === "scratch").map((r) => [baselineKey(r), r]))
+  const direct = rows.findLast((r) => r.trial?.method === "direct")
+  const baseline = new Map(
+    rows.filter((r) => r.trial?.method === "scratch").map((r) => [baselineKey(r, config.seed), r]),
+  )
   const pending = rows.filter((r) => active(r.state)).length
   const unequal = rows.some((r) => r.testKey !== run.testKey)
   const columns: TableProps<SeriesEntry>["columns"] = [
     {
-      title: "运行",
-      width: 58,
+      title: "策略",
+      width: 165,
       render: (_, r) => (
         <button className="link" type="button" onClick={() => onOpen(r.id)}>
-          R{r.number}
+          {r.trial ? methodName[r.trial.method] : "查看详情"}
         </button>
       ),
     },
@@ -89,8 +90,7 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
           },
         ]
       : []),
-    { title: "训练电芯", width: 78, align: "right", render: (_, r) => r.trial?.trainCount ?? "—" },
-    { title: "策略", width: 168, render: (_, r) => (r.trial ? methodName[r.trial.method] : "—") },
+    { title: "训练电芯", width: 78, align: "right", render: (_, r) => r.trial?.trainCount || "—" },
     {
       title: "状态",
       width: 80,
@@ -112,22 +112,35 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
       align: "right",
       render: (_, r) => <strong>{scoreText(testScore(r, metric), "")}</strong>,
     },
-    { title: "较源模型", width: 91, align: "right", render: (_, r) => benefit(r, direct) },
-    { title: "较从头训练", width: 97, align: "right", render: (_, r) => benefit(r, baseline.get(baselineKey(r))) },
+    {
+      title: "较源模型",
+      hidden: direct?.state !== "succeeded",
+      width: 91,
+      align: "right",
+      render: (_, r) => benefit(r, direct),
+    },
+    {
+      title: "较从头训练",
+      hidden: ![...baseline.values()].some((r) => r.state === "succeeded"),
+      width: 97,
+      align: "right",
+      render: (_, r) => benefit(r, baseline.get(baselineKey(r, config.seed))),
+    },
     {
       title: "逐电芯对比",
+      hidden: direct?.state !== "succeeded" && ![...baseline.values()].some((r) => r.state === "succeeded"),
       width: 121,
       render: (_, r) => {
-        const other = baseline.get(baselineKey(r))
-        if (!r.metrics || r.id === direct?.id || unequal) return "—"
+        const other = baseline.get(baselineKey(r, config.seed))
+        if (r.state !== "succeeded" || !r.metrics || r.id === direct?.id || unequal) return "—"
         return (
           <div className="run-row">
-            {direct?.metrics && (
+            {direct?.state === "succeeded" && direct.metrics && (
               <button className="link" type="button" onClick={() => onCompare(r.id, direct.id)}>
                 源模型
               </button>
             )}
-            {other?.metrics && other.id !== r.id && (
+            {other?.state === "succeeded" && other.metrics && other.id !== r.id && (
               <button className="link" type="button" onClick={() => onCompare(r.id, other.id)}>
                 从头训练
               </button>
@@ -141,7 +154,7 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
     try {
       message.success(
         await saveCopy(
-          `R${direct?.number ?? run.number}-transfer.json`,
+          `${downloadPrefix(run)}-transfer.json`,
           JSON.stringify(
             {
               source: config.source_run_id,
@@ -171,12 +184,20 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
   }
   return (
     <>
+      {main.length < transferRunCount(config) && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`历史微调缺少 ${transferRunCount(config) - main.length} 项，仅展示保留的结果。`}
+        />
+      )}
       <div className="run-row report-heading">
         <h2>
-          目标域对照 · {rows.filter((r) => !!r.metrics).length} / {rows.length} 已完成
+          微调完成 {main.filter((r) => r.state === "succeeded").length} / {transferRunCount(config)}{" "}
+          {rows.length > main.length && ` · 对照 ${rows.length - main.length} 项`}
         </h2>
-        <button className="link" type="button" onClick={() => onOpen(config.source_run_id)}>
-          来源 R{run.trial.sourceNumber} · {config.source_checkpoint}
+        <button className="link" type="button" onClick={() => onSource(config.source_run_id)}>
+          查看源实验
         </button>
         <span className="spacer" />
         <Segmented<"table" | "curves">
@@ -184,19 +205,19 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
           value={view}
           onChange={setView}
           options={[
-            { label: "运行明细", value: "table" },
+            { label: "对照明细", value: "table" },
             { label: "样本量分析", value: "curves", disabled: unequal || !pool },
           ]}
         />
-        {!!pending && (
+        {pending > 1 && (
           <Button
             danger
             loading={cancel.isPending}
             icon={<Square size={13} />}
             onClick={() =>
               modal.confirm({
-                title: "停止整组迁移对照？",
-                content: `停止或取消剩余 ${pending} 次运行。已完成的结果会保留。`,
+                title: "停止全部迁移任务？",
+                content: `停止或取消剩余 ${pending} 项任务。已完成的结果会保留。`,
                 okText: "停止整组",
                 cancelText: "返回",
                 okButtonProps: { danger: true },
@@ -239,7 +260,7 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
         </div>
       )}
       {unequal ? (
-        <Alert type="warning" title="组内测试条件不一致，请先核对测试标识。" />
+        <Alert type="warning" title="组内测试条件不一致，请先核对测试数据和观察窗口。" />
       ) : view === "curves" ? (
         <AsyncView label="样本量分析">
           <LearningCurves
@@ -257,12 +278,17 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
       {(view === "table" || unequal) && (
         <Table<SeriesEntry>
           columns={columns}
-          dataSource={selected}
+          dataSource={selected.toSorted((a, b) => Number(isControl(a.trial)) - Number(isControl(b.trial)))}
           pagination={false}
           rowKey="id"
           size="small"
           scroll={{ x: "max-content" }}
-          rowClassName={(r) => (r.id === run.id ? "picked-estimate" : "")}
+          onRow={(r) => ({
+            style: { cursor: "pointer" },
+            onClick: (e) => {
+              if (!(e.target as HTMLElement).closest("button,a") && !window.getSelection()?.toString()) onOpen(r.id)
+            },
+          })}
         />
       )}
       <p className="fine-print">

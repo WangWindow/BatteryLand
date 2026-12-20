@@ -3,9 +3,10 @@ import { App, Input } from "antd"
 import { createContext, useContext } from "react"
 import type { Reference, Removal } from "../../contracts/http/removal"
 import { request } from "../api/http"
+import { dateTime } from "./format"
 
 export const OpenReference = createContext<(ref: Reference) => void>(() => {})
-const labels = { experiment: "实验", run: "运行", model: "模型", weight: "权重", analysis: "域诊断" }
+const labels = { experiment: "实验", run: "实验任务", model: "模型", weight: "权重", analysis: "域诊断" }
 
 interface RemoveRequest {
   path: string
@@ -38,13 +39,13 @@ export function useRemoval() {
         title: `暂时无法删除「${name}」`,
         content: (
           <>
-            <p>请先更换下列实验的输入、移除引用或等待任务结束。</p>
+            <p>下列项目仍在使用它。可修改草稿的输入，或等待任务结束。已提交的实验需要保留关联内容。</p>
             <div className="resource-blockers">
               {blocked.map((ref) =>
-                ref.kind === "analysis" ||
-                (ref.kind === "run" && path === `runs/${ref.id}`) ||
-                (ref.kind === "model" && path === `models/${ref.id}`) ? (
-                  <span key={ref.id}>{ref.name} · 任务未结束</span>
+                ref.kind === "analysis" || (ref.kind === "model" && path === `models/${ref.id}`) ? (
+                  <span key={ref.id}>
+                    {ref.name} · 任务未结束{ref.at && ` · ${dateTime(ref.at)}`}
+                  </span>
                 ) : (
                   <button
                     type="button"
@@ -56,6 +57,7 @@ export function useRemoval() {
                     }}
                   >
                     {labels[ref.kind]} · {ref.name}
+                    {ref.at && ` · ${dateTime(ref.at)}`}
                   </button>
                 ),
               )}
@@ -92,8 +94,8 @@ export function useRemoval() {
 
 export function useRename() {
   const { modal, message } = App.useApp()
-  return (path: string, label: string, previous: string, refresh: () => Promise<unknown>) => {
-    let name = previous
+  return (path: string, label: string, previous: string, refresh: () => Promise<unknown>, display = previous) => {
+    let name = display
     const dialog = modal.confirm({
       title: `重命名${label}`,
       icon: null,
@@ -105,12 +107,12 @@ export function useRename() {
         <Input
           autoFocus
           aria-label={`新${label}名称`}
-          defaultValue={previous}
+          defaultValue={display}
           maxLength={80}
           showCount
           onChange={(event) => {
             name = event.target.value.trim()
-            dialog.update({ okButtonProps: { disabled: !name || name === previous } })
+            dialog.update({ okButtonProps: { disabled: !name || name === display || name.length > 80 } })
           }}
         />
       ),

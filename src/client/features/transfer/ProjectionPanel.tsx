@@ -3,12 +3,14 @@ import { Alert, App, Button, Segmented, Spin } from "antd"
 import { Download, Play, Square } from "lucide-react"
 import { useMemo, useState } from "react"
 import { shortenedWindow } from "../../../contracts/compute/transfer"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import type { Partition } from "../../../contracts/http/experiments"
 import type { Analysis, AnalyzeDomains, Projection, TransferConfig } from "../../../contracts/http/transfer"
 import { request } from "../../api/http"
 import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
+import { downloadPrefix } from "../../ui/format"
 import { yamlFor } from "../experiments/yaml"
 import { Differences } from "./Differences"
 import "./transfer.css"
@@ -16,7 +18,7 @@ import "./transfer.css"
 const Scatter = feature(() => import("../../charts/Scatter"))
 const percentage = (v: number) => `${(v * 100).toFixed(2)}%`
 
-export function ProjectionResults({ report, dark }: { report: Projection; dark: boolean }) {
+export function ProjectionResults({ report, dark, title }: { report: Projection; dark: boolean; title: string }) {
   const [tab, setTab] = useState("模型特征")
   const [selected, setSelected] = useState("")
   const { message } = App.useApp()
@@ -30,7 +32,12 @@ export function ProjectionResults({ report, dark }: { report: Projection; dark: 
   )
   const save = async () => {
     try {
-      message.success(await saveCopy(`domains-${report.digest.slice(0, 8)}.json`, JSON.stringify(report, null, 2)))
+      message.success(
+        await saveCopy(
+          `${downloadPrefix({ name: `域分析 · ${title}`, createdAt: Date.now() })}.json`,
+          JSON.stringify(report, null, 2),
+        ),
+      )
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) message.error("诊断结果保存失败。")
     }
@@ -90,8 +97,7 @@ export function ProjectionResults({ report, dark }: { report: Projection; dark: 
         target={report.targetCount}
       />
       <p className="fine-print">
-        {report.version} · 源权重 SHA-256 {report.digest.slice(0, 12)}… · 每域按种子 {report.seed} 确定顺序，最多取 512
-        块电芯与 64 MiB 数值输入。
+        {report.version} · 每域按种子 {report.seed} 确定顺序，最多取 512 块电芯与 64 MiB 数值输入。
       </p>
     </>
   )
@@ -173,7 +179,7 @@ export function ProjectionPanel({
       return <Alert type="error" title="诊断的观察窗口与当前配置不符，请核对源模型。" />
     if (data.result.digest !== config.source_sha256)
       return <Alert type="error" title="源权重摘要不匹配，请核对配置。" />
-    return <ProjectionResults report={data.result} dark={dark} />
+    return <ProjectionResults title={partitionLabel(target)} report={data.result} dark={dark} />
   }
   if (data && (data.state === "queued" || data.state === "preparing"))
     return <ActiveDiagnosis data={data} refetch={refetch} />

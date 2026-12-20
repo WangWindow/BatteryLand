@@ -6,6 +6,7 @@ import type { ValidationSummary } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
 import type { EditorTarget } from "../../editor/completions"
 import { count } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 
@@ -52,12 +53,16 @@ export function Validation({ draft, inputs, locate }: Props) {
             <>
               <p className="positive">组件、数据划分和输入约束通过校验</p>
               <p>
-                计划运行 {report.runs} 次{report.clients ? ` · ${report.clients} 个客户端` : ""}，各次运行合计涉及
+                {report.runs > 1
+                  ? `本次提交 ${report.runs} 项微调`
+                  : report.clients
+                    ? `联邦模拟 · ${report.clients} 个客户端`
+                    : "可用电芯"}
               </p>
               <div className="experiment-row">
-                <span>训练 {count(report.counts.train)}</span>
-                <span>验证 {count(report.counts.validation)}</span>
-                <span>测试 {count(report.counts.test)}</span>
+                {report.counts.train > 0 && <span>训练 {count(report.counts.train)}</span>}
+                {report.counts.validation > 0 && <span>验证 {count(report.counts.validation)}</span>}
+                {report.counts.test > 0 && <span>测试 {count(report.counts.test)}</span>}
               </div>
               {!!report.unlabelled && (
                 <p className="caution">{count(report.unlabelled)} 块电池没有有效标签，只提供预测。</p>
@@ -77,9 +82,7 @@ export function Validation({ draft, inputs, locate }: Props) {
                 </p>
               )}
               {!!(report.counts.test || report.counts.validation) && (
-                <p className="context">
-                  评估签名 <code title={report.signature}>{report.signature.slice(0, 16)}…</code>
-                </p>
+                <TechnicalValue value={report.signature} label="查看评估签名" />
               )}
             </>
           )}

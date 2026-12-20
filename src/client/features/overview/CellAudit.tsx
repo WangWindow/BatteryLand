@@ -1,6 +1,7 @@
 import type { Audit } from "../../../contracts/compute/observations"
 import type { AnalyzedCell } from "../../../contracts/http/observations"
 import { count, decimal } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { issueLabels } from "../data/catalog"
 import { type Row, stages } from "./classification"
 
@@ -75,7 +76,7 @@ export function CellAudit({ row: { cell, checks, values }, onPreview }: { row: R
         </dd>
         <dt>内容摘要</dt>
         <dd>
-          {cell.review.digest} · {cell.paths} 个路径
+          {cell.paths} 个路径 <TechnicalValue value={cell.review.digest} />
         </dd>
         <dt>EOL</dt>
         <dd>

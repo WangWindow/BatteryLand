@@ -1,6 +1,6 @@
 import { type Extensions, type Registry, uploadScopes } from "../../http/components"
 import { type EarlyStop, type MetricSpec, numberFields, type TrainingComponents } from "../../http/experiments"
-import { readComponents, record, type Source, type Warn } from "./catalog"
+import { readComponents, record, type Source, taskSpec, type Warn } from "./catalog"
 import { compileFederation } from "./federation"
 
 export type ResolveSplit = (
@@ -31,7 +31,7 @@ export function parseReference(value: unknown): Reference | undefined {
   return model ? { path: value, kind: "asset", id: model[1] ?? "" } : undefined
 }
 
-export const referenceHint = "runs/<运行编号>/checkpoint 或 models/<模型编号>"
+export const referenceHint = "runs/<实验名称>/checkpoint 或 models/<模型名称>"
 
 /** Convert a DeepPlatform config into a worker request. Keep the source paths for diagnostics. */
 export function compile(
@@ -55,9 +55,10 @@ export function compile(
   const mate = mapping(raw.mate, "mate")
   const { entries, first, named, metrics } = readComponents(raw, mate, problem, registry)
   const task = first("task", true)
-  const evaluating = task?.type === "BatteryLifeEvaluate"
-  const staged = task?.type === "LPFT"
-  const transfer = staged || task?.type === "BatteryLifeFinetune"
+  const spec = taskSpec(task?.type)
+  const evaluating = spec?.kind === "evaluate"
+  const staged = !!spec?.staged
+  const transfer = spec?.kind === "transfer"
   const factory = first("datafactory", true)
   const model = first("model", true)
   const graph = model?.type === "ONNX"
@@ -114,7 +115,7 @@ export function compile(
   const federation = compileFederation(mate, resolve, problem)
   if (federation) {
     if (mate.device === "cpu") problem("mate.device", "联邦模拟需要 NVIDIA 显卡，请选择 auto 或 cuda:N。")
-    if (task?.type !== "BatteryLifeRun") problem("task.type", "联邦模拟的本地任务应使用 BatteryLifeRun。")
+    if (spec?.kind !== "train") problem("task.type", "联邦模拟的本地任务应使用 BatteryLifeRun。")
     if (factory?.type !== "BatteryLifeDatasetFactory")
       problem("datafactory.type", "联邦模拟需要 BatteryLifeDatasetFactory。")
     if (factory?.params.dataset !== undefined)
@@ -139,11 +140,11 @@ export function compile(
   const reference = parseReference(mate.pretrain_path)
   if (mate.pretrain_path !== undefined && !reference) problem("mate.pretrain_path", `请使用 ${referenceHint}。`)
   if (evaluating || transfer) {
-    if (!reference) problem("mate.pretrain_path", `请填写已有权重的路径，例如 ${referenceHint}。`)
+    if (!reference) problem("mate.pretrain_path", `请填写已有权重的名称，例如 ${referenceHint}。`)
     else if (graph !== (reference.kind === "asset"))
       problem(
         "mate.pretrain_path",
-        graph ? `ONNX 模型使用 models/<模型编号>。` : `原生权重使用 runs/<运行编号>/checkpoint。`,
+        graph ? `ONNX 模型使用 models/<模型名称>。` : `原生权重使用 runs/<实验名称>/checkpoint。`,
       )
   } else if (reference) problem("mate.pretrain_path", "只有评估和微调任务读取已有权重。")
   if (reference) {

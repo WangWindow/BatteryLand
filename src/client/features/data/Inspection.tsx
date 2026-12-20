@@ -13,7 +13,7 @@ import {
 } from "../../../contracts/http/data"
 import { request } from "../../api/http"
 import { useEnvironmentNotice } from "../../ui/EnvironmentNotice"
-import { count, size } from "../../ui/format"
+import { count, dateTime, size, sourceLabel } from "../../ui/format"
 import { getPreference, setPreference } from "../../ui/preferences"
 import { hasFileFilters } from "./catalog"
 import { filesQuery, inspectionPlan, inspectionQuery, refreshProfiles } from "./queries"
@@ -184,7 +184,7 @@ function IndexDialog({ id, context, onClose }: { id: string; context?: Inspectio
             aria-label="建立索引的数据源"
             value={sourceId}
             disabled={inspect.isPending}
-            options={context.sources.map((s) => ({ label: `${s.name} · ${s.id.slice(0, 8)}`, value: s.id }))}
+            options={context.sources.map((s) => ({ label: sourceLabel(s, context.sources ?? []), value: s.id }))}
             onChange={(value) => {
               setSourceId(value)
               changeRange(filtered ? "matches" : "source")
@@ -322,7 +322,7 @@ export function InspectionProgress({ id, onFailed }: { id?: string; onFailed: (s
         <strong>
           分析索引 {count(job.completed)} / {count(job.total)}
         </strong>
-        <code className="context desktop">{job.id.slice(0, 8)}</code>
+        <span className="context desktop">{dateTime(job.startedAt)}</span>
         <Progress size="small" showInfo={false} percent={(100 * job.completed) / job.total} />
         <span className="context truncate" title={job.current ?? ""}>
           {job.reason ?? `并行 ${job.inFlight} · ${job.current ?? "准备中"}`}
@@ -336,9 +336,9 @@ export function InspectionProgress({ id, onFailed }: { id?: string; onFailed: (s
         {job.error ??
           `分析索引${job.state === "completed" ? "完成" : "已停止"} · 已处理 ${count(job.completed)} / ${count(job.total)} 个文件 · 峰值并行 ${job.peakWorkers} · 复用 ${count(job.reused)} 份报告`}
       </span>
-      <code className="context desktop" title="批次标识，可在日志历史中搜索">
-        {job.id.slice(0, 8)}
-      </code>
+      <span className="context desktop" title={job.id}>
+        {dateTime(job.startedAt)}
+      </span>
       {!!job.failed && (
         <button className="link" type="button" onClick={() => onFailed(job.sourceId)}>
           查看失败项（{count(job.failed)}）

@@ -17,8 +17,8 @@ export function aggregation(config: ExperimentConfig) {
 
 export function clientLabel(config: FederatedConfig, index: number, dataset?: string) {
   const name = config.client_names?.[index] || dataset
-  const code = `C${index + 1}`
-  return name && name !== code ? `${code} · ${name}` : code
+  const label = `客户端 ${index + 1}`
+  return name && name !== label ? `${name} · ${label}` : label
 }
 
 export function clientSplits(config: FederatedConfig) {

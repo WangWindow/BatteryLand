@@ -11,7 +11,7 @@ import {
   type TrainingConfig,
 } from "../../../contracts/http/experiments"
 import type { ModelManifest } from "../../../contracts/http/models"
-import type { SourceModel, TransferConfig, WeightRef } from "../../../contracts/http/transfer"
+import type { SourceModel, Strategy, TransferConfig, WeightRef } from "../../../contracts/http/transfer"
 import evaluate from "../../../deeplatform/configs/evaluate.yaml?raw"
 import finetune from "../../../deeplatform/configs/finetune.yaml?raw"
 import staged from "../../../deeplatform/configs/finetune_LPFT.yaml?raw"
@@ -224,21 +224,13 @@ export function weightYaml(
   )
 }
 
-/** 微调方式对应平台的三种写法：BatteryLifeFinetune 配 ALL 或 [head_output]，以及 LPFT。 */
-export type TransferMethod = "full" | "head" | "staged"
-export const transferMethods: Record<TransferMethod, string> = {
-  full: "全量微调",
-  head: "只训练预测头",
-  staged: "先训练预测头，再全量微调",
-}
-
 /** 迁移实验沿用源模型的网络和观察窗口，一份配置对应一种微调方式。 */
 export function transferYaml(
   source: SourceModel,
   weight: WeightRef,
   target: Partition,
   name: string,
-  method: TransferMethod,
+  method: Strategy,
   cutoff = source.config.early_cycles,
 ) {
   return yamlFor(

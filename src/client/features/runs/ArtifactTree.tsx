@@ -2,7 +2,7 @@ import { ChevronRight, File, FileArchive, FileText, Folder } from "lucide-react"
 import { useMemo, useState } from "react"
 import type { Artifact, RunDetail } from "../../../contracts/http/runs"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { size } from "../../ui/format"
+import { downloadPrefix, size } from "../../ui/format"
 import { ArtifactPreview, artifactType } from "../artifacts/ArtifactPreview"
 
 type Node =
@@ -108,7 +108,7 @@ export function ArtifactTree({
   dark,
 }: {
   dark: boolean
-  run: Pick<RunDetail, "id" | "number" | "artifacts" | "bestEpoch" | "epoch">
+  run: Pick<RunDetail, "id" | "name" | "createdAt" | "artifacts" | "bestEpoch" | "epoch">
 }) {
   const tree = useMemo(() => build(run.artifacts), [run.artifacts])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
@@ -129,7 +129,7 @@ export function ArtifactTree({
           path={artifactPath(run.id, preview.path)}
           name={displayName(preview.name)}
           title={preview.path.split("/").map(displayName).join("/")}
-          download={`R${run.number}-${preview.path}`}
+          download={`${downloadPrefix(run)}-${preview.path.replaceAll("/", "-")}`}
           bytes={preview.bytes}
           dark={dark}
           onClose={() => setPreview(null)}
@@ -149,7 +149,7 @@ function Nodes({
   preview,
 }: {
   tree: Node[]
-  run: Pick<RunDetail, "id" | "number" | "bestEpoch" | "epoch">
+  run: Pick<RunDetail, "id" | "name" | "createdAt" | "bestEpoch" | "epoch">
   collapsed: Set<string>
   toggle: (path: string) => void
   preview: (node: FileNode) => void
@@ -196,7 +196,10 @@ function Nodes({
                   <span className="artifact-desc">{description}</span>
                   <span className="artifact-size">{size(node.bytes)}</span>
                 </button>
-                <DownloadFile path={artifactPath(run.id, node.path)} name={`R${run.number}-${node.path}`} />
+                <DownloadFile
+                  path={artifactPath(run.id, node.path)}
+                  name={`${downloadPrefix(run)}-${node.path.replaceAll("/", "-")}`}
+                />
               </div>
             )}
             {open && (

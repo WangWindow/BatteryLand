@@ -151,6 +151,12 @@ export async function summarize(run: Run, dir: string): Promise<Run> {
   }
 }
 
+/** EOL 来自划分冻结的整数循环数。只校正反归一化带来的千分之一圈以内误差，
+ * 保留缺失值和真正不同的标签，让对比仍能拒绝不一致的电芯。 */
+function actualLabel(target: number | null, frozen: number | null) {
+  return target !== null && frozen !== null && Math.abs(target - frozen) <= 0.001 ? frozen : target
+}
+
 /** 平台的逐电池预测，按文件名对应到划分里的电芯。 */
 export async function estimates(db: Database, run: Run, dir: string): Promise<Estimate[]> {
   const result: ExperimentResult | undefined = await outcome(dir)
@@ -179,7 +185,7 @@ export async function estimates(db: Database, run: Run, dir: string): Promise<Es
             digest: cell.digest,
             name: cell.name,
             group: cell.group,
-            actual: item.target,
+            actual: actualLabel(item.target, cell.eol),
           },
         ]
       : []

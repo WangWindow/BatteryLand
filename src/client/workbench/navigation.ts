@@ -1,14 +1,4 @@
-import {
-  Blocks,
-  Box,
-  ChartNoAxesCombined,
-  ChartScatter,
-  Files,
-  FlaskConical,
-  Layers3,
-  ListChecks,
-  Network,
-} from "lucide-react"
+import { Blocks, Box, ChartNoAxesCombined, ChartScatter, Files, FlaskConical, Layers3, Network } from "lucide-react"
 import { createContext, useContext, useEffect, useState } from "react"
 import { defaultQuery, type FileQuery, type Library } from "../../contracts/http/data"
 import { getPreference, setPreference } from "../ui/preferences"
@@ -27,7 +17,6 @@ export const sections = {
   studies: { label: "域分析", title: "域差异分析", icon: ChartScatter },
   experiments: { label: "实验", title: "实验", icon: FlaskConical },
   federation: { label: "联邦", title: "联邦学习", icon: Network },
-  runs: { label: "运行", title: "运行与结果", icon: ListChecks },
   components: { label: "组件", title: "组件库", icon: Blocks },
   models: { label: "模型", title: "模型库", icon: Box },
 }
@@ -43,6 +32,7 @@ function restore(key: string): View {
   const empty: View = { sourceId: "", page: "overview", query: defaultQuery }
   try {
     const saved: View | null = JSON.parse(getPreference(key) ?? "null")
+    if (saved && String(saved.page) === "runs") saved.page = "experiments"
     if (saved && isPage(saved.page) && typeof saved.query?.group === "string") {
       return { ...saved, query: { ...defaultQuery, ...saved.query } }
     }
@@ -89,7 +79,10 @@ export function useNarrowWindow() {
 }
 
 /** Keep saved object references separate for each library and browser origin. */
-export function useSelection(instance: string, kind: "study" | "run" | "model" | "component") {
+export function useSelection(
+  instance: string,
+  kind: "split" | "study" | "experiment" | "simulation" | "model" | "component",
+) {
   const key = `focus.${instance}.${kind}`
   const [id, setId] = useState(() => {
     const value = getPreference(key)

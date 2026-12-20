@@ -57,7 +57,7 @@ export class Sources {
     this.requireIdle()
     const source = this.get(id)
     const busy = this.db
-      .query<{ number: number }, [string]>(`SELECT r.number FROM runs r
+      .query<{ name: string }, [string]>(`SELECT r.name FROM runs r
       JOIN split_versions s ON s.id=r.split_id JOIN dataset_versions v ON v.id=s.version_id
       WHERE r.finished_at IS NULL AND EXISTS (
         SELECT 1 FROM dataset_members m WHERE m.source_id=?1 AND (
@@ -71,7 +71,7 @@ export class Sources {
        WHERE an.state IN('queued','preparing') AND EXISTS(SELECT 1 FROM dataset_members m WHERE m.version_id=v.id AND m.source_id=?) LIMIT 1`)
       .get(id)
     if (diagnosing) throw new UserError("域诊断正在使用此数据源，请先结束或取消。", 409)
-    if (busy) throw new UserError(`运行 R${busy.number} 正在使用此数据源。结束或取消后才能移除。`, 409)
+    if (busy) throw new UserError(`实验「${busy.name}」正在使用此数据源。结束或取消后才能移除。`, 409)
     const uploaded = source.origin === "upload"
     if (uploaded !== deleteCopies) throw new UserError("数据源类型已变化，请确认要移除的内容。", 409)
     this.db.transaction(() => {

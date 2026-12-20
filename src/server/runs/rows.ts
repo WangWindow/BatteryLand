@@ -35,10 +35,11 @@ export type Row = Omit<Run, "clients" | "trial" | "counts" | "config" | "metrics
     state: RunState
   }
 export const runSelect = `SELECT x.id,x.number,x.experiment_id AS experimentId,x.name,x.revision,x.config,x.state,x.trial,x.clients,
+  e.name AS experimentName,
   x.yaml,x.environment,x.epoch,x.created_at AS createdAt,x.started_at AS startedAt,x.finished_at AS finishedAt,
-  x.message,x.test_key AS testKey,v.source_id AS sourceId,${bindingColumns},
+  x.message,x.test_key AS testKey,v.source_id AS sourceId,s.name AS splitName,${bindingColumns},
   ${usable("train")} AS usableTrain,${usable("validation")} AS usableValidation,${usable("test")} AS usableTest
-  FROM runs x ${bindingJoin}`
+  FROM runs x JOIN experiments e ON e.id=x.experiment_id ${bindingJoin}`
 
 // Earlier snapshots saved declared component names. Recover the selected aliases
 // and monitor direction from that run's YAML without rewriting the saved trial.

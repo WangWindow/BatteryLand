@@ -2,36 +2,29 @@ import { useQuery } from "@tanstack/react-query"
 import { Button, Input, Spin } from "antd"
 import {
   Archive,
-  ArrowRightLeft,
   Blocks,
   Box,
-  Boxes,
   ChartScatter,
   CheckCircle2,
   CircleAlert,
   CircleDashed,
   FileCode2,
-  FlaskConical,
   Layers3,
+  List,
   type LucideIcon,
   Network,
   RefreshCw,
-  ScanSearch,
   Search,
   Trash2,
 } from "lucide-react"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
-import { type Experiment, isEvaluation } from "../../contracts/http/experiments"
-import { active } from "../../contracts/http/runs"
-import { sourceLabel } from "../../contracts/http/transfer"
+import { type Experiment, experimentKinds } from "../../contracts/http/experiments"
 import { componentId, registryQuery } from "../features/components/queries"
-import { datasetsQuery } from "../features/datasets/queries"
-import { type ExperimentGroup, experimentGroups, experimentsQuery, inGroup } from "../features/experiments/queries"
+import { datasetsQuery, partitionItems, selectedPartition } from "../features/datasets/queries"
+import { experimentColor, experimentState, experimentStatus, experimentsQuery } from "../features/experiments/queries"
 import { modelStates, modelsQuery, weightKey, weightsQuery } from "../features/models/queries"
-import { queueQuery, runTitle, stateNames } from "../features/runs/queries"
 import { studiesQuery, status as studyStatus } from "../features/studies/queries"
 import { count, dateTime } from "../ui/format"
-import { runScore } from "../ui/metrics"
 import "./research.css"
 
 interface Item {
@@ -54,9 +47,10 @@ interface Props {
   loading: boolean
   error: Error | null
   refresh: () => void
+  showList?: () => void
 }
 
-function Navigator({ title, selected, items, total = items.length, loading, error, refresh }: Props) {
+function Navigator({ title, selected, items, total = items.length, loading, error, refresh, showList }: Props) {
   const [filter, setFilter] = useState("")
   const query = useDeferredValue(filter).trim().toLowerCase()
   const selectedButton = useRef<HTMLButtonElement>(null)
@@ -78,6 +72,16 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
     <aside className="resources research" aria-label={title}>
       <header>
         <h2>{title}</h2>
+        {showList && (
+          <Button
+            type="text"
+            size="small"
+            aria-label={`打开${title}列表`}
+            title="打开列表"
+            icon={<List size={15} />}
+            onClick={showList}
+          />
+        )}
         <Button
           type="text"
           size="small"
@@ -139,7 +143,7 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
   )
 }
 
-type Picker<T = string> = { id: string; onOpen: (value: T) => void }
+type Picker<T = string> = { id: T; onOpen: (value: T) => void }
 export function StudyNavigator({ id, onOpen }: Picker) {
   const { data = [], error, isFetching, refetch } = useQuery(studiesQuery)
   return (
@@ -196,76 +200,100 @@ export function ComponentNavigator({ id, onOpen }: Picker) {
     />
   )
 }
-export function DatasetNavigator({ id, onOpen }: Picker) {
+export function DatasetNavigator({
+  version,
+  split,
+  onOpen,
+}: {
+  version?: string
+  split?: string
+  onOpen: (version: string, split?: string) => void
+}) {
   const { data = [], error, isFetching, refetch } = useQuery(datasetsQuery)
-  const versions = new Map<string, number>()
-  for (const v of data) versions.set(v.datasetId, (versions.get(v.datasetId) ?? 0) + 1)
+  const items = partitionItems(data)
+  const selected = selectedPartition(items, version, split)
   return (
     <Navigator
-      title="数据集"
-      selected={data.find((version) => version.id === id)?.id ?? data[0]?.id ?? ""}
+      title="数据划分"
+      selected={selected?.id ?? ""}
       error={error}
       loading={isFetching}
       refresh={() => void refetch()}
-      items={data.map((v) => {
-        const standalone = versions.get(v.datasetId) === 1
-        return {
-          id: v.id,
-          label: standalone ? v.name : `数据版本 ${v.version}`,
-          fullName: `${v.name} · 数据版本 ${v.version} · ${v.sourceName} · ${dateTime(v.createdAt)}`,
-          detail: `${count(v.contents)} 块电芯 · ${count(v.splits)} 个划分`,
-          section: v.name,
-          standalone,
-          icon: Layers3,
-          open: () => onOpen(v.id),
-        }
-      })}
+      items={items.map(({ id, label, version, split }) => ({
+        id,
+        label,
+        fullName: `${version.sourceName} · ${dateTime(version.createdAt)}`,
+        detail: split
+          ? split.mode === "inference"
+            ? `仅推理 · ${count(split.counts.test)} 块`
+            : [
+                split.counts.train && `训练 ${count(split.counts.train)}`,
+                split.counts.validation && `验证 ${count(split.counts.validation)}`,
+                split.counts.test && `测试 ${count(split.counts.test)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+          : `待划分 · ${count(version.contents)} 块电芯`,
+        section: "数据划分",
+        standalone: true,
+        icon: split ? Layers3 : FileCode2,
+        open: () => onOpen(version.id, split?.id),
+      }))}
     />
   )
 }
 
-const kindIcons = {
-  all: Boxes,
-  train: FlaskConical,
-  evaluate: ScanSearch,
-  transfer: ArrowRightLeft,
-  archived: Archive,
+function experimentDetail(e: Experiment) {
+  const progress = e.controlsRunning
+    ? `${e.controlsRunning} 项对照进行中`
+    : e.running && e.planned > 1
+      ? `微调 ${e.completed}/${e.planned} 项`
+      : e.running && e.epochs && e.epoch
+        ? `${e.epoch}/${e.epochs} 轮`
+        : e.model
+  return `${experimentStatus(e)} · ${progress}`
 }
-export function ExperimentNavigator({ id, onOpen }: Picker<ExperimentGroup>) {
-  const { data = [], error, isLoading } = useQuery(experimentsQuery)
-  function category(group: ExperimentGroup) {
-    const Icon = kindIcons[group]
-    return (
-      <button
-        type="button"
-        key={group}
-        className="research-group"
-        aria-current={id === group}
-        onClick={() => onOpen(group)}
-      >
-        <Icon size={15} />
-        {experimentGroups[group]}
-        <span>{count(data.filter((e) => inGroup(e, group)).length)}</span>
-      </button>
-    )
-  }
+
+export function ExperimentNavigator({
+  id,
+  onOpen,
+  showList,
+}: {
+  id: string
+  onOpen: (item: Experiment) => void
+  showList: () => void
+}) {
+  const { data = [], error, isFetching, refetch } = useQuery(experimentsQuery)
   return (
-    <aside className="resources research" aria-label="实验分类">
-      <header>
-        <h2>实验</h2>
-        {isLoading && <Spin size="small" />}
-      </header>
-      <div className="tree-scroll">
-        {error && <p className="negative">{error.message}</p>}
-        {category("all")}
-        <div className="tree-branch experiment-kinds">
-          {(Object.keys(experimentGroups) as ExperimentGroup[])
-            .filter((key) => key !== "all" && key !== "archived")
-            .map(category)}
-        </div>
-        {category("archived")}
-      </div>
-    </aside>
+    <Navigator
+      title="实验"
+      selected={id}
+      error={error}
+      loading={isFetching}
+      showList={showList}
+      refresh={() => void refetch()}
+      items={data
+        .filter((e) => e.kind !== "federated")
+        .map((e) => ({
+          id: e.id,
+          label: e.name,
+          detail: experimentDetail(e),
+          fullName: `${experimentKinds[e.kind]} · ${e.dataset} · ${dateTime(e.updatedAt)}`,
+          section: e.archived ? "已归档" : "实验",
+          standalone: !e.archived,
+          icon: e.archived
+            ? Archive
+            : e.running || e.controlsRunning
+              ? CircleDashed
+              : experimentState(e) === "succeeded"
+                ? CheckCircle2
+                : e.state
+                  ? CircleAlert
+                  : FileCode2,
+          tone: experimentColor(e),
+          open: () => onOpen(e),
+        }))}
+    />
   )
 }
 
@@ -283,42 +311,11 @@ export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item:
         .map((e) => ({
           id: e.id,
           label: e.name,
-          detail: `${e.model} · ${e.state ? stateNames[e.state] : "未运行"} · 修订 ${e.revision}`,
+          detail: experimentDetail(e),
           section: e.archived ? "已归档" : e.running ? "正在运行" : "模拟方案",
           icon: Network,
           open: () => onOpen(e),
         }))}
-    />
-  )
-}
-
-export function RunNavigator({ id, onOpen }: Picker) {
-  const { data, error, isFetching, refetch } = useQuery(queueQuery())
-  const rows = data?.runs ?? []
-  return (
-    <Navigator
-      title="运行记录"
-      selected={id || rows[0]?.id || ""}
-      error={error}
-      loading={isFetching && !data}
-      refresh={() => void refetch()}
-      total={data?.total}
-      items={rows.map((r) => ({
-        id: r.id,
-        label: runTitle(r, true),
-        fullName: r.trial ? `${r.config.model} · ${r.name}` : undefined,
-        icon: active(r.state) ? CircleDashed : r.state === "succeeded" ? CheckCircle2 : CircleAlert,
-        tone: active(r.state)
-          ? "link"
-          : r.state === "succeeded"
-            ? "positive"
-            : r.state === "failed"
-              ? "negative"
-              : "context",
-        section: active(r.state) ? "当前任务" : "最近结束",
-        detail: `${r.trial && r.trial.method !== "direct" && !isEvaluation(r.config) ? `种子 ${r.trial.seed ?? r.config.seed}` : r.config.model} · ${stateNames[r.state]} · ${runScore(r) ?? dateTime(r.createdAt).slice(-8)}`,
-        open: () => onOpen(r.id),
-      }))}
     />
   )
 }
@@ -336,10 +333,10 @@ export function ModelNavigator({ id, onOpen }: Picker) {
         refresh={() => void weights.refetch()}
         items={(weights.data ?? []).map((w) => ({
           id: weightKey(w.id),
-          label: `${sourceLabel(w)} · ${w.name}`,
+          label: w.name,
           icon: Box,
           section: w.config.model,
-          detail: `${w.weights.length} 份权重 · ${w.config.early_cycles} 圈 × ${w.config.points_per_cycle} 点`,
+          detail: `${w.config.early_cycles} 圈 × ${w.config.points_per_cycle} 点 · ${dateTime(w.createdAt).slice(5)}`,
           open: () => onOpen(weightKey(w.id)),
         }))}
       />
@@ -348,13 +345,13 @@ export function ModelNavigator({ id, onOpen }: Picker) {
   return (
     <Navigator
       title="ONNX 模型"
-      selected={id || data[0]?.id || ""}
+      selected={id && id !== "onnx" ? id : (data[0]?.id ?? "")}
       error={error}
       loading={isFetching && !data.length}
       refresh={() => void refetch()}
       items={data.map((m) => ({
         id: m.id,
-        label: m.name,
+        label: m.displayName,
         icon: Box,
         tone: m.state === "failed" ? "negative" : m.state === "ready" ? undefined : "context",
         section: m.origin === "export" ? "训练导出" : "自定义模型",

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { modelMismatch } from "../../contracts/compute/transfer"
 import { isEvaluation, type WeightEvaluation } from "../../contracts/http/experiments"
-import { type SourceModel, sourceLabel } from "../../contracts/http/transfer"
+import type { SourceModel } from "../../contracts/http/transfer"
 import { UserError } from "../errors"
 import { fileDigest } from "../runs/outcome"
 import { report } from "../runs/records"
@@ -25,7 +25,10 @@ export async function trainedModels(
   baselines = false,
 ): Promise<SourceModel[]> {
   const rows = db
-    .query<SourceRow, [string, string, string | null]>(`SELECT r.id,r.number,r.name,r.epoch,
+    .query<
+      SourceRow,
+      [string, string, string | null]
+    >(`SELECT r.id,r.number,r.name,r.epoch,r.created_at AS createdAt,s.name AS splitName,
     coalesce(d.original_name,d.name) AS dataset,v.version,s.version AS split FROM runs r JOIN split_versions s ON r.split_id=s.id
       JOIN dataset_versions v ON s.version_id=v.id JOIN datasets d ON v.dataset_id=d.id
     WHERE r.state='succeeded' AND ${baselines ? "r.trial IS NULL AND r.clients IS NULL AND" : ""} r.epoch>0
@@ -67,7 +70,7 @@ export async function resolveWeight(db: Database, dataDir: string, config: Weigh
     config.points_per_cycle !== shape.points_per_cycle
   )
     throw new UserError(
-      `${sourceLabel(source)} 的权重需要 ${shape.model} 和 [1, ${shape.early_cycles}, 3, ${shape.points_per_cycle}] 输入。请恢复原模型和特征配置。`,
+      `${source.name} 的权重需要 ${shape.model} 和 [1, ${shape.early_cycles}, 3, ${shape.points_per_cycle}] 输入。请恢复原模型和特征配置。`,
       422,
     )
   return { source, weight }

@@ -1,4 +1,6 @@
+import type { Source } from "../../contracts/http/data"
 import type { Gpu } from "../../contracts/http/devices"
+import { dateTime } from "../../contracts/http/format"
 
 const integer = new Intl.NumberFormat("zh-CN")
 export function count(value: number) {
@@ -22,21 +24,36 @@ export function size(bytes: number) {
   return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 2)} ${units[index]}`
 }
 
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-})
-export function dateTime(time: number) {
-  return dateFormat.format(time)
-}
-
 export function gpuMemory(gpu: Gpu) {
   const memory = (mib: number) => (mib / 1024).toFixed(1)
   const utilization = gpu.utilization === null ? "" : ` · 使用率 ${gpu.utilization}%`
   return `可用显存 ${memory(gpu.freeMiB)} / ${memory(gpu.totalMiB)} GiB${utilization}`
+}
+
+export { dateTime, downloadPrefix } from "../../contracts/http/format"
+
+export function sourceLabel(item: Source, items: Source[]) {
+  if (!items.some((other) => other.name === item.name && other.id !== item.id)) return item.name
+  const origin = item.origin === "upload" ? "上传" : "目录"
+  const same = items.filter(
+    (other) => other.name === item.name && other.origin === item.origin && other.scannedAt === item.scannedAt,
+  )
+  return `${item.name} · ${origin} · ${dateTime(item.scannedAt)}${same.length > 1 ? `（${same.findIndex((s) => s.id === item.id) + 1}）` : ""}`
+}
+
+/** 只给自动生成的名称消歧。手工输入的名称仍由用户决定。 */
+export function suggestedName(name: string, list: readonly { name: string }[]) {
+  const used = new Set(list.map((item) => item.name.toLowerCase()))
+  const base = name.trim().slice(0, 80).trimEnd()
+  let result = base
+  for (let n = 2; used.has(result.toLowerCase()); n++) {
+    const suffix = `（${n}）`
+    result = base.slice(0, 80 - suffix.length).trimEnd() + suffix
+  }
+  return result
+}
+
+export function copyName(name: string, list: readonly { name: string }[]) {
+  const base = name.replace(/ · 副本(?: \d+|（\d+）)?$/u, "").slice(0, 72)
+  return suggestedName(`${base} · 副本`, list)
 }

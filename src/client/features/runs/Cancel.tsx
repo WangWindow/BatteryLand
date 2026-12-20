@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { App, Button } from "antd"
 import { Square } from "lucide-react"
+import { isControl } from "../../../contracts/compute/transfer"
 import { isEvaluation } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
@@ -13,6 +14,7 @@ export function Cancel({ run }: { run: Run }) {
     onSuccess: () =>
       Promise.all([
         cache.invalidateQueries({ queryKey: ["runs"] }),
+        cache.invalidateQueries({ queryKey: ["series"] }),
         cache.invalidateQueries({ queryKey: ["experiments"] }),
         cache.invalidateQueries({ queryKey: ["run", run.id] }),
       ]),
@@ -26,8 +28,12 @@ export function Cancel({ run }: { run: Run }) {
       icon={<Square size={13} />}
       onClick={() =>
         modal.confirm({
-          title: `${label} R${run.number}？`,
-          content: isEvaluation(run.config) ? "运行记录与原模型会保留。" : "运行记录会保留。未完成的权重无法用于评估。",
+          title: `${label}「${run.name}」？`,
+          content: isControl(run.trial)
+            ? "仅停止这项对照。已完成的微调和其他对照会保留。"
+            : isEvaluation(run.config)
+              ? "实验记录与原模型会保留。"
+              : "保留实验记录，未完成的权重无法用于评估。",
           okText: label,
           cancelText: "返回",
           okButtonProps: { danger: true },

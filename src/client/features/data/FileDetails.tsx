@@ -6,6 +6,7 @@ import { channels } from "../../../contracts/compute/signals"
 import type { FileReview } from "../../../contracts/http/catalog"
 import { defaultQuery, type IndexedFile, pageSize } from "../../../contracts/http/data"
 import { count, dateTime, size } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { issueLabels } from "./catalog"
 import { measures, quantity, rates } from "./measurements"
 import { filesQuery } from "./queries"
@@ -133,7 +134,7 @@ function Report({ review, onPreview }: { review?: FileReview; onPreview: (cycle?
         </dd>
         <dt>SHA-256</dt>
         <dd>
-          <code>{review.digest}</code>
+          <TechnicalValue value={review.digest} />
         </dd>
       </dl>
     </>
@@ -251,7 +252,7 @@ export function FileDetails({
         <dd>{file.copies} 条路径</dd>
         <dt>索引标识</dt>
         <dd>
-          <code>{file.id}</code>
+          <TechnicalValue value={file.id} label="查看原始标识" />
         </dd>
       </dl>
       <h2>EOL</h2>

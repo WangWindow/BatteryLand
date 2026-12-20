@@ -4,6 +4,7 @@ import { aggregation } from "../../../contracts/compute/federation"
 import { evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
 import type { Estimate, RunReport } from "../../../contracts/http/runs"
 import { saveCopy } from "../../editor/documents"
+import { downloadPrefix } from "../../ui/format"
 import { absoluteError, errorReduction, relativeError } from "./comparison"
 
 function field(value: string | number | null | undefined) {
@@ -107,7 +108,7 @@ export function ExportPredictions({
   const download = async (key: string) => {
     const selected = key === "filtered"
     const extension = key === "json" ? "json" : "csv"
-    const name = `R${base.number}-predictions${intersection ? "-common" : ""}${selected ? "-filtered" : ""}.${extension}`
+    const name = `${downloadPrefix(base)}-predictions${intersection ? "-common" : ""}${selected ? "-filtered" : ""}.${extension}`
     try {
       const content = extension === "json" ? json(runs, intersection) : csv(base, runs, selected ? rows : undefined)
       message.success(await saveCopy(name, content))

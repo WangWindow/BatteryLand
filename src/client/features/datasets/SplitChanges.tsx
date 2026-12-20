@@ -49,7 +49,7 @@ function Changes({
     const after = now.get(row.id)
     if (before && after && after !== before) changes.push({ file: relativePath(row), before, after })
   }
-  const target = saved ? splitLabel(saved.version, saved.name) : "当前草稿"
+  const target = saved ? splitLabel(saved.version, saved.name, data.version.name) : "当前草稿"
   const test = changes.filter((row) => row.before === "test" || row.after === "test")
   const entered = test.filter((row) => row.after === "test").length
   return (
@@ -59,7 +59,7 @@ function Changes({
           value={baseline}
           onChange={setBaseline}
           aria-label="基准划分"
-          options={versions.map((v) => ({ value: v.id, label: splitLabel(v.version, v.name) }))}
+          options={versions.map((v) => ({ value: v.id, label: splitLabel(v.version, v.name, data.version.name) }))}
         />
         <span>→ {target}</span>
       </div>

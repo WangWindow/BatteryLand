@@ -4,10 +4,13 @@ import { FlaskConical } from "lucide-react"
 import { useState } from "react"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import type { EvaluationRole, Partition } from "../../../contracts/http/experiments"
+import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
+import type { SourceModel, WeightRef } from "../../../contracts/http/transfer"
 import { count } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
 import { inferenceIssue, skippedHint, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
+import { inferenceYaml, weightYaml } from "../experiments/yaml"
 
 export interface EvaluationActions {
   visible: boolean
@@ -17,7 +20,7 @@ export interface EvaluationActions {
   onBrowse: (version?: string, split?: string) => void
 }
 
-interface Props extends EvaluationActions {
+interface EvaluationInput {
   origin: { model: string } | { weights: string }
   external?: boolean
   preferred?: string | null
@@ -25,6 +28,29 @@ interface Props extends EvaluationActions {
   points: number
   name: string
   template: (part: Partition, role: EvaluationRole, name: string) => string
+}
+
+export function onnxInput(asset: ModelAsset, info: ModelManifest): EvaluationInput {
+  return {
+    origin: { model: asset.id },
+    preferred: asset.splitId,
+    external: asset.origin === "upload",
+    name: asset.displayName,
+    cycles: info.shape[1],
+    points: info.shape[3],
+    template: (part, role, title) => inferenceYaml(part, info, asset.id, role, title),
+  }
+}
+
+export function weightInput(run: SourceModel, weight: WeightRef): EvaluationInput {
+  return {
+    origin: { weights: run.id },
+    preferred: run.clients?.length ? undefined : run.config.split_id,
+    name: run.name,
+    cycles: run.config.early_cycles,
+    points: run.config.points_per_cycle,
+    template: (part, role, title) => weightYaml(part, run, weight, role, title),
+  }
 }
 
 /** Match the selected input group, independent of any other groups in its split. */
@@ -41,14 +67,14 @@ export function Evaluation({
   onPredictionSplit,
   onExperiment,
   onBrowse,
-}: Props) {
+}: EvaluationActions & EvaluationInput) {
   const [chosen, setChosen] = useState<{ split: string; role: EvaluationRole }>()
   const splits = useQuery({ ...partitionsQuery({ cutoff: cycles }), enabled: visible })
   const list = splits.data ?? []
-  const selected =
-    list.find((p) => p.id === predictionSplit) ??
-    list.find((p) => p.id === preferred && p.counts.test) ??
-    list.find((p) => p.counts.test || p.counts.validation)
+  const selected = predictionSplit
+    ? list.find((p) => p.id === predictionSplit)
+    : (list.find((p) => p.id === preferred && (p.counts.test || p.counts.validation)) ??
+      list.find((p) => p.counts.test || p.counts.validation))
   const role =
     chosen && chosen.split === selected?.id && selected.counts[chosen.role]
       ? chosen.role
@@ -66,12 +92,13 @@ export function Evaluation({
   const label = part?.counts[role] && part.unlabelled === part.counts[role] ? "推理" : "评估"
   function start() {
     if (!part || problem) return
-    const title = `${name.slice(0, 64)} · ${roleLabels[role]}组${label}`
+    const dataset = name.includes(part.dataset) ? "" : `${part.dataset.slice(0, 24)} · `
+    const title = `${name.slice(0, 70 - dataset.length)} · ${dataset}${roleLabels[role]}组${label}`
     onExperiment(part.versionId, part.id, title, template(part, role, title))
   }
   return (
     <section className="model-section">
-      <h2>评估与推理</h2>
+      <h2>评估数据</h2>
       <div className="model-line">
         <Select
           className="model-split"
@@ -103,7 +130,7 @@ export function Evaluation({
           disabled={!part || !!error || !!problem}
           onClick={start}
         >
-          创建{label}实验
+          配置{label}实验
         </Button>
         <Button type="link" onClick={() => onBrowse(selected?.versionId, selected?.id)}>
           查看划分
@@ -117,6 +144,8 @@ export function Evaluation({
         />
       ) : pending ? (
         <Spin size="small" />
+      ) : predictionSplit && !selected ? (
+        <Alert type="warning" title="所选划分已不可用，请重新选择评估数据。" />
       ) : !part ? (
         <p>请先创建含验证组或测试组的数据划分。</p>
       ) : (

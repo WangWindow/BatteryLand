@@ -7,6 +7,7 @@ import type { DatasetDetail, DatasetMember, DatasetVersion } from "../../../cont
 import { inputName } from "../../../contracts/http/merge"
 import { request } from "../../api/http"
 import { count, dateTime, size } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { refreshSelection, selectionQuery } from "../data/queries"
 import { relativePath } from "./labels"
 import { datasetQuery, refreshVersions } from "./queries"
@@ -225,9 +226,7 @@ export function VersionInfo({
             <>
               <h2>合并来源</h2>
               {data.mergedFrom.map((v) => (
-                <p key={v.id}>
-                  {inputName(v)} · {v.signature.slice(0, 12)}
-                </p>
+                <p key={v.id}>{inputName(v)}</p>
               ))}
             </>
           )}
@@ -268,9 +267,7 @@ export function VersionInfo({
             <dt>创建时间</dt>
             <dd>{dateTime(version.createdAt)}</dd>
             <dt>来源目录</dt>
-            <dd>
-              {version.sourceName} · {version.sourceId.slice(0, 8)}
-            </dd>
+            <dd>{version.sourceName}</dd>
             <dt>来源索引</dt>
             <dd>{dateTime(version.scannedAt)}</dd>
             <dt>文件总量</dt>
@@ -283,11 +280,11 @@ export function VersionInfo({
             <dd>{count(version.labelled)} 个</dd>
             <dt>版本标识</dt>
             <dd>
-              <code>{version.id}</code>
+              <TechnicalValue value={version.id} label="查看原始标识" />
             </dd>
             <dt>成员摘要</dt>
             <dd>
-              <code>{version.signature}</code>
+              <TechnicalValue value={version.signature} />
             </dd>
           </dl>
           <CompareVersions data={data} versions={versions} />

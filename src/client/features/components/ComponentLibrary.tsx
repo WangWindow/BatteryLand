@@ -13,6 +13,7 @@ import { download } from "../../ui/download"
 import { feature } from "../../ui/feature"
 import { dateTime } from "../../ui/format"
 import { OpenReference } from "../../ui/ResourceActions"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { changeState, componentId, entryQuery, registryQuery, upload } from "./queries"
 import { example } from "./samples"
@@ -216,8 +217,7 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
           {item.summary && <p className="component-summary">{item.summary}</p>}
           <div className="component-row context">
             <code>{item.filename}</code>
-            <span>SHA-256</span>
-            <code title={item.digest}>{item.digest.slice(0, 16)}</code>
+            <TechnicalValue value={item.digest} label="查看源码 SHA-256" />
             {item.updatedAt && <span>更新于 {dateTime(item.updatedAt)}</span>}
           </div>
           <Tabs
@@ -238,11 +238,9 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
                           aria-label="选择源码版本"
                           options={item.versions.map((v) => ({
                             value: v.digest,
-                            label: [
-                              v.digest === item.digest ? "当前版本" : "历史版本",
-                              dateTime(v.updatedAt),
-                              v.digest.slice(0, 10),
-                            ].join(" · "),
+                            label: [v.digest === item.digest ? "当前版本" : "历史版本", dateTime(v.updatedAt)].join(
+                              " · ",
+                            ),
                           }))}
                           onChange={(digest) => setRevision({ key: item.key, digest })}
                         />

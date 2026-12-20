@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import Ajv from "ajv"
 import { Hono } from "hono"
 import { type Rename, type RestoreSelection, renameSchema, restoreSelectionSchema } from "../../contracts/http/datasets"
+import { downloadPrefix } from "../../contracts/http/format"
 import { type ExportOptions, exportSchema, maxModelBytes } from "../../contracts/http/models"
 import { resourceName } from "../data/datasets"
 import { UserError } from "../errors"
@@ -30,22 +31,22 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
     const { name, previous } = await body(c, validRename)
     if (!db.run("UPDATE model_assets SET name=? WHERE id=? AND name=?", [resourceName(name), id, previous]).changes)
       throw new UserError("模型已删除或已改名，请刷新后重试。", 409)
-    logs.write("operation", "info", `已重命名模型 ${id.slice(0, 8)}。`, { action: "update", target: name })
+    logs.write("operation", "info", `模型已改名为「${name}」。`, { action: "update", target: name })
     return c.body(null, 204)
   })
   api.delete("/models/:id", async (c) => {
     const id = c.req.param("id")
     const { key } = await body(c, validRemoval)
-    db.transaction(() => modelRemoval(db, id).remove(key))()
-    logs.write("operation", "info", `删除模型 ${id.slice(0, 8)}。`, {
+    const target = db.transaction(() => modelRemoval(db, id).remove(key))()
+    logs.write("operation", "info", `删除模型「${target}」。`, {
       action: "delete",
-      target: `模型 ${id.slice(0, 8)}`,
+      target,
     })
     return c.json({ cleaned: await reclaim(db, dataDir, logs, { kind: "model", id }) })
   })
   api.post("/runs/:id/export", async (c) => {
     const result = await scheduler.exportModel(c.req.param("id"), await body(c, validExport))
-    logs.write("operation", "info", "请求导出 ONNX 推理包。", { action: "export", target: result.name })
+    logs.write("operation", "info", "请求导出 ONNX 推理包。", { action: "export", target: result.displayName })
     return c.json(result, 202)
   })
   api.post("/models", async (c) => {
@@ -66,10 +67,8 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
     const asset = getModel(db, c.req.param("id"))
     const name = c.req.param("file")
     const file = await assetFile(dataDir, asset, name)
-    const prefix = asset.runNumber
-      ? `R${asset.runNumber}-${asset.checkpoint?.split(".")[0]}-${asset.precision}`
-      : asset.id.slice(0, 8)
-    return artifactResponse(file, `BatteryLand-${prefix}-${name}`, c.req.query("preview") === "1")
+    const prefix = downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })
+    return artifactResponse(file, `${prefix}-${name}`, c.req.query("preview") === "1")
   })
   return api
 }

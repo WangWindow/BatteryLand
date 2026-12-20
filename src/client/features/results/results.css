@@ -53,6 +53,11 @@
   text-align: right;
   padding: 0;
 }
+.prediction-heatmap th {
+  max-width: 236px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .prediction-heatmap th:first-child {
   text-align: left;
 }
@@ -81,7 +86,7 @@
   display: grid;
   width: 100%;
   min-width: 710px;
-  grid-template-columns: minmax(135px, 1fr) 50px minmax(180px, 2fr) 68px 74px 150px;
+  grid-template-columns: minmax(135px, 1fr) minmax(126px, 1fr) minmax(180px, 2fr) 68px 74px 150px;
   text-align: right;
   align-items: center;
   padding: 8px 5px;

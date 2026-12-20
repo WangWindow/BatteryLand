@@ -3,7 +3,9 @@ import { defaultQuery } from "../../contracts/http/data"
 import type {
   DatasetDetail,
   DatasetMember,
+  DatasetSummary,
   DatasetVersion,
+  PartitionSummary,
   Rename,
   SaveDataset,
   SavedVersion,
@@ -21,10 +23,23 @@ const versions = `SELECT v.id, v.dataset_id AS datasetId, d.name, d.note,v.versi
   FROM dataset_versions v JOIN datasets d ON d.id=v.dataset_id
   JOIN dataset_members m ON m.version_id=v.id`
 
-export function listDatasets(db: Database) {
-  return db
+/** 侧栏只需名称和各组数量，选择划分后才读取成员。 */
+export function listDatasets(db: Database): DatasetSummary[] {
+  const list = db
     .query<DatasetVersion, []>(`${versions} WHERE v.removed=0 GROUP BY v.id ORDER BY v.created_at DESC,v.rowid DESC`)
     .all()
+  const groups = new Map<string, PartitionSummary[]>()
+  const rows = db.query<Omit<PartitionSummary, "counts"> & { versionId: string } & PartitionSummary["counts"], []>(
+    `SELECT s.version_id AS versionId,s.id,s.version,s.name,json_extract(s.parameters,'$.mode') AS mode,
+      m.train,m.validation,m.test,m.excluded FROM split_versions s JOIN split_counts m ON m.split_id=s.id
+      WHERE s.removed=0 ORDER BY s.version DESC`,
+  )
+  for (const { versionId, train, validation, test, excluded, ...item } of rows.iterate()) {
+    const parts = groups.get(versionId) ?? []
+    parts.push({ ...item, counts: { train, validation, test, excluded } })
+    groups.set(versionId, parts)
+  }
+  return list.map((v) => ({ ...v, partitions: groups.get(v.id) ?? [] }))
 }
 
 export function resourceName(raw: string) {

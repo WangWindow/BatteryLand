@@ -1,6 +1,13 @@
 import type { Database } from "bun:sqlite"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
-import { isTransfer, methodName, trials } from "../../contracts/compute/transfer"
+import {
+  controlTrial,
+  isControl,
+  isTransfer,
+  matchesControl,
+  methodName,
+  trials,
+} from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
 import type { Submission } from "../../contracts/http/experiments"
@@ -15,10 +22,11 @@ import type {
   RunState,
   SeriesEntry,
 } from "../../contracts/http/runs"
+import type { ControlRequest, Trial } from "../../contracts/http/transfer"
 import type { Config } from "../config"
 import { UserError } from "../errors"
-import { getExperiment, validated } from "../experiments/drafts"
-import { planTraining } from "../experiments/plan"
+import { editableExperiment, getExperiment, validated } from "../experiments/drafts"
+import { planTraining, restorePlan } from "../experiments/plan"
 import { runDirectory } from "../storage/artifacts"
 import { eventSlice } from "./events"
 import { estimates, files, scalers as labelScalers, history as metrics, outcome, summarize } from "./outcome"
@@ -38,36 +46,46 @@ export async function listRuns(
     args.push(experiment)
   }
   if (filter.federated) conditions.push("json_array_length(x.clients)>0")
-  if (filter.completed || filter.compatibleWith) conditions.push("x.state='succeeded'")
+  if (filter.completed || filter.compatibleWith || filter.compareTo) conditions.push("x.state='succeeded'")
+  if (filter.compareTo) {
+    conditions.push("x.id<>?")
+    args.push(filter.compareTo)
+  }
   if (filter.compatibleWith) {
     conditions.push("x.test_key=(SELECT test_key FROM runs WHERE id=?)")
     args.push(filter.compatibleWith)
   }
   const query = filter.search?.trim()
   if (query) {
-    if (query.length > 100) throw new UserError("运行搜索最多支持 100 个字符。")
-    if (/^r?\d+$/i.test(query)) {
-      conditions.push("x.number=?")
-      args.push(query.replace(/^r/i, ""))
-    } else {
-      conditions.push("instr(lower(x.name || ' ' || json_extract(x.config,'$.model')),lower(?))>0")
-      args.push(query)
-    }
+    if (query.length > 100) throw new UserError("实验搜索最多支持 100 个字符。")
+    const nameMatch = "instr(lower(x.name || ' ' || json_extract(x.config,'$.model')),lower(?))>0"
+    const legacyNumber = /^r(\d+)$/i.exec(query)?.[1]
+    conditions.push(legacyNumber ? `(${nameMatch} OR x.number=?)` : nameMatch)
+    args.push(query)
+    if (legacyNumber) args.push(legacyNumber)
   }
   const clause = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""
-  const rows = db
-    .query<Row, (number | string)[]>(
-      `${runSelect}${clause} ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`,
+  const order = `ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`
+  const offset = (page - 1) * 50
+  // 先筛出有预测的候选项。只为本页解析 YAML、统计可用电芯和读取训练曲线。
+  const candidates = db.query<{ id: string }, string[]>(`SELECT x.id FROM runs x${clause} ${order}`).all(...args)
+  const ids: string[] = []
+  let total = 0
+  for (const { id } of candidates) {
+    if (
+      (filter.compatibleWith || filter.compareTo) &&
+      !(await outcome(runDirectory(dataDir, id)))?.test_predictions.length
     )
-    .all(...args)
-  const runs: Run[] = []
-  for (const row of rows) {
-    // 可比较的运行需要有预测结果；结果在实验目录里，逐个读取
-    if (filter.compatibleWith && !(await outcome(runDirectory(dataDir, row.id)))) continue
-    runs.push(await summarize(decodeRun(row), runDirectory(dataDir, row.id)))
+      continue
+    if (total >= offset && ids.length < 50) ids.push(id)
+    total++
   }
-  const total = runs.length
-  return { total, runs: runs.slice((page - 1) * 50, page * 50) }
+  const rows = db
+    .query<Row, [string]>(`${runSelect} WHERE x.id IN (SELECT value FROM json_each(?)) ${order}`)
+    .all(JSON.stringify(ids))
+  const runs: Run[] = []
+  for (const row of rows) runs.push(await summarize(decodeRun(row), runDirectory(dataDir, row.id)))
+  return { total, runs }
 }
 
 /** 只看数据库的运行记录：队列、取消和删除用，不含指标。 */
@@ -80,19 +98,17 @@ export function runSummary(db: Database, id: string): Run {
 export async function seriesEntries(db: Database, dataDir: string, id: string): Promise<SeriesEntry[]> {
   const run = runSummary(db, id)
   if (!run.trial) throw new UserError("该运行不属于迁移对照组。", 409)
-  return db
-    .query<{ id: string }, [string]>(
-      `SELECT id FROM runs WHERE trial IS NOT NULL AND json_extract(trial,'$.series')=? ORDER BY number`,
-    )
-    .all(run.trial.series)
-    .map((row) => row.id)
-    .reduce(
-      async (all, runId) => [...(await all), pick(await report(db, runId, runDirectory(dataDir, runId)))],
-      Promise.resolve<SeriesEntry[]>([]),
-    )
+  const rows = db.query<Row, [string]>(`${runSelect} WHERE x.experiment_id=? ORDER BY x.number`).all(run.experimentId)
+  const tasks: SeriesEntry[] = []
+  // 对照表不需要逐电芯预测、文件树或日志。只读取已完成任务的指标。
+  for (const row of rows) {
+    const task = decodeRun(row)
+    tasks.push(pick(task.state === "succeeded" ? await summarize(task, runDirectory(dataDir, task.id)) : task))
+  }
+  return tasks
 }
 
-function pick(run: RunReport): SeriesEntry {
+function pick(run: Run): SeriesEntry {
   const { id, number, trial, metrics, bestEpoch, epoch, validation, validationMetrics, state, message, testKey } = run
   return { id, number, trial, metrics, bestEpoch, epoch, validation, validationMetrics, state, message, testKey }
 }
@@ -157,18 +173,21 @@ export async function enqueue(
   dataDir: string,
 ) {
   const { key, revision } = input
-  const existing = db
-    .query<{ id: string; revision: number; experiment: string }, [string]>(
-      "SELECT id,revision,experiment_id AS experiment FROM runs WHERE submit_key=?",
-    )
-    .get(key)
-  if (existing) {
-    if (existing.revision !== revision || experimentId !== existing.experiment)
-      throw new UserError("提交标识已用于另一份配置。", 409)
-    return { run: runSummary(db, existing.id), newRun: false }
+  function replay() {
+    const existing = db
+      .query<{ id: string; revision: number; experiment: string }, [string]>(
+        "SELECT id,revision,experiment_id AS experiment FROM runs WHERE submit_key=?",
+      )
+      .get(key)
+    if (existing) {
+      if (existing.revision !== revision || experimentId !== existing.experiment)
+        throw new UserError("提交标识已用于另一份配置。", 409)
+      return { run: runSummary(db, existing.id), newRun: false }
+    }
   }
-  const draft = getExperiment(db, experimentId, revision)
-  if (draft.archived) throw new UserError("请还原实验后再提交。", 409)
+  const previous = replay()
+  if (previous) return previous
+  const draft = editableExperiment(db, experimentId, revision)
   const config = await validated(db, dataDir, draft.yaml, draft.name)
   if (draft.componentPins !== JSON.stringify(extensionDigests(config.extensions)))
     throw new UserError("组件源码有新版本，请重新核对并保存实验。", 409)
@@ -193,39 +212,115 @@ export async function enqueue(
       ? trials(config, id, sourceModel.source, cells.filter((cell) => cell.role === "train").length)
       : [null]
   const at = Date.now()
-  return db.transaction(() => {
-    const insert =
-      db.query(`INSERT INTO runs(number,id,experiment_id,name,revision,submit_key,split_id,yaml,config,environment,
+  return db
+    .transaction(() => {
+      // 预检期间其他标签页可能已经保存或提交。相同请求返回原结果，其他提交不能再排队。
+      const accepted = replay()
+      if (accepted) return accepted
+      editableExperiment(db, experimentId, revision)
+      const insert =
+        db.query(`INSERT INTO runs(number,id,experiment_id,name,revision,submit_key,split_id,yaml,config,environment,
       test_key,created_at,state,message,trial,clients) VALUES((SELECT last_run FROM instance),?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)`)
-    for (const [index, trial] of jobs.entries()) {
-      const runId = index === 0 ? id : crypto.randomUUID()
-      const repeated = isTransfer(config) && (config.seed_repeats ?? 1) > 1 && trial?.method !== "direct"
-      const name = trial
-        ? `${draft.name} · ${methodName[trial.method]}${trial.trainCount ? ` · ${trial.trainCount} 块` : ""}${repeated ? ` · 种子 ${trial.seed}` : ""}`
-        : draft.name
-      const device = deviceName(config.device)
-      const message = trial
-        ? `迁移对照 ${index + 1}/${jobs.length}，源运行 R${trial.sourceNumber}，等待计算资源（${device}）。${excluded}`
-        : `等待计算资源（${device}）。${excluded}`
+      for (const [index, trial] of jobs.entries()) {
+        const runId = index === 0 ? id : crypto.randomUUID()
+        const repeated = isTransfer(config) && (config.seed_repeats ?? 1) > 1 && trial?.method !== "direct"
+        const name = [draft.name]
+        if (trial) {
+          const strategy = methodName[trial.method]
+          if (!draft.name.endsWith(` · ${strategy}`)) name.push(strategy)
+          if (trial.trainCount) name.push(`${trial.trainCount} 块`)
+          if (repeated) name.push(`种子 ${trial.seed}`)
+        }
+        const device = deviceName(config.device)
+        const message = trial
+          ? `迁移微调${jobs.length > 1 ? ` ${index + 1}/${jobs.length}` : ""}，源实验「${sourceModel?.source.name}」，等待计算资源（${device}）。${excluded}`
+          : `等待计算资源（${device}）。${excluded}`
+        db.run("UPDATE instance SET last_run=last_run+1")
+        insert.run(
+          runId,
+          experimentId,
+          name.join(" · "),
+          revision,
+          index === 0 ? key : crypto.randomUUID(),
+          config.split_id,
+          draft.yaml,
+          JSON.stringify(config),
+          JSON.stringify(environment),
+          testKey,
+          at,
+          message,
+          trial ? JSON.stringify(trial) : null,
+          clients ? JSON.stringify(clients) : null,
+        )
+        event(db, runId, "queued", message, at)
+      }
+      return { run: runSummary(db, id), newRun: true }
+    })
+    .immediate()
+}
+
+/** 对照只继承已完成微调的冻结配置，客户端不能替换划分、权重、采样数或种子。 */
+export async function enqueueControl(
+  db: Database,
+  runtime: Pick<Config, "version" | "buildId" | "dataDir">,
+  devices: Devices,
+  id: string,
+  input: ControlRequest,
+  selected: () => string,
+) {
+  const main = runSummary(db, id)
+  if (!isTransfer(main.config) || !main.trial || isControl(main.trial) || main.state !== "succeeded")
+    throw new UserError("请从已完成的微调结果添加对照。", 409)
+  const { config, experimentId } = main
+  const trial = controlTrial(main.trial, input.method, config.seed)
+  function existing() {
+    const experiment = getExperiment(db, experimentId)
+    if (experiment.archived) throw new UserError("还原归档实验后才能添加对照。", 409)
+    if (experiment.running) throw new UserError("等待微调任务结束后再添加对照。", 409)
+    const jobs = db
+      .query<{ id: string; trial: string; state: RunState }, [string]>(
+        "SELECT id,trial,state FROM runs WHERE experiment_id=? AND trial IS NOT NULL ORDER BY number DESC",
+      )
+      .all(experimentId)
+    const match = jobs.find((row) => matchesControl(JSON.parse(row.trial) as Trial, trial, config.seed))
+    if (match && (match.id !== input.retryOf || !["cancelled", "interrupted", "failed"].includes(match.state)))
+      return { run: runSummary(db, match.id), newRun: false }
+    if (!match && input.retryOf) throw new UserError("原对照已不存在，请刷新后重试。", 409)
+  }
+  const previous = existing()
+  if (previous) return previous
+  const warning = deviceWarning(config.device, devices)
+  if (warning) throw new UserError(warning, 409)
+  const frozen = await report(db, id, runDirectory(runtime.dataDir, id))
+  await restorePlan(db, runtime.dataDir, { ...frozen, trial })
+  return db
+    .transaction(() => {
+      // 在输入核对期间，另一个页面也可能已经添加了同一项对照。
+      const current = existing()
+      if (current) return current
+      const environment: RunEnvironment = {
+        application: runtime.version,
+        buildId: runtime.buildId,
+        features: featureVersion,
+        model: modelVersion,
+        pythonEnvironment: selected(),
+        threads: frozen.environment.threads,
+        versions: null,
+      }
+      const runId = crypto.randomUUID()
+      const name = `${main.experimentName} · ${methodName[trial.method]}${trial.trainCount ? ` · ${trial.trainCount} 块 · 种子 ${trial.seed}` : ""}`
+      const message = `${methodName[trial.method]}，等待计算资源（${deviceName(config.device)}）。`
+      const at = Date.now()
       db.run("UPDATE instance SET last_run=last_run+1")
-      insert.run(
-        runId,
-        experimentId,
-        name,
-        revision,
-        index === 0 ? key : crypto.randomUUID(),
-        config.split_id,
-        draft.yaml,
-        JSON.stringify(config),
-        JSON.stringify(environment),
-        testKey,
-        at,
-        message,
-        trial ? JSON.stringify(trial) : null,
-        clients ? JSON.stringify(clients) : null,
+      db.run(
+        `INSERT INTO runs(number,id,experiment_id,name,revision,submit_key,split_id,yaml,config,environment,
+        test_key,created_at,state,message,trial)
+      SELECT (SELECT last_run FROM instance),?,experiment_id,?,revision,?,split_id,yaml,config,?,test_key,?,'queued',?,?
+        FROM runs WHERE id=? AND state='succeeded'`,
+        [runId, name, crypto.randomUUID(), JSON.stringify(environment), at, message, JSON.stringify(trial), id],
       )
       event(db, runId, "queued", message, at)
-    }
-    return { run: runSummary(db, id), newRun: true }
-  })()
+      return { run: runSummary(db, runId), newRun: true }
+    })
+    .immediate()
 }

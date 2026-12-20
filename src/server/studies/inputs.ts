@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 import { join } from "node:path"
 import { baseline } from "../../contracts/compute/components/templates"
 import type { StudyGroup, StudyPlan, StudySpec } from "../../contracts/http/studies"
-import { type SourceNetwork, sourceLabel } from "../../contracts/http/transfer"
+import type { SourceNetwork } from "../../contracts/http/transfer"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { trainedModels } from "../models/checkpoints"
@@ -43,12 +43,15 @@ export function options(db: Database): Option[] {
    GROUP BY f.source_id,f.group_name ORDER BY name COLLATE NOCASE`)
     .all()
   const versions = db
-    .query<Row, []>(`SELECT v.id, d.name || ' · D'||v.version AS name,count(*) AS count
+    .query<Row, []>(`SELECT v.id, d.name || ' · 数据版本 '||v.version AS name,count(*) AS count
    FROM dataset_versions v JOIN datasets d ON v.dataset_id=d.id JOIN dataset_members m ON m.version_id=v.id
    WHERE v.removed=0 AND d.original_name IS NULL GROUP BY v.id ORDER BY v.created_at DESC`)
     .all()
   const splits = db
-    .query<Row, []>(`SELECT s.id,d.name||' · D'||v.version||' / S'||s.version||' '||s.name||' · '||
+    .query<
+      Row,
+      []
+    >(`SELECT s.id,d.name||' · '||CASE WHEN s.name<>'' AND s.name<>d.name THEN s.name ELSE '划分 '||s.version END||' · 数据版本 '||v.version||' · '||
    CASE sm.role WHEN 'train' THEN '训练' WHEN 'validation' THEN '验证' ELSE '测试' END AS name,sm.role,count(*) AS count
    FROM split_versions s JOIN dataset_versions v ON s.version_id=v.id JOIN datasets d ON d.id=v.dataset_id
    JOIN split_members sm ON s.id=sm.split_id
@@ -114,7 +117,7 @@ async function network(
   const dir = runDirectory(dataDir, origin.id)
   return {
     architecture: origin.config,
-    network: `${origin.config.model} · ${sourceLabel(origin)} · ${ref.checkpoint}`,
+    network: `${origin.config.model} · ${origin.name} · ${ref.checkpoint}`,
     embedding: { model: await modelSection(dir), checkpoint: join(dir, "checkpoint", "model.safetensors") },
   }
 }

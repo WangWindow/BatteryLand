@@ -1,6 +1,7 @@
 import { Button, Drawer } from "antd"
 import { FolderSearch } from "lucide-react"
 import { count } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { quantity } from "../data/measurements"
 import { reasons, relativePath, roleLabels, states } from "./labels"
 import type { Row } from "./members"
@@ -73,7 +74,7 @@ export function MemberInfo({
         <dd>{row.problems ? `${row.problems} 项待复核` : "未发现问题"}</dd>
         <dt>SHA-256</dt>
         <dd>
-          <code>{row.digest}</code>
+          <TechnicalValue value={row.digest} />
         </dd>
       </dl>
       {family.length > 1 && (

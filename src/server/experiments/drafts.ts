@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import { parseReference } from "../../contracts/compute/components/compile"
 import { parseConfig } from "../../contracts/compute/config"
 import { isFederated } from "../../contracts/compute/federation"
+import { translateReferences } from "../../contracts/compute/references"
 import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
 import { includedRoles } from "../../contracts/http/datasets"
@@ -18,6 +19,7 @@ import {
   type ValidationSummary,
 } from "../../contracts/http/experiments"
 import { clientLimit } from "../../contracts/http/federation"
+import { controlMethods } from "../../contracts/http/transfer"
 import { registry } from "../components/catalog"
 import { bindingLookup } from "../data/binding"
 import { cycleNumberLimit, memberState } from "../data/datasets"
@@ -29,6 +31,7 @@ import { indexInputs } from "./inputs"
 import { modelSources, overlaps, weightSources } from "./lineage"
 import { partitionRows, sampledRows, snapshot, usable } from "./members"
 import { planTraining } from "./plan"
+import { references } from "./references"
 import { resolveSource } from "./transfer"
 
 export async function validated(
@@ -68,17 +71,31 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
   ) as ExperimentConfig
 }
 
-const select = `SELECT x.id, x.name, x.revision, x.updated_at AS updatedAt, x.model, x.yaml, x.archived,
+// 旧记录可能先保存了对照，甚至仅保留对照。优先打开微调，保留历史结果的入口。
+const control = `coalesce(json_extract(trial,'$.method') IN ('${controlMethods.join("','")}'),0)`
+const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.created_at,0)) AS updatedAt, x.model, x.yaml, x.archived,
   s.id AS splitId,s.name AS splitName,v.id AS versionId,i.kind,i.component_pins AS componentPins,
-  (SELECT count(*) FROM runs WHERE experiment_id=x.id) AS runs,
-  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND finished_at IS NULL) AS running,
-  r.id AS runId,r.number AS runNumber,r.state,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control}) AS runs,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control} AND state='succeeded') AS completed,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control} AND finished_at IS NULL) AS running,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND ${control}) AS controls,
+  (SELECT count(*) FROM runs WHERE experiment_id=x.id AND ${control} AND finished_at IS NULL) AS controlsRunning,
+  CASE WHEN i.kind='transfer' THEN r.config END AS transferConfig,
+  (SELECT id FROM runs WHERE experiment_id=x.id ORDER BY ${control},number LIMIT 1) AS runId,
+  r.created_at AS submittedAt,r.state,r.epoch,json_extract(r.config,'$.epochs') AS epochs,
   ${bindingColumns} FROM experiments x ${bindingJoin}
   JOIN experiment_inputs i ON i.experiment_id=x.id
-  LEFT JOIN runs r ON r.number=(SELECT max(number) FROM runs WHERE experiment_id=x.id)`
-type Row = Omit<Experiment, "archived" | "counts"> & { archived: number } & CountsRow
-function draft(row: Row): Experiment {
-  return { ...binding(row), archived: !!row.archived }
+  LEFT JOIN runs r ON r.number=(SELECT number FROM runs WHERE experiment_id=x.id
+    ORDER BY ${control},(finished_at IS NULL) DESC, (state='queued'), (state='failed') DESC,
+      (state='interrupted') DESC, (state='cancelled') DESC, number LIMIT 1)`
+type Row = Omit<Experiment, "archived" | "counts" | "planned"> & {
+  archived: number
+  transferConfig: string | null
+} & CountsRow
+function draft({ transferConfig, ...row }: Row): Experiment {
+  const config: ExperimentConfig | undefined = transferConfig ? JSON.parse(transferConfig) : undefined
+  const planned = isTransfer(config) && config.transfer_strategies ? transferRunCount(config) : row.runs
+  return { ...binding(row), planned, archived: !!row.archived }
 }
 
 /** Only return the fields needed to select and preflight an experiment. */
@@ -187,7 +204,7 @@ export function sampleSummary(db: Database, split: string, size: number, seed: n
 }
 
 export function listExperiments(db: Database) {
-  return db.query<Row, []>(`${select} ORDER BY x.updated_at DESC`).all().map(draft)
+  return db.query<Row, []>(`${select} ORDER BY updatedAt DESC,x.id`).all().map(draft)
 }
 
 export function getExperiment(db: Database, id: string, revision?: number) {
@@ -198,14 +215,23 @@ export function getExperiment(db: Database, id: string, revision?: number) {
   return draft(row)
 }
 
+export function editableExperiment(db: Database, id: string, revision?: number) {
+  const current = getExperiment(db, id, revision)
+  if (current.runId) throw new UserError("这个实验已经提交。要调整配置或再次运行，请用此配置新建实验。", 409)
+  if (current.archived) throw new UserError("请先还原归档的实验。", 409)
+  return current
+}
+
 async function checkedDraft(db: Database, dataDir: string, input: SaveExperiment) {
   const name = input.name.trim()
   if (!name || /\p{Cc}/u.test(name)) throw new UserError("请填写有效的实验名称。")
-  const config = await validated(db, dataDir, input.yaml, name)
+  const names = new Map(references(db).map((r) => [r.label, r.key]))
+  const yaml = translateReferences(input.yaml, names)
+  const config = await validated(db, dataDir, yaml, name)
   const pins = JSON.stringify(extensionDigests(config.extensions))
   if (pins !== (input.componentPins ?? "{}"))
     throw new UserError("组件源码已更新，请刷新组件库并核对新版本后保存。", 409)
-  return { name, config, pins }
+  return { name, config, pins, yaml }
 }
 
 /** Run the same input and lineage checks as submission without persisting or executing a draft. */
@@ -246,7 +272,8 @@ export async function validateExperiment(
 
 export async function saveExperiment(db: Database, dataDir: string, input: SaveExperiment, existing?: string) {
   if ((existing !== undefined) !== (input.revision !== undefined)) throw new UserError("更新实验时请提供当前修订号。")
-  const { name, config, pins } = await checkedDraft(db, dataDir, input)
+  if (existing) editableExperiment(db, existing, input.revision)
+  const { name, config, pins, yaml } = await checkedDraft(db, dataDir, input)
   if (isOnnx(config)) resolveAsset(db, config)
   if (isWeightEvaluation(config)) await resolveWeight(db, dataDir, config)
   if (isTransfer(config)) await resolveSource(db, dataDir, config)
@@ -259,11 +286,10 @@ export async function saveExperiment(db: Database, dataDir: string, input: SaveE
         .get(config.dataset_version_id, config.split_id)
     )
       throw new UserError("找不到对应的数据版本和划分，请重新选择。", 422)
-    const values = [name, Date.now(), config.split_id, input.yaml, config.model, id]
+    const values = [name, Date.now(), config.split_id, yaml, config.model, id]
     if (existing) {
-      const current = getExperiment(db, id, input.revision)
-      if (current.archived) throw new UserError("请先还原归档的实验。", 409)
-      if (current.yaml === input.yaml && current.name === name && current.componentPins === pins) return current
+      const current = editableExperiment(db, id, input.revision)
+      if (current.yaml === yaml && current.name === name && current.componentPins === pins) return current
       db.run(
         "UPDATE experiments SET revision=revision+1, name=?, updated_at=?, split_id=?, yaml=?, model=? WHERE id=?",
         values,

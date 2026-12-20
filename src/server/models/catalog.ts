@@ -7,9 +7,9 @@ import { checkedFile } from "../storage/artifacts"
 
 type Row = Omit<ModelAsset, "manifest" | "files"> & { manifest: string | null; files: string | null }
 
-const select = `SELECT a.id,a.name,a.origin,a.source_id AS sourceId,r.number AS runNumber,r.split_id AS splitId,
+const select = `SELECT a.id,a.name,a.display_name AS displayName,a.origin,a.source_id AS sourceId,a.run_number AS runNumber,a.source_name AS sourceName,a.split_id AS splitId,
   a.checkpoint,a.precision,a.state,a.message,a.created_at AS createdAt,a.finished_at AS finishedAt,
-  a.manifest,a.files FROM model_assets a LEFT JOIN runs r ON a.source_id=r.id`
+  a.manifest,a.files FROM model_catalog a`
 
 function decode(row: Row): ModelAsset {
   return {

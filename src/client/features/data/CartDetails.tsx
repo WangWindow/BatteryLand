@@ -113,7 +113,6 @@ export default function CartDetails({
           <span className="truncate">{f.name}</span>
           <span className="context cart-size">{size(f.bytes)}</span>
           <span className="context">{f.cycles === null ? "无真值" : `${count(f.cycles)} 圈`}</span>
-          <code className="context cart-digest">{f.digest?.slice(0, 12) ?? "—"}</code>
           {status(f)}
           <button
             type="button"

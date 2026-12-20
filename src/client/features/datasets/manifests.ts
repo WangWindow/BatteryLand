@@ -9,6 +9,7 @@ import {
 } from "../../../contracts/http/datasets"
 import type { ImportRequest } from "../../../contracts/http/splitImport"
 import { download } from "../../ui/download"
+import { downloadPrefix } from "../../ui/format"
 import { available } from "./labels"
 
 type Document = Record<string, unknown>
@@ -22,10 +23,9 @@ export interface Manifest {
 const groups = { train: "train", validation: "val", test: "test" } as const
 
 /** 导出与 deeplatform 的 data_split 文件相同的 JSON：dataset 名称和 train、val、test 文件名列表。 */
-export function exportSplit(data: DatasetDetail, version: SplitVersion, split: SplitPreview) {
+export function exportSplit(data: DatasetDetail, version: SplitVersion, split: SplitPreview, dataset: string) {
   const roleOf = new Map(split.assignments.map((a) => [a.id, a.role]))
-  // dataset 与实验配置里的 datafactory.params.dataset 相同，导出的文件可以直接放进平台的 data_split 目录。
-  const json = { dataset: version.binding, train: [] as string[], val: [] as string[], test: [] as string[] }
+  const json = { dataset, train: [] as string[], val: [] as string[], test: [] as string[] }
   const names = new Set<string>()
   for (const member of data.members) {
     const role = roleOf.get(member.id)
@@ -35,7 +35,7 @@ export function exportSplit(data: DatasetDetail, version: SplitVersion, split: S
     names.add(member.name)
     json[groups[role]].push(member.name)
   }
-  download(`${version.binding}.json`, JSON.stringify(json, null, 2))
+  download(`${downloadPrefix({ name: dataset, createdAt: version.createdAt })}.json`, JSON.stringify(json, null, 2))
 }
 
 export interface Imported {

@@ -22,7 +22,9 @@ type Plot = "validation" | "test" | "gain"
 const portion = (fraction: number) => `${Number((100 * fraction).toFixed(1))}%`
 
 export default function LearningCurves({ dark, curves, metric, higher, pool, target, onTarget, onOpen }: Props) {
-  const [measure, setMeasure] = useState<Plot>("validation")
+  const [plot, setMeasure] = useState<Plot>("validation")
+  const hasBaseline = curves.some((c) => c.method === "scratch" && c.samples.some((s) => s.test.mean !== null))
+  const measure = plot === "gain" && !hasBaseline ? "validation" : plot
   const name = metricLabel(metric)
   const plots = { validation: `验证 ${name}`, test: `测试 ${name}`, gain: "测试收益" }
   const unit = metricUnit(metric, measure === "gain")
@@ -70,7 +72,7 @@ export default function LearningCurves({ dark, curves, metric, higher, pool, tar
         const run = point.run
         if (!run) return "—"
         return (
-          <button type="button" className="link" title={`查看 R${run.number} 结果`} onClick={() => onOpen(run.id)}>
+          <button type="button" className="link" title={"查看此项结果"} onClick={() => onOpen(run.id)}>
             {decimal(value)} {unit}
           </button>
         )
@@ -92,7 +94,7 @@ export default function LearningCurves({ dark, curves, metric, higher, pool, tar
             </button>
           )
         return (
-          <button type="button" className="link" title={`查看 R${run.number} 结果`} onClick={() => onOpen(run.id)}>
+          <button type="button" className="link" title={"查看此项结果"} onClick={() => onOpen(run.id)}>
             {count(hit.size)} 块 · {portion(hit.fraction)}
           </button>
         )
@@ -105,7 +107,9 @@ export default function LearningCurves({ dark, curves, metric, higher, pool, tar
       <div className="run-row report-heading">
         <Segmented<Plot>
           aria-label="按样本量比较的指标"
-          options={(Object.keys(plots) as Plot[]).map((value) => ({ value, label: plots[value] }))}
+          options={(Object.keys(plots) as Plot[])
+            .filter((value) => value !== "gain" || hasBaseline)
+            .map((value) => ({ value, label: plots[value] }))}
           value={measure}
           onChange={setMeasure}
         />
@@ -153,7 +157,8 @@ export default function LearningCurves({ dark, curves, metric, higher, pool, tar
           目标训练电芯 {selected.size} / {count(pool)} 块 · {portion(selected.fraction)}
         </strong>
         <span className="context">
-          {plots[measure]}（{unit}）· {measure === "gain" ? "相对从头训练的改进" : "虚线为从头训练"}
+          {plots[measure]}（{unit}）
+          {hasBaseline && (measure === "gain" ? " · 相对从头训练的改进" : " · 虚线为从头训练")}
         </span>
       </div>
       <Table<LearningCurve>

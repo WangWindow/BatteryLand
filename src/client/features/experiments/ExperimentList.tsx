@@ -1,13 +1,10 @@
-import { Button, Dropdown, Empty, Input, Select, Table } from "antd"
-import { Archive, ArchiveRestore, Copy, Ellipsis, Search, Trash2 } from "lucide-react"
-import { type ReactNode, useDeferredValue, useState } from "react"
-import { partitionLabel, splitLabel } from "../../../contracts/http/datasets"
+import { Button, Empty, Input, Select, Table } from "antd"
+import { Archive, ArchiveRestore, Copy, Search, Trash2 } from "lucide-react"
+import { type ReactNode, useDeferredValue } from "react"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { type Experiment, experimentKinds } from "../../../contracts/http/experiments"
 import { count, dateTime } from "../../ui/format"
-import { useResourceSidebar } from "../../workbench/navigation"
-import { stateNames } from "../runs/queries"
-import { RunHistory } from "../runs/RunHistory"
-import { type ExperimentGroup, experimentGroups, inGroup } from "./queries"
+import { type ExperimentGroup, experimentColor, experimentState, experimentStatus } from "./queries"
 import type { useDraft } from "./useDraft"
 
 interface Props {
@@ -16,54 +13,52 @@ interface Props {
   draft: ReturnType<typeof useDraft>
   list: Experiment[]
   onBrowse: (version: string, split: string) => void
-  onRun: (id: string) => void
 }
 
 const states = {
   all: "全部状态",
-  new: "未运行",
+  new: "草稿",
   active: "进行中",
   succeeded: "已完成",
+  incomplete: "历史记录不全",
   failed: "失败",
   interrupted: "已中断",
   cancelled: "已取消",
 }
 
-export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation }: Props) {
-  const sidebar = useResourceSidebar()
-  const [filter, setFilter] = useState("all")
-  const [search, setSearch] = useState("")
-  const [history, setHistory] = useState<Experiment>()
+function actionLabel(e: Experiment) {
+  if (!e.runId) return e.archived ? "查看" : "编辑"
+  if (e.running) return "查看进度"
+  return e.state === "succeeded" ? "查看结果" : "查看详情"
+}
+
+export function ExperimentList({ group, draft, list, onBrowse, simulation }: Props) {
+  const { listView, setListView, open } = draft
+  const { filter, search, page } = listView
   const query = useDeferredValue(search).trim().toLowerCase()
-  const scope = list.filter((e) =>
-    simulation ? e.kind === "federated" && e.archived === (group === "archived") : inGroup(e, group),
-  )
+  const scope = list.filter((e) => (e.kind === "federated") === !!simulation && e.archived === (group === "archived"))
+  const kinds = Array.from(new Set(scope.map((e) => e.kind)))
+  const kind = kinds.find((k) => k === listView.kind)
   const rows = scope.filter((e) => {
-    const state = e.running ? "active" : (e.state ?? "new")
-    if (filter !== "all" && filter !== state) return false
-    return [
-      e.name,
-      e.id,
-      e.model,
-      simulation ? e.yaml : partitionLabel(e),
-      `D${e.version}`,
-      `S${e.split}`,
-      experimentKinds[e.kind],
-    ]
+    if (kind && kind !== e.kind) return false
+    if (filter !== "all" && filter !== experimentState(e) && !(filter === "active" && e.controlsRunning)) return false
+    return [e.name, e.model, simulation ? e.yaml : partitionLabel(e), experimentKinds[e.kind]]
       .join(" ")
       .toLowerCase()
       .includes(query)
   })
-  const open = (e: Experiment) => draft.switchTo({ name: e.name, yaml: e.yaml, saved: e })
   return (
     <>
       <div className="experiment-row experiment-filters">
-        {!sidebar && !simulation && (
+        {kinds.length > 1 && (
           <Select
-            aria-label="实验分类"
-            value={group}
-            onChange={(value) => draft.switchTo(undefined, value)}
-            options={Object.entries(experimentGroups).map(([value, label]) => ({ value, label }))}
+            aria-label="任务类型"
+            value={kind ?? ""}
+            onChange={(kind) => setListView({ ...listView, page: 1, kind })}
+            options={[
+              { value: "", label: "全部类型" },
+              ...kinds.map((value) => ({ value, label: experimentKinds[value] })),
+            ]}
           />
         )}
         <Input
@@ -72,14 +67,19 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
           placeholder={simulation ? "搜索方案、策略或客户端" : "搜索实验、模型或数据集"}
           prefix={<Search size={14} />}
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => setListView({ ...listView, page: 1, search: e.target.value })}
           allowClear
         />
         <Select
           aria-label="实验状态"
           value={filter}
-          onChange={setFilter}
-          options={Object.entries(states).map(([value, label]) => ({ value, label }))}
+          onChange={(filter) => setListView({ ...listView, page: 1, filter })}
+          options={Object.entries(states)
+            .filter(
+              ([value]) =>
+                value !== "incomplete" || filter === value || scope.some((e) => experimentState(e) === value),
+            )
+            .map(([value, label]) => ({ value, label }))}
         />
         <span className="spacer" />
         <span className="context">
@@ -92,7 +92,19 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
         rowKey="id"
         size="small"
         dataSource={rows}
-        pagination={{ hideOnSinglePage: true, defaultPageSize: 15 }}
+        onRow={(e) => ({
+          onClick: (event) => {
+            if (!(event.target as HTMLElement).closest("button,a") && !window.getSelection()?.toString()) open(e)
+          },
+          style: { cursor: "pointer" },
+        })}
+        pagination={{
+          hideOnSinglePage: true,
+          pageSize: 15,
+          showSizeChanger: false,
+          current: Math.max(1, Math.min(page, Math.ceil(rows.length / 15))),
+          onChange: (page) => setListView({ ...listView, page }),
+        }}
         scroll={{ x: 780 }}
         locale={{
           emptyText: (
@@ -120,7 +132,7 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
                   {e.name}
                 </button>
                 <small>
-                  {experimentKinds[e.kind]} · {e.model} · 修订 {e.revision}
+                  {experimentKinds[e.kind]} · {e.model}
                 </small>
               </>
             ),
@@ -131,34 +143,31 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
               simulation ? (
                 simulation(e)
               ) : (
-                <>
-                  <button type="button" className="link resource-name" onClick={() => onBrowse(e.versionId, e.splitId)}>
-                    {e.dataset}
-                  </button>
-                  <small>
-                    数据版本 {e.version} · {splitLabel(e.split, e.splitName === e.dataset ? undefined : e.splitName)}
-                  </small>
-                </>
+                <button type="button" className="link resource-name" onClick={() => onBrowse(e.versionId, e.splitId)}>
+                  {partitionLabel(e)}
+                </button>
               ),
           },
           {
-            title: "最近运行",
-            width: 127,
-            render: (_, e) =>
-              e.runId && e.state ? (
-                <>
-                  <button type="button" className="link" onClick={() => e.runId && onRun(e.runId)}>
-                    R{e.runNumber} · {stateNames[e.state]}
-                  </button>
+            title: "状态",
+            width: 138,
+            render: (_, e) => (
+              <>
+                <span className={experimentColor(e)}>{experimentStatus(e)}</span>
+                {e.planned > 1 ? (
                   <small>
-                    <button type="button" className="link" onClick={() => setHistory(e)}>
-                      {e.running ? `${e.running} 项进行中 · ` : ""}共 {e.runs} 次
-                    </button>
+                    微调完成 {e.completed} / {e.planned} 项
                   </small>
-                </>
-              ) : (
-                <span className="context">未运行</span>
-              ),
+                ) : e.epoch && e.epochs ? (
+                  <small>{e.running ? `第 ${e.epoch} / ${e.epochs} 轮` : `共 ${e.epoch} 轮`}</small>
+                ) : null}
+                {e.controlsRunning > 0 ? (
+                  <small>{e.controlsRunning} 项对照进行中</small>
+                ) : (
+                  e.controls > 0 && <small>另有 {e.controls} 项对照</small>
+                )}
+              </>
+            ),
           },
           {
             title: "更新时间",
@@ -168,47 +177,35 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
           },
           {
             title: "操作",
-            width: 147,
+            width: 182,
             render: (_, e) => (
               <div className="row-actions">
                 <Button size="small" type="link" onClick={() => open(e)}>
-                  {e.archived ? "查看" : "编辑"}
+                  {actionLabel(e)}
                 </Button>
                 <Button
                   size="small"
                   type="link"
-                  aria-label={`复制实验 ${e.name}`}
-                  title="以此为模板新建"
+                  aria-label={`用此配置新建 · ${e.name}`}
+                  title="用此配置新建"
                   icon={<Copy size={14} />}
                   onClick={() => draft.duplicate(e)}
                 />
-                <Dropdown
-                  trigger={["click"]}
-                  menu={{
-                    items: [
-                      { key: "runs", label: "全部运行记录", disabled: !e.runs, onClick: () => setHistory(e) },
-                      {
-                        key: "archive",
-                        icon: e.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
-                        label: e.archived ? "还原实验" : "归档实验",
-                        disabled: !!e.running,
-                        onClick: () => draft.toggleArchive.mutate(e),
-                      },
-                    ],
-                  }}
-                >
-                  <Button
-                    size="small"
-                    type="text"
-                    aria-label={`更多实验操作 ${e.name}`}
-                    icon={<Ellipsis size={15} />}
-                  />
-                </Dropdown>
+                <Button
+                  size="small"
+                  type="text"
+                  title={e.archived ? "还原实验" : e.running || e.controlsRunning ? "任务结束后可归档" : "归档实验"}
+                  aria-label={`${e.archived ? "还原" : "归档"}实验 ${e.name}`}
+                  icon={e.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                  disabled={!!(e.running || e.controlsRunning)}
+                  onClick={() => draft.toggleArchive.mutate(e)}
+                />
                 <Button
                   size="small"
                   type="text"
                   danger
-                  title="删除实验"
+                  title={e.running || e.controlsRunning ? "任务结束后可删除" : "删除实验"}
+                  disabled={!!(e.running || e.controlsRunning)}
                   aria-label={`删除实验 ${e.name}`}
                   icon={<Trash2 size={15} />}
                   onClick={() => void draft.removeDraft(e)}
@@ -218,18 +215,6 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation
           },
         ]}
       />
-      {history && (
-        <RunHistory
-          experiment={history}
-          initial={[]}
-          onClose={() => setHistory(undefined)}
-          onOpen={(id) => {
-            setHistory(undefined)
-            onRun(id)
-          }}
-          onCompare={() => {}}
-        />
-      )}
     </>
   )
 }

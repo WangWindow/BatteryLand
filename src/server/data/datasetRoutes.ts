@@ -3,6 +3,7 @@ import Ajv from "ajv"
 import { Hono } from "hono"
 import {
   noteSchema,
+  partitionLabel,
   type Rename,
   type RestoreSelection,
   type RestoreSource,
@@ -52,16 +53,31 @@ const validSplit = ajv.compile<SaveSplit>(saveSplitSchema)
 
 export function datasetRoutes(db: Database, logs: SystemLog) {
   const api = new Hono()
+  const lookup = db.query<
+    { dataset: string; version: number; split: number | null; splitName: string | null },
+    [string, string | null]
+  >(
+    `SELECT d.name AS dataset,v.version,s.version AS split,s.name AS splitName
+       FROM dataset_versions v JOIN datasets d ON d.id=v.dataset_id
+       LEFT JOIN split_versions s ON s.version_id=v.id AND s.id=?2 WHERE v.id=?1`,
+  )
+  function describe(id: string, splitId?: string) {
+    const row = lookup.get(id, splitId ?? null)
+    if (!row) return "数据集"
+    const { dataset, version, split, splitName } = row
+    return split == null
+      ? `${dataset} · 数据版本 ${version}`
+      : partitionLabel({ dataset, version, split, splitName: splitName ?? undefined })
+  }
   api.get("/", (c) => c.json(listDatasets(db)))
   api.post("/", async (c) => {
     const input = await body(c, validDataset)
     const saved = saveDataset(db, input)
-    logs.write(
-      "library",
-      "info",
-      `${saved.reused ? "复用" : "保存"}数据版本 ${saved.version}（${saved.id.slice(0, 8)}）。`,
-      { action: saved.reused ? "restore" : "create", target: input.name ?? `数据版本 ${saved.version}` },
-    )
+    const target = describe(saved.id)
+    logs.write("library", "info", `${saved.reused ? "复用" : "保存"}「${target}」。`, {
+      action: saved.reused ? "restore" : "create",
+      target,
+    })
     return c.json(saved, saved.reused ? 200 : 201)
   })
   api.post("/import/preview", async (c) => {
@@ -84,12 +100,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.post("/import", async (c) => {
     const input = await body(c, validImportCreate, maxInputBytes)
     const created = createImport(db, input)
-    logs.write(
-      "library",
-      "info",
-      `导入 ${input.entries.length} 项，生成数据版本 ${created.version.slice(0, 8)} 与划分 ${created.split.slice(0, 8)}。`,
-      { action: "import", target: input.name },
-    )
+    const target = describe(created.version, created.split)
+    logs.write("library", "info", `导入 ${input.entries.length} 项，生成「${target}」。`, { action: "import", target })
     return c.json(created, 201)
   })
   api.get("/merge", (c) => c.json(mergeOptions(db)))
@@ -97,12 +109,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.post("/merge", async (c) => {
     const input = await body(c, validCreate)
     const created = createMerge(db, input)
-    logs.write(
-      "library",
-      "info",
-      `合并 ${input.ids.length} 个划分，生成数据版本 ${created.version.slice(0, 8)} 与划分 ${created.split.slice(0, 8)}。`,
-      { action: "create", target: input.name },
-    )
+    const target = describe(created.version, created.split)
+    logs.write("library", "info", `合并 ${input.ids.length} 个划分，生成「${target}」。`, { action: "create", target })
     return c.json(created, 201)
   })
   api.get("/:id", (c) => c.json(getDataset(db, c.req.param("id"))))
@@ -110,7 +118,7 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     const id = c.req.param("id")
     const input = await body(c, validRename)
     renameDataset(db, id, input)
-    logs.write("library", "info", `已重命名数据集（版本 ${id.slice(0, 8)}）。`, {
+    logs.write("library", "info", `数据集「${input.previous}」已改名为「${input.name}」。`, {
       action: "update",
       target: input.name,
     })
@@ -120,10 +128,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.put("/:id/note", async (c) => {
     const id = c.req.param("id")
     updateNote(db, id, await body(c, validNote))
-    logs.write("library", "info", `更新数据集备注（版本 ${id.slice(0, 8)}）。`, {
-      action: "update",
-      target: `数据版本 ${id.slice(0, 8)}`,
-    })
+    const target = describe(id)
+    logs.write("library", "info", `更新「${target}」的备注。`, { action: "update", target })
     return c.body(null, 204)
   })
   api.get("/:id/usage", (c) => c.json(dataRemoval(db, { version: c.req.param("id") }).preview))
@@ -131,30 +137,22 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.delete("/groups/:id", async (c) => {
     const dataset = c.req.param("id")
     const { key } = await body(c, validRestore)
-    db.transaction(() => dataRemoval(db, { dataset }).remove(key))()
-    logs.write("library", "info", `已删除数据集 ${dataset.slice(0, 8)} 及其版本和划分。`, {
-      action: "delete",
-      target: `数据集 ${dataset.slice(0, 8)}`,
-    })
+    const target = db.transaction(() => dataRemoval(db, { dataset }).remove(key))()
+    logs.write("library", "info", `已删除数据集「${target}」及其版本和划分。`, { action: "delete", target })
     return c.body(null, 204)
   })
   api.delete("/:id", async (c) => {
     const id = c.req.param("id")
     const { key } = await body(c, validRestore)
-    db.transaction(() => dataRemoval(db, { version: id }).remove(key))()
-    logs.write("library", "info", `已删除数据集版本 ${id.slice(0, 8)}。`, {
-      action: "delete",
-      target: `数据版本 ${id.slice(0, 8)}`,
-    })
+    const target = db.transaction(() => dataRemoval(db, { version: id }).remove(key))()
+    logs.write("library", "info", `已删除「${target}」。`, { action: "delete", target })
     return c.body(null, 204)
   })
   api.post("/:id/selection", async (c) => {
     const { key, sourceId } = await body(c, validSource)
     const result = restoreSelection(db, c.req.param("id"), key, sourceId)
-    logs.write("library", "info", `按数据集版本 ${c.req.param("id").slice(0, 8)} 恢复选择。`, {
-      action: "restore",
-      target: "电池选择",
-    })
+    const target = describe(c.req.param("id"))
+    logs.write("library", "info", `按「${target}」恢复电池选择。`, { action: "restore", target })
     return c.json(result)
   })
   api.post("/:id/partition", async (c) => {
@@ -165,12 +163,11 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.post("/:id/splits", async (c) => {
     const input = await body(c, validSplit, maxInputBytes)
     const saved = saveSplit(db, c.req.param("id"), input)
-    logs.write(
-      "library",
-      "info",
-      `${saved.reused ? "复用" : "保存"}划分 ${saved.version}（${saved.id.slice(0, 8)}），数据版本 ${c.req.param("id").slice(0, 8)}。`,
-      { action: saved.reused ? "restore" : "create", target: input.name ?? `划分 ${saved.version}` },
-    )
+    const target = describe(c.req.param("id"), saved.id)
+    logs.write("library", "info", `${saved.reused ? "复用" : "保存"}划分「${target}」。`, {
+      action: saved.reused ? "restore" : "create",
+      target,
+    })
     return c.json(saved, saved.reused ? 200 : 201)
   })
   api.get("/:id/splits/:splitId", (c) => c.json(readSplit(db, c.req.param("id"), c.req.param("splitId"))))
@@ -178,17 +175,16 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     const { id, splitId } = c.req.param()
     const input = await body(c, validUpdate, maxInputBytes)
     const saved = updateSplit(db, id, splitId, input)
-    logs.write("library", "info", `更新划分 ${saved.version}（${splitId.slice(0, 8)}）。`, {
-      action: "update",
-      target: input.name ?? `划分 ${saved.version}`,
-    })
+    const target = describe(id, splitId)
+    logs.write("library", "info", `更新划分「${target}」。`, { action: "update", target })
     return c.json(saved)
   })
   api.patch("/:id/splits/:splitId", async (c) => {
     const { id, splitId } = c.req.param()
     const input = await body(c, validRename)
     renameSplit(db, id, splitId, input)
-    logs.write("library", "info", `已重命名划分 ${splitId.slice(0, 8)}。`, { action: "update", target: input.name })
+    const target = describe(id, splitId)
+    logs.write("library", "info", `已重命名划分为「${target}」。`, { action: "update", target })
     return c.body(null, 204)
   })
   api.get("/:id/splits/:splitId/usage", (c) =>
@@ -197,11 +193,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
   api.delete("/:id/splits/:splitId", async (c) => {
     const { id, splitId } = c.req.param()
     const { key } = await body(c, validRestore)
-    db.transaction(() => dataRemoval(db, { version: id, split: splitId }).remove(key))()
-    logs.write("library", "info", `已删除划分 ${splitId.slice(0, 8)}。`, {
-      action: "delete",
-      target: `划分 ${splitId.slice(0, 8)}`,
-    })
+    const target = db.transaction(() => dataRemoval(db, { version: id, split: splitId }).remove(key))()
+    logs.write("library", "info", `已删除「${target}」。`, { action: "delete", target })
     return c.body(null, 204)
   })
   return api

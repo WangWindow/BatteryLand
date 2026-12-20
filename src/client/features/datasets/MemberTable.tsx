@@ -2,7 +2,13 @@ import { App, Button, Checkbox, Dropdown, Input, Select, Table, type TableColumn
 import { BarChart3, ChevronDown, Copy, Pin, Search, TriangleAlert } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { observationLimit } from "../../../contracts/compute/training"
-import type { DatasetMember, Role, SplitParameters, SplitPreview } from "../../../contracts/http/datasets"
+import type {
+  DatasetMember,
+  DatasetVersion,
+  Role,
+  SplitParameters,
+  SplitPreview,
+} from "../../../contracts/http/datasets"
 import { count } from "../../ui/format"
 import { useBox } from "../../ui/useBox"
 import { choices } from "../data/catalog"
@@ -55,7 +61,7 @@ function matches(row: Row, filter: Filter, limit: number) {
 }
 
 interface Props {
-  version: string
+  version: DatasetVersion
   members: DatasetMember[]
   preview: SplitPreview
   busy: boolean

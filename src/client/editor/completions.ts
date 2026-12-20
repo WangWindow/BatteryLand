@@ -65,7 +65,7 @@ function completions(model: monaco.editor.ITextModel, position: monaco.Position,
     kind: value.startsWith('"@')
       ? monaco.languages.CompletionItemKind.Reference
       : monaco.languages.CompletionItemKind.Value,
-    filterText: value.startsWith('"@') ? `${value} ${value.slice(1, -1)}` : value,
+    filterText: value.startsWith('"') ? `${value} ${value.slice(1, -1)}` : value,
     insertText: line[token.start - 2] === ":" ? ` ${value}` : value,
     detail,
     range,

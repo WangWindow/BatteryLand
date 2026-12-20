@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite"
+import { partitionLabel } from "../../contracts/http/datasets"
 import type { Reference, Removal } from "../../contracts/http/removal"
 import { UserError } from "../errors"
 import { fingerprint } from "./catalog"
@@ -33,7 +34,7 @@ function resolve(db: Database, selection: Selection) {
   if (split && !item) throw new UserError("未找到此版本下的划分。", 404)
   const name =
     split && item
-      ? `划分 ${item.version} ${item.name}`.trim()
+      ? partitionLabel({ dataset: first.name, split: item.version, splitName: item.name, version: first.version })
       : group
         ? first.name
         : `${first.name} · 数据版本 ${first.version}`
@@ -46,11 +47,13 @@ export function dataRemoval(db: Database, selection: Selection) {
   const ids = JSON.stringify(splits.map((s) => s.id))
   const blocked = db
     .query<Reference, [string]>(`WITH selected AS (SELECT value FROM json_each(?1))
-    SELECT DISTINCT 'experiment' AS kind,e.id,e.name FROM experiments e JOIN experiment_splits i ON e.id=i.experiment_id
+    SELECT DISTINCT 'experiment' AS kind,e.id,e.name,
+      coalesce((SELECT min(created_at) FROM runs WHERE experiment_id=e.id),e.updated_at) AS at
+      FROM experiments e JOIN experiment_splits i ON e.id=i.experiment_id
       WHERE i.split_id IN selected
-    UNION ALL SELECT 'analysis',id,'进行中的域诊断' FROM domain_analyses
+    UNION ALL SELECT 'analysis',id,'进行中的域诊断',created_at FROM domain_analyses
       WHERE split_id IN selected AND state IN ('queued','preparing')
-    ORDER BY 1,2`)
+    ORDER BY 1,4 DESC,2`)
     .all(ids)
   const retained = db
     .query<{ id: string }, [string]>(`WITH selected AS (SELECT value FROM json_each(?1))
@@ -92,6 +95,7 @@ export function dataRemoval(db: Database, selection: Selection) {
         )
       }
       releaseSnapshots(db)
+      return preview.name
     },
   }
 }

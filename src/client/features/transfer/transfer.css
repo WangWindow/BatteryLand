@@ -47,3 +47,6 @@
 .domain-selection {
   overflow-wrap: anywhere;
 }
+.experiment-domains {
+  margin-top: 14px;
+}

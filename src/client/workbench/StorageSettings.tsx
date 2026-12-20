@@ -7,6 +7,7 @@ import { activityQuery } from "../api/activity"
 import { environmentQuery, type Purpose } from "../api/environment"
 import { saveCopy } from "../editor/documents"
 import { size } from "../ui/format"
+import { TechnicalValue } from "../ui/TechnicalValue"
 
 const distributions = {
   source: "源码启动",
@@ -62,13 +63,13 @@ export function StorageSettings({ library }: { library: Library }) {
           </dd>
           <dt>构建标识</dt>
           <dd>
-            <code>{library.buildId}</code>
+            <TechnicalValue value={library.buildId} label="查看构建信息" />
           </dd>
           <dt>工作台地址</dt>
           <dd>{location.origin}</dd>
           <dt>实例标识</dt>
           <dd>
-            <code>{library.instance}</code>
+            <TechnicalValue value={library.instance} label="查看实例标识" />
           </dd>
           <dt>数据源</dt>
           <dd>{library.sources.length} 个已登记目录</dd>

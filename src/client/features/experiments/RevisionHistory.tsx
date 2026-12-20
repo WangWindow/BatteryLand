@@ -7,7 +7,7 @@ import type { Experiment, Revision } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { count, dateTime } from "../../ui/format"
+import { dateTime } from "../../ui/format"
 
 const ConfigEditor = feature(() => import("../../editor/ConfigEditor"))
 const actions = {
@@ -20,18 +20,18 @@ const actions = {
 } satisfies Record<Revision["action"], string>
 
 interface Props {
+  display: (yaml: string) => string
   saved: Experiment
   current: { name: string; yaml: string }
   dark: boolean
   locked: boolean
   onClose: () => void
   onLoad: (name: string, yaml: string, copy: boolean) => void
-  onRun: (id: string) => void
 }
 
-export default function RevisionHistory({ saved, current, dark, locked, onClose, onLoad, onRun }: Props) {
+export default function RevisionHistory({ saved, current, dark, locked, onClose, onLoad, display }: Props) {
   const [selected, setSelected] = useState<number>()
-  const [view, setView] = useState("对比草稿")
+  const [view, setView] = useState("对比当前配置")
   const path = `experiments/${saved.id}/revisions`
   const records = useQuery({
     queryKey: ["experiments", saved.id, "revisions", saved.revision],
@@ -58,7 +58,7 @@ export default function RevisionHistory({ saved, current, dark, locked, onClose,
   const load = (copy: boolean) => {
     if (!item || !yaml) return
     const title = item.name ?? current.name
-    onLoad(copy ? `${title.slice(0, 65)} · 修订 ${item.revision} 副本`.slice(0, 80) : title, yaml, copy)
+    onLoad(copy ? `${title.slice(0, 55)} · 修订 ${item.revision}` : title, yaml, copy)
   }
   return (
     <Drawer
@@ -68,23 +68,27 @@ export default function RevisionHistory({ saved, current, dark, locked, onClose,
       size="min(1180px,98vw)"
       footer={
         <Space wrap>
-          <Button
-            type="primary"
-            disabled={!yaml || locked || outdated || identical}
-            icon={<History size={15} />}
-            onClick={() => load(false)}
-          >
-            载入此修订
-          </Button>
+          {!locked && (
+            <Button
+              type="primary"
+              disabled={!yaml || locked || outdated || identical}
+              icon={<History size={15} />}
+              onClick={() => load(false)}
+            >
+              载入此修订
+            </Button>
+          )}
           <Button disabled={!yaml} icon={<Copy size={15} />} onClick={() => load(true)}>
             用此修订新建
           </Button>
           <span className="context">
             {outdated
               ? "实验已更新，请先载入最新修订。"
-              : saved.archived
-                ? "归档实验可用于新建副本。"
-                : "先载入草稿。保存后生成新修订，已有运行保持原样。"}
+              : saved.runId
+                ? "已提交的实验只能用修订新建。"
+                : saved.archived
+                  ? "归档实验可用于新建副本。"
+                  : "载入后可编辑草稿，保存时生成新修订。"}
           </span>
         </Space>
       }
@@ -110,18 +114,14 @@ export default function RevisionHistory({ saved, current, dark, locked, onClose,
                 label: `修订 ${r.revision} · ${actions[r.action]} · ${dateTime(r.at)} · ${r.model}`,
               }))}
             />
-            <Segmented value={view} onChange={setView} options={["对比草稿", "查看原文"]} />
+            <Segmented value={view} onChange={setView} options={["对比当前配置", "查看原文"]} />
             <span className="spacer" />
-            {item.runId && (
-              <button className="link" type="button" onClick={() => item.runId && onRun(item.runId)}>
-                {count(item.runs)} 次运行 · 打开 R{item.runNumber}
-              </button>
-            )}
+            {item.runId && <span className="context">提交时的配置</span>}
           </div>
           <p className="fine-print">
             {partitionLabel(item)} · {item.name ?? "未保留当时的实验名"}
-            {view === "对比草稿" && ` → ${current.name}（${dirty ? "当前草稿" : `修订 ${saved.revision}`}）`}
-            {view === "对比草稿" && yaml === current.yaml && " · YAML 内容一致"}
+            {view === "对比当前配置" && ` → ${current.name}（${dirty ? "当前草稿" : `修订 ${saved.revision}`}）`}
+            {view === "对比当前配置" && yaml === current.yaml && " · YAML 内容一致"}
           </p>
           {item.action === "run" && (
             <p className="fine-print">此修订来自旧运行，时间为首次提交时间。载入时沿用当前实验名。</p>
@@ -132,8 +132,8 @@ export default function RevisionHistory({ saved, current, dark, locked, onClose,
           {yaml !== undefined && (
             <AsyncView label="修订内容">
               <ConfigEditor
-                text={view === "查看原文" ? yaml : current.yaml}
-                original={view === "查看原文" ? undefined : yaml}
+                text={view === "查看原文" ? yaml : display(current.yaml)}
+                original={view === "查看原文" ? undefined : display(yaml)}
                 dark={dark}
               />
             </AsyncView>

@@ -1,4 +1,4 @@
-import { components, definitions, type Scope, taskTypes } from "../../contracts/compute/components/catalog"
+import { components, definitions, type Scope, taskSpec } from "../../contracts/compute/components/catalog"
 import { modelFields, referenceHint } from "../../contracts/compute/components/compile"
 import { parameterHints } from "../../contracts/compute/strategies"
 import { maxSeedRepeats } from "../../contracts/compute/transfer"
@@ -68,7 +68,7 @@ const descriptions: Record<string, string> = {
 }
 
 export function choicesFor(scope: Scope, entries: Entries, registry?: Registry) {
-  const evaluating = entries.get("task.type")?.value.toLowerCase() === "batterylifeevaluate"
+  const evaluating = taskSpec(entries.get("task.type")?.value)?.kind === "evaluate"
   return definitions(scope, registry).filter((c) => {
     if (scope !== "model" || c.registration?.origin === "uploaded") return true
     return Object.hasOwn(modelCatalog, c.type) || (evaluating && c.type === "ONNX")
@@ -110,7 +110,7 @@ export function describeField(path: string, entries: Entries, registry?: Registr
       description =
         component.registration?.summary ||
         (scope === "task"
-          ? taskTypes[component.type]
+          ? taskSpec(component.type)?.description
           : scope === "model"
             ? modelCatalog[component.type]?.description
             : "") ||

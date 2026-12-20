@@ -1,6 +1,6 @@
 import { Alert, Button, Segmented, Select } from "antd"
 import { CircleHelp, Lightbulb } from "lucide-react"
-import { useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { deviceName } from "../../../contracts/http/devices"
 import type { EditorTarget } from "../../editor/completions"
 import { describeField } from "../../editor/fields"
@@ -15,6 +15,7 @@ import { YamlIndex } from "./YamlIndex"
 
 const Editor = feature(() => import("../../editor/ConfigEditor"))
 interface Props {
+  domains?: ReactNode
   draft: ReturnType<typeof useDraft>
   inputs: ReturnType<typeof useExperimentInputs>
   dark: boolean
@@ -22,30 +23,53 @@ interface Props {
   locate: (target: EditorTarget) => void
 }
 
-export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
+export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Props) {
   const { item, saved, mode, setMode, config, problems, busy, archived, needsSave, saveDraft, canSave, update } = draft
   const [selected, setSelected] = useState("model")
+  const [inspect, setInspect] = useState(false)
+  const diagnosing = inspect && !!domains
   const [show, setShow] = useState(true)
-  const yaml = item?.yaml ?? ""
+  const [edit, setEdit] = useState<{ text: string; canonical: string; names: typeof draft.names }>()
+  const canonical = item?.yaml ?? ""
+  const original = useMemo(() => saved && draft.names.display(saved.yaml), [saved, draft.names])
+  const yaml = useMemo(
+    () =>
+      edit && edit.canonical === canonical && edit.names === draft.names ? edit.text : draft.names.display(canonical),
+    [canonical, edit, draft.names],
+  )
   const { entries, sections } = useMemo(() => fieldsIn(yaml.slice(0, 16384)), [yaml])
   if (!item) return null
   const key = entries.has(selected) ? selected : (sections[0] ?? "mate")
   const definition = definitionOf(entries.get(key)?.value, entries)
   const registry = draft.registry.data
-  const hints = { registry, partitions: inputs.options, devices: inputs.devices }
+  const hints = { registry, partitions: inputs.options, devices: inputs.devices, names: draft.names }
   const help = describeField(key, entries, registry)
   const { current, component, choices, typePath } = help.context ?? {}
   const error = problems[0]
   return (
     <>
       <div className="experiment-row config-row">
-        {saved ? (
-          <Segmented aria-label="配置视图" value={mode} onChange={setMode} options={["YAML", "差异"]} />
+        {saved || domains ? (
+          <Segmented<"YAML" | "差异" | "域分析">
+            aria-label="配置视图"
+            value={diagnosing ? "域分析" : mode}
+            onChange={(value) => {
+              setInspect(value === "域分析")
+              if (value !== "域分析") setMode(value)
+            }}
+            options={["YAML", ...(saved ? ["差异" as const] : []), ...(domains ? ["域分析" as const] : [])]}
+          />
         ) : (
           <strong>YAML</strong>
         )}
         <span className="context">
-          {mode === "差异" ? "已保存版本与当前草稿" : archived ? "已归档 · 只读" : "Ctrl+Space 补全 · Ctrl+S 保存"}
+          {diagnosing
+            ? "源域与目标域"
+            : mode === "差异"
+              ? "已保存版本与当前草稿"
+              : archived
+                ? "已归档 · 只读"
+                : "Ctrl+Space 补全 · Ctrl+S 保存"}
         </span>
         <span className="spacer" />
         {config && (
@@ -53,8 +77,15 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
             {deviceName(config.device)} · {config.early_cycles} 圈 × 3 通道 × {config.points_per_cycle} 点
           </span>
         )}
-        <Validation draft={draft} inputs={inputs} locate={locate} />
-        {mode === "YAML" && (
+        <Validation
+          draft={draft}
+          inputs={inputs}
+          locate={(target) => {
+            setInspect(false)
+            locate(target)
+          }}
+        />
+        {!diagnosing && mode === "YAML" && (
           <Button
             type="text"
             size="small"
@@ -66,6 +97,17 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
           </Button>
         )}
       </div>
+      {draft.references.error && (
+        <Alert
+          type="warning"
+          title="资源名称加载失败，暂时显示原始引用。"
+          action={
+            <Button size="small" onClick={() => void draft.references.refetch()}>
+              重新加载
+            </Button>
+          }
+        />
+      )}
       {draft.registry.error && (
         <Alert
           type="error"
@@ -91,18 +133,27 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
           }
         />
       )}
-      <div className="yaml-editor">
+      {diagnosing && domains}
+      <div className="yaml-editor" hidden={diagnosing}>
         <AsyncView label="实验配置">
           <Editor
-            text={item.yaml}
+            text={yaml}
             dark={dark}
-            original={mode === "差异" ? saved?.yaml : undefined}
+            original={mode === "差异" ? original : undefined}
             problems={problems}
             suspended={busy}
             hints={hints}
             onField={setSelected}
             target={target}
-            onEdit={archived ? undefined : (yaml) => update({ yaml })}
+            onEdit={
+              archived
+                ? undefined
+                : (text) => {
+                    const canonical = saved && text === original ? saved.yaml : draft.names.resolve(text)
+                    setEdit({ canonical, text, names: draft.names })
+                    update({ yaml: canonical })
+                  }
+            }
             onSave={() => {
               if (!busy && canSave && needsSave) saveDraft.mutate(false)
             }}

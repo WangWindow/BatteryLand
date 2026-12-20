@@ -16,14 +16,14 @@
 .metric-options .ant-segmented-group {
   width: max-content;
 }
-.run-picker {
-  width: clamp(250px, 34cqw, 465px);
-}
 .comparison-picks {
   padding-top: 12px;
 }
 .comparison-picks .ant-tag {
   margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .prediction-legend[aria-pressed="false"] {
   opacity: 0.65;
@@ -232,9 +232,6 @@ button.artifact-row .artifact-name {
   .result-summary {
     grid-template-columns: minmax(0, 1fr);
   }
-  .run-heading .run-picker {
-    flex: 1;
-  }
 }
 @container (max-width: 470px) {
   .run-row .spacer {
@@ -242,10 +239,6 @@ button.artifact-row .artifact-name {
   }
   .run-row {
     gap: 8px;
-  }
-  .run-picker {
-    width: 100%;
-    min-width: 175px;
   }
   .run-events li {
     grid-template-columns: auto 1fr;
@@ -256,4 +249,10 @@ button.artifact-row .artifact-name {
   .run-switch .ant-segmented-item-label {
     padding: 0 7px;
   }
+}
+.trial-select.ant-select {
+  width: min(100%, 370px);
+}
+.transfer-controls {
+  padding: 0 0 12px;
 }

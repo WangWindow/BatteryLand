@@ -1,6 +1,13 @@
 import type { Extensions } from "../http/components"
 import type { ExperimentConfig } from "../http/experiments"
-import type { SourceModel, TransferConfig, TransferMethod, Trial } from "../http/transfer"
+import {
+  type ControlMethod,
+  controlMethods,
+  type SourceModel,
+  type TransferConfig,
+  type TransferMethod,
+  type Trial,
+} from "../http/transfer"
 
 /** Model arguments are mappings. Reordering their keys in YAML does not change the model. */
 function modelSignature(extensions?: Extensions) {
@@ -73,22 +80,37 @@ export function transferSeeds(config: Pick<TransferConfig, "seed" | "seed_repeat
 }
 
 export function transferRunCount(config: TransferConfig) {
-  // 一次源模型的直接预测，加上每个样本量和种子的对照组与微调
+  return transferSeeds(config).length * (config.target_train_sizes?.length ?? 1) * config.transfer_strategies.length
+}
+
+export function isControl(trial?: Trial | null): trial is Trial & { method: ControlMethod } {
+  return !!trial && controlMethods.some((key) => trial.method === key)
+}
+
+/** 直接预测共用目标测试组。从头训练必须与选中微调使用相同的电芯数和随机种子。 */
+export function controlTrial(main: Trial, method: ControlMethod, seed: number): Trial {
+  return method === "direct"
+    ? { series: main.series, sourceNumber: main.sourceNumber, method, trainCount: 0, seed }
+    : { ...main, method, seed: main.seed ?? seed }
+}
+
+export function matchesControl(item: Trial | null, expected: Trial, seed: number) {
   return (
-    1 +
-    transferSeeds(config).length * (config.target_train_sizes?.length ?? 1) * (1 + config.transfer_strategies.length)
+    item?.series === expected.series &&
+    item.method === expected.method &&
+    (item.method === "direct" ||
+      (item.trainCount === expected.trainCount && (item.seed ?? seed) === (expected.seed ?? seed)))
   )
 }
 
-/** One fixed source prediction. Each repetition owns a matched control at every sample size. */
+/** 这里只展开配置明确要求的微调组合。对照由用户在微调结束后单独发起。 */
 export function trials(config: TransferConfig, series: string, source: SourceModel, available: number) {
   const reference = { series, sourceNumber: source.number }
-  const records: Trial[] = [{ ...reference, method: "direct", trainCount: 0, seed: config.seed }]
+  const records: Trial[] = []
   const sizes = transferSizes(config, available).toSorted((a, b) => a - b)
   for (const trainCount of sizes) {
     for (const seed of transferSeeds(config)) {
       const trial = { ...reference, trainCount, seed }
-      records.push({ ...trial, method: "scratch" })
       for (const method of config.transfer_strategies) records.push({ ...trial, method })
     }
   }

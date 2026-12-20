@@ -11,9 +11,14 @@ export const weightsQuery = queryOptions({
 
 export async function refreshWeights(client: QueryClient) {
   await Promise.all(
-    [["weights"], ["transfer", "sources"], ["logs"], ["activity"], ["runs", "status"]].map((queryKey) =>
-      client.invalidateQueries({ queryKey }),
-    ),
+    [
+      ["weights"],
+      ["experiments", "references"],
+      ["transfer", "sources"],
+      ["logs"],
+      ["activity"],
+      ["runs", "status"],
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
   )
 }
 

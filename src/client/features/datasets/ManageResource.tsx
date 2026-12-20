@@ -5,16 +5,6 @@ import type { DatasetVersion, SplitVersion } from "../../../contracts/http/datas
 import { useRemoval, useRename } from "../../ui/ResourceActions"
 import { refreshVersions } from "./queries"
 
-export function usage(split: SplitVersion) {
-  return [
-    split.experiments && `${split.experiments} 个实验（含历史修订）`,
-    split.runs && `${split.runs} 条运行记录`,
-    split.analyses && `${split.analyses} 个域诊断`,
-  ]
-    .filter(Boolean)
-    .join("、")
-}
-
 export function useManage(version: DatasetVersion, onRemoved: (group: boolean) => void) {
   const cache = useQueryClient()
   const remove = useRemoval()

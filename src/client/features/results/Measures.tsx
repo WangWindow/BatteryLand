@@ -6,6 +6,7 @@ import { isEvaluation } from "../../../contracts/http/experiments"
 import type { RunReport } from "../../../contracts/http/runs"
 import { count, decimal } from "../../ui/format"
 import { metricTitle, scoreText } from "../../ui/metrics"
+import { comparisonLabel } from "../runs/queries"
 
 export function Measures({ runs }: { runs: RunReport[] }) {
   if (runs.length > 2) {
@@ -19,7 +20,7 @@ export function Measures({ runs }: { runs: RunReport[] }) {
         pagination={false}
         scroll={{ x: "max-content" }}
         columns={[
-          { title: "运行", width: 70, fixed: "start", render: (_, r) => `R${r.number}` },
+          { title: "实验", width: 210, fixed: "start", ellipsis: true, render: (_, r) => comparisonLabel(r, runs) },
           {
             title: "模型或策略",
             width: 195,
@@ -67,10 +68,7 @@ export function Measures({ runs }: { runs: RunReport[] }) {
     <div className="result-measures">
       {runs.map((r) => (
         <div key={r.id}>
-          <h2>
-            R{r.number} · {!!r.clients.length && `${aggregation(r.config)} · `}
-            {r.trial ? methodName[r.trial.method] : isEvaluation(r.config) ? r.name : r.config.model}
-          </h2>
+          <h2>{runs.length > 1 ? comparisonLabel(r, runs) : "评估指标"}</h2>
           {r.metrics ? (
             <dl>
               {r.metrics.requested.map((m) => (

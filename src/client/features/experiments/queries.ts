@@ -6,9 +6,29 @@ import type {
   SaveExperiment,
   Submission,
 } from "../../../contracts/http/experiments"
-import { experimentKinds } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
+import { stateNames } from "../runs/queries"
+
+export function experimentState(item: Experiment) {
+  if (item.running) return "active"
+  if (item.state === "succeeded" && item.runs < item.planned) return "incomplete"
+  return item.state ?? "new"
+}
+
+export function experimentStatus(item: Experiment) {
+  if (experimentState(item) === "incomplete") return item.runs ? "微调记录不全" : "仅保留历史对照"
+  return item.state ? stateNames[item.state] : "草稿"
+}
+
+export function experimentColor(item: Experiment) {
+  const state = experimentState(item)
+  if (state === "active") return "link"
+  if (state === "succeeded") return "positive"
+  if (state === "failed") return "negative"
+  if (state === "incomplete" || state === "interrupted") return "caution"
+  return "context"
+}
 
 interface Scope {
   peers?: string[]
@@ -38,30 +58,23 @@ export const experimentsQuery = queryOptions({
   queryKey: ["experiments"],
   queryFn: ({ signal }) => request<Experiment[]>("experiments", { signal }),
   staleTime: 3000,
-  refetchInterval: (q) => (q.state.data?.some((e) => e.running) ? 1800 : false),
+  refetchInterval: (q) => (q.state.data?.some((e) => e.running || e.controlsRunning) ? 1800 : false),
 })
 
 export const experimentGroups = {
   all: "全部实验",
-  train: experimentKinds.train,
-  evaluate: experimentKinds.evaluate,
-  transfer: experimentKinds.transfer,
   archived: "已归档",
 }
 export type ExperimentGroup = keyof typeof experimentGroups
-export function inGroup(item: Experiment, group: ExperimentGroup) {
-  if (item.kind === "federated") return false
-  return group === "archived" ? item.archived : !item.archived && (group === "all" || item.kind === group)
-}
+export type ExperimentStart =
+  | { name: string; version: string; split: string; yaml?: string }
+  | { name: string; yaml: string }
 
-export interface ExperimentStart {
-  name: string
-  yaml?: string
-  version: string
-  split: string
-}
-
-export type ExperimentRequest = ExperimentStart | { experiment: Experiment } | { group: ExperimentGroup }
+export type ExperimentRequest =
+  | ExperimentStart
+  | { experiment: Experiment; taskId?: string }
+  | { resume: string }
+  | { group: ExperimentGroup }
 
 export function save(input: SaveExperiment, id?: string) {
   return request<Experiment>(id ? `experiments/${id}` : "experiments", {

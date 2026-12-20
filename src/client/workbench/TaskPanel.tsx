@@ -49,13 +49,13 @@ function Resources({ info }: { info: Activity }) {
 
 const kind: Record<Task["kind"], string> = {
   study: "域分析",
-  run: "运行",
+  run: "实验",
   model: "模型",
   weight: "权重",
   diagnose: "诊断",
 }
 function Row({ task, onOpen }: { task: Task; onOpen: (task: Task) => void }) {
-  const { state, number, name, message, createdAt, finishedAt } = task
+  const { state, name, message, createdAt, finishedAt } = task
   const status = state === "ready" ? "已完成" : stateNames[state]
   const tone =
     state === "ready" || state === "succeeded"
@@ -72,7 +72,7 @@ function Row({ task, onOpen }: { task: Task; onOpen: (task: Task) => void }) {
       onClick={() => onOpen(task)}
       title={`${name}\n${message}\n提交 ${dateTime(createdAt)}${finishedAt !== null ? ` · 结束 ${dateTime(finishedAt)}` : ""}`}
     >
-      <span className="context">{number ? `R${number}` : kind[task.kind]}</span>
+      <span className="context">{kind[task.kind]}</span>
       <span className="truncate">{name}</span>
       <span className={tone}>
         {status}

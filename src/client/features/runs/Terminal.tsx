@@ -3,6 +3,7 @@ import { active, type ConsoleChunk, type RunDetail } from "../../../contracts/ht
 import { request } from "../../api/http"
 import { Console } from "../../ui/Console"
 import { DownloadFile } from "../../ui/DownloadFile"
+import { downloadPrefix } from "../../ui/format"
 
 /** 运行目录里 train.log 的终端输出：deeplatform 进程的真实输出。 */
 export function Terminal({ run }: { run: RunDetail }) {
@@ -21,7 +22,7 @@ export function Terminal({ run }: { run: RunDetail }) {
         saved ? (
           <DownloadFile
             path={`runs/${run.id}/artifacts/train.log`}
-            name={`R${run.number}-train.log`}
+            name={`${downloadPrefix(run)}-train.log`}
             label="下载日志"
           />
         ) : undefined

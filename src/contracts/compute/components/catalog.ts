@@ -1,5 +1,6 @@
 import platform from "../../../deeplatform/schemas/deeplatform.catalog.json" with { type: "json" }
 import type { Parameter, Registration, Registry } from "../../http/components"
+import type { ExperimentKind } from "../../http/experiments"
 
 /** Keep the same section names in the component library, editor and YAML. */
 export const configSections = [
@@ -19,12 +20,21 @@ export const configSections = [
 export type Scope = Exclude<(typeof configSections)[number], "mate">
 
 /** 实验可以选择的任务。检查和导出 ONNX 是工作台调用的工具任务，示例任务不进入实验。 */
-const experimentTasks = new Set(["BatteryLifeRun", "BatteryLifeEvaluate", "BatteryLifeFinetune", "LPFT"])
-export const taskTypes: Record<string, string> = {
-  BatteryLifeRun: "模型训练",
-  BatteryLifeEvaluate: "模型评估或推理",
-  BatteryLifeFinetune: "迁移学习：只训练预测头或全量微调",
-  LPFT: "迁移学习：先训练预测头再全量微调",
+interface TaskSpec {
+  kind: Exclude<ExperimentKind, "federated">
+  description: string
+  staged?: boolean
+}
+
+const tasks: Record<string, TaskSpec> = {
+  BatteryLifeRun: { kind: "train", description: "模型训练" },
+  BatteryLifeEvaluate: { kind: "evaluate", description: "模型评估或推理" },
+  BatteryLifeFinetune: { kind: "transfer", description: "迁移学习，训练预测头或全量微调" },
+  LPFT: { kind: "transfer", staged: true, description: "迁移学习，先训练预测头再全量微调" },
+}
+const byTaskName = new Map(Object.entries(tasks).map(([name, spec]) => [name.toLowerCase(), spec]))
+export function taskSpec(name: unknown) {
+  return typeof name === "string" ? byTaskName.get(name.toLowerCase()) : undefined
 }
 
 /** deeplatform 注册的一个组件类型。 */
@@ -38,7 +48,7 @@ function platformTypes(scope: Scope): Definition[] {
   const group = platform.scopes.find((item) => item.scope === scope)
   if (!group) return []
   return group.types
-    .filter((item) => scope !== "task" || experimentTasks.has(item.registered))
+    .filter((item) => scope !== "task" || !!taskSpec(item.registered))
     .map((item) => ({
       type: item.registered,
       module: item.module,
@@ -158,7 +168,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
         }
       if (
         registration?.origin === "uploaded" &&
-        !(scope === "model" && record(raw.task) && raw.task.type === "BatteryLifeEvaluate")
+        !(scope === "model" && record(raw.task) && taskSpec(raw.task.type)?.kind === "evaluate")
       ) {
         for (const p of registration.parameters) {
           if (p.required && !Object.hasOwn(params, p.name))

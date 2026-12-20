@@ -8,6 +8,7 @@ export interface Local {
   name: string
   yaml: string
   saved?: Experiment
+  taskId?: string
   converted?: string
 }
 
@@ -15,9 +16,9 @@ const unbound = { versionId: "", id: "", split: 0, dataset: "", binding: "" }
 
 export function createFrom(start: ExperimentStart, parts: Partition[]): Local {
   const name = start.name.slice(0, 80)
-  if (start.yaml) return documentFor({ name, yaml: start.yaml }, parts, true)
-  const part = parts.find((p) => p.id === start.split && p.versionId === start.version) ?? unbound
-  return { name, yaml: experimentYaml("train", name, part) }
+  if (start.yaml !== undefined) return documentFor({ name, yaml: start.yaml }, parts, true)
+  const part = "split" in start ? parts.find((p) => p.id === start.split && p.versionId === start.version) : undefined
+  return { name, yaml: experimentYaml("train", name, part ?? unbound) }
 }
 
 /** Changing a type must never drop user parameters, comments, or nearby sections. */
@@ -145,6 +146,8 @@ export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
   return updateYaml(yaml, (doc) => {
     if (doc.has("schema_version")) return Object.entries(patch)
     const changes: Change[] = []
+    if ("source_run_id" in patch && patch.source_run_id && patch.source_checkpoint)
+      changes.push(["mate.pretrain_path", `runs/${patch.source_run_id}/${patch.source_checkpoint}`])
     if (patch.early_cycles) {
       for (const scope of ["datafactory", "model"]) {
         if (scope === "model" && "source_cycles" in patch) continue

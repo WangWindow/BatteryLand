@@ -53,7 +53,7 @@ export function parseChapter(
       page.type !== "mdxJsxAttribute" ||
       page.name !== "page" ||
       typeof page.value !== "string" ||
-      (!isPage(page.value) && !guideEnvironment(page.value)) ||
+      (page.value !== "runs" && !isPage(page.value) && !guideEnvironment(page.value)) ||
       !("children" in node) ||
       node.children.some((n) => n.type !== "text" && n.type !== "paragraph")
     )
@@ -65,7 +65,7 @@ export function parseChapter(
       value: label,
       data: {
         hName: "open-page",
-        hProperties: { page: page.value },
+        hProperties: { page: page.value === "runs" ? "experiments" : page.value },
         hChildren: [{ type: "text" as const, value: label }],
       },
     }

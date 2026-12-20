@@ -86,11 +86,7 @@ function EntryRow({
     <div className="schedule-row">
       <div>
         <button type="button" className="link" onClick={onChoose}>
-          {task.number
-            ? `R${task.number} · `
-            : task.kind === "model" || task.kind === "study"
-              ? `${kinds[task.kind]} · `
-              : ""}
+          {task.kind === "model" || task.kind === "study" ? `${kinds[task.kind]} · ` : ""}
           {task.name}
         </button>
         <small className="context">{task.message}</small>
@@ -225,7 +221,7 @@ export default function Schedule({ library, onOpen, onInspect }: Props) {
         <div className="schedule-index">
           <div className="schedule-head">
             <button type="button" className="link" onClick={() => onInspect(job.sourceId)}>
-              分析索引 · {library.sources.find((s) => s.id === job.sourceId)?.name ?? job.sourceId.slice(0, 8)}
+              分析索引 · {library.sources.find((s) => s.id === job.sourceId)?.name ?? "已移除的目录"}
             </button>
             <span>
               {count(job.completed)} / {count(job.total)} 个文件
@@ -240,7 +236,7 @@ export default function Schedule({ library, onOpen, onInspect }: Props) {
           <Progress size="small" percent={(100 * job.completed) / job.total} showInfo={false} />
           <div className="context">
             提交 {dateTime(job.startedAt)} · 峰值并行 {job.peakWorkers} · 失败 {job.failed} · 复用 {job.reused} ·{" "}
-            {job.current ?? job.id.slice(0, 8)}
+            {job.current ?? "等待分配文件"}
           </div>
         </div>
       )}

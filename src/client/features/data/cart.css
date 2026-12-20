@@ -54,7 +54,7 @@
 }
 .cart-file {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px 88px 136px minmax(0, 1fr) 24px;
+  grid-template-columns: minmax(0, 1fr) 100px 88px minmax(0, 0.65fr) 24px;
   align-items: center;
   gap: 10px;
 }
@@ -72,7 +72,6 @@
     grid-template-columns: minmax(0, 1.3fr) 66px minmax(0, 1fr) 22px;
     gap: 5px;
   }
-  .cart-digest,
   .cart-size {
     display: none;
   }

@@ -110,7 +110,7 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   const purpose = federation ? "federation" : transfer ? "transfer" : "training"
   const participants: Partition[] = []
   for (const [i, part] of parts.entries()) {
-    const prefix = federation ? `客户端 C${i + 1} · ` : ""
+    const prefix = federation ? `客户端 ${i + 1} · ` : ""
     if (!part) return { message: `${prefix}找不到配置中的数据版本或划分，请重新选择。` }
     if (isEvaluation(config)) return inferenceIssue(part, config.early_cycles, evaluationRole(config))
     const problem = partitionIssue(part, purpose)
@@ -131,6 +131,6 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   const index = participants.findIndex((p) => windowLimit(p) === limit)
   const limiting = participants[index]
   if (!limiting) return
-  const prefix = federation ? `客户端 C${index + 1} 的限制最严。` : ""
+  const prefix = federation ? `客户端 ${index + 1} 的限制最严。` : ""
   return windowIssue(config.early_cycles, limiting, prefix)
 }

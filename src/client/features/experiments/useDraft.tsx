@@ -10,7 +10,9 @@ import { deviceName } from "../../../contracts/http/devices"
 import type { Experiment, ExperimentConfig, Partition, ValidationSummary } from "../../../contracts/http/experiments"
 import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
+import { saveCopy } from "../../editor/documents"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
+import { copyName, downloadPrefix, suggestedName } from "../../ui/format"
 import { useRemoval } from "../../ui/ResourceActions"
 import { registryQuery } from "../components/queries"
 import {
@@ -24,27 +26,45 @@ import {
   renameDocument,
 } from "./document"
 import { skippedHint } from "./eligibility"
-import { archive, type ExperimentGroup, type ExperimentRequest, partitionsQuery, save, submit } from "./queries"
+import {
+  archive,
+  type ExperimentGroup,
+  type ExperimentRequest,
+  type ExperimentStart,
+  partitionsQuery,
+  save,
+  submit,
+} from "./queries"
+import { emptyReferences, referencesQuery } from "./references"
+
+const defaultList = { kind: "", filter: "all", search: "", page: 1 }
 
 export function useDraft(
   list: Experiment[],
   start: ExperimentRequest | undefined,
   onGroup: (group: ExperimentGroup) => void,
   onConsume: () => void,
-  onRun: (id: string) => void,
+  onSelect: (id: string) => void,
   federation = false,
 ) {
   const { modal, message } = App.useApp()
   const client = useQueryClient()
   const remove = useRemoval()
+  const [listView, setListView] = useState(defaultList)
   const [local, setLocal] = useState<Local>()
   const [nextDraft, setNextDraft] = useState<{ draft?: Local; group?: ExperimentGroup }>()
   const [mode, setMode] = useState<"YAML" | "差异">("YAML")
   const [session, setSession] = useState(0)
   const registry = useQuery(registryQuery)
   const library = useQuery(partitionsQuery())
+  const refs = useQuery(referencesQuery)
+  const names = refs.data ?? emptyReferences
   const parts = library.data ?? []
-  const yaml = local?.yaml ?? ""
+  const saved = local?.saved
+  const current = saved && list.find((e) => e.id === saved.id)
+  const selected = saved?.id ?? ""
+  useEffect(() => onSelect(selected), [onSelect, selected])
+  const yaml = saved?.runId ? "" : (local?.yaml ?? "")
   const parsed = useMemo(() => {
     const result = parseConfig(yaml, (binding) => library.data?.find((p) => p.binding === binding), registry.data)
     if (result.config && isFederated(result.config) !== federation)
@@ -55,22 +75,28 @@ export function useDraft(
       })
     return result
   }, [yaml, library.data, registry.data, federation])
-  const item = local && { ...local, name: parsed.name ?? local.name }
-  const saved = item?.saved
+  const name = parsed.name ?? local?.name ?? ""
+  const dirty = !!local && !saved?.runId && (saved?.name !== name || (local.converted ?? saved?.yaml) !== local.yaml)
+  const result = current?.runId && !dirty ? current : saved?.runId ? saved : undefined
+  const item = !result && local ? { ...local, name } : undefined
   const converted = !!item?.converted
   const archived = !!saved?.archived
-  const config = parsed.config
+  const config = result ? undefined : parsed.config
   const pins = extensionDigests(config?.extensions)
   const componentPins = JSON.stringify(pins)
   const updated = !!saved && !!config && !!registry.data && saved.componentPins !== componentPins
-  const dirty = !!item && (saved?.name !== item.name || (item.converted ?? saved?.yaml) !== item.yaml)
   const needsSave = dirty || updated || converted
-  const old = !!saved && !list.some((current) => current.id === saved.id && current.revision === saved.revision)
+  const old = !!saved && (current?.revision !== saved.revision || !!current?.runId)
   const processed = useRef<ExperimentRequest>(undefined)
 
   const reset = (draft?: Local, group?: ExperimentGroup) => {
-    setLocal(draft && !draft.converted ? documentFor(draft, parts) : draft)
-    if (group) onGroup(group)
+    if (draft && refs.isStale) void refs.refetch()
+    const next = draft && !draft.saved?.runId && !draft.converted ? documentFor(draft, parts) : draft
+    setLocal(next && !next.saved ? { ...next, yaml: names.resolve(next.yaml) } : next)
+    if (group) {
+      if (!draft?.saved) setListView(defaultList)
+      onGroup(group)
+    }
     setMode("YAML")
     setSession((previous) => previous + 1)
   }
@@ -78,12 +104,18 @@ export function useDraft(
     if (!dirty) return reset(draft, group)
     setNextDraft({ draft, group })
   }
+  function open(experiment: Experiment, taskId?: string, group?: ExperimentGroup) {
+    switchTo({ saved: experiment, name: experiment.name, yaml: experiment.yaml, taskId }, group)
+  }
+  const create = (start: ExperimentStart) =>
+    switchTo(createFrom({ ...start, name: suggestedName(start.name, list) }, parts), "all")
   const accept = useEffectEvent((next: ExperimentRequest) => {
     if ("group" in next) switchTo(undefined, next.group)
-    else if ("experiment" in next) {
-      const e = next.experiment
-      if (e.id !== saved?.id) switchTo({ saved: e, name: e.name, yaml: e.yaml }, e.archived ? "archived" : "all")
-    } else switchTo(createFrom(next, parts))
+    else if ("experiment" in next || "resume" in next) {
+      const e = "resume" in next ? list.find((e) => e.id === next.resume) : next.experiment
+      if (e && (e.id !== saved?.id || e.runId))
+        open(e, "taskId" in next ? next.taskId : undefined, e.archived ? "archived" : "all")
+    } else create(next)
     onConsume()
   })
   useEffect(() => {
@@ -111,10 +143,23 @@ export function useDraft(
   const edit = (patch: Partial<ExperimentConfig>) => revise(() => changeConfig(yaml, patch))
   const chooseSplit = (part: Partition) => revise(() => bindSplit(yaml, part))
 
+  async function exportYaml() {
+    const document = result ?? item
+    if (!document) return
+    const createdAt = result?.submittedAt ?? (!dirty && saved ? saved.updatedAt : Date.now())
+    const prefix = downloadPrefix({ name: document.name, createdAt })
+    try {
+      message.success(await saveCopy(`${prefix}.yaml`, names.display(document.yaml)))
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        message.error("无法导出配置，请检查本机目录。")
+    }
+  }
+
   const persist = async (copy: boolean) => {
     if (!item || !registry.data || parsed.problems.length) throw new Error("请先修正实验配置。")
     if (!needsSave && !copy && saved) return saved
-    const name = copy ? `${item.name.slice(0, 75)} · 副本` : item.name
+    const name = copy ? copyName(item.name, list) : item.name
     const latest = await save(
       {
         name,
@@ -141,13 +186,22 @@ export function useDraft(
   const run = useMutation({
     mutationFn: async (key: string) => {
       const latest = await persist(false)
-      return submit(latest.id, { trusted: true, key, revision: latest.revision })
+      const submitted = await submit(latest.id, { trusted: true, key, revision: latest.revision })
+      const tasks = isTransfer(submitted.config) ? transferRunCount(submitted.config) : 1
+      return {
+        ...latest,
+        runId: submitted.id,
+        state: submitted.state,
+        runs: tasks,
+        planned: tasks,
+        running: submitted.finishedAt ? 0 : tasks,
+        submittedAt: submitted.createdAt,
+      }
     },
     onSuccess: (submitted) => {
+      reset({ saved: submitted, name: submitted.name, yaml: submitted.yaml })
       void client.invalidateQueries({ queryKey: ["runs"] })
       void invalidate()
-      void client.invalidateQueries({ queryKey: ["logs"] })
-      onRun(submitted.id)
     },
     onError: (error) => {
       message.error(error.message)
@@ -158,7 +212,7 @@ export function useDraft(
     mutationFn: archive,
     onSuccess: async (result) => {
       await invalidate()
-      if (item) reset(undefined, "all")
+      if (result.id === saved?.id) reset()
       message.success(result.archived ? "实验已归档，可在归档列表还原" : "实验已还原")
     },
     onError: (error) => void message.error(error.message),
@@ -170,7 +224,12 @@ export function useDraft(
       revision: experiment.revision,
       onRemoved: async () => {
         if (experiment.id === saved?.id) reset()
-        await invalidate()
+        await Promise.all([
+          invalidate(),
+          ...["runs", "weights", "transfer", "activity", "series", "models"].map((key) =>
+            client.invalidateQueries({ queryKey: [key] }),
+          ),
+        ])
       },
     })
   const canSave = !!registry.data && !!item?.name.trim() && !parsed.problems.length && !saved?.archived && !old
@@ -181,11 +240,18 @@ export function useDraft(
   })
   const busy = saveDraft.isPending || run.isPending || toggleArchive.isPending || check.isPending || preview.isPending
   useEffect(() => {
-    if (!library.isPending && !busy && !nextDraft && start && start !== processed.current) {
+    if (
+      start &&
+      !refs.isPending &&
+      (!library.isPending || ("experiment" in start && start.experiment.runId)) &&
+      !busy &&
+      !nextDraft &&
+      start !== processed.current
+    ) {
       processed.current = start
       accept(start)
     }
-  }, [busy, library.isPending, nextDraft, start])
+  }, [busy, library.isPending, refs.isPending, nextDraft, start])
   const switchNow = () => {
     if (!nextDraft) return
     reset(nextDraft.draft, nextDraft.group)
@@ -248,7 +314,7 @@ export function useDraft(
       title: simulation
         ? "提交单机联邦模拟？"
         : transfer
-          ? "确认目标域数据与整组迁移对照？"
+          ? "确认目标域数据并提交微调？"
           : isEvaluation(config)
             ? "确认模型和评估范围？"
             : "确认数据来源并提交训练？",
@@ -290,8 +356,8 @@ export function useDraft(
                 : "使用全部可用训练电芯"}
               ，种子 {transferSeeds(transfer).join("、")}。
               <br />
-              源模型直接预测、从头训练和{transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，共{" "}
-              {transferRunCount(transfer)} 次运行。
+              本次运行{transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，共{" "}
+              {transferRunCount(transfer)} 项微调。微调成功后可单独选择源模型直接预测或从头训练。
             </p>
           )}
           {Object.keys(pins).length > 0 && (
@@ -306,6 +372,7 @@ export function useDraft(
               ))}
             </p>
           )}
+          <p>提交后配置只读。如需再次运行，请用此配置新建实验。</p>
           <p className="fine-print">
             将只读解析参与计算的 PKL，请确认文件{isEvaluation(config) ? "和模型" : ""}
             来源可信。计算使用“环境”中为该功能选择的解释器。关闭浏览器不会停止任务。
@@ -319,6 +386,16 @@ export function useDraft(
   }
   return {
     federation,
+    result,
+    listView,
+    setListView,
+    taskId: local?.taskId,
+    exportYaml,
+    names,
+    references: refs,
+    open,
+    create,
+    rename: (name: string) => revise(() => renameDocument(yaml, name.trim())),
     item,
     saved,
     config,
@@ -338,8 +415,8 @@ export function useDraft(
     busy,
     pendingSwitch,
     switchTo,
-    duplicate: (e: Experiment) =>
-      switchTo(documentFor({ name: `${e.name.slice(0, 75)} · 副本`, yaml: e.yaml }, parts, true)),
+    duplicate: (e: Pick<Experiment, "name" | "yaml">) =>
+      switchTo(documentFor({ name: copyName(e.name, list), yaml: e.yaml }, parts, true), "all"),
     update,
     edit,
     confirm,

@@ -47,7 +47,7 @@ export function Errors({ rows, models, selected, onPick, threshold }: ChartRows 
               <th>实际 EOL</th>
               {models.map((m) => (
                 <th key={m.run.id} title={m.run.name}>
-                  R{m.run.number}
+                  {m.label}
                 </th>
               ))}
             </tr>
@@ -71,7 +71,7 @@ export function Errors({ rows, models, selected, onPick, threshold }: ChartRows 
                     const value = values[i]
                     const color =
                       value == null || threshold == null ? "muted" : value <= threshold ? "success" : "warning"
-                    const detail = `R${m.run.number} 预测 ${decimal(m.values.get(row.digest)?.estimate)} 圈`
+                    const detail = `${m.label} 预测 ${decimal(m.values.get(row.digest)?.estimate)} 圈`
                     return (
                       <td key={m.run.id}>
                         <button

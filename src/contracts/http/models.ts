@@ -63,11 +63,13 @@ export interface ModelManifest {
 export interface ModelAsset {
   id: string
   name: string
+  displayName: string
   precision: Precision | null
   origin: "export" | "upload"
   sourceId: string | null
   splitId: string | null
   runNumber: number | null
+  sourceName: string | null
   checkpoint: ExportOptions["checkpoint"] | null
   state: ModelState
   message: string

@@ -1,5 +1,6 @@
 import { Drawer, Table, type TableColumnsType } from "antd"
 import { count } from "../../ui/format"
+import { TechnicalValue } from "../../ui/TechnicalValue"
 import { stages } from "../overview/classification"
 import { type Cell, quantity, rates, retention } from "./measurements"
 import { sohBaseline } from "./soh"
@@ -47,7 +48,7 @@ function describe(cell: Cell, cursor: number, byNumber: boolean) {
     匹配键: cell.file.labelKey ?? "—",
     文件: `${cell.file.group}/${cell.file.name}`,
     信号缓存: cached ? "已复用" : "本次建立",
-    "SHA-256": <code>{digest}</code>,
+    "SHA-256": <TechnicalValue value={digest} />,
   }
 }
 

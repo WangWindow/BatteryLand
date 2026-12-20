@@ -5,7 +5,21 @@ import type { CheckpointName } from "./models"
 
 export const strategies = ["head", "full", "staged"] as const
 export type Strategy = (typeof strategies)[number]
-export type TransferMethod = "direct" | "scratch" | Strategy
+export const controlMethods = ["direct", "scratch"] as const
+export type ControlMethod = (typeof controlMethods)[number]
+export type TransferMethod = ControlMethod | Strategy
+
+export const controlSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["method", "trusted"],
+  properties: {
+    method: { enum: controlMethods },
+    trusted: { const: true },
+    retryOf: { type: "string", maxLength: 36 },
+  },
+} as const
+export type ControlRequest = FromSchema<typeof controlSchema>
 
 export interface TransferOptions {
   source_run_id: string
@@ -35,11 +49,6 @@ export interface WeightRef {
   bytes: number
   epoch: number
 }
-/** 训练运行的编号。 */
-export function sourceLabel(source: { number: number }) {
-  return `R${source.number}`
-}
-
 /** 平台保存的 checkpoint：有验证组时是验证最佳轮次，否则是末轮。 */
 export function weightLabel(epoch: number | null) {
   return `平台权重 · 第 ${epoch ?? "—"} 轮`
@@ -47,6 +56,8 @@ export function weightLabel(epoch: number | null) {
 
 export interface SourceModel {
   id: string
+  createdAt: number
+  splitName: string
   clients?: Participant[]
   number: number
   name: string

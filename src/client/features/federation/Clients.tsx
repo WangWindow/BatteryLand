@@ -56,14 +56,13 @@ export function Clients({ clients, options, cutoff, disabled, patch, onBrowse }:
             width: 160,
             render: (_, row) => (
               <div className="client-name">
-                <span>C{row.index + 1}</span>
                 <Input
                   size="small"
                   disabled={disabled}
                   maxLength={64}
                   value={row.name}
                   aria-label={`客户端 ${row.index + 1} 名称`}
-                  placeholder="名称（可选）"
+                  placeholder={`客户端 ${row.index + 1}`}
                   onChange={(e) => patch([`${path}.${row.index}.name`, e.target.value])}
                 />
               </div>

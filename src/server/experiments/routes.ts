@@ -12,12 +12,13 @@ import {
   submissionSchema,
 } from "../../contracts/http/experiments"
 import { parallelSchema } from "../../contracts/http/system"
-import { type AnalyzeDomains, analysisSchema } from "../../contracts/http/transfer"
+import { type AnalyzeDomains, analysisSchema, type ControlRequest, controlSchema } from "../../contracts/http/transfer"
 import { UserError } from "../errors"
 import { body } from "../input"
 import type { SystemLog } from "../logs"
 import { findAnalysis, getAnalysis } from "../runs/diagnostics"
 import type { Scheduler } from "../runs/scheduler"
+import { reclaim } from "../storage/removal"
 import { diagnose } from "./domains"
 import {
   archiveExperiment,
@@ -27,11 +28,13 @@ import {
   saveExperiment,
   validateExperiment,
 } from "./drafts"
+import { references } from "./references"
 import { experimentRemoval } from "./removal"
 import { revisions, revisionText } from "./revisions"
 import { sourceModels } from "./transfer"
 
 const ajv = new Ajv()
+const validControl = ajv.compile<ControlRequest>(controlSchema)
 const validRemoval = ajv.compile<RestoreSelection>(restoreSelectionSchema)
 const validDraft = ajv.compile<SaveExperiment>(experimentSchema)
 const validArchive = ajv.compile<ArchiveExperiment>(archiveSchema)
@@ -48,7 +51,13 @@ function observationCutoff(value: string | undefined) {
   return cutoff
 }
 
-export function experimentRoutes(db: Database, dataDir: string, scheduler: Scheduler, logs: SystemLog) {
+export function experimentRoutes(
+  db: Database,
+  dataDir: string,
+  scheduler: Scheduler,
+  logs: SystemLog,
+  archive: { runId?: string },
+) {
   const api = new Hono()
   api.put("/training/parallelism", async (c) => {
     const { parallelism } = await body(c, validLimit, 256)
@@ -106,17 +115,19 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
   )
   api.post("/transfer/analyses/:id/cancel", (c) => c.json(scheduler.cancelDiagnosis(c.req.param("id"))))
   api.get("/transfer/sources", async (c) => c.json(await sourceModels(db, dataDir)))
+  api.get("/experiments/references", (c) => c.json(references(db)))
   api.get("/experiments", (c) => c.json(listExperiments(db)))
   api.get("/experiments/:id/usage", (c) => c.json(experimentRemoval(db, c.req.param("id")).preview))
   api.delete("/experiments/:id", async (c) => {
     const id = c.req.param("id")
     const { key } = await body(c, validRemoval)
-    db.transaction(() => experimentRemoval(db, id).remove(key))()
-    logs.write("operation", "info", `删除实验 ${id.slice(0, 8)} 及其修订。已完成的运行保留。`, {
-      action: "delete",
-      target: `实验 ${id.slice(0, 8)}`,
-    })
-    return c.body(null, 204)
+    const { name, tasks } = db.transaction(() => experimentRemoval(db, id).remove(key, archive.runId))()
+    logs.write("operation", "info", `已删除实验「${name}」及其配置和结果。`, { action: "delete", target: name })
+    let cleaned = true
+    for (const task of tasks) {
+      if (!(await reclaim(db, dataDir, logs, { kind: "run", id: task.id }))) cleaned = false
+    }
+    return c.json({ cleaned })
   })
   api.get("/experiments/:id/revisions", (c) => c.json(revisions(db, c.req.param("id"))))
   api.get("/experiments/:id/revisions/:revision", (c) =>
@@ -127,7 +138,7 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
   )
   api.post("/experiments", async (c) => {
     const draft = await saveExperiment(db, dataDir, await body(c, validDraft, 96 * 1024))
-    logs.write("operation", "info", `新建实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 1。`, {
+    logs.write("operation", "info", `新建实验「${draft.name}」 · ${draft.model} · 修订 1。`, {
       action: "create",
       target: draft.name,
     })
@@ -137,7 +148,7 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
     const input = await body(c, validDraft, 96 * 1024)
     const draft = await saveExperiment(db, dataDir, input, c.req.param("id"))
     if (draft.revision !== input.revision)
-      logs.write("operation", "info", `更新实验 ${draft.id.slice(0, 8)} · ${draft.model} · 修订 ${draft.revision}。`, {
+      logs.write("operation", "info", `更新实验「${draft.name}」 · ${draft.model} · 修订 ${draft.revision}。`, {
         action: "update",
         target: draft.name,
       })
@@ -150,11 +161,14 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
       logs.write(
         "operation",
         "info",
-        `${draft.archived ? "归档" : "还原"}实验 ${draft.id.slice(0, 8)} · 修订 ${draft.revision}。`,
+        `${draft.archived ? "归档" : "还原"}实验「${draft.name}」 · 修订 ${draft.revision}。`,
         { action: draft.archived ? "archive" : "restore", target: draft.name },
       )
     return c.json(draft)
   })
+  api.post("/runs/:id/controls", async (c) =>
+    c.json(await scheduler.addControl(c.req.param("id"), await body(c, validControl)), 202),
+  )
   api.post("/experiments/:id/runs", async (c) =>
     c.json(await scheduler.submit(c.req.param("id"), await body(c, validSubmission)), 202),
   )

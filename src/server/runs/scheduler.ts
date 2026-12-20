@@ -11,7 +11,7 @@ import { evaluationLabel } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
 import type { Task } from "../../contracts/http/system"
-import type { AnalyzeDomains } from "../../contracts/http/transfer"
+import type { AnalyzeDomains, ControlRequest } from "../../contracts/http/transfer"
 import type { Config } from "../config"
 import type { Signals } from "../data/signals"
 import type { EnvironmentManager } from "../environments/manager"
@@ -38,7 +38,7 @@ import {
   weightReference,
 } from "./platform"
 import { type Active, ComputeQueue } from "./queue"
-import { detail, enqueue, runSummary, seriesEntries, transition } from "./records"
+import { detail, enqueue, enqueueControl, runSummary, seriesEntries, transition } from "./records"
 
 interface Job {
   id: string
@@ -202,9 +202,19 @@ export class Scheduler {
       this.logs.write(
         "compute",
         "info",
-        `运行 R${run.number} 已排队，${run.config.model} · ${deviceName(run.config.device)}。`,
+        `实验「${run.name}」 已排队，${run.config.model} · ${deviceName(run.config.device)}。`,
         { action: "start", target: run.name },
       )
+    this.queue.wake()
+    return run
+  }
+  async addControl(id: string, input: ControlRequest) {
+    const devices = await this.devices.status()
+    const { run, newRun } = await enqueueControl(this.db, this.config, devices, id, input, () => {
+      this.queue.requireOpen()
+      return this.env.requireSelected().name
+    })
+    if (newRun) this.logs.write("compute", "info", `对照「${run.name}」已排队。`, { action: "start", target: run.name })
     this.queue.wake()
     return run
   }
@@ -216,7 +226,7 @@ export class Scheduler {
       transition(this.db, id, "stopping", "正在停止计算，等待进程退出。")
       this.queue.cancel(id)
     } else throw new UserError("任务正在切换状态，请刷新后重试。", 409)
-    this.logs.write("compute", "info", `已请求取消运行 R${run.number}。`, { action: "stop", target: `R${run.number}` })
+    this.logs.write("compute", "info", `已请求取消实验「${run.name}」。`, { action: "stop", target: run.name })
     return runSummary(this.db, id)
   }
 
@@ -264,7 +274,7 @@ export class Scheduler {
     if (job.kind === "model") return this.models.process(job.id, this.env, signal)
     try {
       await this.execute(job.id, active)
-      this.logs.write("compute", "info", `运行 R${job.number} 已完成计算和归档。`)
+      this.logs.write("compute", "info", `实验「${job.name}」 已完成计算和归档。`)
     } catch (error) {
       if (signal.aborted) {
         const cancelled = signal.reason?.message === "cancelled"
@@ -274,7 +284,7 @@ export class Scheduler {
           cancelled ? "cancelled" : "interrupted",
           cancelled ? "运行已停止。" : "服务已停止，确认数据后可重新提交。",
         )
-        this.logs.write("compute", "warn", `运行 R${job.number} 已停止。`)
+        this.logs.write("compute", "warn", `实验「${job.name}」 已停止。`)
       } else {
         const message =
           error instanceof UserError
@@ -284,7 +294,7 @@ export class Scheduler {
               : "计算失败，请检查计算环境、运行目录和服务终端。"
         if (!(error instanceof UserError)) console.error(error)
         transition(this.db, job.id, "failed", message)
-        this.logs.write("compute", "error", `运行 R${job.number} 失败，详见本次运行记录。`)
+        this.logs.write("compute", "error", `实验「${job.name}」 失败，详见实验日志。`)
       }
     } finally {
       await this.cleanup(job)
