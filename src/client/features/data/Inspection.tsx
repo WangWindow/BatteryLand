@@ -179,7 +179,7 @@ function IndexDialog({ id, context, onClose }: { id: string; context?: Inspectio
     >
       <div className="index-dialog">
         {environment.notice}
-        <p>提取电芯材料、容量、充放电协议和温度，检查循环与信号质量。完成后可在概览中按这些维度分析。</p>
+        <p>提取电芯材料、容量、充放电协议和温度，检查循环与信号质量。</p>
         {context?.sources ? (
           <Select
             aria-label="建立索引的数据源"
