@@ -46,8 +46,7 @@
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
-.run-events,
-.run-artifacts {
+.run-events {
   list-style: none;
   margin: 12px 0;
   padding: 0;
@@ -61,8 +60,7 @@
   font-family: var(--font-mono, monospace);
   font-size: 12px;
 }
-.run-events li,
-.run-artifacts li {
+.run-events li {
   border-bottom: 1px solid var(--line);
   padding: 10px 4px;
 }
@@ -79,15 +77,104 @@
 .event-panel .run-events li:hover {
   background: var(--hover);
 }
-.run-artifacts code,
-.run-events time {
+/* 产物：按实验目录的文件夹结构排列 */
+.artifact-tree {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.artifact-row {
+  display: grid;
+  grid-template-columns: 16px 20px minmax(200px, max-content) minmax(0, 1fr) 68px auto;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  padding: 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  width: 100%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.artifact-row:hover {
+  background: var(--hover);
+}
+.artifact-chevron {
+  grid-column: 1;
+  color: var(--muted);
+  transition: transform 0.12s;
+}
+.artifact-chevron.open {
+  transform: rotate(90deg);
+}
+.artifact-icon {
+  grid-column: 2;
+  display: flex;
+  color: var(--muted);
+}
+.artifact-name {
+  grid-column: 3;
+  font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+button.artifact-row .artifact-name {
+  font-weight: 500;
+}
+.artifact-desc {
+  grid-column: 4;
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
-.run-artifacts code {
-  display: block;
-  margin-top: 4px;
-  word-break: break-all;
+.artifact-size {
+  grid-column: 5;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.artifact-actions {
+  grid-column: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.artifact-actions .link {
+  font-size: 13px;
+}
+.artifact-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 70dvh;
+  overflow: auto;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 704px) {
+  .artifact-row {
+    grid-template-columns: 16px 20px minmax(0, 1fr) auto auto;
+  }
+  .artifact-name {
+    grid-column: 3;
+  }
+  .artifact-desc {
+    grid-column: 3 / -1;
+    grid-row: 2;
+  }
+  .artifact-size {
+    grid-column: 4;
+  }
+  .artifact-actions {
+    grid-column: 5;
+  }
 }
 .runs-page .line-plot {
   height: clamp(205px, 28vh, 400px);

@@ -5,10 +5,10 @@ import { deviceName, gpuName } from "../../../contracts/http/devices"
 import type { EpochRecord, RunDetail, RunReport } from "../../../contracts/http/runs"
 import type { Line } from "../../charts/curves/LinePlot"
 import { AsyncView } from "../../ui/AsyncView"
-import { DownloadFile } from "../../ui/DownloadFile"
 import { feature } from "../../ui/feature"
-import { decimal, size } from "../../ui/format"
+import { decimal } from "../../ui/format"
 import { palette } from "../../ui/theme"
+import { ArtifactTree } from "./ArtifactTree"
 import { Events } from "./Events"
 import { RunArchive } from "./RunArchive"
 
@@ -197,28 +197,7 @@ export function Artifacts({ run }: { run: RunDetail }) {
           </>
         )}
       </dl>
-      {run.artifacts.length ? (
-        <ul className="run-artifacts">
-          {run.artifacts.map((file) => (
-            <li key={file.name}>
-              <div className="run-row">
-                <strong>{file.name}</strong>
-                {file.name === "checkpoint/model.safetensors" && (
-                  <span>{run.bestEpoch ? `验证最佳 · 第 ${run.bestEpoch} 轮` : `训练结束 · 第 ${run.epoch} 轮`}</span>
-                )}
-                <span className="spacer" />
-                <span>{size(file.bytes)}</span>
-                <DownloadFile
-                  path={`runs/${run.id}/artifacts/${encodeURIComponent(file.name)}`}
-                  name={`R${run.number}-${file.name}`}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty description="本次运行还没有已归档的产物" />
-      )}
+      {run.artifacts.length ? <ArtifactTree run={run} /> : <Empty description="本次运行还没有已归档的产物" />}
     </>
   )
 }
