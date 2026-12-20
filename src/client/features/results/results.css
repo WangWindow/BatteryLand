@@ -92,6 +92,10 @@
   padding: 8px 5px;
   border-bottom: 1px solid var(--line);
 }
+:where(.interval-view[data-intervals="false"]) .interval-entry {
+  min-width: 600px;
+  grid-template-columns: minmax(135px, 1fr) minmax(126px, 1fr) minmax(180px, 2fr) 68px 74px;
+}
 .interval-entry > :first-child {
   text-align: left;
 }

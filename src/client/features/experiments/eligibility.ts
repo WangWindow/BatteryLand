@@ -73,8 +73,10 @@ export function partitionIssue(part: Partition, purpose: Purpose = "training", r
 
 export function inferenceIssue(part: Partition, required: number, role: EvaluationRole = "test"): Issue | undefined {
   const problem = partitionIssue(part, "inference", role)
-  return problem ? { message: problem } : windowIssue(required, part)
+  return problem ? { message: problem } : windowIssue(required, part, "inference")
 }
+
+export const fixedWindowHint = "模型的观察窗口固定。要评估被跳过的电芯，请选择观察窗口更短的模型。"
 
 export interface Issue {
   message: string
@@ -89,12 +91,14 @@ export interface Issue {
  * EOL 不超过窗口的电芯无法提供完整的观察窗口，平台不会使用它们，本次实验不包含它们；
  * 记录少于窗口、但 EOL 足够长的电芯由平台补零。实验里实际参与了哪些电芯由服务端校验给出。
  */
-function windowIssue(window: number, part: Partition, prefix = ""): Issue | undefined {
+function windowIssue(window: number, part: Partition, purpose: Purpose, prefix = ""): Issue | undefined {
   const limit = windowLimit(part)
   if (window <= limit) return
   // A fixed tutorial example, never a hyperparameter derived from the test labels.
   const example = limit >= 10 ? 10 : undefined
   const eol = eolLimit(part)
+  if (purpose === "inference" && eol !== undefined && window > eol)
+    return { blocking: false, message: `EOL ≤ ${window} 圈的电芯将跳过。${fixedWindowHint}` }
   const reason =
     eol !== undefined && window > eol
       ? `EOL ≤ ${window} 圈的电芯将跳过${eol > 0 ? `。窗口缩至 ${eol} 条以内可保留全部电芯` : ""}`
@@ -132,5 +136,5 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   const limiting = participants[index]
   if (!limiting) return
   const prefix = federation ? `客户端 ${index + 1} 的限制最严。` : ""
-  return windowIssue(config.early_cycles, limiting, prefix)
+  return windowIssue(config.early_cycles, limiting, purpose, prefix)
 }

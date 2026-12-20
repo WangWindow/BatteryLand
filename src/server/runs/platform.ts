@@ -79,7 +79,7 @@ export function dataRoots(db: Database, cells: Plan["cells"]) {
     )
     .all(JSON.stringify(cells.map((cell) => cell.liveId)))
   if (rows.length !== new Set(cells.map((cell) => cell.sourceId)).size)
-    throw new UserError("电芯所在的目录已变化，请刷新目录索引后重新提交。", 409)
+    throw new UserError("电芯所在的目录已变化，请刷新目录索引并核对划分。", 409)
   return rows.map((row) => row.path)
 }
 

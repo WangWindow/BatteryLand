@@ -2,11 +2,12 @@ import { useMutation } from "@tanstack/react-query"
 import { Button, Popover, Spin } from "antd"
 import { ListChecks } from "lucide-react"
 import { useState } from "react"
-import type { ValidationSummary } from "../../../contracts/http/experiments"
+import { isEvaluation, type ValidationSummary } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
 import type { EditorTarget } from "../../editor/completions"
 import { count } from "../../ui/format"
 import { TechnicalValue } from "../../ui/TechnicalValue"
+import { fixedWindowHint } from "./eligibility"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 
@@ -78,7 +79,12 @@ export function Validation({ draft, inputs, locate }: Props) {
                   {report.skippedExamples.length
                     ? `：${report.skippedExamples.join("、")}${report.skipped > 5 ? " 等" : ""}`
                     : ""}
-                  。{report.skippedWindow ? `要让它们参与，请把观察窗口缩短至 1–${report.skippedWindow} 条。` : ""}
+                  。
+                  {report.skippedWindow && report.skippedWindow > 0
+                    ? isEvaluation(config)
+                      ? fixedWindowHint
+                      : `若要保留这些电芯，可将观察窗口缩短至 1–${report.skippedWindow} 条后重新校验。`
+                    : ""}
                 </p>
               )}
               {!!(report.counts.test || report.counts.validation) && (

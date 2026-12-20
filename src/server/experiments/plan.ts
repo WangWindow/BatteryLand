@@ -98,8 +98,10 @@ async function planPartition(
   const limit = trial?.trainCount ?? Math.max(...sizes)
   // 某一组电芯全部因观察窗口被排除时，说明原因
   const lost = (group: string) => !has(group) && skipped.some((cell) => cell.role === group)
-  const windowIssue = (group: string) =>
-    `划分中的${groupNames[group]}电芯 EOL 都不超过观察窗口 ${config.early_cycles} 条，平台无法为它们构造完整的观察窗口。请缩短观察窗口或更换划分。`
+  const windowIssue = (group: string) => {
+    const action = inference ? "请选择观察窗口更短的模型或更换评估数据。" : "请缩短观察窗口或更换划分。"
+    return `${groupNames[group]}组电芯的 EOL 均不超过当前观察窗口（${config.early_cycles} 条）。${action}`
+  }
   if (inference && !kept.length)
     throw new UserError(
       lost(role)

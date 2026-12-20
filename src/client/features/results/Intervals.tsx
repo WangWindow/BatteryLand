@@ -3,6 +3,7 @@ import { decimal } from "../../ui/format"
 import { type ChartRows, usePlotPage } from "./predictionPlots"
 
 export function Intervals({ rows, models, onPick, selected }: ChartRows) {
+  const hasIntervals = models.some((model) => model.hasIntervals)
   const { items, options } = usePlotPage(rows, Math.max(3, Math.floor(10 / models.length)), selected)
   const visible = items.flatMap((row) =>
     models.flatMap((model) => {
@@ -17,13 +18,13 @@ export function Intervals({ rows, models, onPick, selected }: ChartRows) {
   return (
     <>
       <div className="run-row plot-description">
-        <span>◆ 实际 EOL　● 预测 EOL　横条为 P5–P95（圈）</span>
+        <span>◆ 实际 EOL　● 预测 EOL（圈）{hasIntervals && "　横条为 P5–P95"}</span>
         <Pagination size="small" {...options} />
       </div>
-      <div className="interval-view">
+      <div className="interval-view" data-intervals={hasIntervals}>
         <div className="interval-entry context">
           <span>电池</span>
-          <span>运行</span>
+          <span>实验</span>
           <div className="interval-axis">
             <span>{low}</span>
             <span>{decimal((low + high) / 2)}</span>
@@ -31,7 +32,7 @@ export function Intervals({ rows, models, onPick, selected }: ChartRows) {
           </div>
           <span>实际</span>
           <span>预测</span>
-          <span>90% 区间</span>
+          {hasIntervals && <span>90% 区间</span>}
         </div>
         {visible.map(({ row, model, value: { actual, estimate, lower, upper } }) => {
           const outside = actual != null && lower != null && upper != null && (actual < lower || actual > upper)
@@ -64,9 +65,11 @@ export function Intervals({ rows, models, onPick, selected }: ChartRows) {
               </span>
               <span>{actual ?? "—"}</span>
               <span>{decimal(estimate)}</span>
-              <span className={outside ? "caution" : ""}>
-                {lower != null && upper != null ? `${decimal(lower)} – ${decimal(upper)}` : "—"}
-              </span>
+              {hasIntervals && (
+                <span className={outside ? "caution" : ""}>
+                  {lower != null && upper != null ? `${decimal(lower)} – ${decimal(upper)}` : "—"}
+                </span>
+              )}
             </button>
           )
         })}

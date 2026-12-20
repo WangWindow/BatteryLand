@@ -6,6 +6,7 @@ import { comparisonLabel } from "../runs/queries"
 export interface ModelSeries extends ReturnType<typeof seriesStyle> {
   run: RunReport
   label: string
+  hasIntervals: boolean
   values: Map<string, Estimate>
 }
 
@@ -14,6 +15,7 @@ export function modelSeries(runs: RunReport[], dark: boolean): ModelSeries[] {
     ...seriesStyle(i, dark),
     run,
     label: comparisonLabel(run, runs),
+    hasIntervals: run.estimates.some(({ lower, upper }) => lower != null && upper != null),
     values: new Map(run.estimates.map((row) => [row.digest, row])),
   }))
 }

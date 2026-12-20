@@ -118,6 +118,7 @@ function Report({
   const threshold = limit == null ? undefined : Number((100 * limit).toPrecision(10))
   const [chart, setChart] = useState("预测散点")
   const models = useMemo(() => modelSeries(runs, dark), [runs, dark])
+  const hasIntervals = models.some((model) => model.hasIntervals)
   const [hidden, setHidden] = useState<string[]>([])
   const visible = useMemo(() => {
     const items = models.filter((m) => !hidden.includes(m.run.id))
@@ -273,37 +274,26 @@ function Report({
     if (models.length === 1) columns.push(...children)
     else columns.push({ title: model.label, key: model.run.id, children })
   }
-  if (!predictions.length && !isEvaluation(run.config) && run.config.mc_samples)
+  if (!predictions.length && hasIntervals)
     columns.push(
       {
         title: "90% 分位区间",
         width: 182,
         align: "right",
-        render: (_, row) => (
-          <span
-            className={
-              row.lower !== null &&
-              row.upper !== null &&
-              row.actual !== null &&
-              (row.actual < row.lower || row.actual > row.upper)
-                ? "caution"
-                : ""
-            }
-          >
-            {decimal(row.lower)} – {decimal(row.upper)}
-          </span>
-        ),
+        render: (_, { actual, lower, upper }) => {
+          if (lower == null || upper == null) return "—"
+          const outside = actual != null && (actual < lower || actual > upper)
+          return <span className={outside ? "caution" : ""}>{`${decimal(lower)} – ${decimal(upper)}`}</span>
+        },
       },
       {
         title: "覆盖",
         width: 68,
         align: "center",
-        render: (_, row) =>
-          row.actual === null
-            ? "—"
-            : row.lower !== null && row.upper !== null && row.actual >= row.lower && row.actual <= row.upper
-              ? "是"
-              : "否",
+        render: (_, { actual, lower, upper }) => {
+          if (actual == null || lower == null || upper == null) return "—"
+          return actual >= lower && actual <= upper ? "是" : "否"
+        },
       },
     )
   return (
@@ -332,7 +322,7 @@ function Report({
           onChange={setChart}
           options={[
             "预测散点",
-            "预测区间",
+            { label: hasIntervals ? "预测区间" : "预测值对比", value: "预测区间" },
             "退化曲线",
             "误差热图",
             { label: "指标对比", value: "指标对比", disabled: !evaluated },
@@ -500,17 +490,14 @@ function Report({
         columns={columns}
         rowClassName={(r) => (r.digest === selected ? "picked-estimate" : "")}
         scroll={{
-          x: predictions.length
-            ? 800 + (evaluated ? 490 : 355) * predictions.length
-            : !isEvaluation(run.config) && run.config.mc_samples
-              ? 1010
-              : 795,
+          x: predictions.length ? 800 + (evaluated ? 490 : 355) * predictions.length : hasIntervals ? 1010 : 795,
         }}
         pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }}
       />
       <p className="fine-print">
         截止循环号沿用原始编号，误差单位为圈。
-        {runs.some((r) => !isEvaluation(r.config) && (r.config.mc_samples ?? 0) > 0) &&
+        {hasIntervals &&
+          runs.some((r) => !isEvaluation(r.config) && (r.config.mc_samples ?? 0) > 0) &&
           "区间取 MC Dropout 输出的第 5 和 95 百分位，未经覆盖率校准。"}
         {evaluated > 0 && evaluated < 10 && "有真值的电芯不足 10 块，指标仅供这组样本参考。"}
       </p>

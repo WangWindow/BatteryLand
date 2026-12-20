@@ -46,6 +46,7 @@ interface Job {
   state: RunState
 }
 const pending = "SELECT id,number,state FROM runs WHERE finished_at IS NULL"
+const interruptedMessage = "服务退出时任务未完成。主实验可点击“用此配置新建”，迁移对照可在微调结果中重试。"
 
 /** SQLite owns all queue state. One job owns input preparation and its assigned device until cleanup. */
 export class Scheduler {
@@ -127,9 +128,9 @@ export class Scheduler {
     this.studies.interrupt()
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     if ((await realpath(this.root)) !== this.root) throw new Error("请检查运行目录的位置，禁止链接到其他路径。")
-    // 未完成的运行不恢复：实验目录保留在磁盘上，确认数据后可以重新提交。
+    // 保留实验目录，重启时不自动恢复计算。
     for (const job of this.db.query<Job, []>(pending).all()) {
-      transition(this.db, job.id, "interrupted", "上次服务退出时任务未完成，确认数据后可重新提交。")
+      transition(this.db, job.id, "interrupted", interruptedMessage)
       await this.cleanup(job)
     }
   }
@@ -244,7 +245,7 @@ export class Scheduler {
     await this.diagnostics.interrupt()
     this.studies.interrupt()
     for (const job of this.db.query<Job, []>(pending).all()) {
-      if (job.state === "queued") transition(this.db, job.id, "interrupted", "服务已停止，队列未自动重放。")
+      if (job.state === "queued") transition(this.db, job.id, "interrupted", interruptedMessage)
     }
   }
 
@@ -282,7 +283,7 @@ export class Scheduler {
           this.db,
           job.id,
           cancelled ? "cancelled" : "interrupted",
-          cancelled ? "运行已停止。" : "服务已停止，确认数据后可重新提交。",
+          cancelled ? "运行已停止。" : interruptedMessage,
         )
         this.logs.write("compute", "warn", `实验「${job.name}」 已停止。`)
       } else {
