@@ -399,9 +399,10 @@ export class ModelLibrary {
       })
       this.logs.write("compute", "info", `${label} ${id.slice(0, 8)} 已完成。`)
     } catch (error) {
-      if (signal.aborted && signal.reason?.message === "cancelled")
+      if (signal.aborted && signal.reason?.message === "cancelled") {
         updateModel(this.db, id, "cancelled", "模型任务已取消。")
-      else if (signal.aborted) this.interrupt(id)
+        this.logs.write("compute", "warn", `${label} ${id.slice(0, 8)} 已取消。`)
+      } else if (signal.aborted) this.interrupt(id)
       else {
         if (!(error instanceof UserError)) console.error(error)
         updateModel(

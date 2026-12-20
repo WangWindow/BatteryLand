@@ -167,6 +167,15 @@ export class Scheduler {
   async cancelModel(id: string) {
     const asset = getModel(this.db, id)
     if (asset.finishedAt !== null) return asset
+    this.logs.write(
+      "compute",
+      "warn",
+      `已请求取消${asset.origin === "export" ? "模型导出" : "模型检查"} ${id.slice(0, 8)}。`,
+      {
+        action: "stop",
+        target: asset.name,
+      },
+    )
     if (this.queue.running(id)) {
       this.queue.cancel(id)
     } else if (asset.state === "queued") {

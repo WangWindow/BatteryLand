@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { Hono } from "hono"
 import { accepts } from "hono/accepts"
 import { compress } from "hono/compress"
-import { type ApiError, changedServiceMessage } from "../contracts/http/system"
+import { type ApiError, changedServiceMessage, type Operation } from "../contracts/http/system"
 import { componentRoutes } from "./components/routes"
 import type { Config } from "./config"
 import { datasetRoutes } from "./data/datasetRoutes"
@@ -21,6 +21,16 @@ import { runRoutes } from "./runs/routes"
 import type { Scheduler } from "./runs/scheduler"
 import type { ComputeEnvironment } from "./runtime/environments"
 import { studyRoutes } from "./studies/routes"
+
+/** 写操作才值得在失败时留痕。 */
+function rejected(method: string) {
+  return method !== "GET" && method !== "HEAD"
+}
+
+/** 日志里的操作类型按请求方法归类，与同一类成功操作放在一起。 */
+function operationOf(method: string, target: string): Operation {
+  return { action: method === "POST" ? "create" : method === "DELETE" ? "delete" : "update", target }
+}
 
 export function createApp(
   config: Config,
@@ -135,9 +145,24 @@ export function createApp(
     }
     return new Response(file)
   })
-  app.notFound((c) => c.json({ message: "未找到请求的资源。" } satisfies ApiError, 404))
+  app.notFound((c) => {
+    const { method, path } = c.req
+    // 读取不到是正常现象；写操作找不到接口说明路由或客户端出了问题
+    if (rejected(method))
+      logs.write("operation", "warn", `${method} ${path} 未完成（404）：没有对应的接口。`, operationOf(method, path))
+    return c.json({ message: "未找到请求的资源。" } satisfies ApiError, 404)
+  })
   app.onError((error, c) => {
-    if (error instanceof UserError)
+    const { method, path } = c.req
+    if (error instanceof UserError) {
+      // 被拒绝的写操作记一条：排查“为什么没成功”时先看这里。读取失败和预览过期是正常现象，不记
+      if (rejected(method) && !(error instanceof ExpiredPreview))
+        logs.write(
+          "operation",
+          "warn",
+          `${method} ${path} 未完成（${error.status}）：${error.message}`,
+          operationOf(method, path),
+        )
       return c.json(
         {
           message: error.message,
@@ -151,14 +176,15 @@ export function createApp(
         } satisfies ApiError,
         error.status,
       )
+    }
     if (error instanceof SQLiteError) {
       const message =
         error.code === "SQLITE_FULL" ? "持久目录所在磁盘空间不足。" : "索引数据库操作失败，请检查持久目录。"
-      logs.write("system", "error", `${message}（${error.code}）`)
+      logs.write("system", "error", `${method} ${path}：${message}（${error.code}）`)
       console.error(error)
       return c.json({ message } satisfies ApiError, 500)
     }
-    logs.write("system", "error", `服务发生内部错误（${error.name}），请检查终端输出。`)
+    logs.write("system", "error", `${method} ${path}：服务发生内部错误（${error.name}），请检查终端输出。`)
     console.error(error)
     return c.json({ message: "请求未完成，请查看服务日志。" } satisfies ApiError, 500)
   })

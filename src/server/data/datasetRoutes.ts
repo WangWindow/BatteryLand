@@ -64,7 +64,23 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     )
     return c.json(saved, saved.reused ? 200 : 201)
   })
-  api.post("/import/preview", async (c) => c.json(previewImport(db, await body(c, validImport, maxInputBytes))))
+  api.post("/import/preview", async (c) => {
+    const input = await body(c, validImport, maxInputBytes)
+    const preview = previewImport(db, input)
+    // 清单没能全部匹配时留下原因，排查时不必再复现
+    if (preview.issues.length || preview.blockers.length) {
+      const reasons = new Map<string, number>()
+      for (const issue of preview.issues) reasons.set(issue.reason, (reasons.get(issue.reason) ?? 0) + 1)
+      const summary = [...reasons].map(([reason, count]) => `${reason} ${count} 项`).join("，")
+      logs.write(
+        "library",
+        "warn",
+        `核对划分清单：共 ${input.entries.length} 项，${summary || "划分不完整"}${preview.blockers.length ? `；${preview.blockers.join(" ")}` : ""}。`,
+        { action: "import", target: "划分清单" },
+      )
+    }
+    return c.json(preview)
+  })
   api.post("/import", async (c) => {
     const input = await body(c, validImportCreate, maxInputBytes)
     const created = createImport(db, input)
