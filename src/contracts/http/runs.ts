@@ -175,3 +175,9 @@ export interface LogChunk {
   cursor: number
   size: number
 }
+
+/** 控制台轮询的一段输出：文件游标之外，还说明输出是否仍在增长。 */
+export interface ConsoleChunk extends LogChunk {
+  /** 输出还在增长：读到末尾后也应继续轮询。 */
+  active: boolean
+}

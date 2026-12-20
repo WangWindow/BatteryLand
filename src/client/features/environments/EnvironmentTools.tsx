@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Select, Spin } from "antd"
 import { Boxes, Copy, FolderInput, PackagePlus, Plus } from "lucide-react"
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { type EnvironmentCatalog, type Purpose, purposeNames } from "../../../contracts/http/environments"
+import type { ConsoleChunk } from "../../../contracts/http/runs"
 import type { EnvironmentStatus } from "../../../contracts/http/signals"
 import { request } from "../../api/http"
+import { Console } from "../../ui/Console"
 import { openPython } from "../../workbench/settingsLocation"
 import { CreateDialog, RegisterDialog, Requirements } from "./EnvironmentDialogs"
 import { PackageDialog } from "./PackageDialog"
@@ -42,11 +44,20 @@ export function OperationNotice({ catalog, purpose }: { catalog: EnvironmentCata
   const cache = useQueryClient()
   const { message } = App.useApp()
   const [dismissed, dismiss] = useState<string>()
+  const [output, showOutput] = useState(false)
   const cancel = useMutation({
     mutationFn: (id: string) => request<void>(`environments/operations/${id}`, { method: "DELETE" }),
     onSuccess: () => refreshCatalog(cache),
     onError: (error) => void message.error(error.message),
   })
+  const running = catalog.operation?.id
+  const read = useCallback(
+    (cursor: number) =>
+      running
+        ? request<ConsoleChunk>(`environments/operations/${running}/log?cursor=${cursor}`)
+        : Promise.resolve(emptyChunk),
+    [running],
+  )
   const op = catalog.operation
   if (!op || op.id === dismissed) return null
   const busy = active(op)
@@ -54,39 +65,59 @@ export function OperationNotice({ catalog, purpose }: { catalog: EnvironmentCata
   if (op.state === "succeeded" && op.finishedAt && Date.now() - op.finishedAt > 60_000) return null
   const failed = op.state === "failed"
   return (
-    <div className="env-notice" role="status">
-      {busy && <Spin size="small" />}
-      <div>
-        <strong className={failed ? "negative" : op.state === "succeeded" ? "positive" : "context"}>{op.title}</strong>
+    <>
+      <div className="env-notice" role="status">
+        {busy && <Spin size="small" />}
         <div>
-          {op.detail} {busy && ` · ${Math.floor(Math.max(0, Date.now() - op.startedAt) / 1000)} 秒`}
+          <strong className={failed ? "negative" : op.state === "succeeded" ? "positive" : "context"}>
+            {op.title}
+          </strong>
+          <div>
+            {op.detail} {busy && ` · ${Math.floor(Math.max(0, Date.now() - op.startedAt) / 1000)} 秒`}
+          </div>
+        </div>
+        <div className="env-tools">
+          <Button size="small" onClick={() => showOutput(!output)}>
+            {output ? "收起输出" : "查看输出"}
+          </Button>
+          {busy ? (
+            <Button
+              size="small"
+              loading={cancel.isPending || op.state === "cancelling"}
+              onClick={() => cancel.mutate(op.id)}
+            >
+              取消操作
+            </Button>
+          ) : (
+            <>
+              {failed && catalog.entries.some((item) => item.id === op.environment) && (
+                <Button size="small" onClick={() => openPython(op.environment)}>
+                  检查软件包
+                </Button>
+              )}
+              <Button type="text" size="small" onClick={() => dismiss(op.id)}>
+                关闭
+              </Button>
+            </>
+          )}
         </div>
       </div>
-      <div className="env-tools">
-        {busy ? (
-          <Button
-            size="small"
-            loading={cancel.isPending || op.state === "cancelling"}
-            onClick={() => cancel.mutate(op.id)}
-          >
-            取消操作
-          </Button>
-        ) : (
-          <>
-            {failed && catalog.entries.some((item) => item.id === op.environment) && (
-              <Button size="small" onClick={() => openPython(op.environment)}>
-                检查软件包
-              </Button>
-            )}
-            <Button type="text" size="small" onClick={() => dismiss(op.id)}>
-              关闭
-            </Button>
-          </>
-        )}
-      </div>
-    </div>
+      {output && (
+        <Console
+          read={read}
+          version={op.id}
+          active={busy}
+          compact
+          title="操作输出"
+          waiting="等待输出…"
+          empty="这次操作没有输出。"
+        />
+      )}
+    </>
   )
 }
+
+const emptyChunk: ConsoleChunk = { text: "", cursor: 0, size: 0, active: false }
 
 export function EnvironmentTools({ catalog, purpose }: { catalog: EnvironmentCatalog; purpose?: Purpose }) {
   const [dialog, setDialog] = useState<"register" | "create">()

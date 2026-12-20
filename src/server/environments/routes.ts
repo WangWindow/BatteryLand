@@ -6,11 +6,14 @@ import {
   type ChangePackages,
   type CreateEnvironment,
   changePackages,
+  changingEnvironment,
   createEnvironment,
   type ImportEnvironment,
   importEnvironment,
   renameEnvironment,
 } from "../../contracts/http/environments"
+import type { ConsoleChunk } from "../../contracts/http/runs"
+import { UserError } from "../errors"
 import { body } from "../input"
 import type { EnvironmentManager } from "./manager"
 
@@ -36,6 +39,19 @@ export function environmentRoutes(manager: EnvironmentManager) {
   api.delete("/operations/:id", (c) => {
     manager.cancel(c.req.param("id"))
     return c.body(null, 204)
+  })
+  // 最近一次操作的输出；操作仍在进行时 active 为真，页面读到末尾后继续轮询
+  api.get("/operations/:id/log", async (c) => {
+    const id = c.req.param("id")
+    const cursor = c.req.query("cursor")
+    if (cursor !== undefined && !/^\d{1,15}$/.test(cursor)) throw new UserError("日志游标无效。")
+    const chunk = await manager.operationLog(id, Number(cursor ?? 0))
+    const operation = manager.latestOperation
+    const result: ConsoleChunk = {
+      ...chunk,
+      active: !!operation && operation.id === id && changingEnvironment(operation),
+    }
+    return c.json(result)
   })
   api.patch("/:id", async (c) => {
     manager.rename(c.req.param("id"), (await body(c, rename)).name)

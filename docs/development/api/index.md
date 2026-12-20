@@ -62,6 +62,7 @@
 | `POST /api/environments` | 按名称和 Python 版本创建环境，可选功能和 CUDA 构建 |
 | `POST /api/environments/register` | 登记可信解释器，读取版本和环境类型 |
 | `PUT /api/environments/selection` | 为 `reader` 或 `training` 指定环境，`id` 为 `null` 时解除关联 |
+| `GET /api/environments/operations/:id/log?cursor=0` | 最近一次环境操作的输出（uv 的原始输出），按字节游标续读；`active` 表示操作仍在进行 |
 | `PATCH /api/environments/:id` | 更改显示名称 |
 | `POST /api/environments/:id/packages` | 安装推荐依赖、安装、更新或卸载指定包 |
 | `DELETE /api/environments/operations/:id` | 请求取消正在执行的环境操作 |

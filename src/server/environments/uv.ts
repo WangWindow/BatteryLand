@@ -52,13 +52,35 @@ const diagnostics: [RegExp, string][] = [
   [/unexpected argument|invalid value/i, "当前 uv 不支持所选选项，请更新 uv 或改用已有环境。"],
 ]
 
-/** Translate a bounded stderr stream into known messages only. It can contain private index URLs. */
-async function syncProgress(stream: ReadableStream<Uint8Array>, report: (message: string) => void) {
+/** 依赖源地址里可能带着用户名和密码，写进日志之前去掉：从 :// 到主机名之前的最后一个 @ 之间都算。 */
+export function redact(line: string) {
+  return line.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]+@/gi, "$1***@")
+}
+
+/** 按行读一个输出流。回车符开头的进度条刷新留在行内，由控制台显示时覆盖当前一行。 */
+async function lines(stream: ReadableStream<Uint8Array>, read: (line: string) => void) {
   const decoder = new TextDecoder()
   let pending = ""
+  for await (const chunk of stream) {
+    const split = (pending + decoder.decode(chunk, { stream: true })).split(/\r?\n/)
+    pending = (split.pop() ?? "").slice(-16384)
+    for (const line of split) read(line)
+  }
+  const last = pending + decoder.decode()
+  if (last) read(last)
+}
+
+/** Translate a bounded stderr stream into known messages for the notice; every line also goes to the operation log. */
+async function syncProgress(
+  stream: ReadableStream<Uint8Array>,
+  report: (message: string) => void,
+  log?: (line: string) => void,
+) {
   let cause = diagnostics.length
   let downloaded = 0
   const read = (line: string) => {
+    log?.(redact(line))
+    line = line.trim()
     for (let i = 0; i < cause; i++) {
       if (diagnostics[i]?.[0].test(line)) cause = i
     }
@@ -71,18 +93,16 @@ async function syncProgress(stream: ReadableStream<Uint8Array>, report: (message
     else if (/^Prepared \d+ packages?\b/.test(line)) report("正在安装依赖")
     else if (/^(Installed|Checked) \d+ packages?\b/.test(line)) report("已完成依赖同步")
   }
-  for await (const chunk of stream) {
-    const lines = (pending + decoder.decode(chunk, { stream: true })).split(/\r?\n/)
-    pending = (lines.pop() ?? "").slice(-4096)
-    for (const line of lines) read(line.trim())
-  }
-  read((pending + decoder.decode()).trim())
+  await lines(stream, read)
   return diagnostics[cause]?.[1]
 }
 
 export interface InstallContext {
   signal: AbortSignal
+  /** 进度说明，显示在环境页的横幅上。 */
   report: (message: string) => void
+  /** 本次操作的输出：uv 的每一行。 */
+  log?: (line: string) => void
 }
 
 /** The same manifest supplies the UI's suggestions and the installer arguments. */
@@ -163,10 +183,12 @@ export class PackageInstaller {
       signal: context.signal,
       timeout,
       stdin: constraints ? new TextEncoder().encode(constraints) : "ignore",
-      stdout: "ignore",
+      stdout: "pipe",
       stderr: "pipe",
     })
-    const [code, cause] = await Promise.all([process.exited, syncProgress(process.stderr, context.report)])
+    const output = lines(process.stdout, (line) => context.log?.(redact(line)))
+    const errors = syncProgress(process.stderr, context.report, context.log)
+    const [code, , cause] = await Promise.all([process.exited, output, errors])
     context.signal.throwIfAborted()
     if (code !== 0)
       throw new UserError(

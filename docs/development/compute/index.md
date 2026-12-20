@@ -18,7 +18,7 @@
 
 ## 数据和运行时
 
-`src/server/environments/` 管理解释器登记、功能关联和软件包操作，`src/server/runtime/environments.ts` 负责检查环境和生成计算命令。`environments/registry.json` 保存在本机计算目录。登记外部环境时保留虚拟环境入口。删除文件前会核对目录、标记和关联。包操作串行执行，相关任务运行或排队时保护已选解释器。
+`src/server/environments/` 管理解释器登记、功能关联和软件包操作，`src/server/runtime/environments.ts` 负责检查环境和生成计算命令。`environments/registry.json` 保存在本机计算目录。环境操作的输出写在 `environments/operations/<操作编号>.log`，只保留最近一次操作，重启后清除；写入之前去掉依赖源地址里的用户名和密码。登记外部环境时保留虚拟环境入口。删除文件前会核对目录、标记和关联。包操作串行执行，相关任务运行或排队时保护已选解释器。
 
 `src/compute/pyproject.toml` 同时提供界面推荐版本和安装器的直接依赖。`uv.lock` 用于开发依赖解析和交付一致性检查。用户环境按选择的直接依赖调用 `uv pip`，间接依赖按目标机器解析。读取环境需要 NumPy 和 Polars。训练环境安装用户选择的 [PyTorch CUDA 构建](https://docs.astral.sh/uv/guides/integration/pytorch/)和 deeplatform 的全部直接依赖，检查环境时逐个核对，实验启动前缺少的依赖会被列出。
 

@@ -50,6 +50,35 @@ pre,
 kbd {
   font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 }
+.console-frame {
+  position: relative;
+}
+.console {
+  max-height: clamp(260px, 55dvh, 950px);
+  margin: 12px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  /* 与终端一致：不折行，过长的行横向滚动 */
+  white-space: pre;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+/* 嵌在横幅或对话框里时限制高度 */
+.console-compact .console {
+  max-height: min(55dvh, 320px);
+}
+.console-latest {
+  position: absolute;
+  right: 18px;
+  bottom: 22px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+}
 .lucide {
   flex-shrink: 0;
   vertical-align: middle;

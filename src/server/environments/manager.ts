@@ -1,5 +1,6 @@
+import { rmSync } from "node:fs"
 import { rm } from "node:fs/promises"
-import { relative } from "node:path"
+import { join, relative } from "node:path"
 import {
   type AssignEnvironment,
   type ChangePackages,
@@ -11,12 +12,15 @@ import {
   purposeNames,
   purposes,
 } from "../../contracts/http/environments"
+import type { LogChunk } from "../../contracts/http/runs"
 import type { Config } from "../config"
 import { EnvironmentError, UserError } from "../errors"
 import type { SystemLog } from "../logs"
+import { readLog } from "../runs/experiment"
 import { DeviceInventory } from "../runtime/devices"
 import { ComputeEnvironment } from "../runtime/environments"
 import { describePython, discover, installedPackages } from "./interpreters"
+import { OperationLog } from "./operationLog"
 import { newId, type RegisteredPython, RegistryStore } from "./registry"
 import { checkTorchOptions, type InstallContext, PackageInstaller } from "./uv"
 
@@ -24,6 +28,7 @@ import { checkTorchOptions, type InstallContext, PackageInstaller } from "./uv"
 export class EnvironmentManager {
   private readonly store: RegistryStore
   private readonly installer: PackageInstaller
+  private readonly logDirectory: string
   private operation: EnvironmentOperation | null = null
   private running?: { stop: AbortController; done: Promise<void> }
   private closing = false
@@ -39,6 +44,13 @@ export class EnvironmentManager {
   ) {
     this.store = new RegistryStore(config.workDir)
     this.installer = new PackageInstaller(config)
+    this.logDirectory = join(config.workDir, "environments", "operations")
+    // 操作记录只在内存里，上一次运行留下的输出已经没有对应的操作
+    try {
+      rmSync(this.logDirectory, { recursive: true, force: true })
+    } catch {
+      // 计算目录不可写时操作日志也写不进去，不影响其他功能
+    }
     this.reader = new ComputeEnvironment(config, logs, this, "reader")
     this.training = new ComputeEnvironment(config, logs, this, "training")
     if (this.store.issue) logs.write("compute", "warn", this.store.issue)
@@ -62,6 +74,12 @@ export class EnvironmentManager {
 
   get latestOperation() {
     return this.operation
+  }
+
+  /** 最近一次操作的输出，按字节游标续读。 */
+  async operationLog(id: string, cursor: number): Promise<LogChunk> {
+    if (!/^[a-f0-9]{32}$/.test(id)) throw new UserError("未找到这次操作的输出。", 404)
+    return readLog(this.logDirectory, cursor, `${id}.log`)
   }
 
   get recommendations() {
@@ -251,31 +269,45 @@ export class EnvironmentManager {
       detail: "正在核对解释器…",
     }
     this.operation = operation
+    // 最后一行写完才更新状态：读到“已结束”的页面拿得到完整输出
+    const log = new OperationLog(this.logDirectory, operation.id)
+    try {
+      log.open()
+    } catch {
+      // 写不了日志时操作照常进行，只是看不到输出
+    }
     const stop = new AbortController()
-    const context = {
+    const context: InstallContext = {
       signal: stop.signal,
-      report: (message: string) => {
+      // 进度说明只显示在横幅上；控制台里是 uv 的原始输出和最后的结果
+      report: (message) => {
         if (!stop.signal.aborted) operation.detail = message
       },
+      log: (line) => log.write(line),
     }
     this.logs.write("compute", "info", `${title}。`)
     const done = Promise.resolve()
       .then(() => run(context))
       .then(
         (message) => {
+          log.write(message)
+          log.close()
           operation.state = "succeeded"
           operation.detail = message
         },
         (error) => {
-          operation.state = stop.signal.aborted ? "cancelled" : "failed"
           operation.detail = stop.signal.aborted
             ? "已取消。请刷新软件包清单，已完成的更改会保留。"
             : error instanceof UserError
               ? error.message
               : "环境操作失败，请检查磁盘、解释器与目录权限。"
+          log.write(operation.detail)
+          log.close()
+          operation.state = stop.signal.aborted ? "cancelled" : "failed"
         },
       )
       .finally(() => {
+        log.close()
         operation.finishedAt = Date.now()
         this.logs.write("compute", operation.state === "succeeded" ? "info" : "warn", `${title}。${operation.detail}`)
         this.running = undefined
