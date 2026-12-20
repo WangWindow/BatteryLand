@@ -11,18 +11,22 @@ import type { Run } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 
 interface Scope {
+  peers?: string[]
   model?: string
   source?: string
   role?: EvaluationRole
   weights?: string
+  cutoff?: number
 }
 export function partitionsQuery(scope: Scope = {}) {
-  const { model, source, role, weights } = scope
+  const { model, source, role, weights, cutoff } = scope
   const params = new URLSearchParams()
+  if (scope.peers?.length) params.set("peers", scope.peers.join(","))
   if (model) params.set("model", model)
   if (source) params.set("source", source)
   if (role) params.set("role", role)
   if (weights) params.set("weights", weights)
+  if (cutoff !== undefined) params.set("cutoff", String(cutoff))
   return queryOptions({
     queryKey: ["partitions", scope],
     queryFn: ({ signal }) => request<Partition[]>(params.size ? `partitions?${params}` : "partitions", { signal }),
@@ -37,9 +41,16 @@ export const experimentsQuery = queryOptions({
   refetchInterval: (q) => (q.state.data?.some((e) => e.running) ? 1800 : false),
 })
 
-export const experimentGroups = { all: "全部实验", ...experimentKinds, archived: "已归档" }
+export const experimentGroups = {
+  all: "全部实验",
+  train: experimentKinds.train,
+  evaluate: experimentKinds.evaluate,
+  transfer: experimentKinds.transfer,
+  archived: "已归档",
+}
 export type ExperimentGroup = keyof typeof experimentGroups
 export function inGroup(item: Experiment, group: ExperimentGroup) {
+  if (item.kind === "federated") return false
   return group === "archived" ? item.archived : !item.archived && (group === "all" || item.kind === group)
 }
 

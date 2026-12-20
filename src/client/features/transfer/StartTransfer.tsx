@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
+import { Alert, Button, Empty, InputNumber, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { sourceLabel, type WeightRef, weightLabel } from "../../../contracts/http/transfer"
-import { partitionIssue, transferOptionIssue, windowHint, windowLimit } from "../experiments/eligibility"
+import { partitionIssue, skippedHint, transferOptionIssue, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { type TransferMethod, transferMethods, transferYaml } from "../experiments/yaml"
 import { sourcesQuery } from "./queries"
@@ -38,9 +39,15 @@ function SelectDomains({
   const [checkpoint, setCheckpoint] = useState<WeightRef["name"]>("checkpoint")
   const [split, setSplit] = useState("")
   const [method, setMethod] = useState<TransferMethod>("full")
+  const [window, setWindow] = useState<number | null>()
   const sources = useQuery(sourcesQuery)
   const source = sources.data?.find((s) => s.id === id) ?? (!from ? sources.data?.[0] : undefined)
-  const parts = useQuery({ ...partitionsQuery({ source: source?.id }), enabled: !!source })
+  const cutoff = window === undefined ? source?.config.early_cycles : window
+  const valid = !!source && !!cutoff && Number.isInteger(cutoff) && cutoff > 0 && cutoff <= source.config.early_cycles
+  const parts = useQuery({
+    ...partitionsQuery({ source: source?.id, cutoff: valid ? cutoff : undefined }),
+    enabled: valid,
+  })
   const target =
     parts.data?.find((p) => p.id === split) ??
     parts.data?.find((p) => !partitionIssue(p, "transfer")) ??
@@ -50,10 +57,10 @@ function SelectDomains({
   const weight = source?.weights.find((w) => w.name === checkpoint) ?? source?.weights[0]
   const error = sources.error ?? parts.error
   const create = () => {
-    if (!source || !target || !weight || issue) return
+    if (!valid || !source || !target || !weight || issue || error) return
     onClose()
     const name = `${sourceLabel(source)} → ${target.dataset} · ${transferMethods[method]}`.slice(0, 80)
-    onStart(target.versionId, target.id, name, transferYaml(source, weight, target, name, method))
+    onStart(target.versionId, target.id, name, transferYaml(source, weight, target, name, method, cutoff))
   }
   return (
     <Modal
@@ -63,7 +70,7 @@ function SelectDomains({
       okText="配置迁移实验"
       cancelText="取消"
       onCancel={onClose}
-      okButtonProps={{ disabled: !source || !weight || !target || !!issue }}
+      okButtonProps={{ disabled: !valid || !weight || !target || !!issue || !!error }}
       onOk={create}
     >
       {error ? (
@@ -99,14 +106,13 @@ function SelectDomains({
             onChange={(value) => {
               setId(value)
               setSplit("")
+              setWindow(undefined)
               setCheckpoint("checkpoint")
             }}
           />
           <span className="context">
-            {source.config.split_id
-              ? `${source.dataset} · D${source.version} / S${source.split}`
-              : "外部权重 · 请手动核对源域与目标域是否独立"}{" "}
-            · 前 {source.config.early_cycles} 条记录 × {source.config.points_per_cycle} 点
+            {source.config.split_id ? partitionLabel(source) : "外部权重 · 请手动核对源域与目标域是否独立"} · 前{" "}
+            {source.config.early_cycles} 条记录 × {source.config.points_per_cycle} 点
           </span>
           <label htmlFor="transfer-weights">源权重</label>
           <Select
@@ -128,7 +134,20 @@ function SelectDomains({
               label: transferMethods[value],
             }))}
           />
-          <span className="context">每种方式是一份独立的平台配置。要对比多种方式，请分别创建。</span>
+          <label htmlFor="transfer-window">目标域观察窗口</label>
+          <div className="domain-selection">
+            <InputNumber
+              id="transfer-window"
+              min={1}
+              max={source.config.early_cycles}
+              precision={0}
+              value={cutoff}
+              onChange={setWindow}
+              disabled={!!source.config.extensions?.model}
+              suffix="圈"
+            />
+            <span className="context">可用范围 1–{source.config.early_cycles} 圈</span>
+          </div>
           <label htmlFor="transfer-target">目标域与数据划分</label>
           <Select
             id="transfer-target"
@@ -142,7 +161,7 @@ function SelectDomains({
               return {
                 value: p.id,
                 disabled: !!transferOptionIssue(p),
-                label: `${p.dataset} · D${p.version} / S${p.split} · ${reason ?? `训练 ${p.counts.train} / 验证 ${p.counts.validation} / 测试 ${p.counts.test}`}`,
+                label: `${partitionLabel(p)} · ${reason ?? `训练 ${p.counts.train} / 验证 ${p.counts.validation} / 测试 ${p.counts.test}`}`,
               }
             })}
           />
@@ -152,13 +171,8 @@ function SelectDomains({
               title={`使用全部训练电芯时，${fullPoolIssue}。下一步可设置样本量，系统会重新检查实际参与的电芯。`}
             />
           )}
-          {target && !fullPoolIssue && (
-            <span className="context">
-              使用全部训练电芯时，目标域{windowHint(target)}。
-              {windowLimit(target) < source.config.early_cycles
-                ? "源模型的窗口更长，请在下一步缩短观察窗口，所有对照组将共用该设置。"
-                : "支持沿用源模型的观察窗口。"}
-            </span>
+          {valid && target && !fullPoolIssue && (
+            <span className="context">{skippedHint(target, cutoff) ?? windowHint(target)}</span>
           )}
           {parts.isSuccess && (!target || issue) ? (
             <Alert
@@ -166,7 +180,7 @@ function SelectDomains({
               title={
                 issue
                   ? `${issue}，请核对目标域划分。`
-                  : "需要一份与源域电芯不重叠、包含训练、验证和测试成员的可用划分。"
+                  : "当前窗口下没有独立且含训练、验证和测试电芯的目标域。请调整窗口或数据划分。"
               }
               action={
                 <Button

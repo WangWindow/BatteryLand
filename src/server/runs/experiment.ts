@@ -1,14 +1,26 @@
 import { open, readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { clientLimit } from "../../contracts/http/federation"
 import type { EpochRecord, ExperimentResult, ExperimentStatus, LogChunk, MetricValues } from "../../contracts/http/runs"
 import { UserError } from "../errors"
+
+/** Python can emit non-finite numbers. Preserve quoted text, including user-defined metric names. */
+export function parsePlatformJson(text: string) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return JSON.parse(
+      text.replace(/"(?:[^"\\]|\\.)*"|-?Infinity|\bNaN\b/g, (token) => (token.startsWith('"') ? token : "null")),
+    )
+  }
+}
 
 const chunk = 256 * 1024
 
 /** 实验运行期间文件可能尚未写出；平台通过临时文件替换写出状态和结果，读到的一定是完整内容。 */
 async function json(dir: string, name: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(join(dir, name), "utf8"))
+    return parsePlatformJson(await readFile(join(dir, name), "utf8"))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
     throw new UserError(`实验目录中的 ${name} 无法读取。`, 409)
@@ -18,7 +30,7 @@ async function json(dir: string, name: string): Promise<unknown> {
 function metrics(value: unknown, at: string): MetricValues {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new UserError(`实验目录中的 ${at} 不是指标映射。`, 409)
-  const result: MetricValues = {}
+  const result: MetricValues = Object.create(null)
   for (const [key, item] of Object.entries(value)) {
     if (item !== null && (typeof item !== "number" || !Number.isFinite(item)))
       throw new UserError(`实验目录中的 ${at}.${key} 不是数值。`, 409)
@@ -30,6 +42,19 @@ function metrics(value: unknown, at: string): MetricValues {
 function required(value: unknown, at: string): string {
   if (typeof value !== "string") throw new UserError(`实验目录中的 ${at} 缺少。`, 409)
   return value
+}
+
+function clientMetrics(clients: EpochRecord["clients"]) {
+  if (!Array.isArray(clients) || clients.length > clientLimit) throw new UserError("联邦客户端记录无效。", 409)
+  return clients.map((item, index) => {
+    if (!item || item.client !== index + 1) throw new UserError("联邦客户端编号无效。", 409)
+    return {
+      client: item.client,
+      train: metrics(item.train, "clients.train"),
+      validation: metrics(item.validation, "clients.validation"),
+      test: metrics(item.test, "clients.test"),
+    }
+  })
 }
 
 const states = ["running", "completed", "failed", "interrupted"]
@@ -59,14 +84,14 @@ export async function readMetrics(dir: string): Promise<EpochRecord[]> {
     if (!source) continue
     let value: Partial<EpochRecord>
     try {
-      // Python 的 json 允许 NaN 和 Infinity，JSON 不允许；按没有数值处理
-      value = JSON.parse(source.replace(/\bNaN\b|-?Infinity/g, "null"))
+      value = parsePlatformJson(source)
     } catch {
       throw new UserError(`实验目录中的 metrics.jsonl 第 ${index + 1} 行无法解析。`, 409)
     }
     if (!Number.isInteger(value.epoch) || (value.epoch as number) < 1)
       throw new UserError(`实验目录中的 metrics.jsonl 第 ${index + 1} 行缺少轮次。`, 409)
     records.push({
+      ...(value.clients === undefined ? {} : { clients: clientMetrics(value.clients) }),
       ...(value.stage === undefined ? {} : { stage: required(value.stage, "stage") }),
       epoch: value.epoch as number,
       train: metrics(value.train, "train"),

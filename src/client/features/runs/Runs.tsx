@@ -2,6 +2,8 @@ import { type UseQueryResult, useQueries, useQuery, useQueryClient } from "@tans
 import { Alert, Button, Empty, Progress, Segmented, Select, Spin } from "antd"
 import { CopyPlus, GitCompareArrows, History, ListChecks, Trash2 } from "lucide-react"
 import { useState } from "react"
+import { aggregation, isFederated } from "../../../contracts/compute/federation"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { deviceName } from "../../../contracts/http/devices"
 import {
   evaluationLabel,
@@ -15,6 +17,8 @@ import { preparationMessage } from "../../api/environment"
 import { count, dateTime } from "../../ui/format"
 import { useRemoval } from "../../ui/ResourceActions"
 import { useResourceSidebar } from "../../workbench/navigation"
+import type { ExperimentStart } from "../experiments/queries"
+import { Participants } from "../federation/Participants"
 import { Export } from "../models/Export"
 import { weightKey } from "../models/queries"
 import { type PreviewEstimate, Results } from "../results/Results"
@@ -24,8 +28,9 @@ import { Cancel } from "./Cancel"
 import { Events } from "./Events"
 import { queueQuery, reportQuery, runQuery, runTitle, stateNames } from "./queries"
 import { RunHistory } from "./RunHistory"
-import { Artifacts, Configuration, Training } from "./RunPanels"
+import { Artifacts, Configuration } from "./RunPanels"
 import { Terminal } from "./Terminal"
+import { Training } from "./Training"
 import "./runs.css"
 
 interface Props {
@@ -35,6 +40,7 @@ interface Props {
   onModel: (id: string) => void
   onSelect: (id: string) => void
   onConfigure: () => void
+  onFederation: (request: ExperimentStart) => void
   onExperiment: (version: string, split: string, name: string, yaml: string) => void
   onBrowse: (version: string, split: string) => void
   onPreview: PreviewEstimate
@@ -67,6 +73,7 @@ function Details({
   onReview,
   preferResults,
   onExperiment,
+  onFederation,
   onBrowse,
   onPreview,
   dark,
@@ -131,24 +138,27 @@ function Details({
         {succeeded && !prediction && <Button onClick={() => onModel(weightKey(run.id))}>查看训练权重</Button>}
         <Button
           icon={<CopyPlus size={15} />}
-          onClick={() =>
-            onExperiment(
-              config.dataset_version_id,
-              config.split_id,
-              `${run.name.slice(0, 60)} · R${run.number} 副本`,
-              run.yaml,
-            )
-          }
+          onClick={() => {
+            const name = `${run.name.slice(0, 60)} · R${run.number} 副本`
+            if (federated)
+              onFederation({ name, yaml: run.yaml, version: config.dataset_version_id, split: config.split_id })
+            else onExperiment(config.dataset_version_id, config.split_id, name, run.yaml)
+          }}
         >
           用此配置新建
         </Button>
       </div>
       <div className="run-row context run-info">
-        {
+        {isFederated(config) ? (
+          <span>
+            {aggregation(config)} · {run.clients.length} 个客户端 · 全局 {config.epochs} 轮 · 每轮本地{" "}
+            {config.local_epochs} 轮
+          </span>
+        ) : (
           <button type="button" className="link" onClick={() => onBrowse(config.dataset_version_id, config.split_id)}>
-            {run.dataset} D{run.version} / S{run.split}
+            {partitionLabel(run)}
           </button>
-        }
+        )}
         <span>
           {!prediction && (
             <>
@@ -177,11 +187,7 @@ function Details({
         ) : (
           <span>种子 {run.trial?.seed ?? config.seed}</span>
         )}
-        {!inference && run.bestEpoch !== null && (
-          <span>
-            最佳 {run.bestEpoch} / {config.epochs} 轮
-          </span>
-        )}
+        {!inference && run.bestEpoch !== null && <span>权重来自第 {run.bestEpoch} 轮</span>}
       </div>
       {running ? (
         <div className="run-progress">
@@ -210,7 +216,8 @@ function Details({
           options={[
             ...(run.trial ? ["迁移对照"] : []),
             { label: "结果", value: "结果", disabled: !hasResult },
-            ...(!prediction ? ["训练过程"] : []),
+            ...(!prediction ? [{ label: federated ? "联邦轮次" : "训练过程", value: "训练过程" }] : []),
+            ...(federated ? ["客户端"] : []),
             "配置",
             "产物",
             "日志",
@@ -224,6 +231,7 @@ function Details({
       </div>
       {visible && (
         <>
+          {selected === "客户端" && <Participants run={run} onBrowse={onBrowse} />}
           {selected === "迁移对照" && (
             <Series
               dark={dark}
@@ -250,7 +258,7 @@ function Details({
           {selected === "配置" && ready && <Configuration run={run} dark={dark} peers={peers} />}
           {selected === "日志" &&
             (run.environment.engine === "deeplatform" ? <Terminal run={run} /> : <Events run={run} key={run.id} />)}
-          {selected === "产物" && <Artifacts run={run} />}
+          {selected === "产物" && <Artifacts run={run} dark={dark} />}
         </>
       )}
     </>

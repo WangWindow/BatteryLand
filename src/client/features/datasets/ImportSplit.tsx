@@ -35,7 +35,7 @@ export function ImportSplit({
         content: (
           <>
             <p>
-              {result.name} → {data.version.name} D{data.version.version}
+              {result.name} → {data.version.name} · 数据版本 {data.version.version}
             </p>
             <p>
               训练 {count(totals.train)} · 验证 {count(totals.validation)} · 测试 {count(totals.test)} · 排除{" "}

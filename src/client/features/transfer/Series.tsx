@@ -2,15 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Segmented, Spin, Table, type TableProps } from "antd"
 import { Download, Square } from "lucide-react"
 import { useMemo, useState } from "react"
+import { higherIsBetter, metricLabel, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
 import { isTransfer, methodName, transferSeeds } from "../../../contracts/compute/transfer"
 import { active, type RunDetail, type SeriesEntry } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { decimal } from "../../ui/format"
+import { signed } from "../../ui/format"
+import { metricTitle, scoreText } from "../../ui/metrics"
 import { stateNames } from "../runs/queries"
-import { baselineKey, curveSummary, learningCurves } from "./learning"
+import { baselineKey, curveSummary, improvement, learningCurves, testScore, validationScore } from "./learning"
 import { seriesQuery } from "./queries"
 
 const LearningCurves = feature(() => import("./LearningCurves"))
@@ -20,17 +22,6 @@ interface Props {
   run: RunDetail
   onOpen: (id: string) => void
   onCompare: (id: string, reference: string) => void
-}
-
-function benefit(current: SeriesEntry, reference?: SeriesEntry) {
-  if (!current.metrics || !reference?.metrics || current.id === reference.id || current.testKey !== reference.testKey)
-    return "—"
-  const gain = reference.metrics.mae - current.metrics.mae
-  return (
-    <span className={Math.abs(gain) < 0.005 ? "context" : gain > 0 ? "positive" : "negative"}>
-      {Math.abs(gain) < 0.005 ? "0.00" : `${gain > 0 ? "+" : ""}${decimal(gain)}`}
-    </span>
-  )
 }
 
 export function Series({ dark, run, onOpen, onCompare }: Props) {
@@ -50,16 +41,27 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
   const [view, setView] = useState<"table" | "curves">("table")
   const [target, setTarget] = useState<number | null>(null)
   const [seed, setSeed] = useState<number>()
+  const [picked, setPicked] = useState<string>()
+  const options = run.config.metrics ?? run.metrics?.requested ?? []
+  const metric = options.find((m) => m.name === picked) ?? primaryMetric(run.config) ?? options[0]
   const pool = run.targetPool ?? 0
   const curves = useMemo(
-    () => (pool && isTransfer(run.config) ? learningCurves(run.config, rows, pool, target, seed) : []),
-    [run.config, rows, pool, target, seed],
+    () =>
+      pool && metric && isTransfer(run.config) ? learningCurves(run.config, rows, pool, metric, target, seed) : [],
+    [run.config, rows, pool, metric, target, seed],
   )
   if (isLoading) return <Spin />
   if (error)
     return <Alert type="error" title={error.message} action={<Button onClick={() => void refetch()}>重试</Button>} />
   if (!run.trial || !isTransfer(run.config)) return null
   const config = run.config
+  if (!metric) return <Alert type="info" title="未配置对照指标" />
+  const higher = higherIsBetter(config, metric)
+  const benefit = (row: SeriesEntry, reference?: SeriesEntry) => {
+    const gain = improvement(row, reference, metric, higher)
+    if (gain == null) return "—"
+    return <span className={gain > 0 ? "positive" : gain < 0 ? "negative" : "context"}>{signed(gain)}</span>
+  }
   const seeds = transferSeeds(config)
   const repeated = seeds.length > 1
   const selected =
@@ -98,8 +100,18 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
         </span>
       ),
     },
-    { title: "验证 MAE", width: 92, align: "right", render: (_, r) => decimal(r.validation) },
-    { title: "测试 MAE", width: 92, align: "right", render: (_, r) => <strong>{decimal(r.metrics?.mae)}</strong> },
+    {
+      title: `验证 ${metricTitle(metric)}`,
+      width: 136,
+      align: "right",
+      render: (_, r) => scoreText(validationScore(r, metric), ""),
+    },
+    {
+      title: `测试 ${metricTitle(metric)}`,
+      width: 136,
+      align: "right",
+      render: (_, r) => <strong>{scoreText(testScore(r, metric), "")}</strong>,
+    },
     { title: "较源模型", width: 91, align: "right", render: (_, r) => benefit(r, direct) },
     { title: "较从头训练", width: 97, align: "right", render: (_, r) => benefit(r, baseline.get(baselineKey(r))) },
     {
@@ -135,11 +147,17 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
               source: config.source_run_id,
               config,
               counts: run.counts.test,
-              measure: "mae (cycles)",
+              measure: {
+                ...metric,
+                unit: metricUnit(metric),
+                gainUnit: metricUnit(metric, true),
+                higherIsBetter: higher,
+              },
               targetPool: pool,
               validationTarget: target,
               seeds,
-              learningCurves: unequal || !pool ? undefined : curveSummary(learningCurves(config, rows, pool, target)),
+              learningCurves:
+                unequal || !pool ? undefined : curveSummary(learningCurves(config, rows, pool, metric, target)),
               trials: rows,
             },
             null,
@@ -193,6 +211,21 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
           导出对照表
         </Button>
       </div>
+      <div className="run-row report-heading">
+        <Segmented<string>
+          className="metric-options"
+          aria-label="迁移对照指标"
+          options={options.map((m) => ({ value: m.name, label: metricLabel(m) }))}
+          value={metric.name}
+          onChange={(value) => {
+            setPicked(value)
+            setTarget(null)
+          }}
+        />
+        <span className="context">
+          {higher ? "越高越好" : "越低越好"} · 收益为正表示改进（{metricUnit(metric, true)}）
+        </span>
+      </div>
       {repeated && (
         <div className="run-row report-heading">
           <span>训练种子</span>
@@ -212,19 +245,15 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
           <LearningCurves
             dark={dark}
             curves={curves}
+            metric={metric}
+            higher={higher}
             pool={pool}
             target={target}
             onTarget={setTarget}
             onOpen={onOpen}
           />
         </AsyncView>
-      ) : (
-        <p className="fine-print">
-          固定测试 {run.counts.test} 块。差值为对照 MAE 减当前 MAE，单位为圈。
-          <span className="positive">正值表示误差减少</span>，<span className="negative">负值表示误差增加</span>
-          。点击运行编号查看详情。
-        </p>
-      )}
+      ) : null}
       {(view === "table" || unequal) && (
         <Table<SeriesEntry>
           columns={columns}
@@ -232,12 +261,12 @@ export function Series({ dark, run, onOpen, onCompare }: Props) {
           pagination={false}
           rowKey="id"
           size="small"
-          scroll={{ x: repeated ? 965 : 877 }}
+          scroll={{ x: "max-content" }}
           rowClassName={(r) => (r.id === run.id ? "picked-estimate" : "")}
         />
       )}
       <p className="fine-print">
-        各组使用同一份目标域测试划分。每个样本量与相同数量的从头训练对照。微调保留源模型的标签均值和尺度，从头训练用目标训练子集计算。请按验证集选择方案，避免根据测试结果反复调参。
+        按验证集选择方案，测试集用于最终比较。
         {run.counts.test < 10 && "测试电芯不足 10 块，结果仅描述当前样本。"}
       </p>
     </>

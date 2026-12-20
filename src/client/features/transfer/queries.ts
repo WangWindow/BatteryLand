@@ -9,12 +9,12 @@ export const sourcesQuery = queryOptions({
   staleTime: 1000,
 })
 
-export const domainQuery = (id: string, split: string, seed: number, size: number) =>
+export const domainQuery = (id: string, split: string, seed: number, size: number, cutoff: number) =>
   queryOptions({
-    queryKey: ["transfer", "domain", id, split, seed, size],
+    queryKey: ["transfer", "domain", id, split, seed, size, cutoff],
     queryFn: ({ signal }) =>
       request<Diagnosis>(
-        `transfer/${encodeURIComponent(id)}/domains/${encodeURIComponent(split)}?seed=${seed}&size=${size}`,
+        `transfer/${encodeURIComponent(id)}/domains/${encodeURIComponent(split)}?seed=${seed}&size=${size}&cutoff=${cutoff}`,
         { signal },
       ),
     staleTime: 60000,

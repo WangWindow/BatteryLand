@@ -1,8 +1,30 @@
 body {
+  --tree-guide: color-mix(in srgb, var(--muted) 29%, transparent);
+  --page-gutter: 20px;
   margin: 0;
   overflow: hidden;
   background: var(--surface);
   color: var(--text);
+}
+.tree-branch {
+  margin-inline-start: 12px;
+  border-inline-start: 1px solid var(--tree-guide);
+  padding-inline-start: 5px;
+}
+/* Ant trees flatten their rows, including virtualized selection lists. Each indent is one open ancestor. */
+:is(.tree-scroll, .cart-folders, .artifact-json) .ant-tree-indent {
+  display: flex;
+}
+:is(.tree-scroll, .cart-folders, .artifact-json) .ant-tree-indent-unit {
+  position: relative;
+}
+:is(.tree-scroll, .cart-folders, .artifact-json) .ant-tree-indent-unit::after {
+  content: "";
+  position: absolute;
+  inset-block: 0 -2px;
+  inset-inline-start: calc(var(--ant-tree-switcher-size, 22px) / 2);
+  border-inline-start: 1px solid var(--tree-guide);
+  pointer-events: none;
 }
 * {
   box-sizing: border-box;
@@ -146,6 +168,9 @@ kbd {
 }
 
 @media (max-width: 704px) {
+  body {
+    --page-gutter: 12px;
+  }
   .ant-app .desktop {
     display: none;
   }

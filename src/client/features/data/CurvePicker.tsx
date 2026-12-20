@@ -113,7 +113,7 @@ function Picker({ files, sources, onUpdate, position, close }: Props & { positio
               ellipsis: true,
             },
             {
-              title: "寿命 / 圈",
+              title: "EOL / 圈",
               dataIndex: "cycles",
               sorter: true,
               sortOrder: query.sort === "cycles" ? (query.order === "asc" ? "ascend" : "descend") : null,

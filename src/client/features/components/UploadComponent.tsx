@@ -1,7 +1,6 @@
 import { Alert, Button, Modal, Select } from "antd"
 import { Download } from "lucide-react"
 import { useState } from "react"
-import { scopeLabels } from "../../../contracts/compute/components/catalog"
 import {
   maxSourceBytes,
   type Registration,
@@ -66,7 +65,7 @@ export function UploadComponent({ current, saving, error, onCancel, onSubmit }: 
           aria-label="上传组件类别"
           value={scope}
           disabled={!!current || saving}
-          options={uploadScopes.map((value) => ({ value, label: `${scopeLabels[value]} · ${value}` }))}
+          options={uploadScopes.map((value) => ({ value, label: value }))}
           onChange={setScope}
         />
         <Button

@@ -63,7 +63,7 @@ function Report({ review, onPreview }: { review?: FileReview; onPreview: (cycle?
           </p>
         </>
       ) : (
-        <p className="fine-print positive">当前检查规则下未发现异常。寿命标签单独核对。</p>
+        <p className="fine-print positive">未发现信号异常。</p>
       )}
       <h2>统计特征</h2>
       {quality.stats ? (
@@ -254,7 +254,7 @@ export function FileDetails({
           <code>{file.id}</code>
         </dd>
       </dl>
-      <h2>寿命标签</h2>
+      <h2>EOL</h2>
       <dl className="metadata">
         <dt>匹配状态</dt>
         <dd>{labelStatus(file)}</dd>
@@ -270,7 +270,7 @@ export function FileDetails({
       {file.labelKey && file.labelKey !== file.name && (
         <p className="fine-print">此记录按 Tongji 的文件名别名规则匹配。</p>
       )}
-      <p className="fine-print">文件属性和寿命标签来自上次目录扫描。内容和电芯编号仅在已建立分析索引的文件之间核对。</p>
+      <p className="fine-print">文件属性和 EOL 来自上次扫描。内容与编号仅核对已索引文件。</p>
     </Drawer>
   )
 }

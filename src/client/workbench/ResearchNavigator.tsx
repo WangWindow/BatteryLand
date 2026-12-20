@@ -21,8 +21,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
-import { scopeLabels } from "../../contracts/compute/components/catalog"
-import { isEvaluation } from "../../contracts/http/experiments"
+import { type Experiment, isEvaluation } from "../../contracts/http/experiments"
 import { active } from "../../contracts/http/runs"
 import { sourceLabel } from "../../contracts/http/transfer"
 import { componentId, registryQuery } from "../features/components/queries"
@@ -32,6 +31,7 @@ import { modelStates, modelsQuery, weightKey, weightsQuery } from "../features/m
 import { queueQuery, runTitle, stateNames } from "../features/runs/queries"
 import { studiesQuery, status as studyStatus } from "../features/studies/queries"
 import { count, dateTime } from "../ui/format"
+import { runScore } from "../ui/metrics"
 import "./research.css"
 
 interface Item {
@@ -40,6 +40,7 @@ interface Item {
   fullName?: string
   detail: string
   section: string
+  standalone?: boolean
   icon: LucideIcon
   tone?: string
   open: () => void
@@ -103,28 +104,32 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
         {!found && !error && (
           <div className="empty-tree">{loading ? <Spin size="small" /> : query ? "没有匹配项" : `暂无${title}`}</div>
         )}
-        {Array.from(groups, ([section, rows]) => (
-          <details key={section} open>
-            <summary>
-              {section} <span>{count(rows.length)}</span>
-            </summary>
-            {rows.map(({ id, label, fullName, detail, icon: Icon, tone, open }) => (
-              <button
-                key={id}
-                ref={id === selected ? selectedButton : undefined}
-                className="research-item"
-                type="button"
-                title={[label, fullName, detail].filter(Boolean).join("\n")}
-                aria-current={id === selected}
-                onClick={open}
-              >
-                <Icon size={15} className={tone} />
-                <span className="truncate">{label}</span>
-                <small className="truncate">{detail}</small>
-              </button>
-            ))}
-          </details>
-        ))}
+        {Array.from(groups, ([section, rows]) => {
+          const buttons = rows.map(({ id, label, fullName, detail, icon: Icon, tone, open }) => (
+            <button
+              key={id}
+              ref={id === selected ? selectedButton : undefined}
+              className="research-item"
+              type="button"
+              title={[label, fullName, detail].filter(Boolean).join("\n")}
+              aria-current={id === selected}
+              onClick={open}
+            >
+              <Icon size={15} className={tone} />
+              <span className="truncate">{label}</span>
+              <small className="truncate">{detail}</small>
+            </button>
+          ))
+          if (rows[0]?.standalone) return buttons
+          return (
+            <details key={section} open>
+              <summary>
+                {section} <span>{count(rows.length)}</span>
+              </summary>
+              <div className="tree-branch">{buttons}</div>
+            </details>
+          )
+        })}
       </div>
       <footer className="context">
         <span>共 {count(total)} 项</span>
@@ -174,7 +179,7 @@ export function ComponentNavigator({ id, onOpen }: Picker) {
           id: componentId(c),
           label: c.type,
           fullName: `${c.filename} ${c.scope} ${c.summary}`,
-          section: c.state === "deleted" ? "已删除" : scopeLabels[c.scope],
+          section: c.state === "deleted" ? "已删除" : c.scope,
           icon: c.state === "deleted" ? Trash2 : c.origin === "uploaded" ? FileCode2 : Blocks,
           tone: c.state === "enabled" ? undefined : "context",
           detail:
@@ -193,22 +198,28 @@ export function ComponentNavigator({ id, onOpen }: Picker) {
 }
 export function DatasetNavigator({ id, onOpen }: Picker) {
   const { data = [], error, isFetching, refetch } = useQuery(datasetsQuery)
+  const versions = new Map<string, number>()
+  for (const v of data) versions.set(v.datasetId, (versions.get(v.datasetId) ?? 0) + 1)
   return (
     <Navigator
-      title="数据集版本"
+      title="数据集"
       selected={data.find((version) => version.id === id)?.id ?? data[0]?.id ?? ""}
       error={error}
       loading={isFetching}
       refresh={() => void refetch()}
-      items={data.map((v) => ({
-        id: v.id,
-        label: `D${v.version} · ${count(v.files)} 个文件`,
-        fullName: v.sourceName,
-        detail: `${count(v.labelled)} 个有效标签 · ${dateTime(v.createdAt)}`,
-        section: v.name,
-        icon: Layers3,
-        open: () => onOpen(v.id),
-      }))}
+      items={data.map((v) => {
+        const standalone = versions.get(v.datasetId) === 1
+        return {
+          id: v.id,
+          label: standalone ? v.name : `数据版本 ${v.version}`,
+          fullName: `${v.name} · 数据版本 ${v.version} · ${v.sourceName} · ${dateTime(v.createdAt)}`,
+          detail: `${count(v.contents)} 块电芯 · ${count(v.splits)} 个划分`,
+          section: v.name,
+          standalone,
+          icon: Layers3,
+          open: () => onOpen(v.id),
+        }
+      })}
     />
   )
 }
@@ -218,11 +229,26 @@ const kindIcons = {
   train: FlaskConical,
   evaluate: ScanSearch,
   transfer: ArrowRightLeft,
-  federated: Network,
   archived: Archive,
 }
 export function ExperimentNavigator({ id, onOpen }: Picker<ExperimentGroup>) {
   const { data = [], error, isLoading } = useQuery(experimentsQuery)
+  function category(group: ExperimentGroup) {
+    const Icon = kindIcons[group]
+    return (
+      <button
+        type="button"
+        key={group}
+        className="research-group"
+        aria-current={id === group}
+        onClick={() => onOpen(group)}
+      >
+        <Icon size={15} />
+        {experimentGroups[group]}
+        <span>{count(data.filter((e) => inGroup(e, group)).length)}</span>
+      </button>
+    )
+  }
   return (
     <aside className="resources research" aria-label="实验分类">
       <header>
@@ -231,24 +257,38 @@ export function ExperimentNavigator({ id, onOpen }: Picker<ExperimentGroup>) {
       </header>
       <div className="tree-scroll">
         {error && <p className="negative">{error.message}</p>}
-        {(Object.keys(experimentGroups) as ExperimentGroup[]).map((group) => {
-          const Icon = kindIcons[group]
-          return (
-            <button
-              type="button"
-              key={group}
-              className="research-group"
-              aria-current={id === group}
-              onClick={() => onOpen(group)}
-            >
-              <Icon size={15} />
-              {experimentGroups[group]}
-              <span>{count(data.filter((e) => inGroup(e, group)).length)}</span>
-            </button>
-          )
-        })}
+        {category("all")}
+        <div className="tree-branch experiment-kinds">
+          {(Object.keys(experimentGroups) as ExperimentGroup[])
+            .filter((key) => key !== "all" && key !== "archived")
+            .map(category)}
+        </div>
+        {category("archived")}
       </div>
     </aside>
+  )
+}
+
+export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item: Experiment) => void }) {
+  const { data = [], error, isFetching, refetch } = useQuery(experimentsQuery)
+  return (
+    <Navigator
+      title="联邦模拟"
+      selected={id}
+      error={error}
+      loading={isFetching}
+      refresh={() => void refetch()}
+      items={data
+        .filter((e) => e.kind === "federated")
+        .map((e) => ({
+          id: e.id,
+          label: e.name,
+          detail: `${e.model} · ${e.state ? stateNames[e.state] : "未运行"} · 修订 ${e.revision}`,
+          section: e.archived ? "已归档" : e.running ? "正在运行" : "模拟方案",
+          icon: Network,
+          open: () => onOpen(e),
+        }))}
+    />
   )
 }
 
@@ -276,7 +316,7 @@ export function RunNavigator({ id, onOpen }: Picker) {
               ? "negative"
               : "context",
         section: active(r.state) ? "当前任务" : "最近结束",
-        detail: `${r.trial && r.trial.method !== "direct" && !isEvaluation(r.config) ? `种子 ${r.trial.seed ?? r.config.seed}` : r.config.model} · ${stateNames[r.state]}${r.metrics ? ` · MAE ${r.metrics.mae.toFixed(2)}` : ` · ${dateTime(r.createdAt).slice(-8)}`}`,
+        detail: `${r.trial && r.trial.method !== "direct" && !isEvaluation(r.config) ? `种子 ${r.trial.seed ?? r.config.seed}` : r.config.model} · ${stateNames[r.state]} · ${runScore(r) ?? dateTime(r.createdAt).slice(-8)}`,
         open: () => onOpen(r.id),
       }))}
     />

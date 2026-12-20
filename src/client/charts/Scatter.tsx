@@ -13,6 +13,7 @@ interface Props {
   series: { name: string; styleIndex?: number; points: { key: string; name: string; x: number; y: number }[] }[]
   coordinates?: string
   diagonal?: boolean
+  tolerance?: number
   ordinal?: boolean
   axis: string
   label: string
@@ -28,6 +29,7 @@ export default function Scatter({
   className,
   coordinates,
   diagonal = false,
+  tolerance,
   ordinal = false,
   onPick,
 }: Props) {
@@ -122,7 +124,7 @@ export default function Scatter({
                   data: [[{ coord: [scale.min, scale.min] }, { coord: [scale.max, scale.max] }]],
                 },
         })),
-        ...(diagonal && scale.max !== undefined
+        ...(diagonal && tolerance !== undefined && scale.max !== undefined
           ? [
               {
                 type: "custom",
@@ -136,9 +138,9 @@ export default function Scatter({
                     shape: {
                       points: [
                         [0, 0],
-                        [end, end * 0.85],
+                        [end, end * (1 - tolerance)],
                         [end, end],
-                        [end / 1.15, end],
+                        [end / (1 + tolerance), end],
                       ].map((p) => api.coord(p)),
                     },
                     style: { fill: colors.muted, opacity: 0.15 },
@@ -157,6 +159,6 @@ export default function Scatter({
       observer.disconnect()
       chart.dispose()
     }
-  }, [dark, series, diagonal, axis, ordinal, coordinates])
+  }, [dark, series, diagonal, tolerance, axis, ordinal, coordinates])
   return <div className={className} role="img" aria-label={label} ref={host} />
 }

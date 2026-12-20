@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite"
+import { sampleSizeMessage } from "../../contracts/compute/transfer"
 import type { IncludedRole, MemberState, RoleCounts } from "../../contracts/http/datasets"
 import type { ExperimentConfig } from "../../contracts/http/experiments"
 import { isEvaluation } from "../../contracts/http/experiments"
@@ -66,8 +67,8 @@ export function partitionRows(db: Database, version: string, split: string, role
  * 平台只为 EOL 晚于观察窗口的电芯构造样本，EOL 不超过窗口的电芯会被它直接跳过。
  * 没有标签的电芯只用于评估，不受这个限制。
  */
-export function usable(member: { eol: number | null }, config: { early_cycles: number }) {
-  return member.eol === null || member.eol > config.early_cycles
+export function usable(member: { eol: number | null }, cutoff: number) {
+  return member.eol === null || member.eol > cutoff
 }
 
 export function inputCell(config: ExperimentConfig, member: FileRow): InputCell {
@@ -82,8 +83,8 @@ export function inputCell(config: ExperimentConfig, member: FileRow): InputCell 
 
 /** Compute a stable nested subset independent of file order, machine paths or strategy. */
 export function trainingSubset(cells: { id: string; digest: string }[], seed: number, limit: number) {
-  if (!Number.isSafeInteger(limit) || limit < 0 || limit > cells.length)
-    throw new UserError(`EOL 超过观察窗口、可用于目标域训练的电芯只有 ${cells.length} 块，请减小样本数。`, 422)
+  if (!Number.isSafeInteger(limit) || limit < 0) throw new UserError("请核对目标域训练样本数。", 422)
+  if (limit > cells.length) throw new UserError(sampleSizeMessage(limit, cells.length), 422)
   const ranked = cells.map((c) => ({ id: c.id, rank: fingerprint(["batteryland.subset.v1", seed, c.digest]) }))
   ranked.sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0))
   return new Set(ranked.slice(0, limit).map((c) => c.id))

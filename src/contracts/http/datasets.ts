@@ -52,6 +52,16 @@ export interface VersionRef {
   id: string
   version: number
 }
+
+export function splitLabel(split: number, name?: string) {
+  return name ? `划分 ${split}（${name}）` : `划分 ${split}`
+}
+
+export function partitionLabel(item: { dataset: string; version: number; split: number; splitName?: string }) {
+  const name = item.splitName === item.dataset ? undefined : item.splitName
+  return `${item.dataset} · 数据版本 ${item.version} · ${splitLabel(item.split, name)}`
+}
+
 export interface SavedVersion extends VersionRef {
   reused: boolean
 }

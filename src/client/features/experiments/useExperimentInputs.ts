@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { clientSplits, isFederated } from "../../../contracts/compute/federation"
 import { isTransfer, sourceMismatch } from "../../../contracts/compute/transfer"
 import { missingGroups } from "../../../contracts/http/datasets"
 import type { Devices } from "../../../contracts/http/devices"
@@ -18,17 +19,20 @@ import { configurationIssue, partitionIssue } from "./eligibility"
 import { partitionsQuery } from "./queries"
 
 /** Query only the sampled training union when a transfer experiment uses less than the full pool. */
-export function useExperimentInputs(config: ExperimentConfig | undefined, visible: boolean) {
+export function useExperimentInputs(config: ExperimentConfig | undefined, visible: boolean, draftCutoff?: number) {
   const inference = isOnnx(config) ? config : undefined
   const weightConfig = isWeightEvaluation(config) ? config : undefined
   const evaluation = isEvaluation(config)
   const transfer = isTransfer(config) ? config : undefined
+  const peers = isFederated(config) ? clientSplits(config) : undefined
   const parts = useQuery({
     ...partitionsQuery({
       model: inference?.model_asset_id,
+      peers,
       source: transfer?.source_run_id,
       role: evaluation ? evaluationRole(config) : undefined,
       weights: weightConfig?.weight_run_id,
+      cutoff: config?.early_cycles ?? draftCutoff,
     }),
     enabled: visible,
   })
@@ -37,7 +41,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const baselines = useQuery({ ...partitionsQuery(), enabled: visible && evaluation })
   const first = (evaluation ? baselines.data : options)?.find((p) => !partitionIssue({ ...p, overlap: undefined }))
   const selected = options.find((p) => p.id === config?.split_id && p.versionId === config.dataset_version_id)
-  const size = transfer && Math.max(...transfer.target_train_sizes)
+  const size = transfer?.target_train_sizes && Math.max(...transfer.target_train_sizes)
   const seed = transfer?.seed
   const repeats = transfer?.seed_repeats ?? 1
   const partial = !!(
@@ -49,19 +53,22 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     !missingGroups(selected.counts).length
   )
   const sample = useQuery({
-    queryKey: ["partitions", "sample", selected?.id, size, seed, repeats],
+    queryKey: ["partitions", "sample", selected?.id, size, seed, repeats, transfer?.early_cycles],
     enabled: visible && partial,
     queryFn: ({ signal }) =>
-      request<SampleSummary>(`partitions/${selected?.id}/sample?size=${size}&seed=${seed}&repeats=${repeats}`, {
-        signal,
-      }),
+      request<SampleSummary>(
+        `partitions/${selected?.id}/sample?size=${size}&seed=${seed}&repeats=${repeats}&cutoff=${transfer?.early_cycles}`,
+        {
+          signal,
+        },
+      ),
     staleTime: 3000,
   })
   const sampled = partial ? sample.data : undefined
   const part = selected && sampled ? { ...selected, ...sampled } : selected
   const devices = useQuery({
     queryKey: ["devices"],
-    enabled: visible && !!config && !inference,
+    enabled: visible && !inference,
     queryFn: ({ signal }) => request<Devices>("devices", { signal }),
     staleTime: 4000,
     refetchInterval: 5000,
@@ -116,7 +123,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
       const mismatch = sourceMismatch(transfer, source)
       if (mismatch) return { message: mismatch }
     }
-    return configurationIssue(config, [part])
+    return configurationIssue(config, peers ? peers.map((id) => options.find((p) => p.id === id)) : [part])
   }
   const found = resolveWarning()
   // 只提示的问题不挡住运行，例如记录少于观察窗口的电芯

@@ -161,17 +161,21 @@ export function EnvironmentTools({ catalog, purpose }: { catalog: EnvironmentCat
             onChange={(id) => selection.mutate({ purpose, id: id ?? null })}
           />
         )}
-        <Button
-          icon={<Plus size={15} />}
-          disabled={!catalog.canInstall || busy}
-          type={!entry ? "primary" : "default"}
-          onClick={() => setDialog("create")}
-        >
-          {purpose ? "新建推荐环境" : "新建环境"}
-        </Button>
-        <Button disabled={busy} icon={<FolderInput size={15} />} onClick={() => setDialog("register")}>
-          添加已有解释器
-        </Button>
+        {!entry?.available && (
+          <>
+            <Button
+              icon={<Plus size={15} />}
+              disabled={!catalog.canInstall || busy}
+              type="primary"
+              onClick={() => setDialog("create")}
+            >
+              {purpose ? "新建推荐环境" : "新建环境"}
+            </Button>
+            <Button disabled={busy} icon={<FolderInput size={15} />} onClick={() => setDialog("register")}>
+              添加已有解释器
+            </Button>
+          </>
+        )}
       </div>
       {!catalog.canInstall && (
         <p className="caution">未找到 uv。可使用已有解释器，创建或修改环境需要安装 uv 或重新解压软件。</p>
@@ -206,7 +210,7 @@ export function Assignment({
       {entry && (
         <div className="env-tools">
           <Button size="small" icon={<Boxes size={14} />} onClick={() => openPython(entry.id)}>
-            管理软件包
+            管理环境与软件包
           </Button>
           {entry.writable && (
             <Button size="small" disabled={disabled} icon={<PackagePlus size={14} />} onClick={() => setInstall({})}>
@@ -218,7 +222,9 @@ export function Assignment({
       )}
       <details className="env-spec" open={!entry}>
         <summary>推荐依赖 · Python 3.14</summary>
-        <Requirements catalog={catalog} purpose={purpose} />
+        <div className="tree-branch">
+          <Requirements catalog={catalog} purpose={purpose} />
+        </div>
       </details>
       {purpose === "training" && missing && (
         <p className={missing.length ? "caution" : "context"}>

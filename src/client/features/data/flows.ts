@@ -3,7 +3,7 @@ import type { FileQuery } from "../../../contracts/http/data"
 import { capacityLabels, protocolLabel, reviewLabels, temperatureLabels } from "./catalog"
 
 export const dimensions = {
-  labels: ["数据源", "数据分组", "寿命标签"],
+  labels: ["数据源", "数据分组", "EOL"],
   material: ["正极材料", "标称容量", "信号质量"],
   conditions: ["封装", "正极材料", "实测最高温度"],
   protocol: ["正极材料", "充电倍率", "放电倍率"],

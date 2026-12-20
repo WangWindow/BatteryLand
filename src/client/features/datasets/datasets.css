@@ -24,7 +24,12 @@
   width: clamp(165px, 29cqw, 370px);
 }
 .version-picker {
-  width: 155px;
+  width: 212px;
+}
+.dataset-folders {
+  width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text);
 }
 .split-picker {
   width: 216px;

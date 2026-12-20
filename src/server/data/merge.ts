@@ -50,7 +50,7 @@ function plan(db: Database, ids: string[]) {
       const role = roles.get(member.id)
       if (!role || role === "excluded") continue
       if (member.state !== "current")
-        blockers.add(`${input.dataset} D${input.version} 的原始文件或标签已变化，请先核对来源。`)
+        blockers.add(`${input.dataset} 数据版本 ${input.version} 的原始文件或标签已变化，请先核对来源。`)
       const occurrences = files.get(member.id)
       const hit = { member, input, role }
       if (occurrences) occurrences.push(hit)

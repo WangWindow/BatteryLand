@@ -75,8 +75,8 @@ export default function Audits({ rows, onOpen }: { rows: Row[]; onOpen: (d: Dril
         rowKey="group"
         size="small"
         dataSource={groups}
-        pagination={groups.length <= 10 ? false : { pageSize: 10, showSizeChanger: false }}
-        scroll={{ x: 875 }}
+        pagination={false}
+        scroll={{ x: 875, y: "min(48dvh, 480px)" }}
         columns={[
           {
             title: "数据来源",
@@ -99,9 +99,7 @@ export default function Audits({ rows, onOpen }: { rows: Row[]; onOpen: (d: Dril
           ...checks.map(([title], i) => ({ title, key: title, align: "right" as const, dataIndex: ["marks", i] })),
         ]}
       />
-      <span className="context">
-        表中数字为电池数。寿命标签可能来自更长的实验，超出详细记录时请核对出处。标记不会自动剔除数据。
-      </span>
+      <span className="context">EOL 超出记录范围时请核对标签来源。标记的电池仍保留。</span>
     </section>
   )
 }

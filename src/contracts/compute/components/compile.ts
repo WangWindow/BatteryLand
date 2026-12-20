@@ -1,6 +1,7 @@
 import { type Extensions, type Registry, uploadScopes } from "../../http/components"
-import { type MetricSpec, numberFields, type TrainingComponents } from "../../http/experiments"
+import { type EarlyStop, type MetricSpec, numberFields, type TrainingComponents } from "../../http/experiments"
 import { readComponents, record, type Source, type Warn } from "./catalog"
+import { compileFederation } from "./federation"
 
 export type ResolveSplit = (
   binding: string,
@@ -105,17 +106,29 @@ export function compile(
     sourcePaths[field] = key ? `mate.${key}` : path
     output[field] = read(value)
   }
+  // auto 由调度器选择一张空闲显卡，cuda:N 指定工作台可见编号为 N 的显卡，cpu 不占用显卡
   bind("device", "mate.device", mate.device)
-  // 工作台为每次运行分配一张显卡，进程内固定是 cuda:0；其他编号表示指定显卡。
-  if (output.device === "cuda:0") output.device = "auto"
   bind("target_task_type", "mate.target_task_type", mate.target_task_type ?? "eol")
   bind("model", "model.type", model?.type)
 
+  const federation = compileFederation(mate, resolve, problem)
+  if (federation) {
+    if (mate.device === "cpu") problem("mate.device", "联邦模拟需要 NVIDIA 显卡，请选择 auto 或 cuda:N。")
+    if (task?.type !== "BatteryLifeRun") problem("task.type", "联邦模拟的本地任务应使用 BatteryLifeRun。")
+    if (factory?.type !== "BatteryLifeDatasetFactory")
+      problem("datafactory.type", "联邦模拟需要 BatteryLifeDatasetFactory。")
+    if (factory?.params.dataset !== undefined)
+      problem("datafactory.params.dataset", "请在联邦客户端中选择划分，移除此处的 dataset。")
+  }
   const dataset = factory?.params.dataset
-  const part = typeof dataset === "string" && dataset.trim() ? resolve?.(dataset.trim()) : undefined
-  if (typeof dataset !== "string" || !dataset.trim())
+  const part = federation
+    ? federation.primary
+    : typeof dataset === "string" && dataset.trim()
+      ? resolve?.(dataset.trim())
+      : undefined
+  if (!federation && (typeof dataset !== "string" || !dataset.trim()))
     problem("datafactory.params.dataset", "请填写已保存划分的名称，可在上方选择划分。")
-  else if (resolve && !part)
+  else if (!federation && resolve && !part)
     problem("datafactory.params.dataset", `划分 ${dataset} 不存在或已删除，请重新选择本机划分。`)
   bind("split_id", "datafactory.params.dataset", part?.id)
   bind("dataset_version_id", "datafactory.params.dataset", part?.versionId)
@@ -157,21 +170,21 @@ export function compile(
     network.charge_discharge_length !== undefined &&
     read(network.charge_discharge_length) !== output.points_per_cycle
   )
-    problem("model.params.charge_discharge_length", "模型和数据工厂的每圈采样点数不一致。")
+    problem("model.params.charge_discharge_length", "model 与 datafactory 的每圈采样点数不一致。")
   if (
     !transfer &&
     network.early_cycle_threshold !== undefined &&
     read(network.early_cycle_threshold) !== output.early_cycles
   )
-    problem("model.params.early_cycle_threshold", "模型和数据工厂的观察窗口不一致。")
+    problem("model.params.early_cycle_threshold", "model 与 datafactory 的观察窗口不一致。")
   if (data.weighted_loss !== undefined && value("weighted_loss") !== false)
     problem("datafactory.params.weighted_loss", "当前计算组件只支持未加权的损失。")
   if (data.seq_len !== undefined && value("seq_len") !== 1)
     problem("datafactory.params.seq_len", "当前只支持 seq_len 为 1。")
   if (data.root_path !== undefined || data.num_workers !== undefined)
-    note("datafactory.params", "数据目录由划分绑定，并发由调度器分配。root_path 与 num_workers 仅保留原文。")
+    note("datafactory.params", "运行时由划分指定 root_path，由调度器分配 num_workers。")
   if (data.eval_cycle_min !== undefined || data.eval_cycle_max !== undefined)
-    note("datafactory.params", "当前计算使用 early_cycle_threshold 指定的固定窗口，不执行逐圈滑动评估。")
+    note("datafactory.params", "固定窗口由 early_cycle_threshold 指定，忽略 eval_cycle_min 和 eval_cycle_max。")
   if (!evaluating) bind("epochs", "mate.epochs", mate.epochs)
 
   if (evaluating) {
@@ -182,7 +195,8 @@ export function compile(
       if (entries.get(scope)?.length) note(scope, "评估不执行训练，此组件在评估中不使用。")
   }
   if (transfer) {
-    const options = mapping(mate.transfer, "mate.transfer", ["target_train_sizes", "seed_repeats"])
+    const options =
+      mate.transfer === undefined ? {} : mapping(mate.transfer, "mate.transfer", ["target_train_sizes", "seed_repeats"])
     bind("source_cycles", "model.params.early_cycle_threshold", network.early_cycle_threshold ?? threshold)
     bind("target_train_sizes", "mate.transfer.target_train_sizes", options.target_train_sizes)
     bind("seed_repeats", "mate.transfer.seed_repeats", options.seed_repeats ?? 1)
@@ -237,7 +251,6 @@ export function compile(
       named,
       read,
       problem,
-      note,
       output,
       bind,
       modelName: model?.name,
@@ -246,25 +259,51 @@ export function compile(
     })
   }
 
-  const names = new Set(metrics.map((m) => m.name))
-  if (metrics.length > 16) problem("metric", "每份实验最多配置 16 个指标。")
-  // 结果页、迁移对照和模型库按这三个指标比较运行，它们取自平台的输出
-  for (const name of ["mae", "rmse", "mape"])
-    if (!names.has(name)) problem("metric", `实验需要声明 ${name} 指标，工作台用它比较运行结果。`)
-  if (metrics.length)
-    output.metrics = metrics.map((m) => {
-      const k = read(m.params.k)
-      if (m.type === "accuracy" && (typeof k !== "number" || !Number.isFinite(k) || k <= 0 || k > 1))
-        problem(`${m.path}.params.k`, "准确率阈值应大于 0 且不超过 1。")
-      // 指标按小写名称计算；目录里的写法只用于展示
-      return { name: m.name, type: m.type.toLowerCase(), k } as MetricSpec
-    })
-  const validate = first("validate")
-  const used = validate?.params.used_metric
-  if (used !== undefined) {
-    for (const [name, ref] of Object.entries(mapping(used, "validate.params.used_metric"))) {
-      if (typeof ref !== "string" || !ref.startsWith("@") || !names.has(ref.slice(1)))
-        problem(`validate.params.used_metric.${name}`, '请引用已声明的指标，例如 "@mae"。')
+  const declared = new Map<string, MetricSpec>()
+  for (const item of metrics) {
+    const type = item.type.toLowerCase() as MetricSpec["type"]
+    const spec: MetricSpec = { name: item.name, type }
+    if (type === "accuracy") {
+      const k = read(item.params.k)
+      if (typeof k !== "number" || !Number.isFinite(k) || k <= 0 || k > 1)
+        problem(`${item.path}.params.k`, "准确率阈值应大于 0 且不超过 1。")
+      else spec.k = k
+    }
+    declared.set(item.name, spec)
+  }
+  const validate = first("validate", true)
+  const path = `${validate?.path ?? "validate"}.params.used_metric`
+  const used = mapping(validate?.params.used_metric, path)
+  const selected: MetricSpec[] = []
+  for (const [name, ref] of Object.entries(used)) {
+    const spec = typeof ref === "string" && ref.startsWith("@") ? declared.get(ref.slice(1)) : undefined
+    if (!spec) problem(`${path}.${name}`, "请引用已声明的指标组件。")
+    else if (!name.trim()) problem(path, "指标名称不能为空。")
+    else if (federation && name === "loss") problem(`${path}.${name}`, "loss 用于记录本地训练损失，请另选指标名。")
+    else if (
+      ["seen_", "unseen_"].some((prefix) => name.startsWith(prefix) && Object.hasOwn(used, name.slice(prefix.length)))
+    )
+      problem(`${path}.${name}`, "名称与自动生成的分组指标重复。")
+    else selected.push({ ...spec, name, component: spec.name })
+  }
+  if (Object.keys(used).length > 16) problem(path, "每份实验最多配置 16 个指标。")
+  output.metrics = selected
+  if (federation) {
+    Object.assign(output, federation.fields)
+    sourcePaths.epochs = "mate.federation.rounds"
+    if (!named("others", "early_stop")) problem("others", "请保留 early_stop 组件。")
+    if (!named("schedulers", "scheduler")) problem("schedulers", "请保留 scheduler 组件。")
+    if (validate?.type.toLowerCase() !== "batterylifevalidate")
+      problem("validate.type", "联邦模拟需要 batteryLifeValidate。")
+  }
+  if (!evaluating) {
+    const components = output.components as TrainingComponents
+    if (mate.save_stopping_checkpoint === true) components.saveStoppingCheckpoint = true
+    for (const item of entries.get("others") ?? []) {
+      if (item.type.toLowerCase() !== "earlystop") continue
+      const monitor = read(item.params.monitor)
+      if (!selected.some((spec) => spec.name === monitor))
+        problem(`${item.path}.params.monitor`, `请选择 ${path} 中的指标名。`)
     }
   }
   return { name, output, sourcePaths }
@@ -291,7 +330,6 @@ interface TrainingInputs {
   named: ReturnType<typeof readComponents>["named"]
   read: (value: unknown) => unknown
   problem: Warn
-  note: Warn
   output: Source
   bind: (field: string, path: string, value: unknown) => void
   modelName?: string
@@ -304,14 +342,13 @@ function training({
   named,
   read,
   problem,
-  note,
   output,
   bind,
   modelName,
   transfer,
   staged,
 }: TrainingInputs): TrainingComponents {
-  // LPFT 为两个阶段各配一组组件。现有计算进程两阶段共用一组设置，取 FT 阶段的那组。
+  // 分阶段实验的从头训练对照使用 FT 组件。
   const pick = (scope: "optimizers" | "schedulers" | "others", prefix: string, required: boolean) => {
     if (!staged) return first(scope, required)
     const item = named(scope, `${prefix}_FT`)
@@ -321,7 +358,7 @@ function training({
   const optimizer = pick("optimizers", "optimizer", true)
   const scheduler = pick("schedulers", "scheduler", false)
   const hook = first("hook")
-  const early = pick("others", "early_stop", false)
+  const early = staged ? named("others", "early_stop_FT") : (named("others", "early_stop") ?? first("others"))
   const loss = first("loss", true)
   const params = optimizer?.params ?? {}
   const path = `${optimizer?.path ?? "optimizers"}.params`
@@ -331,8 +368,6 @@ function training({
   if (used !== undefined && used !== "ALL" && !(headOnly && transfer && !staged))
     problem(`${path}.used_parameters`, "当前仅支持 ALL，或在 BatteryLifeFinetune 任务中用 [head_output] 只训练预测头。")
   if (staged && used !== "ALL") problem(`${path}.used_parameters`, "LPFT 的 FT 阶段应使用 ALL。")
-  if (staged && (first("optimizers") || first("schedulers") || first("others")))
-    note("task.type", "当前运行时两个微调阶段共用 FT 阶段的优化器、调度和早停设置。")
   bind("learning_rate", `${path}.lr`, params.lr)
   const number = (value: unknown, at: string, min: number, max: number, whole = false) => {
     const result = read(value)
@@ -364,19 +399,23 @@ function training({
   }
   if (hook && hook.registration?.origin !== "uploaded")
     settings.batchLogInterval = number(hook.params.interval, `${hook.path}.params.interval`, 1, 1000000, true)
-  if (early) {
-    const { enable, monitor, which_is_better, patience, least_epoch, delta } = early.params
-    if (typeof enable !== "boolean") problem(`${early.path}.params.enable`, "请使用 true 或 false。")
-    if (enable) {
-      if (which_is_better !== "less" || !["mae", "mape", "rmse"].includes(String(monitor)))
-        problem(`${early.path}.params.monitor`, "早停支持 mae、mape 或 rmse，方向为 less。")
-      settings.earlyStop = {
-        monitor: monitor as "mae" | "mape" | "rmse",
-        patience: number(patience, `${early.path}.params.patience`, 1, 500, true),
-        leastEpoch: number(least_epoch, `${early.path}.params.least_epoch`, 0, 500, true),
-        delta: number(delta ?? 0, `${early.path}.params.delta`, 0, 1e6),
-      }
+  function earlyStop(item: NonNullable<typeof early>): EarlyStop {
+    const path = `${item.path}.params`
+    const { enable, monitor, which_is_better, patience, least_epoch, delta } = item.params
+    const direction = read(which_is_better)
+    if (typeof read(enable) !== "boolean") problem(`${path}.enable`, "请使用 true 或 false。")
+    if (direction !== "less" && direction !== "higher") problem(`${path}.which_is_better`, "请选择 less 或 higher。")
+    return {
+      enabled: read(enable) === true,
+      monitor: String(read(monitor)),
+      whichIsBetter: direction === "higher" ? "higher" : "less",
+      patience: number(patience, `${path}.patience`, 1, 500, true),
+      leastEpoch: number(least_epoch, `${path}.least_epoch`, 0, 500, true),
+      delta: number(delta ?? 0, `${path}.delta`, 0, 1e6),
     }
   }
+  if (early) settings.earlyStop = earlyStop(early)
+  const lp = staged && named("others", "early_stop_LP")
+  if (lp) settings.earlyStopLP = earlyStop(lp)
   return settings
 }

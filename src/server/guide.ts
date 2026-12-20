@@ -1,3 +1,4 @@
+import { makeZip } from "client-zip"
 import { Hono } from "hono"
 import { Guide } from "../docs/library"
 import { UserError } from "./errors"
@@ -21,6 +22,16 @@ export function guideRoutes(directory: string) {
     return new Response(Bun.file(file))
   })
   router.get("/", (c) => c.json(Bun.markdown.html(guide.manual(), { noHtmlBlocks: true, noHtmlSpans: true })))
+  router.get("/manual.zip", () => {
+    const { text, images } = guide.offline()
+    const entries = Array.from(images, ([name, path]) => ({ name: `docs/${name}`, input: Bun.file(path) }))
+    return new Response(makeZip([{ name: "README.md", input: text }, ...entries], { compress: true }), {
+      headers: {
+        "Content-Disposition": "attachment; filename=BatteryLand-manual.zip",
+        "Content-Type": "application/zip",
+      },
+    })
+  })
   router.get(
     "/README.md",
     () =>

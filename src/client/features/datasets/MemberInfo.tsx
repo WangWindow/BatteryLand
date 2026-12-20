@@ -51,7 +51,7 @@ export function MemberInfo({
         <dd>{row.material}</dd>
         <dt>标称容量</dt>
         <dd>{quantity(row.nominalAh, "Ah")}</dd>
-        <dt>寿命标签</dt>
+        <dt>EOL</dt>
         <dd>{row.cycles === null ? "无有效标签" : `${count(row.cycles)} 圈`}</dd>
         <dt>标签原值</dt>
         <dd>{row.rawLabel ?? "—"}</dd>

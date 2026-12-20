@@ -38,7 +38,7 @@ export function trajectoriesQuery(digests: string[], full = false) {
     queryKey: ["trajectories", full, digests],
     queryFn: ({ signal }) => readCurves(digests, full, signal),
     enabled: digests.length > 0,
-    staleTime: Infinity,
+    staleTime: (query) => (query.state.data?.length === digests.length ? Infinity : 0),
     gcTime: 60000,
   })
 }

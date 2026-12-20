@@ -33,7 +33,7 @@ function SaveDialog({ sourceId, query, onOpen, onClose }: Props & { onClose: () 
       request<SavedVersion>("datasets", { method: "POST", body: JSON.stringify(input) }),
     onSuccess: async (saved) => {
       await refreshVersions(cache, saved.id)
-      message.success(`${saved.reused ? "成员和标签未变，复用" : "已保存"}数据集版本 D${saved.version}`)
+      message.success(`${saved.reused ? "成员和标签未变，复用" : "已保存"}数据版本 ${saved.version}`)
       onClose()
       onOpen(saved.id)
     },
@@ -88,7 +88,7 @@ function SaveDialog({ sourceId, query, onOpen, onClose }: Props & { onClose: () 
         </p>
       )}
       {info && info.labelledContents < 3 && (
-        <p className="fine-print">默认三组划分需要至少 3 块带有效寿命标签的独立电芯。也可以按实际目的使用单组划分。</p>
+        <p className="fine-print">三组划分至少需要 3 块有 EOL 的独立电芯，也可只建一组。</p>
       )}
       <Form layout="vertical" onFinish={submit}>
         {latest.length > 0 && (
@@ -113,7 +113,7 @@ function SaveDialog({ sourceId, query, onOpen, onClose }: Props & { onClose: () 
               aria-label="选择数据集"
               placeholder="选择已有数据集"
               showSearch={{ optionFilterProp: "label" }}
-              options={latest.map((v) => ({ value: v.datasetId, label: `${v.name} · D${v.version}` }))}
+              options={latest.map((v) => ({ value: v.datasetId, label: `${v.name} · 数据版本 ${v.version}` }))}
               onChange={setDatasetId}
             />
           ) : (
@@ -141,7 +141,7 @@ function SaveDialog({ sourceId, query, onOpen, onClose }: Props & { onClose: () 
         )}
       </Form>
       <p className="fine-print">
-        固定当前选择中每个文件的内容摘要和标签来源。无有效寿命标签的文件也会保留。版本不复制 PKL，请保留原始目录。
+        版本保留文件摘要和 EOL 来源，包含无标签文件。PKL 仍从原始目录读取。
         {existing && "追加版本仅包含当前选择，不会自动合并旧版成员。"}
       </p>
       {error && <Alert type="error" title={error.message} />}

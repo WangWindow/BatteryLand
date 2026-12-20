@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Select, Spin } from "antd"
 import { FolderOpen, Plus } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import type { DatasetMember } from "../../../contracts/http/datasets"
 import type { CreatedMerge } from "../../../contracts/http/merge"
 import { count, dateTime } from "../../ui/format"
 import { useResourceSidebar } from "../../workbench/navigation"
@@ -23,6 +24,36 @@ interface Props {
   onVersion: (id: string) => void
   onBrowse: BrowseDirectory
   onStart: () => void
+}
+
+function DatasetFolders({ members }: { members: DatasetMember[] }) {
+  const [expanded, setExpanded] = useState(false)
+  const folders = useMemo(() => {
+    const sources = new Set(members.map((m) => m.sourceId))
+    const groups = new Map<string, { name: string; count: number }>()
+    for (const { sourceId, sourceName, group } of members) {
+      const key = `${sourceId}/${group}`
+      const entry = groups.get(key)
+      if (entry) entry.count++
+      else groups.set(key, { name: sources.size > 1 ? `${sourceName}/${group}` : group, count: 1 })
+    }
+    return Array.from(groups, ([key, entry]) => ({ key, ...entry })).sort((a, b) => b.count - a.count)
+  }, [members])
+  return (
+    <div className="split-bar dataset-folders">
+      <span className="context">来源文件夹</span>
+      {(expanded ? folders : folders.slice(0, 4)).map((folder) => (
+        <span key={folder.key}>
+          {folder.name} · {count(folder.count)} 块
+        </span>
+      ))}
+      {folders.length > 4 && (
+        <button type="button" className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "收起" : `展开其余 ${count(folders.length - 4)} 个文件夹`}
+        </button>
+      )}
+    </div>
+  )
 }
 
 export default function Datasets({
@@ -118,7 +149,7 @@ export default function Datasets({
         )}
         {sidebar || history.length === 1 ? (
           <span className="context">
-            D{version.version} · {count(version.files)} 个文件{sessions[version.id]?.draft ? " ●" : ""}
+            数据版本 {version.version} · {count(version.files)} 个文件{sessions[version.id]?.draft ? " ●" : ""}
           </span>
         ) : (
           <Select
@@ -128,7 +159,7 @@ export default function Datasets({
             onChange={onVersion}
             options={history.map((v) => ({
               value: v.id,
-              label: `D${v.version} · ${count(v.files)} 个文件${sessions[v.id]?.draft ? " ●" : ""}`,
+              label: `数据版本 ${v.version} · ${count(v.files)} 个文件${sessions[v.id]?.draft ? " ●" : ""}`,
             }))}
           />
         )}
@@ -161,9 +192,9 @@ export default function Datasets({
         <span>
           {version.sourceName} · {dateTime(version.createdAt)}
         </span>
-        <span>{count(version.contents)} 份不同内容</span>
-        <span>{count(version.labelled)} 个有效寿命标签</span>
-        <span>EOL · 寿命终点（圈）</span>
+        <span>{count(version.contents)} 块电芯</span>
+        <span>有效 EOL · {count(version.labelled)} 块</span>
+        {data && <DatasetFolders key={version.id} members={data.members} />}
       </div>
       {!!missing && (
         <Alert

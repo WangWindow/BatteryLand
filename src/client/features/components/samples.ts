@@ -70,17 +70,17 @@ class FiniteLoss:
 const examples: Record<string, unknown> = {
   schedulers: { train_epochs: "@epochs", max_lr: "@lr", pct_start: 0.2 },
   hook: { interval: 10 },
-  others: { enable: true, patience: 5, least_epoch: 1, monitor: "mae", which_is_better: "less" },
-  metric: { k: 0.2 },
 }
 
 /** Built-in parameter examples come from the same platform examples as new drafts. */
 export function example(item: Registration) {
   const { scope, type } = item
   const template = parse(
-    experimentYaml("train", "示例", { binding: "示例-D1-S1" }, type === "CPTransformer" ? type : "CPMLP"),
+    experimentYaml("train", "示例", { binding: "示例-version1-split1" }, type === "CPTransformer" ? type : "CPMLP"),
   )
-  const defaults = template[scope]?.params ?? examples[scope] ?? {}
+  const group = template[scope]
+  const entry = Array.isArray(group) ? group.find((spec) => spec.type.toLowerCase() === type.toLowerCase()) : group
+  const defaults = entry?.params ?? examples[scope] ?? {}
   const params = Object.fromEntries(
     item.parameters.flatMap((p) => {
       if (item.origin === "builtin" && Object.hasOwn(defaults, p.name)) return [[p.name, defaults[p.name]]]
@@ -89,7 +89,7 @@ export function example(item: Registration) {
       return p.required ? [[p.name, null]] : []
     }),
   )
-  const name = template[scope]?.name
+  const name = entry?.name
   const component = { type, ...(name && { name }), ...(Object.keys(params).length && { params }) }
   return stringify({ [scope]: scope === "metric" ? [component] : component }, { lineWidth: 0 })
 }

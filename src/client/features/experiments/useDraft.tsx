@@ -2,15 +2,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { App, Button, Modal } from "antd"
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { parseConfig } from "../../../contracts/compute/config"
+import { aggregation, isFederated } from "../../../contracts/compute/federation"
 import { isTransfer, methodName, transferRunCount, transferSeeds } from "../../../contracts/compute/transfer"
 import { extensionDigests } from "../../../contracts/http/components"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { deviceName } from "../../../contracts/http/devices"
-import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
+import type { Experiment, ExperimentConfig, Partition, ValidationSummary } from "../../../contracts/http/experiments"
 import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
+import { request } from "../../api/http"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
 import { useRemoval } from "../../ui/ResourceActions"
 import { registryQuery } from "../components/queries"
-import { bindSplit, changeConfig, chooseType, createFrom, documentFor, type Local, renameDocument } from "./document"
+import {
+  bindSplit,
+  changeConfig,
+  chooseType,
+  createFrom,
+  documentFor,
+  type Local,
+  removeTrainingLimit,
+  renameDocument,
+} from "./document"
+import { skippedHint } from "./eligibility"
 import { archive, type ExperimentGroup, type ExperimentRequest, partitionsQuery, save, submit } from "./queries"
 
 export function useDraft(
@@ -19,6 +32,7 @@ export function useDraft(
   onGroup: (group: ExperimentGroup) => void,
   onConsume: () => void,
   onRun: (id: string) => void,
+  federation = false,
 ) {
   const { modal, message } = App.useApp()
   const client = useQueryClient()
@@ -31,10 +45,16 @@ export function useDraft(
   const library = useQuery(partitionsQuery())
   const parts = library.data ?? []
   const yaml = local?.yaml ?? ""
-  const parsed = useMemo(
-    () => parseConfig(yaml, (binding) => library.data?.find((p) => p.binding === binding), registry.data),
-    [yaml, library.data, registry.data],
-  )
+  const parsed = useMemo(() => {
+    const result = parseConfig(yaml, (binding) => library.data?.find((p) => p.binding === binding), registry.data)
+    if (result.config && isFederated(result.config) !== federation)
+      result.problems.push({
+        line: 1,
+        column: 1,
+        message: federation ? "联邦方案需要 mate.federation。" : "请在“联邦学习”中打开联邦方案。",
+      })
+    return result
+  }, [yaml, library.data, registry.data, federation])
   const item = local && { ...local, name: parsed.name ?? local.name }
   const saved = item?.saved
   const converted = !!item?.converted
@@ -155,7 +175,11 @@ export function useDraft(
     })
   const canSave = !!registry.data && !!item?.name.trim() && !parsed.problems.length && !saved?.archived && !old
   const check = useEnvironmentCheck()
-  const busy = saveDraft.isPending || run.isPending || toggleArchive.isPending || check.isPending
+  const preview = useMutation({
+    mutationFn: (body: string) => request<ValidationSummary>("experiments/validate", { method: "POST", body }),
+    onError: (error) => void message.error(error.message),
+  })
+  const busy = saveDraft.isPending || run.isPending || toggleArchive.isPending || check.isPending || preview.isPending
   useEffect(() => {
     if (!library.isPending && !busy && !nextDraft && start && start !== processed.current) {
       processed.current = start
@@ -208,36 +232,66 @@ export function useDraft(
     if (!item || !config || !canSave || busy) return
     const runtime = await check.mutateAsync({ purpose: "training" })
     if (!runtime) return
+    const simulation = isFederated(config) ? config : undefined
+    const summary = simulation
+      ? await preview.mutateAsync(JSON.stringify({ name: item.name, yaml, componentPins })).catch(() => undefined)
+      : undefined
+    if (simulation && !summary) return
     const key = crypto.randomUUID()
     const transfer = isTransfer(config) ? config : undefined
+    const skipped = skippedHint(
+      partition,
+      config.early_cycles,
+      isEvaluation(config) ? evaluationRole(config) : undefined,
+    )
     modal.confirm({
-      title: transfer
-        ? "确认目标域数据与整组迁移对照？"
-        : isEvaluation(config)
-          ? "确认模型和评估范围？"
-          : "确认数据来源并提交训练？",
+      title: simulation
+        ? "提交单机联邦模拟？"
+        : transfer
+          ? "确认目标域数据与整组迁移对照？"
+          : isEvaluation(config)
+            ? "确认模型和评估范围？"
+            : "确认数据来源并提交训练？",
       width: 510,
       content: (
         <>
           <p>
             {item.name} · {config.model} · {deviceName(config.device)} · {runtime.name}
           </p>
-          <p>
-            {partition.dataset} D{partition.version} / S{partition.split}
-            {!isEvaluation(config) && ` · 训练 ${partition.counts.train} · 验证 ${partition.counts.validation}`} ·{" "}
-            {evaluationLabel(config)} {partition.counts[evaluationRole(config)]}
-            {!!partition.unlabelled && `（其中 ${partition.unlabelled} 块无有效标签）`}
-          </p>
-          <p>
-            前 {config.early_cycles} 条循环记录，每圈 {config.points_per_cycle} 点
-            {isEvaluation(config) ? `，只评估${evaluationLabel(config)}组。` : `，训练 ${config.epochs} 轮。`}
-          </p>
+          {simulation && summary ? (
+            <p>
+              {aggregation(simulation)} · {summary.clients} 个客户端 · 全局 {simulation.epochs} 轮 · 每轮本地{" "}
+              {simulation.local_epochs} 轮
+              <br />
+              训练 {summary.counts.train} · 验证 {summary.counts.validation} · 测试 {summary.counts.test}
+              {!!summary.skipped && ` · 跳过 ${summary.skipped} 块`}
+            </p>
+          ) : (
+            <>
+              <p>
+                {partitionLabel(partition)}
+                <br />
+                {!isEvaluation(config) &&
+                  `${transfer ? "可用训练电芯" : "训练"} ${partition.counts.train} · 验证 ${partition.counts.validation} · `}
+                {evaluationLabel(config)} {partition.counts[evaluationRole(config)]}
+                {!!partition.unlabelled && `（其中 ${partition.unlabelled} 块无有效标签）`}
+              </p>
+              {skipped && <p className="caution">{skipped}。</p>}
+              <p>
+                前 {config.early_cycles} 条循环记录，每圈 {config.points_per_cycle} 点
+                {isEvaluation(config) ? `，只评估${evaluationLabel(config)}组。` : `，训练 ${config.epochs} 轮。`}
+              </p>
+            </>
+          )}
           {transfer && (
             <p>
-              目标训练样本数为 {transfer.target_train_sizes.join("、")} 块，种子为 {transferSeeds(transfer).join("、")}
-              。将运行
-              {transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，另含源模型直接预测与各组从头训练， 共{" "}
-              {transferRunCount(transfer)} 次。
+              {transfer.target_train_sizes
+                ? `目标训练样本量 ${transfer.target_train_sizes.join("、")} 块`
+                : "使用全部可用训练电芯"}
+              ，种子 {transferSeeds(transfer).join("、")}。
+              <br />
+              源模型直接预测、从头训练和{transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，共{" "}
+              {transferRunCount(transfer)} 次运行。
             </p>
           )}
           {Object.keys(pins).length > 0 && (
@@ -264,6 +318,7 @@ export function useDraft(
     })
   }
   return {
+    federation,
     item,
     saved,
     config,
@@ -276,6 +331,7 @@ export function useDraft(
     problems: parsed.problems,
     notes: parsed.notes,
     chooseSplit,
+    removeTrainingLimit: () => revise(() => removeTrainingLimit(yaml)),
     chooseType: (path: string, type: string) => revise(() => chooseType(yaml, path, type)),
     converted,
     canSave,

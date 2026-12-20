@@ -77,7 +77,7 @@ export function CellAudit({ row: { cell, checks, values }, onPreview }: { row: R
         <dd>
           {cell.review.digest} · {cell.paths} 个路径
         </dd>
-        <dt>寿命标签</dt>
+        <dt>EOL</dt>
         <dd>
           {cell.rawLabel ?? "—"} · {cell.labelFile ?? "无匹配文件"}
           {cell.conflicting && ` · 副本最大标签 ${cell.maxLabel}`}

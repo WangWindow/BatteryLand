@@ -104,6 +104,8 @@ def main() -> int:
                     except PackageNotFoundError:
                         continue
                 result["packages"] = packages
+                if "flwr" in packages:
+                    result["flower"] = packages["flwr"]
         elif action == "diagnose":
             from batteryland_compute.analysis.domains import analyze
 

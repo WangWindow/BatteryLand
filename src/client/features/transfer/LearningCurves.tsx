@@ -1,6 +1,8 @@
 import { Empty, InputNumber, Segmented, Table, type TableProps } from "antd"
 import { useMemo, useState } from "react"
+import { metricLabel, metricUnit } from "../../../contracts/compute/metrics"
 import { methodName } from "../../../contracts/compute/transfer"
+import type { MetricSpec } from "../../../contracts/http/experiments"
 import { type Line, LinePlot } from "../../charts/curves/LinePlot"
 import { count, decimal } from "../../ui/format"
 import { cellColor } from "../data/measurements"
@@ -8,18 +10,22 @@ import type { LearningCurve } from "./learning"
 
 interface Props {
   dark: boolean
+  metric: MetricSpec
+  higher: boolean
   curves: LearningCurve[]
   pool: number
   target: number | null
   onTarget: (value: number | null) => void
   onOpen: (id: string) => void
 }
-const plots = { validation: "验证 MAE", test: "测试 MAE", gain: "测试收益" }
-type Plot = keyof typeof plots
+type Plot = "validation" | "test" | "gain"
 const portion = (fraction: number) => `${Number((100 * fraction).toFixed(1))}%`
 
-export default function LearningCurves({ dark, curves, pool, target, onTarget, onOpen }: Props) {
+export default function LearningCurves({ dark, curves, metric, higher, pool, target, onTarget, onOpen }: Props) {
   const [measure, setMeasure] = useState<Plot>("validation")
+  const name = metricLabel(metric)
+  const plots = { validation: `验证 ${name}`, test: `测试 ${name}`, gain: "测试收益" }
+  const unit = metricUnit(metric, measure === "gain")
   const [cursor, setCursor] = useState<number>()
   const lines = useMemo(
     () =>
@@ -28,13 +34,13 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
           id: method,
           label: methodName[method],
           color: cellColor(index, dark),
-          unit: "圈",
+          unit,
           points: samples.map((s) => [s.size, s[measure].mean]),
           sampleSD: new Map(samples.map((s) => [s.size, s[measure].sampleSD])),
           dashed: method === "scratch",
         }))
         .filter((l) => l.points.some((p) => p[1] !== null)),
-    [curves, measure, dark],
+    [curves, measure, dark, unit],
   )
   const choices = curves[0]?.samples ?? []
   const selected = choices.find((s) => s.size === cursor) ?? choices[0]
@@ -65,7 +71,7 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
         if (!run) return "—"
         return (
           <button type="button" className="link" title={`查看 R${run.number} 结果`} onClick={() => onOpen(run.id)}>
-            {decimal(value)} 圈
+            {decimal(value)} {unit}
           </button>
         )
       },
@@ -92,7 +98,7 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
         )
       },
     },
-    { title: "达标时验证 MAE", width: 144, align: "right", render: (_, r) => decimal(r.reached?.validation.mean) },
+    { title: `达标时验证 ${name}`, width: 144, align: "right", render: (_, r) => decimal(r.reached?.validation.mean) },
   ]
   return (
     <>
@@ -104,24 +110,25 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
           onChange={setMeasure}
         />
         <span className="spacer" />
-        <label htmlFor="validation-goal">验证 MAE ≤</label>
+        <label htmlFor="validation-goal">
+          验证 {name} {higher ? "≥" : "≤"}
+        </label>
         <InputNumber<number>
           id="validation-goal"
           min={0}
-          max={1000000}
+          max={metric.type === "accuracy" ? 100 : undefined}
           precision={2}
           controls={false}
           value={target}
           onChange={onTarget}
           placeholder="可选目标"
-          suffix="圈"
+          suffix={metricUnit(metric)}
           style={{ width: 116 }}
         />
       </div>
       {aggregate && (
         <p className="fine-print">
-          曲线取 {selected.seeds.length} 个种子的均值，表中列出均值 ±
-          样本标准差（圈）。仅在对应各次运行均完成后汇总。选择单个种子可查看具体运行。
+          曲线取 {selected.seeds.length} 个种子的均值，表中列出均值 ± 样本标准差（{unit}）。
         </p>
       )}
       {lines.length > 0 ? (
@@ -146,9 +153,7 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
           目标训练电芯 {selected.size} / {count(pool)} 块 · {portion(selected.fraction)}
         </strong>
         <span className="context">
-          {plots[measure]}（圈）·{" "}
-          {measure === "gain" ? "从头训练减去微调的测试误差，正值表示有收益。" : "虚线表示从头训练。"}{" "}
-          点击图中位置切换样本量。
+          {plots[measure]}（{unit}）· {measure === "gain" ? "相对从头训练的改进" : "虚线为从头训练"}
         </span>
       </div>
       <Table<LearningCurve>
@@ -159,11 +164,7 @@ export default function LearningCurves({ dark, curves, pool, target, onTarget, o
         pagination={false}
         dataSource={curves}
       />
-      <p className="fine-print">
-        达标按未舍入的验证误差{aggregate ? "均值" : ""}
-        判定。只比较已完成的实测样本量，不在两组之间估算。连线仅用于读图。
-        {aggregate ? "点击达标样本量可定位到对应位置。" : "点击数值可查看对应运行。"}
-      </p>
+      <p className="fine-print">仅按已完成的验证{aggregate ? "均值" : "结果"}判定达标。</p>
     </>
   )
 }

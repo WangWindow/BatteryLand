@@ -93,8 +93,8 @@ export async function seriesEntries(db: Database, dataDir: string, id: string): 
 }
 
 function pick(run: RunReport): SeriesEntry {
-  const { id, number, trial, metrics, bestEpoch, epoch, validation, state, message, testKey } = run
-  return { id, number, trial, metrics, bestEpoch, epoch, validation, state, message, testKey }
+  const { id, number, trial, metrics, bestEpoch, epoch, validation, validationMetrics, state, message, testKey } = run
+  return { id, number, trial, metrics, bestEpoch, epoch, validation, validationMetrics, state, message, testKey }
 }
 
 /** 指标、预测、标签缩放和产物都从实验目录里读取。 */
@@ -123,7 +123,9 @@ export async function detail(
 ): Promise<RunDetail> {
   const run = await report(db, id, options.dir)
   const logs = eventSlice(db, id, { all: options.allEvents })
-  const history: EpochRecord[] = (await metrics(options.dir)) ?? []
+  const history: EpochRecord[] = ((await metrics(options.dir)) ?? []).map((item, index) =>
+    item.stage ? { ...item, epoch: index + 1 } : item,
+  )
   return { ...run, ...logs, history }
 }
 
@@ -173,7 +175,7 @@ export async function enqueue(
   const warning = deviceWarning(config.device, devices)
   if (warning) throw new UserError(warning, 409)
   const pythonEnvironment = selected()
-  const { testKey, sourceModel, clients, skipped } = await planTraining(db, dataDir, config)
+  const { testKey, sourceModel, clients, skipped, cells } = await planTraining(db, dataDir, config)
   // 排队记录里说明哪些电芯不参与，运行页的计数按实际参与的电芯显示
   const excluded = skipped.length ? `${skipped.length} 块 EOL 不超过观察窗口的电芯不参与本次运行。` : ""
   const environment: RunEnvironment = {
@@ -186,7 +188,10 @@ export async function enqueue(
     versions: null,
   }
   const id = crypto.randomUUID()
-  const jobs = isTransfer(config) && sourceModel ? trials(config, id, sourceModel.source) : [null]
+  const jobs =
+    isTransfer(config) && sourceModel
+      ? trials(config, id, sourceModel.source, cells.filter((cell) => cell.role === "train").length)
+      : [null]
   const at = Date.now()
   return db.transaction(() => {
     const insert =

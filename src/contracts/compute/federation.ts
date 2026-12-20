@@ -15,8 +15,8 @@ export function aggregation(config: ExperimentConfig) {
     : config.federated_strategy
 }
 
-export function clientLabel(config: FederatedConfig, index: number) {
-  const name = config.client_names?.[index]
+export function clientLabel(config: FederatedConfig, index: number, dataset?: string) {
+  const name = config.client_names?.[index] || dataset
   const code = `C${index + 1}`
   return name && name !== code ? `${code} · ${name}` : code
 }

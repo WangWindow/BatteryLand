@@ -1,6 +1,8 @@
 import type { Binding, NetworkConfig } from "./experiments"
 
-export const federationStrategies = ["FedAvg", "FedProx", "FedOpt", "SCAFFOLD"] as const
+export const simulationStrategies = ["FedAvg", "FedProx", "FedOpt"] as const
+export const federationStrategies = [...simulationStrategies, "SCAFFOLD"] as const
+export const clientLimit = 8
 export type FederationStrategy = (typeof federationStrategies)[number]
 export const serverOptimizers = ["yogi", "adam", "adagrad", "sgd"] as const
 export type ServerOptimizer = (typeof serverOptimizers)[number]

@@ -9,7 +9,7 @@ import { UserError } from "../errors"
 import { runRemoval } from "../experiments/removal"
 import { body } from "../input"
 import type { SystemLog } from "../logs"
-import { checkedFile, runDirectory } from "../storage/artifacts"
+import { artifactResponse, checkedFile, runDirectory } from "../storage/artifacts"
 import { reclaim } from "../storage/removal"
 import { downloadRun } from "./archive"
 import { downloadEvents, eventSlice } from "./events"
@@ -135,12 +135,7 @@ export function runRoutes(
       if (!latest) throw error
       file = await checkedFile(dir, latest)
     }
-    return new Response(file, {
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="R${run.number}-${item.name}"`,
-      },
-    })
+    return artifactResponse(file, `R${run.number}-${item.name}`, c.req.query("preview") === "1")
   })
   return api
 }

@@ -2,7 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Checkbox, Drawer, Select, Spin, Table } from "antd"
 import { GitCompare } from "lucide-react"
 import { useState } from "react"
-import type { DatasetDetail, Role, SplitPreview, SplitVersion } from "../../../contracts/http/datasets"
+import {
+  type DatasetDetail,
+  type Role,
+  type SplitPreview,
+  type SplitVersion,
+  splitLabel,
+} from "../../../contracts/http/datasets"
 import { count } from "../../ui/format"
 import { relativePath, roleLabels } from "./labels"
 import { splitQuery } from "./queries"
@@ -43,17 +49,17 @@ function Changes({
     const after = now.get(row.id)
     if (before && after && after !== before) changes.push({ file: relativePath(row), before, after })
   }
-  const target = saved ? `S${saved.version}` : "当前草稿"
+  const target = saved ? splitLabel(saved.version, saved.name) : "当前草稿"
   const test = changes.filter((row) => row.before === "test" || row.after === "test")
   const entered = test.filter((row) => row.after === "test").length
   return (
-    <Drawer title={`比较划分 · D${data.version.version}`} size="min(625px,96vw)" open onClose={onClose}>
+    <Drawer title={`比较划分 · 数据版本 ${data.version.version}`} size="min(625px,96vw)" open onClose={onClose}>
       <div className="file-heading">
         <Select
           value={baseline}
           onChange={setBaseline}
           aria-label="基准划分"
-          options={versions.map((v) => ({ value: v.id, label: `S${v.version}` }))}
+          options={versions.map((v) => ({ value: v.id, label: splitLabel(v.version, v.name) }))}
         />
         <span>→ {target}</span>
       </div>

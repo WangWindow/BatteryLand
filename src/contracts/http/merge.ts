@@ -1,5 +1,5 @@
 import type { FromSchema } from "json-schema-to-ts"
-import type { IncludedRole, RoleCounts } from "./datasets"
+import { type IncludedRole, partitionLabel, type RoleCounts } from "./datasets"
 
 const uuid = { type: "string", pattern: "^[a-f0-9-]{36}$" } as const
 const ids = { type: "array", items: uuid, uniqueItems: true, minItems: 1, maxItems: 100 } as const
@@ -48,5 +48,5 @@ export interface CreatedMerge {
   split: string
 }
 export function inputName(item: MergeInput) {
-  return `${item.dataset} · D${item.version} / S${item.split} ${item.name}`.trim()
+  return partitionLabel({ ...item, splitName: item.name })
 }

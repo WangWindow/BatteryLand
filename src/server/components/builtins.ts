@@ -1,5 +1,5 @@
 import type { Scope } from "../../contracts/compute/components/catalog"
-import { components, scopeLabels, scopes, taskTypes } from "../../contracts/compute/components/catalog"
+import { components, scopes, taskTypes } from "../../contracts/compute/components/catalog"
 import { bindingKey, type Registration } from "../../contracts/http/components"
 import { modelCatalog } from "../../contracts/http/experiments"
 import components_datafactory_BatteryLifeDataset_py from "../../deeplatform/components/datafactory/BatteryLifeDataset.py" with {
@@ -99,7 +99,7 @@ const sources: Record<string, string> = {
 function description(scope: Scope, type: string) {
   if (scope === "task") return taskTypes[type] ?? type
   if (scope === "model") return modelCatalog[type]?.description ?? type
-  return `${scopeLabels[scope]} · ${type}`
+  return ""
 }
 
 export function sha(source: string) {
@@ -108,14 +108,14 @@ export function sha(source: string) {
 
 export const builtinSources = new Map<string, string>()
 export const builtins: Registration[] = scopes.flatMap((scope) =>
-  components[scope].map(({ type, module, params, required }) => {
+  components[scope].map(({ type, module, parameters }) => {
     const source = sources[module] ?? ""
     const digest = sha(source)
     builtinSources.set(bindingKey(scope, type), source)
     return {
       scope,
       type,
-      parameters: params.map((name) => ({ name, required: required.includes(name) })),
+      parameters,
       digest,
       key: fingerprint([scope, type, digest]),
       filename: `${module.split(".").at(-1)}.py`,

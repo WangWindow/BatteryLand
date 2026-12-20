@@ -16,7 +16,7 @@ export function bindingLookup(db: Database) {
 
 /** 名称取自创建时的数据集名，之后不再改变。不同数据集得到相同前缀时追加序号。 */
 export function nextBinding(db: Database, dataset: string, version: number, split: number) {
-  const base = `${bindingSlug(dataset)}-D${version}-S${split}`
+  const base = `${bindingSlug(dataset)}-version${version}-split${split}`
   const taken = db.query("SELECT 1 FROM split_versions WHERE binding=? COLLATE NOCASE")
   let binding = base
   for (let n = 2; taken.get(binding); n++) binding = `${base}-${n}`

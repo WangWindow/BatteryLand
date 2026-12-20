@@ -1,6 +1,7 @@
-import { Alert, App, Checkbox, Empty, Input, Segmented, Table, type TableProps } from "antd"
+import { Alert, App, Checkbox, Empty, Input, Segmented, Select, Table, type TableProps } from "antd"
 import { Search } from "lucide-react"
 import { useMemo, useState } from "react"
+import { clientLabel, isFederated } from "../../../contracts/compute/federation"
 import type { IndexedFile } from "../../../contracts/http/data"
 import { isEvaluation } from "../../../contracts/http/experiments"
 import type { Estimate, RunDetail, RunReport } from "../../../contracts/http/runs"
@@ -27,14 +28,6 @@ interface Props {
   peers: RunReport[]
   dark: boolean
   onPreview: PreviewEstimate
-}
-
-function meanChange(value: number | null) {
-  if (value === null) return ""
-  if (value === 0) return " · MAE 相同"
-  const magnitude = Math.abs(value)
-  const amount = magnitude < 0.005 ? magnitude.toExponential(2) : decimal(magnitude)
-  return ` · MAE ${value > 0 ? "降低" : "增加"} ${amount} 圈`
 }
 
 export function Results({ run, peers, dark, onPreview }: Props) {
@@ -112,6 +105,15 @@ function Report({
   const [selected, setSelected] = useState("")
   const [loading, setLoading] = useState("")
   const [scope, setScope] = useState("全部记录")
+  const [client, setClient] = useState(0)
+  const federation = isFederated(run.config) ? run.config : undefined
+  const clients = federation
+    ? run.clients.map((p, i) => ({ value: p.client, label: clientLabel(federation, i, p.dataset) }))
+    : []
+  const limits = [...new Set(run.config.metrics?.flatMap((m) => (m.type === "accuracy" && m.k ? [m.k] : [])))]
+  const [limitChoice, setLimitChoice] = useState<number>()
+  const limit = limits.find((k) => k === limitChoice) ?? limits[0]
+  const threshold = limit == null ? undefined : Number((100 * limit).toPrecision(10))
   const [chart, setChart] = useState("预测散点")
   const models = useMemo(() => modelSeries(runs, dark), [runs, dark])
   const [hidden, setHidden] = useState<string[]>([])
@@ -128,14 +130,16 @@ function Report({
   const rows = useMemo(
     () =>
       run.estimates.filter((p) => {
+        if (client && p.client !== client) return false
         if (needle && !`${p.group}/${p.name}`.toLowerCase().includes(needle)) return false
         return (
           scope === "全部记录" ||
           (scope === "缺少真值" && p.actual == null) ||
-          (scope === "误差 > 15%" && models.some((m) => (relativeError(m.values.get(p.digest)) ?? 0) > 15))
+          (scope === "超出阈值" &&
+            (threshold == null || models.some((m) => (relativeError(m.values.get(p.digest)) ?? 0) > threshold)))
         )
       }),
-    [run.estimates, models, scope, needle],
+    [run.estimates, models, scope, needle, threshold, client],
   )
   const plotted = useMemo(
     () =>
@@ -181,7 +185,6 @@ function Report({
           className="link truncate"
           onClick={() => void inspect(item)}
         >
-          {item.client && `C${item.client} · `}
           {loading === item.id ? "正在定位…" : name}
         </button>
       ),
@@ -204,6 +207,13 @@ function Report({
       render: (_, row) => decimal(absoluteError(row)),
     },
   ]
+  if (clients.length)
+    columns.splice(1, 0, {
+      title: "客户端",
+      width: 145,
+      ellipsis: true,
+      render: (_, row) => clients.find((c) => c.value === row.client)?.label ?? "—",
+    })
   function relativeColumn(model?: (typeof models)[number]) {
     if (!model) return
     const error = (row: Estimate) => relativeError(model.values.get(row.digest))
@@ -214,7 +224,11 @@ function Report({
       sorter: (a, b) => (error(a) ?? -1) - (error(b) ?? -1),
       render: (_, row) => {
         const value = error(row)
-        return value == null ? "—" : <span className={value > 15 ? "caution" : ""}>{decimal(value)}%</span>
+        return value == null ? (
+          "—"
+        ) : (
+          <span className={threshold != null && value > threshold ? "caution" : ""}>{decimal(value)}%</span>
+        )
       },
     })
   }
@@ -292,14 +306,10 @@ function Report({
     <>
       {!!evaluated && predictions.length > 0 && (
         <div className="paired-errors">
-          <span className="context">
-            以 R{run.number} 为基准，按 {count(evaluated)} 块有真值电芯的绝对误差比较。正值表示误差减小。
-          </span>
-          {predictions.map(({ number, better, worse, tied, meanReduction }) => (
+          <span className="context">与 R{run.number} 对比逐电芯绝对误差</span>
+          {predictions.map(({ number, better, worse, tied }) => (
             <span key={number}>
-              <strong>R{number}</strong>
-              {predictions.length === 1 && meanChange(meanReduction)} · 减小 {count(better)} · 增大 {count(worse)} ·
-              相同 {count(tied)}
+              <strong>R{number}</strong>· 减小 {count(better)} · 增大 {count(worse)} · 相同 {count(tied)}
             </span>
           ))}
         </div>
@@ -365,10 +375,35 @@ function Report({
               }}
               options={[
                 "全部记录",
-                { label: "误差 > 15%", value: "误差 > 15%", disabled: !evaluated },
+                ...(threshold == null
+                  ? []
+                  : [{ label: `误差 > ${threshold}%`, value: "超出阈值", disabled: !evaluated }]),
                 { label: "缺少真值", value: "缺少真值", disabled: !missing },
               ]}
             />
+            {limits.length > 1 && evaluated > 0 && (
+              <Segmented<number>
+                size="small"
+                aria-label="相对误差阈值"
+                options={limits.map((value) => ({ value, label: `±${Number((value * 100).toPrecision(10))}%` }))}
+                value={limit}
+                onChange={setLimitChoice}
+              />
+            )}
+            {!!clients.length && (
+              <Select
+                size="small"
+                aria-label="按客户端筛选预测"
+                value={client}
+                style={{ width: 170 }}
+                options={[{ label: "全部客户端", value: 0 }, ...clients]}
+                onChange={(value) => {
+                  setClient(value)
+                  setSelected("")
+                  setText("")
+                }}
+              />
+            )}
             <Input
               aria-label="筛选预测电芯"
               placeholder="分组或文件名"
@@ -395,14 +430,14 @@ function Report({
       ) : chart === "预测区间" ? (
         <Intervals models={visible} rows={rows} selected={selected} onPick={pick} />
       ) : chart === "误差热图" ? (
-        <Errors models={visible} rows={rows} selected={selected} onPick={pick} />
+        <Errors threshold={threshold} models={visible} rows={rows} selected={selected} onPick={pick} />
       ) : (
         <div className={runs.length > 2 ? "result-summary multiple" : "result-summary"}>
           <Measures runs={runs} />
           <div>
             <div className="run-row context">
               <span>预测 EOL（圈）</span>
-              {!ordinal && <span>虚线为理想预测，灰色区间为 ±15%</span>}
+              {!ordinal && <span>虚线为理想预测{threshold != null && `，灰色区间为 ±${threshold}%`}</span>}
               {evaluated > 0 && missing > 0 && (
                 <Segmented
                   size="small"
@@ -419,10 +454,11 @@ function Report({
                   dark={dark}
                   series={plotted}
                   diagonal={!ordinal}
+                  tolerance={limit}
                   ordinal={ordinal}
                   axis={ordinal ? "电芯序号（按当前顺序）" : "实际 EOL（圈）"}
                   className="prediction-chart"
-                  label={ordinal ? "全部电芯的寿命预测值" : "电芯寿命预测值与实际值对比"}
+                  label={ordinal ? "预测 EOL" : "预测与实际 EOL 对比"}
                   onPick={pick}
                 />
               </AsyncView>
@@ -470,15 +506,6 @@ function Report({
       />
       <p className="fine-print">
         截止循环号沿用原始编号，误差单位为圈。
-        {run.config.model === "ONNX"
-          ? "当前结果为登记模型的 CPU 点预测。"
-          : isEvaluation(run.config)
-            ? "当前结果由选定的训练权重直接预测。"
-            : run.trial?.method === "direct"
-              ? "源模型直接预测使用选定的源权重。"
-              : run.bestEpoch
-                ? "点预测来自验证集 MAE 最低的权重。"
-                : "未设置验证组，点预测使用末轮权重。"}
         {runs.some((r) => !isEvaluation(r.config) && (r.config.mc_samples ?? 0) > 0) &&
           "区间取 MC Dropout 输出的第 5 和 95 百分位，未经覆盖率校准。"}
         {evaluated > 0 && evaluated < 10 && "有真值的电芯不足 10 块，指标仅供这组样本参考。"}

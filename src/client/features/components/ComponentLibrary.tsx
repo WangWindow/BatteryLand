@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Select, Spin, Table, Tabs } from "antd"
 import { Copy, Download, FileUp, RotateCcw, Trash2, Upload } from "lucide-react"
 import { useContext, useState } from "react"
-import { scopeLabels } from "../../../contracts/compute/components/catalog"
 import type {
   ComponentDetails,
   ComponentState,
@@ -52,7 +51,6 @@ function Details({ item, onModels }: { item: ComponentDetails; onModels: () => v
         </div>
         <pre>{snippet}</pre>
         {snippet.includes(": null") && <p className="context">请将 null 替换为构造参数的实际值。</p>}
-        <p className="context">将片段放入对应实验 YAML，按 Ctrl+Space 补全参数。带 @ 的引用需要已声明的变量或组件。</p>
         {item.scope === "model" && (
           <Button size="small" onClick={onModels}>
             查看权重与 ONNX 模型
@@ -166,7 +164,7 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
           onChange={onSelect}
           options={entries.map((c) => ({
             value: componentId(c),
-            label: [scopeLabels[c.scope], c.type, stateNames[c.state]].join(" · "),
+            label: [c.scope, c.type, stateNames[c.state]].join(" · "),
           }))}
         />
       )}
@@ -197,7 +195,7 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
               }}
             />
             <span className="context">
-              {scopeLabels[item.scope]} · {item.origin === "uploaded" ? "上传" : "内置"}
+              {item.scope} · {item.origin === "uploaded" ? "上传" : "内置"}
             </span>
             <span className={item.state === "enabled" ? "positive" : "negative"}>{stateNames[item.state]}</span>
             <span className="spacer" />

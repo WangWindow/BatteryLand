@@ -1,6 +1,7 @@
 import { Button, Dropdown, Empty, Input, Select, Table } from "antd"
 import { Archive, ArchiveRestore, Copy, Ellipsis, Search, Trash2 } from "lucide-react"
-import { useDeferredValue, useState } from "react"
+import { type ReactNode, useDeferredValue, useState } from "react"
+import { partitionLabel, splitLabel } from "../../../contracts/http/datasets"
 import { type Experiment, experimentKinds } from "../../../contracts/http/experiments"
 import { count, dateTime } from "../../ui/format"
 import { useResourceSidebar } from "../../workbench/navigation"
@@ -11,6 +12,7 @@ import type { useDraft } from "./useDraft"
 
 interface Props {
   group: ExperimentGroup
+  simulation?: (item: Experiment) => ReactNode
   draft: ReturnType<typeof useDraft>
   list: Experiment[]
   onBrowse: (version: string, split: string) => void
@@ -27,17 +29,27 @@ const states = {
   cancelled: "已取消",
 }
 
-export function ExperimentList({ group, draft, list, onBrowse, onRun }: Props) {
+export function ExperimentList({ group, draft, list, onBrowse, onRun, simulation }: Props) {
   const sidebar = useResourceSidebar()
   const [filter, setFilter] = useState("all")
   const [search, setSearch] = useState("")
   const [history, setHistory] = useState<Experiment>()
   const query = useDeferredValue(search).trim().toLowerCase()
-  const scope = list.filter((e) => inGroup(e, group))
+  const scope = list.filter((e) =>
+    simulation ? e.kind === "federated" && e.archived === (group === "archived") : inGroup(e, group),
+  )
   const rows = scope.filter((e) => {
     const state = e.running ? "active" : (e.state ?? "new")
     if (filter !== "all" && filter !== state) return false
-    return [e.name, e.id, e.model, e.dataset, e.splitName, `D${e.version}`, `S${e.split}`, experimentKinds[e.kind]]
+    return [
+      e.name,
+      e.id,
+      e.model,
+      simulation ? e.yaml : partitionLabel(e),
+      `D${e.version}`,
+      `S${e.split}`,
+      experimentKinds[e.kind],
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query)
@@ -46,7 +58,7 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun }: Props) {
   return (
     <>
       <div className="experiment-row experiment-filters">
-        {!sidebar && (
+        {!sidebar && !simulation && (
           <Select
             aria-label="实验分类"
             value={group}
@@ -57,7 +69,7 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun }: Props) {
         <Input
           className="resource-search"
           aria-label="搜索实验"
-          placeholder="搜索实验、模型或数据集"
+          placeholder={simulation ? "搜索方案、策略或客户端" : "搜索实验、模型或数据集"}
           prefix={<Search size={14} />}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -91,14 +103,16 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun }: Props) {
                   ? "没有匹配的实验"
                   : group === "archived"
                     ? "还没有归档实验"
-                    : "暂无实验，可从已有划分新建或直接导入 YAML"
+                    : simulation
+                      ? "新建模拟后，为每个客户端选择一份含训练电芯的数据划分。"
+                      : "暂无实验，可从已有划分新建或直接导入 YAML"
               }
             />
           ),
         }}
         columns={[
           {
-            title: "实验名称",
+            title: simulation ? "模拟方案" : "实验名称",
             width: "29%",
             render: (_, e) => (
               <>
@@ -112,17 +126,20 @@ export function ExperimentList({ group, draft, list, onBrowse, onRun }: Props) {
             ),
           },
           {
-            title: "数据集与划分",
-            render: (_, e) => (
-              <>
-                <button type="button" className="link resource-name" onClick={() => onBrowse(e.versionId, e.splitId)}>
-                  {e.dataset}
-                </button>
-                <small>
-                  {e.kind === "federated" && "C1 · "}D{e.version} / S{e.split} {e.splitName}
-                </small>
-              </>
-            ),
+            title: simulation ? "策略与客户端" : "数据集与划分",
+            render: (_, e) =>
+              simulation ? (
+                simulation(e)
+              ) : (
+                <>
+                  <button type="button" className="link resource-name" onClick={() => onBrowse(e.versionId, e.splitId)}>
+                    {e.dataset}
+                  </button>
+                  <small>
+                    数据版本 {e.version} · {splitLabel(e.split, e.splitName === e.dataset ? undefined : e.splitName)}
+                  </small>
+                </>
+              ),
           },
           {
             title: "最近运行",

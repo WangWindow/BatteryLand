@@ -126,6 +126,21 @@ export function bindSplit(yaml: string, part: Partition) {
   )
 }
 
+/** Drop only the explicit budget. The next edit to the observation window should also take effect. */
+export function removeTrainingLimit(yaml: string) {
+  const doc = parseDocument(yaml)
+  if (doc.errors.length) throw new Error("请先修复 YAML 语法。")
+  if (doc.has("schema_version")) doc.delete("target_train_sizes")
+  else {
+    const options = doc.getIn(["mate", "transfer"])
+    if (!isMap(options)) throw new Error("未找到目标域样本量设置。")
+    options.delete("target_train_sizes")
+    if (options.get("seed_repeats") === 1) options.delete("seed_repeats")
+    if (!options.items.length) doc.deleteIn(["mate", "transfer"])
+  }
+  return doc.toString({ lineWidth: 0 })
+}
+
 export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
   return updateYaml(yaml, (doc) => {
     if (doc.has("schema_version")) return Object.entries(patch)

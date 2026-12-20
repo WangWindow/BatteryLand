@@ -22,7 +22,7 @@ export const states = {
   removed: "未在索引中找到",
   unverified: "内容待核对",
   changed: "文件内容已变",
-  relabelled: "寿命标签已变",
+  relabelled: "EOL 已变",
 } satisfies Record<MemberState, string>
 
 export const relativePath = (file: DatasetMember) => `${file.group}/${file.name}`

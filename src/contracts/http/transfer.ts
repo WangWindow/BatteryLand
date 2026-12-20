@@ -1,5 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { NetworkConfig } from "./experiments"
+import type { Participant } from "./federation"
 import type { CheckpointName } from "./models"
 
 export const strategies = ["head", "full", "staged"] as const
@@ -11,7 +12,8 @@ export interface TransferOptions {
   source_checkpoint: CheckpointName
   source_sha256: string
   transfer_strategies: Strategy[]
-  target_train_sizes: number[]
+  /** Omit for the whole training pool after applying the observation window. */
+  target_train_sizes?: number[]
   head_epochs: number
   seed_repeats?: number
   source_cycles?: number
@@ -45,6 +47,7 @@ export function weightLabel(epoch: number | null) {
 
 export interface SourceModel {
   id: string
+  clients?: Participant[]
   number: number
   name: string
   labels?: { mean: number; scale: number }

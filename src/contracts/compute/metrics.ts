@@ -1,49 +1,91 @@
-import type { MetricSpec } from "../http/experiments"
+import type { ExperimentConfig, MetricSpec } from "../http/experiments"
+import type { Estimate, MetricScore, Metrics, MetricValues } from "../http/runs"
 
-import type { Estimate, Metrics } from "../http/runs"
+// DeepPlatform reports MAPE as a fraction and Accuracy as a percentage.
+const formats = {
+  mae: { unit: "圈", scale: 1 },
+  mse: { unit: "圈²", scale: 1 },
+  rmse: { unit: "圈", scale: 1 },
+  mape: { unit: "%", scale: 100 },
+  accuracy: { unit: "%", scale: 1 },
+} as const
 
-/** Score the selected observations with the same definitions for stored runs and intersections. */
+export function metricLabel(metric: MetricSpec) {
+  return metric.name === metric.type && metric.type !== "accuracy" ? metric.name.toUpperCase() : metric.name
+}
+
+export function metricUnit(metric: MetricSpec, difference = false) {
+  const unit = formats[metric.type]?.unit ?? ""
+  return difference && unit === "%" ? "个百分点" : unit
+}
+
+export function metricValue(metric: MetricSpec, raw: number | null | undefined) {
+  if (raw == null || !Number.isFinite(raw)) return null
+  const value = raw * (formats[metric.type]?.scale ?? 1)
+  return Number.isFinite(value) ? value : null
+}
+
+export function monitorFor(config: ExperimentConfig, stage?: string) {
+  if (!("components" in config)) return
+  const components = config.components
+  return stage === "LP" ? (components?.earlyStopLP ?? components?.earlyStop) : components?.earlyStop
+}
+
+export function primaryMetric(config: ExperimentConfig, stage?: string) {
+  const monitor = monitorFor(config, stage)?.monitor
+  return config.metrics?.find((spec) => spec.name === monitor) ?? config.metrics?.[0]
+}
+
+export function higherIsBetter(config: ExperimentConfig, metric: MetricSpec) {
+  const stop = monitorFor(config)
+  if (stop?.monitor === metric.name && stop.whichIsBetter) return stop.whichIsBetter === "higher"
+  return metric.type === "accuracy"
+}
+
+/** An alias does not change the definition. Accuracy thresholds do. */
+export function metricKey(spec: MetricSpec) {
+  return spec.type === "accuracy" ? `${spec.type}:${spec.k}` : spec.type
+}
+
+export function metricScores(specs: MetricSpec[] | undefined, values: MetricValues): MetricScore[] {
+  const metrics =
+    specs ??
+    Object.keys(values).flatMap((name) => {
+      const type = name.toLowerCase() as MetricSpec["type"]
+      return Object.hasOwn(formats, type) ? [{ name, type }] : []
+    })
+  return metrics.flatMap((spec) => {
+    const value = metricValue(spec, values[spec.name])
+    return value === null ? [] : [{ ...spec, value, percent: metricUnit(spec) === "%" }]
+  })
+}
+
+export function resultMetrics(requested: MetricScore[], evaluated: number): Metrics {
+  // Retain the short API fields for unaliased metrics in existing runs.
+  const fields = requested.filter((spec) => spec.name === spec.type).map((spec) => [spec.name, spec.value])
+  return { ...Object.fromEntries(fields), requested, evaluated, coverage: null, meanWidth: null }
+}
+
+/** Recompute only the configured measures on the shared, labelled cells. */
 export function evaluateEstimates(rows: Estimate[], specs?: MetricSpec[]): Metrics | null {
-  // The run plan verifies cardinality. A training-only run has no evaluation rows.
-  let absolute = 0,
-    squared = 0,
-    relative = 0,
-    covered = 0,
-    width = 0
-  let n = 0
-  for (const { actual, estimate, lower, upper } of rows) {
-    if (actual === null) continue
-    n++
-    const error = Math.abs(estimate - actual)
-    absolute += error
-    squared += error * error
-    relative += error / actual
-    if (lower !== null && upper !== null) {
-      covered += Number(lower <= actual && actual <= upper)
-      width += upper - lower
-    }
-  }
+  const labelled = rows.filter((row): row is Estimate & { actual: number } => row.actual !== null)
+  const n = labelled.length
   if (!n) return null
-  if (!Number.isFinite(squared + width + relative)) throw new RangeError("缺少预测或计算结果超出数值范围。")
-  const intervals = rows.every((r) => r.actual === null || (r.lower !== null && r.upper !== null))
-  const values = { mae: absolute / n, mse: squared / n, rmse: Math.sqrt(squared / n), mape: (relative * 100) / n }
-  const requested = specs?.map(({ name, type, k }) => ({
-    name,
-    percent: type === "mape" || type === "accuracy",
-    value:
-      type === "accuracy"
-        ? (100 *
-            rows.filter((r) => r.actual !== null && Math.abs(r.estimate - r.actual) / r.actual <= (k ?? 0)).length) /
-          n
-        : values[type],
-  }))
-  return {
-    requested,
-    evaluated: n,
-    mae: values.mae,
-    rmse: values.rmse,
-    mape: values.mape,
-    coverage: intervals ? (covered * 100) / n : null,
-    meanWidth: intervals ? width / n : null,
+  const mean = (measure: (error: number, actual: number) => number) =>
+    labelled.reduce((sum, { estimate, actual }) => sum + measure(Math.abs(estimate - actual), actual), 0) / n
+  const calculators = {
+    mae: () => mean((error) => error),
+    mse: () => mean((error) => error * error),
+    rmse: () => Math.sqrt(mean((error) => error * error)),
+    mape: () => mean((error, actual) => error / actual),
+    accuracy: ({ k }: MetricSpec) => 100 * mean((error, actual) => Number(error <= (k ?? 0) * actual)),
   }
+  const values = Object.fromEntries((specs ?? []).map((spec) => [spec.name, calculators[spec.type]?.(spec)]))
+  const result = resultMetrics(metricScores(specs, values), n)
+  if (labelled.every((r) => r.lower !== null && r.upper !== null)) {
+    result.coverage =
+      (100 * labelled.filter(({ actual, lower, upper }) => (lower ?? 0) <= actual && actual <= (upper ?? 0)).length) / n
+    result.meanWidth = labelled.reduce((sum, { lower, upper }) => sum + (upper ?? 0) - (lower ?? 0), 0) / n
+  }
+  return result
 }

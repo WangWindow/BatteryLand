@@ -1,3 +1,4 @@
+import { parseConfig } from "../../contracts/compute/config"
 import { clientCounts } from "../../contracts/compute/federation"
 import type { RoleCounts } from "../../contracts/http/datasets"
 import { evaluationRole, isEvaluation } from "../../contracts/http/experiments"
@@ -39,14 +40,38 @@ export const runSelect = `SELECT x.id,x.number,x.experiment_id AS experimentId,x
   ${usable("train")} AS usableTrain,${usable("validation")} AS usableValidation,${usable("test")} AS usableTest
   FROM runs x ${bindingJoin}`
 
+// Earlier snapshots saved declared component names. Recover the selected aliases
+// and monitor direction from that run's YAML without rewriting the saved trial.
+const projections = new Map<string, Run["config"] | undefined>()
+function runConfig(row: Row) {
+  const config = JSON.parse(row.config) as Run["config"]
+  if (!config.metrics?.some((m) => m.component === undefined) || !row.yaml) return config
+  if (!projections.has(row.yaml)) {
+    const oldest = projections.keys().next().value
+    if (projections.size >= 128 && oldest !== undefined) projections.delete(oldest)
+    projections.set(row.yaml, parseConfig(row.yaml).config)
+  }
+  const projected = projections.get(row.yaml)
+  if (projected?.metrics) config.metrics = projected.metrics
+  if (projected && "components" in projected && "components" in config && config.components) {
+    for (const stage of ["earlyStop", "earlyStopLP"] as const) {
+      const next = projected.components?.[stage]
+      const old = config.components[stage]
+      if (old && next && next.monitor === old.monitor)
+        config.components[stage] = { ...old, whichIsBetter: next.whichIsBetter, enabled: next.enabled }
+    }
+  }
+  return config
+}
+
 /** 数据库里没有指标和最佳轮次：它们在实验目录里，由 outcome.ts 读取后补上。 */
 export function decodeRun(row: Row): Run {
   const result = binding(row)
   const clients: Run["clients"] = row.clients ? JSON.parse(row.clients) : []
   if (clients.length) result.counts = clientCounts(clients)
   const trial: Trial | null = row.trial ? JSON.parse(row.trial) : null
-  const config = JSON.parse(row.config) as Run["config"]
-  const targetPool = trial ? result.counts.train : undefined
+  const config = runConfig(row)
+  const targetPool = trial ? row.usableTrain : undefined
   // EOL 不超过观察窗口的电芯不参与：计入排除，其余按实际参与的数量显示
   if (!clients.length)
     for (const [role, usable] of [

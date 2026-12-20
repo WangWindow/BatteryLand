@@ -11,12 +11,22 @@
   flex: 1 1 260px;
   min-width: min(100%, 240px);
 }
-.env-management {
-  max-width: 1360px;
+.python-settings,
+.python-settings .settings-body,
+.env-management,
+.env-detail,
+.env-packages {
+  display: flex;
+  flex-direction: column;
 }
-.env-binding {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+.python-settings .settings-body,
+.env-management,
+.env-browser,
+.env-packages {
+  flex: 1 0 auto;
+}
+.env-binding .env-select {
+  flex-basis: 100%;
 }
 .env-tools strong,
 .env-location code,
@@ -135,7 +145,7 @@
 .env-browser {
   display: grid;
   grid-template-columns: clamp(225px, 24%, 300px) minmax(0, 1fr);
-  align-items: start;
+  align-items: stretch;
   border-top: 1px solid var(--line);
   margin-top: 14px;
 }
@@ -183,9 +193,6 @@
 .env-candidates button {
   padding-block: 6px;
 }
-.env-intro {
-  max-width: 700px;
-}
 .env-intro button {
   align-items: baseline;
   flex-wrap: wrap;
@@ -215,6 +222,20 @@
 }
 .env-packages .ant-input-affix-wrapper {
   margin: 10px 0;
+}
+.env-matches {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.env-package-list {
+  flex: 1 0 200px;
+  contain: size;
+}
+.env-packages .ant-table-body {
+  scrollbar-gutter: stable;
+}
+.env-packages .ant-table-cell code {
+  user-select: all;
 }
 .env-row-actions {
   display: flex;

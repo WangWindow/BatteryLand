@@ -1,0 +1,74 @@
+.artifact-title {
+  display: block;
+  margin-inline-end: 30px;
+  overflow-wrap: anywhere;
+  max-height: 12dvh;
+  overflow: auto;
+}
+.artifact-toolbar,
+.artifact-toolbar > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.artifact-toolbar {
+  flex-wrap: wrap;
+  margin-block: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.artifact-view {
+  height: min(72dvh, calc(100dvh - 218px));
+  min-height: 150px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+}
+.artifact-source,
+.artifact-source > .monaco-host,
+.artifact-json,
+.artifact-view iframe {
+  height: 100%;
+  width: 100%;
+  border: none;
+}
+.artifact-json {
+  padding-inline: 6px;
+}
+.artifact-json .ant-tree {
+  font:
+    14px / 1.6 "Cascadia Mono",
+    Consolas,
+    "Noto Sans Mono",
+    monospace;
+}
+.artifact-json .ant-tree-title {
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.artifact-json b {
+  font-weight: 500;
+  color: var(--text);
+}
+.artifact-json .json-string {
+  color: var(--success);
+}
+.artifact-json .json-literal {
+  color: var(--accent);
+}
+.artifact-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+}
+.artifact-source[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}

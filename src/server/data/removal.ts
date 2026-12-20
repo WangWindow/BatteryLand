@@ -32,7 +32,11 @@ function resolve(db: Database, selection: Selection) {
   const item = splits[0]
   if (split && !item) throw new UserError("未找到此版本下的划分。", 404)
   const name =
-    split && item ? `S${item.version} ${item.name}`.trim() : group ? first.name : `${first.name} · D${first.version}`
+    split && item
+      ? `划分 ${item.version} ${item.name}`.trim()
+      : group
+        ? first.name
+        : `${first.name} · 数据版本 ${first.version}`
   return { first, versions, splits, name, split }
 }
 

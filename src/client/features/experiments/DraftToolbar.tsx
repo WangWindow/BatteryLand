@@ -93,15 +93,19 @@ export function DraftToolbar({ draft, list, part, blocked, dark, onRun }: Props)
               disabled={!canSave || blocked || !part || busy}
               onClick={() => part && draft.confirm(part)}
             >
-              {transfer
-                ? "运行迁移对照"
-                : inference
-                  ? draft.needsSave
-                    ? "保存并评估"
-                    : "运行评估"
-                  : draft.needsSave
-                    ? "保存并运行"
-                    : "运行实验"}
+              {draft.federation
+                ? draft.needsSave
+                  ? "保存并模拟"
+                  : "运行模拟"
+                : transfer
+                  ? "运行迁移对照"
+                  : inference
+                    ? draft.needsSave
+                      ? "保存并评估"
+                      : "运行评估"
+                    : draft.needsSave
+                      ? "保存并运行"
+                      : "运行实验"}
             </Button>
           </>
         )}

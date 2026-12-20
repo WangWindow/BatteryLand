@@ -1,49 +1,47 @@
-import { Segmented } from "antd"
+import { Empty, Segmented } from "antd"
 import { useState } from "react"
+import { aggregation } from "../../../contracts/compute/federation"
+import { higherIsBetter, metricKey, metricLabel, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { evaluationLabel, isEvaluation } from "../../../contracts/http/experiments"
-import { count, decimal, signed } from "../../ui/format"
-import { relativeError } from "./comparison"
+import { count, signed } from "../../ui/format"
+import { scoreText } from "../../ui/metrics"
 import type { ModelSeries } from "./predictionPlots"
 
-const keys = { MAE: "mae", RMSE: "rmse", MAPE: "mape" } as const
-
 export function ComparisonScores({ models }: { models: ModelSeries[] }) {
-  const [metric, setMetric] = useState<keyof typeof keys>("MAE")
+  const [picked, setPicked] = useState<string>()
+  const first = models[0]?.run
+  const common = new Map(first?.metrics?.requested.map((m) => [metricKey(m), m]))
+  for (const key of common.keys())
+    if (!models.every(({ run }) => run.metrics?.requested.some((m) => metricKey(m) === key))) common.delete(key)
+  const primary = first && primaryMetric(first.config)
+  const metric =
+    (picked && common.get(picked)) || (primary && common.get(metricKey(primary))) || common.values().next().value
+  if (!first || !metric) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前运行没有共同的评估指标" />
+  const higher = higherIsBetter(first.config, metric)
+  const unit = metricUnit(metric)
   const scores = models.flatMap((m) => {
-    const { metrics, estimates } = m.run
-    if (!metrics) return []
-    const good = estimates.filter((row) => (relativeError(row) ?? Infinity) <= 15).length
-    const total = metrics.evaluated ?? estimates.filter((row) => row.actual != null).length
-    return [{ ...m, score: metrics[keys[metric]], good, total }]
+    const metrics = m.run.metrics
+    const score = metrics?.requested.find((item) => metricKey(item) === metricKey(metric))
+    return metrics && score ? [{ ...m, score: score.value, total: metrics.evaluated }] : []
   })
   const max = Math.max(0, ...scores.map((s) => s.score))
-  const min = Math.min(...scores.map((s) => s.score))
+  const best = higher ? max : Math.min(...scores.map((s) => s.score))
   const base = scores[0]
-  const best = scores
-    .filter((s) => s.score === min)
-    .map((s) => `R${s.run.number}`)
-    .join("、")
   return (
     <>
       <div className="run-row plot-description">
-        <Segmented<keyof typeof keys>
-          options={Object.keys(keys) as (keyof typeof keys)[]}
-          value={metric}
-          onChange={setMetric}
+        <Segmented<string>
+          className="metric-options"
+          options={Array.from(common, ([value, spec]) => ({ value, label: metricLabel(spec) }))}
+          value={metricKey(metric)}
+          onChange={setPicked}
           aria-label="对比指标"
           size="small"
         />
-        {base && (
-          <span>
-            {best} 的 {metric} 最低，{decimal(min)}
-            {metric === "MAPE" ? "%" : " 圈"}。
-            {base.score > min &&
-              `较 R${base.run.number} 低 ${decimal(base.score - min)}${metric === "MAPE" ? " 个百分点" : " 圈"}。`}
-            {scores.length > 1 && "仅比较本次对齐的样本。"}
-          </span>
-        )}
+        <span className="context">{higher ? "越高越好" : "越低越好"}</span>
       </div>
-      {scores.map(({ run: r, score, good, total, color }) => (
+      {scores.map(({ run: r, score, total, color }) => (
         <div className="compare-score" key={r.id}>
           <div className="run-row">
             <strong>
@@ -53,29 +51,21 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
               {r.name} · 修订 {r.revision}
             </span>
             <span className="context">
-              {r.dataset} D{r.version}/S{r.split} · {evaluationLabel(r.config)} {count(total)} 块
-              {!isEvaluation(r.config) &&
-                ` · 训练 ${count(r.counts.train)} 块 · ${r.bestEpoch ? `最佳轮次 ${r.bestEpoch}` : `最终轮次 ${r.epoch}`}`}
+              {r.clients.length ? `${aggregation(r.config)} · ${r.clients.length} 个客户端` : partitionLabel(r)} ·{" "}
+              {evaluationLabel(r.config)} {count(total)} 块
+              {!isEvaluation(r.config) && ` · 训练 ${count(r.counts.train)} 块 · 第 ${r.bestEpoch ?? r.epoch} 轮权重`}
             </span>
           </div>
           <div className="score-row">
             <div className="score-track">
               <div style={{ backgroundColor: color, width: `${max ? (score * 100) / max : 0}%` }} />
             </div>
-            <strong className={score === min ? "positive" : ""}>
-              {decimal(score)}
-              {metric === "MAPE" ? "%" : " 圈"}
-            </strong>
+            <strong className={score === best ? "positive" : ""}>{scoreText(score, unit)}</strong>
             {base && scores.length > 1 && (
               <span>
-                {base.run.id === r.id
-                  ? "基准"
-                  : `降低 ${signed(base.score - score)}${metric === "MAPE" ? " 个百分点" : " 圈"}`}
+                {base.run.id === r.id ? "基准" : `较基准 ${signed(score - base.score)} ${metricUnit(metric, true)}`}
               </span>
             )}
-            <span>
-              ±15% 内 {count(good)}/{count(total)} · {decimal((100 * good) / total)}%
-            </span>
           </div>
         </div>
       ))}

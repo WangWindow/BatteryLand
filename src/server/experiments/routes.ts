@@ -6,12 +6,14 @@ import {
   type ArchiveExperiment,
   archiveSchema,
   experimentSchema,
+  numberFields,
   type SaveExperiment,
   type Submission,
   submissionSchema,
 } from "../../contracts/http/experiments"
 import { parallelSchema } from "../../contracts/http/system"
 import { type AnalyzeDomains, analysisSchema } from "../../contracts/http/transfer"
+import { UserError } from "../errors"
 import { body } from "../input"
 import type { SystemLog } from "../logs"
 import { findAnalysis, getAnalysis } from "../runs/diagnostics"
@@ -37,6 +39,15 @@ const validAnalysis = ajv.compile<AnalyzeDomains>(analysisSchema)
 const validLimit = ajv.compile<{ parallelism: number }>(parallelSchema)
 const validSubmission = ajv.compile<Submission>(submissionSchema)
 
+function observationCutoff(value: string | undefined) {
+  if (value === undefined) return
+  const cutoff = Number(value)
+  const { min, max } = numberFields.early_cycles
+  if (!Number.isInteger(cutoff) || cutoff < min || cutoff > max)
+    throw new UserError(`观察窗口应为 ${min} 至 ${max} 的整数。`)
+  return cutoff
+}
+
 export function experimentRoutes(db: Database, dataDir: string, scheduler: Scheduler, logs: SystemLog) {
   const api = new Hono()
   api.put("/training/parallelism", async (c) => {
@@ -49,16 +60,7 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
   api.get("/training", async (c) => c.json(await scheduler.trainingStatus()))
   api.post("/training/prepare", async (c) => c.json(await scheduler.trainingStatus(true)))
   api.get("/partitions", (c) =>
-    c.json(
-      partitions(
-        db,
-        c.req.query("model"),
-        c.req.query("source"),
-        c.req.query("peers"),
-        c.req.query("role"),
-        c.req.query("weights"),
-      ),
-    ),
+    c.json(partitions(db, { ...c.req.query(), cutoff: observationCutoff(c.req.query("cutoff")) })),
   )
   api.get("/partitions/:split/sample", (c) =>
     c.json(
@@ -68,6 +70,7 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
         Number(c.req.query("size")),
         Number(c.req.query("seed")),
         Number(c.req.query("repeats") ?? 1),
+        observationCutoff(c.req.query("cutoff")),
       ),
     ),
   )
@@ -80,6 +83,7 @@ export function experimentRoutes(db: Database, dataDir: string, scheduler: Sched
         c.req.param("split"),
         Number(c.req.query("seed")),
         Number(c.req.query("size")),
+        observationCutoff(c.req.query("cutoff")),
       ),
     ),
   )

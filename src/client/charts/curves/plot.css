@@ -33,3 +33,17 @@
   left: 0;
   border-left: 1px dotted var(--muted);
 }
+.plot-readout {
+  position: absolute;
+  top: 12px;
+  right: 24px;
+  pointer-events: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 4px 8px;
+  max-width: 80%;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}

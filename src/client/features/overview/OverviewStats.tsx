@@ -35,12 +35,11 @@ export function OverviewStats({ data, sources, all, onBrowse, onCells, onAudit }
           已索引去重电池
         </span>
         <strong>{data.reviewed ? count(data.contents) : "—"}</strong>
-        <small>{data.reviewed ? `有寿命标签 ${count(data.labelledCells)} · 按内容去重` : "建立分析索引后统计"}</small>
+        <small>{data.reviewed ? `有 EOL · ${count(data.labelledCells)} 块` : "建立分析索引后统计"}</small>
       </button>
       <button type="button" onClick={() => onBrowse({ filter: "matched" })}>
         <span>
-          <ChartNoAxesCombined />
-          有效寿命标签
+          <ChartNoAxesCombined />有 EOL 的文件
         </span>
         <strong>{count(summary.matched)}</strong>
         <small>覆盖 {((summary.matched / summary.files) * 100).toFixed(1)}% 的文件</small>
@@ -101,8 +100,8 @@ export function OverviewChecks({ data, all, onBrowse, onAudit }: Pick<Props, "da
       </section>
       <section className="overview-panel">
         <div className="section-heading">
-          <h2>寿命分布</h2>
-          <span className="context">EOL / 圈</span>
+          <h2>EOL 分布</h2>
+          <span className="context">圈 · 按文件计数</span>
         </div>
         <div className="life-bars">
           {bars.map(({ band, files }) => (
@@ -121,7 +120,6 @@ export function OverviewChecks({ data, all, onBrowse, onAudit }: Pick<Props, "da
             </button>
           ))}
         </div>
-        <span className="context">按具有有效寿命标签的文件计数。</span>
       </section>
       <section className="overview-panel">
         <div className="section-heading">

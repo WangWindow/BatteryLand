@@ -1,14 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Empty, InputNumber, Segmented, Select, Spin, Table } from "antd"
+import { App, Button, Empty, InputNumber, Segmented, Select, Spin, Table } from "antd"
 import { ArrowRight, Trash2, X } from "lucide-react"
 import { useMemo, useState } from "react"
+import { compareLimit } from "../../../contracts/http/observations"
 import { LinePlot } from "../../charts/curves/LinePlot"
 import { count, decimal } from "../../ui/format"
+import { sohThreshold } from "../data/soh"
 import { CellAudit } from "./CellAudit"
 import type { CompareActions } from "./CellCatalog"
 import { type Axis, axes, beyondLabel, cellName, type Row } from "./classification"
 import { trajectoriesQuery } from "./queries"
-import { closestRecord, colors, type Scale, type Style, sampleRows, traces } from "./trajectory"
+import { closestRecord, colors, type Scale, type Style, traces } from "./trajectory"
 import { useTrajectories } from "./useTrajectories"
 
 interface Props extends CompareActions {
@@ -34,13 +36,17 @@ export default function TrajectoryPanel({
   const cache = useQueryClient()
   const { message } = App.useApp()
   const [axis, setAxis] = useState<Axis>("group")
-  const [scale, setScale] = useState<Scale>("relative")
+  const [scale, setScale] = useState<Scale>("soh")
   const [style, setStyle] = useState<Style>("line")
   const [limit, setLimit] = useState<number | null>(null)
   const [engine, setEngine] = useState("")
   const [active, setActive] = useState<string>()
-  const show = useMemo(() => (summary ? sampleRows(rows) : rows), [rows, summary])
-  const selected = show.find((r) => r.digest === active)
+  const show = useMemo(
+    () => (summary ? rows.filter(({ cell }) => cell.validPoints > 0 && cell.firstAh !== null) : rows),
+    [rows, summary],
+  )
+  const byDigest = useMemo(() => new Map(show.map((row) => [row.digest, row])), [show])
+  const selected = active ? byDigest.get(active) : undefined
   const { labels, byCell } = useMemo(() => colors(show, axis, dark), [show, axis, dark])
   const highResolution = !summary && show.reduce((n, r) => n + r.cell.review.profile.quality.cycles, 0) <= 1_000_000
   const query = useTrajectories(show, highResolution)
@@ -76,7 +82,9 @@ export default function TrajectoryPanel({
     }
   }
   if (!show.length)
-    return summary ? null : (
+    return summary ? (
+      <Empty description="索引中没有有效的放电容量记录" />
+    ) : (
       <Empty description="还没有对比电池。可以从电池清单跨来源加入，最多 200 块。">
         <Button type="primary" onClick={onBrowse}>
           选择对比电池
@@ -99,8 +107,9 @@ export default function TrajectoryPanel({
           <Segmented<Scale>
             value={scale}
             options={[
-              { value: "relative", label: "保持率 %" },
-              { value: "ah", label: "放电量 Ah" },
+              { value: "soh", label: "SOH %" },
+              { value: "relative", label: "相对初值 %" },
+              { value: "ah", label: "放电容量 Ah" },
             ]}
             onChange={setScale}
           />
@@ -130,32 +139,35 @@ export default function TrajectoryPanel({
         </div>
       </div>
       <p className="context">
-        {highResolution ? "逐圈容量" : "按记录区间保留峰谷的抽样轨迹"}
-        {summary && show.length < rows.length && ` · 共 ${count(rows.length)} 块，优先覆盖各来源有容量记录的电池`}
+        {highResolution ? "逐圈容量" : "逐块保留容量峰谷"}
+        {summary && show.length < rows.length && ` · ${count(rows.length - show.length)} 块缺少有效容量记录`}
         {!summary && !highResolution && " · 超过 100 万条记录，缩小选择可显示逐圈数据"}
-        {scale === "relative" && " · 以首个有效正放电容量为 100% · 参考线 80%"}
-        {drawing === "line" && " · 无有效标签或标签冲突用虚线表示"}
-        {engine && ` · ${engine}`}
+        {scale === "soh" && " · 标称容量为 100%，缺失时用首个正放电容量"}
+        {scale === "relative" && " · 首个正放电容量为 100%"}
+        {drawing === "line" && " · 虚线表示 EOL 缺失或冲突"}
+        {drawing === "scatter" && engine && ` · ${engine}`}
       </p>
-      {!summary && (
+      {(!summary || query.stop || query.stopped || query.failures.length > 0) && (
         <div className="analysis-actions trace-tools">
-          <Select
-            aria-label="突出显示曲线"
-            placeholder="查找并突出曲线"
-            showSearch={{ optionFilterProp: "label" }}
-            allowClear
-            style={{ width: 248 }}
-            value={selected?.digest}
-            options={show.map(({ digest, cell }) => ({ value: digest, label: `${cell.group} / ${cellName(cell)}` }))}
-            onChange={(digest) => {
-              setActive(digest)
-              setPosition(undefined)
-            }}
-          />
+          {!summary && (
+            <Select
+              aria-label="突出显示曲线"
+              placeholder="查找并突出曲线"
+              showSearch={{ optionFilterProp: "label" }}
+              allowClear
+              style={{ width: 248 }}
+              value={selected?.digest}
+              options={show.map(({ digest, cell }) => ({ value: digest, label: `${cell.group} / ${cellName(cell)}` }))}
+              onChange={(digest) => {
+                setActive(digest)
+                setPosition(undefined)
+              }}
+            />
+          )}
           {query.stop && (
             <>
               <span role="status">
-                读取 {count(query.read)} / {count(rows.length)}
+                读取 {count(query.read)} / {count(show.length)}
               </span>
               <Button onClick={query.stop}>停止读取</Button>
             </>
@@ -164,11 +176,15 @@ export default function TrajectoryPanel({
           {!query.stop && (query.stopped || query.failures.length > 0) && (
             <Button onClick={() => void query.refetch()}>继续读取</Button>
           )}
-          <span className="spacer" />
-          <Button icon={<Trash2 size={14} />} type="text" onClick={onClear}>
-            清空对比
-          </Button>
-          <Button onClick={onBrowse}>继续选择</Button>
+          {!summary && (
+            <>
+              <span className="spacer" />
+              <Button icon={<Trash2 size={14} />} type="text" onClick={onClear}>
+                清空对比
+              </Button>
+              <Button onClick={onBrowse}>继续选择</Button>
+            </>
+          )}
         </div>
       )}
       {query.failures.length > 0 && (
@@ -176,7 +192,7 @@ export default function TrajectoryPanel({
           <summary>{query.failures.length} 块电池的容量读取失败</summary>
           {query.failures.map(({ digest, reason }) => (
             <div key={digest}>
-              {show.find((r) => r.digest === digest)?.cell.name} · {reason}
+              {byDigest.get(digest)?.cell.name} · {reason}
             </div>
           ))}
         </details>
@@ -185,12 +201,6 @@ export default function TrajectoryPanel({
         <div className="analysis-loading">
           <Spin size="small" /> 正在读取容量轨迹…
         </div>
-      ) : query.error ? (
-        <Alert
-          type="error"
-          title={query.error.message}
-          action={<Button onClick={() => void query.refetch()}>重试</Button>}
-        />
       ) : !lines.length ? (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -200,12 +210,13 @@ export default function TrajectoryPanel({
         <>
           <LinePlot
             active
+            overview={summary && lines.length > compareLimit}
             dark={dark}
             lines={lines}
             axis="原始循环号"
             min={min}
             max={max}
-            reference={scale === "relative" ? 80 : undefined}
+            reference={scale === "ah" ? undefined : sohThreshold}
             onEngine={setEngine}
             cursor={selected ? position : undefined}
             onPick={pick}
@@ -228,7 +239,7 @@ export default function TrajectoryPanel({
               <div className="analysis-actions">
                 <b>{cellName(selected.cell)}</b>
                 <span>
-                  {selected.cell.group} · {selected.values.material} · 寿命{" "}
+                  {selected.cell.group} · {selected.values.material} · EOL{" "}
                   {selected.cell.conflicting ? "冲突" : (selected.cell.cycles ?? "—")}
                 </span>
                 <Button size="small" onClick={() => void preview(selected, position)}>
@@ -249,7 +260,7 @@ export default function TrajectoryPanel({
                 </Button>
               </div>
             ) : (
-              <span className="context">点击轨迹定位电池和循环 · 同组颜色越深，寿命标签越大</span>
+              <span className="context">点击曲线选择电池 · 同组颜色越深，EOL 越大</span>
             )}
             {summary && (
               <Button size="small" onClick={onSee} iconPlacement="end" icon={<ArrowRight size={14} />}>
@@ -262,7 +273,7 @@ export default function TrajectoryPanel({
       {!summary && (
         <>
           <h3>所选电池的记录范围与工况</h3>
-          <p className="context">展开查看原始协议、SOC 和前 100 条记录。寿命标签按文件展示，不参与横轴对齐。</p>
+          <p className="context">展开查看协议、SOC 和前 100 条记录。</p>
           <Table
             size="small"
             dataSource={rows}
@@ -297,7 +308,7 @@ export default function TrajectoryPanel({
               },
               { title: "材料 / 形态", render: (_, { values: v }) => `${v.material} / ${v.form}` },
               {
-                title: "寿命",
+                title: "EOL",
                 render: (_, { cell: c, checks }) => (
                   <span className={checks.flags.length ? "caution" : ""} title={checks.flags.join("、")}>
                     {c.conflicting ? "冲突" : (c.cycles ?? "无标签")}

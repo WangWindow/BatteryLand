@@ -2,6 +2,7 @@ import { Drawer, Table, type TableColumnsType } from "antd"
 import { count } from "../../ui/format"
 import { stages } from "../overview/classification"
 import { type Cell, quantity, rates, retention } from "./measurements"
+import { sohBaseline } from "./soh"
 
 interface Props {
   cells: Cell[]
@@ -21,7 +22,8 @@ function describe(cell: Cell, cursor: number, byNumber: boolean) {
     原始循环号: record?.number ?? "—",
     放电容量: quantity(record?.dischargeAh, "Ah", 6),
     充电容量: quantity(record?.chargeAh, "Ah", 6),
-    容量保持率: record ? quantity(retention(record, cell.baseline), "%", 2) : "—",
+    SOH: record ? quantity(retention(record, sohBaseline(metadata.nominalAh, cell.baseline)), "%", 2) : "—",
+    相对初值: record ? quantity(retention(record, cell.baseline), "%", 2) : "—",
     采样点: record ? count(record.points) : "—",
     电芯编号: metadata.cellId ?? "未记录",
     正极: metadata.cathode ?? "未记录",
@@ -39,8 +41,8 @@ function describe(cell: Cell, cursor: number, byNumber: boolean) {
     实际循环数: count(cycles.length),
     总采样点: count(total),
     放电缺测: `${count(missing)} 次循环`,
-    保持率基准: quantity(cell.baseline, "Ah", 6),
-    寿命标签: cell.file.cycles === null ? "无有效标签" : `${count(cell.file.cycles)} 次循环`,
+    初始放电容量: quantity(cell.baseline, "Ah", 6),
+    EOL: cell.file.cycles === null ? "无有效标签" : `${count(cell.file.cycles)} 次循环`,
     标签文件: cell.file.labelFile ?? "—",
     匹配键: cell.file.labelKey ?? "—",
     文件: `${cell.file.group}/${cell.file.name}`,
@@ -87,9 +89,7 @@ export function CellDetails({ cells, current, byNumber, cursor, onPick, onClose 
       <h2>
         {byNumber ? "循环号" : "记录序号"} {count(cursor)}
       </h2>
-      <p className="fine-print">
-        前五项取自该次循环。无对应记录或测量值时显示“—”。{multiple && "点击列名可定位电芯。"}
-      </p>
+      <p className="fine-print">无对应记录或测量值时显示“—”。{multiple && "点击列名可定位电芯。"}</p>
       <Table<{ field: Field }>
         className="cell-comparison"
         size="small"
@@ -100,9 +100,7 @@ export function CellDetails({ cells, current, byNumber, cursor, onPick, onClose 
         tableLayout="fixed"
         scroll={{ x: 108 + cells.length * 175, y: "max(230px,calc(100dvh - 270px))" }}
       />
-      <p className="fine-print">
-        容量取单圈有效最大值，保持率以首个为正的放电容量为基准。寿命标签来自独立的标签文件，80% 参考线仅辅助读图。
-      </p>
+      <p className="fine-print">SOH 优先使用标称容量，缺失时采用首个正放电容量。EOL 来自标签文件。</p>
     </Drawer>
   )
 }

@@ -1,20 +1,16 @@
-import { Modal, Spin } from "antd"
 import { ChevronRight, File, FileArchive, FileText, Folder } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import type { Artifact, RunDetail } from "../../../contracts/http/runs"
-import { requestResponse } from "../../api/http"
-import { append, visible } from "../../ui/consoleText"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { size } from "../../ui/format"
+import { ArtifactPreview, artifactType } from "../artifacts/ArtifactPreview"
 
 type Node =
   | { kind: "file"; name: string; path: string; bytes: number }
   | { kind: "folder"; name: string; path: string; children: Node[]; count: number; bytes: number }
 
-const previewLimit = 512 * 1024
-const shownLimit = 200_000
-const textTypes = new Set(["json", "jsonl", "log", "yaml", "yml", "txt", "md", "py", "csv", "toml", "tsv"])
-const weightTypes = /\.(safetensors|onnx|pt|pth|bin)$/i
+type FileNode = Extract<Node, { kind: "file" }>
+
 // 实验目录里最先要看的那几个文件排在最前面
 const first = ["config.yaml", "train.log", "metrics.jsonl", "best_result.json", "status.json", "console.log"]
 
@@ -29,7 +25,7 @@ const descriptions: [RegExp, string][] = [
   [/^checkpoint\/scalers\.json$/, "标签缩放，评估和微调时随权重读取"],
   [/^checkpoint\/(label_scaler|life_class_scaler)$/, "标签缩放"],
   [/^data_split\//, "数据划分"],
-  [/^Life labels\//, "寿命标签"],
+  [/^Life labels\//, "EOL"],
   [/^seen_unseen_labels\//, "seen/unseen 标记"],
   [/^pretrain\/model\.onnx$/, "评估读取的 ONNX 模型"],
   [/^pretrain\//, "评估或微调读取的已有权重"],
@@ -46,12 +42,9 @@ export function displayName(name: string) {
   }
 }
 
-const previewable = (node: Node) =>
-  node.kind === "file" && node.bytes <= previewLimit && textTypes.has(node.name.split(".").at(-1)?.toLowerCase() ?? "")
-
 const describe = (node: Node, run: Pick<RunDetail, "bestEpoch" | "epoch">) => {
   if (node.kind === "file" && node.path === "checkpoint/model.safetensors")
-    return run.bestEpoch ? `权重 · 验证最佳 · 第 ${run.bestEpoch} 轮` : `权重 · 训练结束 · 第 ${run.epoch} 轮`
+    return run.bestEpoch ? `权重 · 第 ${run.bestEpoch} 轮` : "模型权重"
   return descriptions.find(([pattern]) => pattern.test(node.path))?.[1]
 }
 
@@ -109,11 +102,17 @@ function build(artifacts: Artifact[]): Node[] {
   return nodes(root)
 }
 
-/** 运行目录里的文件，按实验目录的文件夹结构排列。文本文件可以预览，每个文件都能单独下载。 */
-export function ArtifactTree({ run }: { run: Pick<RunDetail, "id" | "number" | "artifacts" | "bestEpoch" | "epoch"> }) {
+/** 运行目录里的文件，按实验目录的文件夹结构排列。点击文件预览，下载有单独的入口。 */
+export function ArtifactTree({
+  run,
+  dark,
+}: {
+  dark: boolean
+  run: Pick<RunDetail, "id" | "number" | "artifacts" | "bestEpoch" | "epoch">
+}) {
   const tree = useMemo(() => build(run.artifacts), [run.artifacts])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
-  const [preview, setPreview] = useState<Node | null>(null)
+  const [preview, setPreview] = useState<FileNode | null>(null)
   const toggle = (path: string) =>
     setCollapsed((current) => {
       const next = new Set(current)
@@ -124,26 +123,36 @@ export function ArtifactTree({ run }: { run: Pick<RunDetail, "id" | "number" | "
   if (!run.artifacts.length) return null
   return (
     <div className="artifact-tree">
-      <Nodes tree={tree} run={run} depth={0} collapsed={collapsed} toggle={toggle} preview={setPreview} />
-      {preview && <Preview run={run} node={preview} onClose={() => setPreview(null)} />}
+      <Nodes tree={tree} run={run} collapsed={collapsed} toggle={toggle} preview={setPreview} />
+      {preview && (
+        <ArtifactPreview
+          path={artifactPath(run.id, preview.path)}
+          name={displayName(preview.name)}
+          title={preview.path.split("/").map(displayName).join("/")}
+          download={`R${run.number}-${preview.path}`}
+          bytes={preview.bytes}
+          dark={dark}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   )
 }
 
+const artifactPath = (id: string, path: string) => `runs/${id}/artifacts/${encodeURIComponent(path)}`
+
 function Nodes({
   tree,
   run,
-  depth,
   collapsed,
   toggle,
   preview,
 }: {
   tree: Node[]
   run: Pick<RunDetail, "id" | "number" | "bestEpoch" | "epoch">
-  depth: number
   collapsed: Set<string>
   toggle: (path: string) => void
-  preview: (node: Node) => void
+  preview: (node: FileNode) => void
 }) {
   return (
     <>
@@ -156,7 +165,6 @@ function Nodes({
               <button
                 type="button"
                 className="artifact-row folder"
-                style={{ paddingLeft: 4 + depth * 18 }}
                 aria-expanded={open}
                 onClick={() => toggle(node.path)}
               >
@@ -168,80 +176,37 @@ function Nodes({
                 </span>
               </button>
             ) : (
-              <div className="artifact-row" style={{ paddingLeft: 4 + depth * 18 }}>
-                <span className="artifact-icon">
-                  {previewable(node) ? (
-                    <FileText size={15} aria-hidden="true" />
-                  ) : weightTypes.test(node.name) ? (
-                    <FileArchive size={15} aria-hidden="true" />
-                  ) : (
-                    <File size={15} aria-hidden="true" />
-                  )}
-                </span>
-                <span className="artifact-name">{displayName(node.name)}</span>
-                <span className="artifact-desc">{description}</span>
-                <span className="artifact-size">{size(node.bytes)}</span>
-                <span className="artifact-actions">
-                  {previewable(node) && (
-                    <button type="button" className="link" onClick={() => preview(node)}>
-                      预览
-                    </button>
-                  )}
-                  <DownloadFile
-                    path={`runs/${run.id}/artifacts/${encodeURIComponent(node.path)}`}
-                    name={`R${run.number}-${node.path}`}
-                  />
-                </span>
+              <div className="artifact-file">
+                <button
+                  type="button"
+                  className="artifact-row"
+                  aria-label={`预览 ${displayName(node.name)}`}
+                  onClick={() => preview(node)}
+                >
+                  <span className="artifact-icon">
+                    {artifactType(node.name) === "text" ? (
+                      <FileText size={15} />
+                    ) : artifactType(node.name) === "model" ? (
+                      <FileArchive size={15} />
+                    ) : (
+                      <File size={15} />
+                    )}
+                  </span>
+                  <span className="artifact-name">{displayName(node.name)}</span>
+                  <span className="artifact-desc">{description}</span>
+                  <span className="artifact-size">{size(node.bytes)}</span>
+                </button>
+                <DownloadFile path={artifactPath(run.id, node.path)} name={`R${run.number}-${node.path}`} />
               </div>
             )}
             {open && (
-              <Nodes
-                tree={node.children}
-                run={run}
-                depth={depth + 1}
-                collapsed={collapsed}
-                toggle={toggle}
-                preview={preview}
-              />
+              <div className="tree-branch">
+                <Nodes tree={node.children} run={run} collapsed={collapsed} toggle={toggle} preview={preview} />
+              </div>
             )}
           </div>
         )
       })}
     </>
-  )
-}
-
-function Preview({ run, node, onClose }: { run: Pick<RunDetail, "id">; node: Node; onClose: () => void }) {
-  const [text, setText] = useState("")
-  const [error, setError] = useState("")
-  const [truncated, setTruncated] = useState(false)
-  useEffect(() => {
-    let active = true
-    setText("")
-    setError("")
-    requestResponse(`runs/${run.id}/artifacts/${encodeURIComponent(node.path)}`)
-      .then(async (response) => {
-        // 与终端面板相同：回车符刷新的进度条只保留最后一次，控制字符不显示
-        const body = visible(append("", await response.text(), false).text)
-        if (!active) return
-        setTruncated(body.length > shownLimit)
-        setText(body.slice(0, shownLimit))
-      })
-      .catch((error: unknown) => {
-        if (active) setError(error instanceof Error ? error.message : "文件读取失败。")
-      })
-    return () => {
-      active = false
-    }
-  }, [run.id, node.path])
-  return (
-    <Modal open title={displayName(node.path)} width={860} footer={null} onCancel={onClose}>
-      {error && <p className="negative">{error}</p>}
-      {!text && !error && <Spin size="small" />}
-      {truncated && (
-        <p className="caution">文件较大，只显示前 {shownLimit.toLocaleString("en-US")} 个字符，完整内容请下载。</p>
-      )}
-      {text && <pre className="artifact-preview">{text}</pre>}
-    </Modal>
   )
 }

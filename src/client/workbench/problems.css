@@ -27,7 +27,9 @@
   white-space: nowrap;
 }
 .problem-detail {
-  padding: 6px 0 6px 22px;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--tree-guide);
+  padding: 6px 0 6px 17px;
 }
 .problem-detail button {
   margin-right: 6px;

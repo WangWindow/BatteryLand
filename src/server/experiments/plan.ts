@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 import { isDeepStrictEqual } from "node:util"
 import { clientSplits, isFederated } from "../../contracts/compute/federation"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
-import { isTransfer, transferSeeds } from "../../contracts/compute/transfer"
+import { isTransfer, sampleSizeMessage, transferSeeds, transferSizes } from "../../contracts/compute/transfer"
 import {
   type ExperimentConfig,
   evaluationRole,
@@ -74,7 +74,6 @@ async function planPartition(
     : isWeightEvaluation(config)
       ? await resolveWeight(db, dataDir, config)
       : undefined
-  const limit = transfer ? (trial?.trainCount ?? Math.max(...config.target_train_sizes)) : split.counts.train
   if (isEvaluation(config)) {
     const sources = isOnnx(config)
       ? modelSources(db, resolveAsset(db, config))
@@ -89,11 +88,14 @@ async function planPartition(
   // 平台会跳过 EOL 不超过观察窗口的电芯：它们不参与本次实验，也不计入下面的各项检查
   const skipped: SkippedCell[] = []
   const kept = rows.filter((row) => {
-    if (usable(row, config)) return true
+    if (usable(row, config.early_cycles)) return true
     if (row.eol !== null) skipped.push({ name: row.name, eol: row.eol, role: row.role })
     return false
   })
   const has = (group: string) => kept.some((cell) => cell.role === group)
+  const available = kept.filter((cell) => cell.role === "train").length
+  const sizes = transfer ? transferSizes(config, available) : [available]
+  const limit = trial?.trainCount ?? Math.max(...sizes)
   // 某一组电芯全部因观察窗口被排除时，说明原因
   const lost = (group: string) => !has(group) && skipped.some((cell) => cell.role === group)
   const windowIssue = (group: string) =>
@@ -107,14 +109,22 @@ async function planPartition(
     )
   if (!inference && !isEvaluation(config)) {
     const cycle = config.components?.scheduler
-    const epochs = isFederated(config) ? config.local_epochs : config.epochs
-    const sizes = transfer ? config.target_train_sizes : [kept.filter((cell) => cell.role === "train").length]
-    if (cycle && sizes.some((size) => cycle.pctStart * (epochs * Math.ceil(size / config.batch_size)) === 1))
+    if (transfer && limit > available) throw new UserError(sampleSizeMessage(limit, available), 422)
+    if (
+      !isFederated(config) &&
+      cycle &&
+      sizes.some((size) => cycle.pctStart * (config.epochs * Math.ceil(size / config.batch_size)) === 1)
+    )
       throw new UserError(
         "oneCycleLRBuilder 的升温阶段只有一步，无法计算学习率。请调整 pct_start、批次或训练轮数。",
         422,
       )
-    if (config.components?.earlyStop && !has("validation"))
+    if (
+      !isFederated(config) &&
+      config.components?.earlyStop &&
+      config.components.earlyStop.enabled !== false &&
+      !has("validation")
+    )
       throw new UserError(
         lost("validation") ? windowIssue("validation") : "earlystop 需要验证组。可关闭提前停止或更换划分。",
         422,
@@ -135,7 +145,7 @@ async function planPartition(
       )
     }
   }
-  const held = kept.filter((cell) => cell.role !== "train").length
+  const held = kept.length - available
   verifySize(inference ? kept.length : limit + held, config)
   const participants =
     transfer && !inference
@@ -166,18 +176,15 @@ export async function planTraining(
       splitSignature: primary.splitSignature,
     }
   }
-  const clients = clientSplits(config).map((id, i) => ({
+  const keys = clientSplits(config)
+  if (new Set(keys).size !== keys.length) throw new UserError("不同客户端需要使用不同划分。", 422)
+  const clients = keys.map((id, i) => ({
     client: i + 1,
     ...(i ? snapshot(db, id, historical) : primary),
   }))
-  verifySize(
-    clients.reduce((n, c) => n + c.counts.train + c.counts.validation + c.counts.test, 0),
-    config,
-  )
-  const keys = clientSplits(config)
-  if (new Set(keys).size !== keys.length) throw new UserError("不同客户端需要使用不同划分。", 422)
   const conflicts = overlaps(db, keys, keys, "clients")
   const cells: InputCell[] = []
+  const names = new Set<string>()
   const skipped: SkippedCell[] = []
   for (const participant of clients) {
     const { client } = participant
@@ -188,7 +195,18 @@ export async function planTraining(
         422,
       )
     const part = await planPartition(db, dataDir, config, participant)
-    for (const cell of part.cells) cells.push({ ...cell, client })
+    verifySize(cells.length + part.cells.length, config)
+    for (const cell of part.cells) {
+      if (names.has(cell.name)) throw new UserError(`客户端 C${client} 的 ${cell.name} 与其他客户端重名。`, 422)
+      names.add(cell.name)
+      cells.push({ ...cell, client })
+    }
+    for (const cell of part.skipped) {
+      if (cell.role === "train" || cell.role === "validation" || cell.role === "test") {
+        participant.counts[cell.role]--
+        participant.counts.excluded++
+      }
+    }
     skipped.push(...part.skipped)
   }
   return {

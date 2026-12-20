@@ -43,11 +43,8 @@
   align-items: center;
   border-radius: 4px;
 }
-.research-group:first-of-type {
-  margin-bottom: 7px;
-}
-.research-group:last-of-type {
-  margin-top: 10px;
+.experiment-kinds {
+  margin: 3px 0 6px 17px;
 }
 .research-group:hover {
   background: var(--hover);

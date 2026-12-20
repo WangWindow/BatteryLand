@@ -3,16 +3,9 @@ import type { Dirent } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { parse } from "yaml"
-import type { MetricSpec } from "../../contracts/http/experiments"
-import {
-  type Artifact,
-  type Estimate,
-  type ExperimentResult,
-  type Metrics,
-  type MetricValues,
-  onlyPredicts,
-  type Run,
-} from "../../contracts/http/runs"
+import { metricScores, primaryMetric, resultMetrics } from "../../contracts/compute/metrics"
+import { evaluationRole } from "../../contracts/http/experiments"
+import { type Artifact, type Estimate, type ExperimentResult, onlyPredicts, type Run } from "../../contracts/http/runs"
 import { UserError } from "../errors"
 import { partitionRows } from "../experiments/members"
 import { readMetrics, readResult } from "./experiment"
@@ -135,53 +128,26 @@ export async function files(dir: string): Promise<Artifact[]> {
   return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
-/** 平台的 mape 是 0 到 1 的比例，工作台按百分数展示；准确率已经是百分数。 */
-const percent = (name: string, value: number) => (name === "mape" ? value * 100 : value)
-
-/** 展示的指标取自平台：YAML 里声明的 metric 组件各有 best_result.json 中的一项。 */
-function summary(test: MetricValues, specs: MetricSpec[] | undefined, evaluated: number): Metrics | null {
-  if (!evaluated) return null
-  const value = (name: string) => {
-    if (typeof test[name] !== "number") throw new UserError(`平台没有输出 ${name} 指标，请检查运行目录。`, 409)
-    return test[name] as number
-  }
-  return {
-    evaluated,
-    mae: value("mae"),
-    rmse: value("rmse"),
-    mape: percent("mape", value("mape")),
-    requested: specs?.map(({ name, type }) => ({
-      name,
-      value: percent(name, value(name)),
-      percent: type === "mape" || type === "accuracy",
-    })),
-    coverage: null,
-    meanWidth: null,
-  }
-}
-
-/** 运行的汇总信息：指标、最佳轮次和该轮的验证误差，都取自实验目录。 */
+/** A saved result may belong to either LPFT stage. Only that stage's monitor selected its checkpoint. */
 export async function summarize(run: Run, dir: string): Promise<Run> {
   const result = await outcome(dir)
   if (!result) return { ...run, metrics: null, bestEpoch: null, validation: null }
+  const { epoch, stage } = result
   let bestEpoch: number | null = null
-  if (!onlyPredicts(run) && run.counts.validation > 0 && result.epoch !== undefined) {
-    // 分阶段微调的每个阶段从第 1 轮重新计数，运行记录使用连续的轮次
-    const { epoch, stage } = result
-    const earlier = ((await history(dir)) ?? []).filter(
-      (record) => record.stage !== undefined && record.stage !== stage,
-    )
-    bestEpoch = earlier.length + epoch
+  if (!onlyPredicts(run) && epoch !== undefined) {
+    const offset = stage ? (await history(dir))?.findIndex((record) => record.stage === stage) : 0
+    bestEpoch = epoch + Math.max(0, offset ?? 0)
   }
+  const specs = run.config.metrics
+  const evaluated = result.test_predictions.filter((item) => item.target !== null).length
+  const validationMetrics = metricScores(specs, result.validation ?? {})
+  const monitor = primaryMetric(run.config, stage)
   return {
     ...run,
-    metrics: summary(
-      result.test,
-      run.config.metrics,
-      result.test_predictions.filter((item) => item.target !== null).length,
-    ),
+    metrics: evaluated ? resultMetrics(metricScores(specs, result.test), evaluated) : null,
     bestEpoch,
-    validation: bestEpoch === null ? null : (result.validation?.mae ?? null),
+    validationMetrics,
+    validation: validationMetrics.find((m) => m.name === monitor?.name)?.value ?? null,
   }
 }
 
@@ -189,8 +155,15 @@ export async function summarize(run: Run, dir: string): Promise<Run> {
 export async function estimates(db: Database, run: Run, dir: string): Promise<Estimate[]> {
   const result: ExperimentResult | undefined = await outcome(dir)
   if (!result) return []
+  const parts = run.clients.length
+    ? run.clients
+    : [{ versionId: run.config.dataset_version_id, splitId: run.config.split_id, client: undefined }]
   const cells = new Map(
-    partitionRows(db, run.config.dataset_version_id, run.config.split_id).map((cell) => [cell.name, cell]),
+    parts.flatMap(({ versionId, splitId, client }) =>
+      partitionRows(db, versionId, splitId, evaluationRole(run.config)).map(
+        (cell) => [cell.name, { ...cell, client }] as const,
+      ),
+    ),
   )
   return result.test_predictions.flatMap((item) => {
     const cell = cells.get(item.file_name)
@@ -198,6 +171,7 @@ export async function estimates(db: Database, run: Run, dir: string): Promise<Es
       ? [
           {
             id: cell.id,
+            client: cell.client,
             estimate: item.prediction,
             lower: null,
             upper: null,

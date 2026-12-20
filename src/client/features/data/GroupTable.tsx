@@ -10,8 +10,8 @@ export default function GroupTable({ source, onBrowse }: { source: Pick<Source, 
       size="small"
       rowKey="name"
       dataSource={source.groups}
-      pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }}
-      scroll={{ x: 620 }}
+      pagination={false}
+      scroll={{ x: 620, y: "min(48dvh, 480px)" }}
       columns={[
         {
           title: "分组",

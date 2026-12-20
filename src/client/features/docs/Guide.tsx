@@ -174,7 +174,7 @@ export default function Guide({ host, version, location, onReturn, onMenu, onPic
           icon={<RefreshCw size={15} />}
           onClick={() => void refetch()}
         />
-        <DownloadFile path="guide/README.md" label="下载手册" name={`BatteryLand-${version}.md`} />
+        <DownloadFile path="guide/manual.zip" label="下载手册" name={`BatteryLand-${version}-manual.zip`} />
       </div>
       {error ? (
         <Alert type="error" title={error.message} />

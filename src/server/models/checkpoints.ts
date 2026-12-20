@@ -3,15 +3,14 @@ import { stat } from "node:fs/promises"
 import { join } from "node:path"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { modelMismatch } from "../../contracts/compute/transfer"
-import type { WeightEvaluation } from "../../contracts/http/experiments"
+import { isEvaluation, type WeightEvaluation } from "../../contracts/http/experiments"
 import { type SourceModel, sourceLabel } from "../../contracts/http/transfer"
 import { UserError } from "../errors"
 import { fileDigest } from "../runs/outcome"
 import { report } from "../runs/records"
 import { runDirectory } from "../storage/artifacts"
 
-interface SourceRow extends Omit<SourceModel, "config" | "weights" | "labels"> {
-  config: string
+interface SourceRow extends Omit<SourceModel, "config" | "weights" | "labels" | "clients"> {
   epoch: number
 }
 
@@ -26,7 +25,7 @@ export async function trainedModels(
   baselines = false,
 ): Promise<SourceModel[]> {
   const rows = db
-    .query<SourceRow, [string, string, string | null]>(`SELECT r.id,r.number,r.name,r.config,r.epoch,
+    .query<SourceRow, [string, string, string | null]>(`SELECT r.id,r.number,r.name,r.epoch,
     coalesce(d.original_name,d.name) AS dataset,v.version,s.version AS split FROM runs r JOIN split_versions s ON r.split_id=s.id
       JOIN dataset_versions v ON s.version_id=v.id JOIN datasets d ON v.dataset_id=d.id
     WHERE r.state='succeeded' AND ${baselines ? "r.trial IS NULL AND r.clients IS NULL AND" : ""} r.epoch>0
@@ -39,13 +38,15 @@ export async function trainedModels(
     const model = join(dir, "checkpoint", "model.safetensors")
     const bytes = (await Bun.file(model).exists()) ? (await stat(model)).size : 0
     if (!bytes) continue
-    const { config, epoch, ...source } = row
+    const { epoch, ...source } = row
     const run = await report(db, row.id, dir)
+    if (isEvaluation(run.config)) continue
     const labels =
       run.mean !== null && run.scale !== null && run.scale > 0 ? { mean: run.mean, scale: run.scale } : undefined
     found.push({
       ...source,
-      config: JSON.parse(config),
+      config: run.config,
+      ...(run.clients.length ? { clients: run.clients } : {}),
       labels,
       weights: [{ name: "checkpoint", digest: (await fileDigest(model)) ?? "", bytes, epoch: run.bestEpoch ?? epoch }],
     })

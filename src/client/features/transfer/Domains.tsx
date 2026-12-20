@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Drawer, Segmented, Select, Spin } from "antd"
 import { ChartNoAxesCombined } from "lucide-react"
 import { useState } from "react"
-import { transferSeeds } from "../../../contracts/compute/transfer"
+import { transferSeeds, transferSizes } from "../../../contracts/compute/transfer"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import type { Partition } from "../../../contracts/http/experiments"
 import type { Domain, SourceModel, TransferConfig } from "../../../contracts/http/transfer"
 import { Differences } from "./Differences"
@@ -34,10 +35,10 @@ export function Domains({
   const seeds = transferSeeds(config)
   const [seedChoice, setSeedChoice] = useState(config.seed)
   const seed = seeds.includes(seedChoice) ? seedChoice : config.seed
-  const sizes = config.target_train_sizes.filter((n) => n > 0 && n <= target.counts.train)
+  const sizes = transferSizes(config, target.counts.train).filter((n) => n > 0 && n <= target.counts.train)
   const selected = size && sizes.includes(size) ? size : Math.max(...sizes)
   const { data, error, isLoading, refetch } = useQuery({
-    ...domainQuery(source.id, target.id, seed, selected),
+    ...domainQuery(source.id, target.id, seed, selected, config.early_cycles),
     enabled: open && !!sizes.length,
   })
   return (
@@ -78,13 +79,11 @@ export function Domains({
             <dl className="metadata">
               <dt>源域</dt>
               <dd>
-                {source.dataset} D{source.version} / S{source.split} · {data.source.members} 块 ·{" "}
-                {materials(data.source)}
+                {partitionLabel(source)} · {data.source.members} 块 · {materials(data.source)}
               </dd>
               <dt>目标域</dt>
               <dd>
-                {target.dataset} D{target.version} / S{target.split} · {data.target.members} 块 ·{" "}
-                {materials(data.target)}
+                {partitionLabel(target)} · {data.target.members} 块 · {materials(data.target)}
               </dd>
             </dl>
             {Math.min(data.source.members, data.target.members) < 10 && (

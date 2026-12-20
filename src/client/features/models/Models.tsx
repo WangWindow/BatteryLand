@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
+import { useState } from "react"
 import type { ModelAsset, ModelManifest } from "../../../contracts/http/models"
 import { sourceLabel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { count, dateTime, size } from "../../ui/format"
 import { useRemoval, useRename } from "../../ui/ResourceActions"
 import { useResourceSidebar } from "../../workbench/navigation"
+import { ArtifactPreview } from "../artifacts/ArtifactPreview"
 import { inferenceYaml } from "../experiments/yaml"
 import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { cancel, modelsQuery, modelStates as states, weightKey, weightsQuery } from "./queries"
@@ -15,12 +17,15 @@ import { Weights } from "./Weights"
 import "./models.css"
 
 interface Props extends EvaluationActions {
+  dark: boolean
   id: string
   onSelect: (id: string) => void
   onRun: (id: string) => void
 }
 
-function Files({ asset }: { asset: ModelAsset }) {
+function Files({ asset, dark }: { asset: ModelAsset; dark: boolean }) {
+  const [preview, setPreview] = useState<ModelAsset["files"][number]>()
+  const path = (name: string) => `models/${asset.id}/files/${name}`
   const prefix = `BatteryLand-${asset.runNumber ? `R${asset.runNumber}-${asset.checkpoint?.split(".")[0]}-${asset.precision}` : asset.id.slice(0, 8)}`
   return (
     <section className="model-section">
@@ -28,7 +33,13 @@ function Files({ asset }: { asset: ModelAsset }) {
       {[...asset.files].reverse().map((file) => (
         <div key={file.name} className="model-line model-file">
           {file.name === "cpu.zip" ? <Package size={16} /> : <Box size={16} />}
-          <strong>{file.name}</strong>
+          {file.name === "cpu.zip" ? (
+            <strong>{file.name}</strong>
+          ) : (
+            <button type="button" className="link" onClick={() => setPreview(file)} aria-label={`预览 ${file.name}`}>
+              {file.name}
+            </button>
+          )}
           <span className="context">
             {file.name === "cpu.zip"
               ? "ONNX、Python 推理代码、依赖清单和示例"
@@ -39,12 +50,23 @@ function Files({ asset }: { asset: ModelAsset }) {
           <span className="spacer" />
           <span>{size(file.bytes)}</span>
           <DownloadFile
-            path={`models/${asset.id}/files/${file.name}`}
+            path={path(file.name)}
             name={`${prefix}-${file.name}`}
             label={file.name === "cpu.zip" ? "下载推理包" : "下载"}
           />
         </div>
       ))}
+      {preview && (
+        <ArtifactPreview
+          path={path(preview.name)}
+          name={preview.name}
+          title={preview.name}
+          download={`${prefix}-${preview.name}`}
+          bytes={preview.bytes}
+          dark={dark}
+          onClose={() => setPreview(undefined)}
+        />
+      )}
     </section>
   )
 }
@@ -178,7 +200,7 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
             points={info.shape[3]}
             template={(p, role, title) => inferenceYaml(p, info, asset.id, role, title)}
           />
-          <Files asset={asset} />
+          <Files asset={asset} dark={props.dark} />
         </>
       ) : (
         <Alert
@@ -278,10 +300,8 @@ export default function Models(props: Props) {
           <details className="model-protocol">
             <summary>训练权重如何复用</summary>
             <p>
-              评估、迁移学习和域诊断直接使用 deeplatform 保存在实验目录里的 checkpoint/（safetensors
-              权重和标签缩放），不需要另行上传。由 deeplatform 训练的 CPMLP、CPTransformer 和注册的自定义模型都可以导出
-              CPU 推理包，导出后可切换到 ONNX 直接推理。接入平台之前上传的 npz 权重不再支持，已有的权重请用 deeplatform
-              重新训练。
+              评估、迁移和域诊断直接读取实验目录的 <code>checkpoint/</code>。也可以导出 ONNX 在 CPU 上推理。旧版 npz
+              权重需重新训练。
             </p>
           </details>
         </>
@@ -310,15 +330,14 @@ export default function Models(props: Props) {
           )}
           <details className="model-protocol" open={!current}>
             <summary>自定义 ONNX 接口规范</summary>
-            <p>单文件，对大小没有限制。仅使用标准 ONNX 算子和内嵌权重，不接受子图、控制流、稀疏权重或自定义算子域。</p>
+            <p>单个 .onnx 文件，上传上限 1 GiB。须内嵌权重，仅支持标准算子，不支持子图、控制流或稀疏权重。</p>
             <p>
               固定输入 <code>float32 [1, N, 3, P]</code>。前 N 条循环记录（1 至
               200），按归一化电压、倍率、相对容量排列，每圈 P 个点（16 至 512 的偶数）。充放电各占一半，预处理采用{" "}
               <code>batteryland.viq.v1</code>。
             </p>
             <p>
-              单一输出 <code>float32 [1]</code> 或 <code>[1, 1]</code>，给出寿命终点 EOL
-              的圈数。模型内需完成标签反标准化。
+              输出 <code>float32 [1]</code> 或 <code>[1, 1]</code>，模型内反标准化后返回 EOL（圈）。
             </p>
           </details>
         </>

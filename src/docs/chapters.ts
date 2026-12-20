@@ -49,7 +49,7 @@ export function orderedPages(pages: Map<string, Chapter>, strict = true) {
 }
 
 /** A page and its headings have local URLs, but a single downloaded file has one global slug namespace. */
-export function manualText(pages: Chapter[]) {
+export function manualText(pages: Chapter[], imagePaths?: ReadonlyMap<string, string>) {
   const ordered = structuredClone(pages)
   const global = new Slugger()
   const anchors = new Map<string, string>()
@@ -66,8 +66,13 @@ export function manualText(pages: Chapter[]) {
     })
   }
   const chapters = ordered.map((page) => {
-    visit(page.manual, ["link", "definition"], (node) => {
-      if (node.type !== "link" && node.type !== "definition") return
+    visit(page.manual, ["link", "definition", "image"], (node) => {
+      if (node.type !== "link" && node.type !== "definition" && node.type !== "image") return
+      const path = imagePaths?.get(node.url)
+      if (path) {
+        node.url = path
+        return
+      }
       if (!node.url.startsWith("#docs/")) return
       const target = anchors.get(node.url)
       if (!target) throw new Error(`文档标题不存在 · ${page.file} → ${decodeURIComponent(node.url)}`)

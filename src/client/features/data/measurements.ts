@@ -2,6 +2,7 @@ import type { Channel } from "../../../contracts/compute/signals"
 import type { IndexedFile } from "../../../contracts/http/data"
 import type { CellPreview, Cycle, SignalWindow } from "../../../contracts/http/signals"
 import type { Point } from "../../charts/curves/LinePlot"
+import { sohBaseline } from "./soh"
 
 export interface CurveFile extends IndexedFile {
   sourceId: string
@@ -32,7 +33,8 @@ export const measures = {
 } satisfies Record<Channel, { name: string; unit: string }>
 
 export const metrics = {
-  retention: "容量保持率",
+  soh: "SOH",
+  retention: "相对初值",
   dischargeAh: "放电容量",
   chargeAh: "充电容量",
 }
@@ -53,11 +55,10 @@ export function quantity(value: number | null | undefined, unit: string, digits 
   return value == null ? "—" : `${Number(value.toFixed(digits))} ${unit}`
 }
 
-export function retention(cycle: Cycle, baseline: number | null) {
+export function retention(cycle: Cycle, baseline: number | null | undefined) {
   return baseline && cycle.dischargeAh !== null ? (cycle.dischargeAh * 100) / baseline : null
 }
 
-/** Fall back for the entire comparison if even one series lacks an unambiguous cycle axis. */
 /** All compared traces share one axis. A reset in any trace makes elapsed time ambiguous. */
 export function hasElapsedTime(row: SignalWindow) {
   const times = row.values.timeS
@@ -85,9 +86,10 @@ export function ordered(cycles: Cycle[]) {
 }
 
 export function trajectory(cell: Cell, metric: Metric, byNumber: boolean): Point[] {
+  const base = metric === "soh" ? sohBaseline(cell.preview.metadata.nominalAh, cell.baseline) : cell.baseline
   return cell.preview.cycles.map((cycle, index) => [
     byNumber && cycle.number !== null ? cycle.number : index + 1,
-    metric === "retention" ? retention(cycle, cell.baseline) : cycle[metric],
+    metric === "soh" || metric === "retention" ? retention(cycle, base) : cycle[metric],
   ])
 }
 

@@ -65,7 +65,7 @@ export function intersectReports(base: RunReport, partners: Alignment[]) {
   if (!shared.length) return []
   return entries.map(({ rows, report: r }): RunReport => {
     const estimates = shared.map((e) => rows.get(e.digest)).filter((row) => row !== undefined)
-    return { ...r, estimates, metrics: evaluateEstimates(estimates, r.config.metrics) }
+    return { ...r, estimates, metrics: evaluateEstimates(estimates, r.config.metrics ?? r.metrics?.requested) }
   })
 }
 
@@ -86,25 +86,21 @@ export function errorReduction(base: Estimate, other?: Estimate) {
 
 export function pairPredictions(base: RunReport, peer: RunReport) {
   const estimates = new Map(peer.estimates.map((p) => [p.digest, p]))
-  let reduction = 0
   let better = 0,
     worse = 0,
     tied = 0
   for (const row of base.estimates) {
     const delta = errorReduction(row, estimates.get(row.digest))
     if (delta === null) continue
-    reduction += delta
     if (delta > 0) better++
     else if (delta < 0) worse++
     else tied++
   }
-  const evaluated = better + worse + tied
   return {
     number: peer.number,
     estimates,
     better,
     worse,
     tied,
-    meanReduction: evaluated ? reduction / evaluated : null,
   }
 }

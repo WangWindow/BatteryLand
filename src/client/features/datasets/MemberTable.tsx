@@ -180,7 +180,7 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
     },
     { title: "正极", hidden: compact || filter === "limiting", dataIndex: "material", width: 88, ellipsis: true },
     {
-      title: "寿命 (圈)",
+      title: "EOL (圈)",
       hidden: narrow,
       width: 104,
       align: "right",

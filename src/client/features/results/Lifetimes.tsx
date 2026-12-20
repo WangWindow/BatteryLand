@@ -5,6 +5,7 @@ import type { Estimate } from "../../../contracts/http/runs"
 import { LinePlot } from "../../charts/curves/LinePlot"
 import { decimal } from "../../ui/format"
 import { palette } from "../../ui/theme"
+import { sohBaseline } from "../data/soh"
 import { trajectoriesQuery } from "../overview/queries"
 import { capacityPoints, closestRecord } from "../overview/trajectory"
 import { type ChartRows, type ModelSeries, usePlotPage } from "./predictionPlots"
@@ -19,7 +20,7 @@ function CellLife({ row, dark, models, onInspect }: { row: Estimate; models: Mod
   const curve = data?.[0]
   const nominal = curve?.nominalAh
   const rated = nominal != null && nominal > 0
-  const baseline = rated ? nominal : curve?.firstAh
+  const baseline = sohBaseline(nominal, curve?.firstAh)
   const theme = palette(dark)
   const graph = useMemo(() => {
     if (!curve || !baseline) return null
@@ -101,9 +102,7 @@ export default function Lifetimes({ rows, models, dark, selected, onInspect }: C
   return (
     <>
       <div className="run-row plot-description">
-        <span>
-          SOH 为当圈最大放电容量与标称容量的比值，缺失标称容量时使用首个有效容量。竖线为寿命位置，点击曲线查看对应循环。
-        </span>
+        <span>竖线标记 EOL，点击曲线查看对应循环。</span>
         <Pagination size="small" {...options} />
       </div>
       <div className="life-grid">

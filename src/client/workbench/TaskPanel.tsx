@@ -110,7 +110,7 @@ export function TaskPanel({ onOpen, onInspect }: { onOpen: (task: Task) => void;
         )}
         <div className="spacer" />
         <Button size="small" type="link" onClick={() => openSettings("tasks")}>
-          调度与资源
+          任务调度
         </Button>
         <Checkbox checked={recent} onChange={(e) => setRecent(e.target.checked)}>
           最近结束
@@ -162,9 +162,11 @@ export function TaskPanel({ onOpen, onInspect }: { onOpen: (task: Task) => void;
             {recent && !!data.recent.length && (
               <>
                 <div className="context task-heading">最近结束 · {data.recent.length} 项</div>
-                {data.recent.map((t) => (
-                  <Row key={t.id} task={t} onOpen={onOpen} />
-                ))}
+                <div className="tree-branch">
+                  {data.recent.map((t) => (
+                    <Row key={t.id} task={t} onOpen={onOpen} />
+                  ))}
+                </div>
               </>
             )}
           </>

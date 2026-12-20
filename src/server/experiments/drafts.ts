@@ -4,6 +4,7 @@ import { parseConfig } from "../../contracts/compute/config"
 import { isFederated } from "../../contracts/compute/federation"
 import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
 import { extensionDigests } from "../../contracts/http/components"
+import { includedRoles } from "../../contracts/http/datasets"
 import {
   type ArchiveExperiment,
   type Experiment,
@@ -16,6 +17,7 @@ import {
   type SaveExperiment,
   type ValidationSummary,
 } from "../../contracts/http/experiments"
+import { clientLimit } from "../../contracts/http/federation"
 import { registry } from "../components/catalog"
 import { bindingLookup } from "../data/binding"
 import { cycleNumberLimit, memberState } from "../data/datasets"
@@ -25,7 +27,7 @@ import { resolveWeight, trainedModels } from "../models/checkpoints"
 import { binding, bindingColumns, bindingJoin, type CountsRow } from "../runs/rows"
 import { indexInputs } from "./inputs"
 import { modelSources, overlaps, weightSources } from "./lineage"
-import { partitionRows, sampledRows, snapshot } from "./members"
+import { partitionRows, sampledRows, snapshot, usable } from "./members"
 import { planTraining } from "./plan"
 import { resolveSource } from "./transfer"
 
@@ -82,14 +84,18 @@ function draft(row: Row): Experiment {
 /** Only return the fields needed to select and preflight an experiment. */
 export function partitions(
   db: Database,
-  model?: string,
-  sourceRun?: string,
-  peers?: string,
-  group?: string,
-  weights?: string,
+  scope: {
+    model?: string
+    source?: string
+    peers?: string
+    role?: string
+    weights?: string
+    cutoff?: number
+  } = {},
 ): Partition[] {
+  const { model, source: sourceRun, peers, role: group, weights, cutoff = 0 } = scope
   const selected = peers?.split(",") ?? []
-  if (selected.length > 8 || selected.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
+  if (selected.length > clientLimit || selected.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
     throw new UserError("请提供有效的客户端划分。")
   if (group !== undefined && group !== "validation" && group !== "test") throw new UserError("请选择验证组或测试组。")
   const evaluation = !!model || !!weights
@@ -103,16 +109,25 @@ export function partitions(
         : selected.length
           ? overlaps(db, selected, undefined, "clients")
           : null
-  const used = evaluation ? `a.role='${role}'` : "a.role<>'excluded'"
-  type Summary = Omit<Partition, "counts"> & CountsRow
+  // Keep the independence check above on the original split, even for a smaller window or sample.
+  const used = `${evaluation ? `a.role='${role}'` : "a.role<>'excluded'"} AND (m.cycles IS NULL OR m.cycles>?1)`
+  type Summary = Omit<Partition, "counts" | "skipped"> &
+    CountsRow & {
+      skippedTrain: number
+      skippedValidation: number
+      skippedTest: number
+    }
   return db
     .query<
       Summary,
-      []
+      [number]
     >(`SELECT s.id,s.version_id AS versionId,s.version AS split,s.name AS splitName,s.binding AS binding,
     d.name AS dataset,v.version,
     sum(a.role='train') AS train,sum(a.role='validation') AS validationCount,
     sum(a.role='test') AS test,sum(a.role='excluded') AS excluded,
+    count(*) FILTER (WHERE a.role='train' AND m.cycles<=?1) AS skippedTrain,
+    count(*) FILTER (WHERE a.role='validation' AND m.cycles<=?1) AS skippedValidation,
+    count(*) FILTER (WHERE a.role='test' AND m.cycles<=?1) AS skippedTest,
     sum(a.role='${role}' AND m.cycles IS NULL) AS unlabelled,
     min(m.cycles) FILTER (WHERE ${used}) AS minEol,
     min(json_extract(p.quality,'$.cycles')) FILTER (WHERE ${used}) AS minRecords,
@@ -123,12 +138,20 @@ export function partitions(
     JOIN dataset_members m ON m.version_id=v.id AND m.file_id=a.file_id JOIN cell_profiles p ON p.digest=m.digest
     LEFT JOIN files f ON f.source_id=m.source_id AND f.group_name=m.group_name AND f.name=m.name
     LEFT JOIN file_reviews r ON r.file_id=f.id WHERE s.removed=0 GROUP BY s.id ORDER BY s.created_at DESC`)
-    .all()
-    .map((row) => ({ ...binding(row), overlap: known?.get(row.id) }))
+    .all(cutoff)
+    .map(({ skippedTrain, skippedValidation, skippedTest, ...row }) => {
+      const part = binding(row)
+      const skipped = { train: skippedTrain, validation: skippedValidation, test: skippedTest }
+      for (const group of includedRoles) {
+        part.counts[group] -= skipped[group]
+        part.counts.excluded += skipped[group]
+      }
+      return { ...part, skipped, overlap: known?.get(row.id) }
+    })
 }
 
 /** Preview the same union of target inputs as a transfer submission, without reading PKLs. */
-export function sampleSummary(db: Database, split: string, size: number, seed: number, repeats: number) {
+export function sampleSummary(db: Database, split: string, size: number, seed: number, repeats: number, cutoff = 0) {
   if (
     !Number.isInteger(size) ||
     size < 1 ||
@@ -146,7 +169,11 @@ export function sampleSummary(db: Database, split: string, size: number, seed: n
   const rows = partitionRows(db, part.versionId, split)
   if (rows.length !== part.counts.train + part.counts.test + part.counts.validation)
     throw new UserError("划分与数据集成员不一致。", 409)
-  const participants = sampledRows(rows, size, transferSeeds({ seed, seed_repeats: repeats }))
+  const participants = sampledRows(
+    rows.filter((row) => usable(row, cutoff)),
+    size,
+    transferSeeds({ seed, seed_repeats: repeats }),
+  )
   const result: SampleSummary = { training: 0, minEol: null, minRecords: null, rawLimit: null, invalid: 0 }
   const min = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b))
   for (const row of participants) {

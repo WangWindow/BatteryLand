@@ -1,30 +1,7 @@
-import { type CellCurve, trajectoryLimit } from "../../../contracts/http/observations"
+import type { CellCurve } from "../../../contracts/http/observations"
 import type { Line, Point } from "../../charts/curves/LinePlot"
+import { sohBaseline } from "../data/soh"
 import { type Axis, cellName, grouped, type Row } from "./classification"
-
-export function sampleRows(rows: Row[]) {
-  const valid = rows.filter((r) => r.cell.validPoints > 0 && r.cell.firstAh !== null)
-  if (valid.length <= trajectoryLimit) return valid
-  // Take a representative of each folder, then sample the remaining cells proportionally.
-  const first = new Set<string>()
-  const extras: Row[] = [],
-    chosen: Row[] = []
-  for (const r of valid) {
-    const id = JSON.stringify([r.cell.sourceId, r.cell.group])
-    if (first.has(id)) extras.push(r)
-    else {
-      first.add(id)
-      chosen.push(r)
-    }
-  }
-  if (chosen.length >= trajectoryLimit) return chosen.slice(0, trajectoryLimit)
-  const remaining = trajectoryLimit - chosen.length
-  for (let i = 0; i < remaining; i++) {
-    const row = extras[Math.floor(((i + 0.5) * extras.length) / remaining)]
-    if (row) chosen.push(row)
-  }
-  return chosen
-}
 
 const hues = [
   "1179bd",
@@ -102,7 +79,7 @@ function smooth(data: Point[], window: number) {
   })
 }
 
-export type Scale = "relative" | "ah"
+export type Scale = "soh" | "relative" | "ah"
 export type Style = "line" | "scatter" | "smooth"
 export function traces(
   rows: Row[],
@@ -119,7 +96,9 @@ export function traces(
   for (const { cell, digest } of rows) {
     const curve = byId.get(digest)
     if (!curve || !cell.firstAh) continue
-    const data = capacityPoints(curve, scale === "ah" ? 1 : cell.firstAh / 100, limit)
+    const baseline = scale === "soh" ? sohBaseline(curve.nominalAh, cell.firstAh) : cell.firstAh
+    if (!baseline) continue
+    const data = capacityPoints(curve, scale === "ah" ? 1 : baseline / 100, limit)
     if (!data.length) continue
     for (const [x] of data) {
       min = Math.min(min, x)

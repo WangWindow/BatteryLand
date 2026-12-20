@@ -93,6 +93,12 @@ export class ComputeEnvironment {
       )
   }
 
+  requireFlower() {
+    const recipe = this.manager.recommendations.federation[0]
+    if (!this.versions?.flower || `flwr==${this.versions.flower}` !== recipe)
+      throw new EnvironmentError("training", `联邦模拟需要 ${recipe}，请在训练环境中安装并重新检查。`, 422)
+  }
+
   status(): EnvironmentStatus {
     const entry = this.manager.current(this.purpose)
     const interpreter = entry?.path ?? null
@@ -230,7 +236,9 @@ export class ComputeEnvironment {
       const command = this.command(
         "info",
         this.purpose,
-        ...(training ? missingPackages(this.manager.recommendations.platform) : []),
+        ...(training
+          ? missingPackages([...this.manager.recommendations.platform, ...this.manager.recommendations.federation])
+          : []),
       )
       if (training) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
       signal.throwIfAborted()

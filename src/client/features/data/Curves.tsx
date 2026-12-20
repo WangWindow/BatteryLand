@@ -30,6 +30,7 @@ import {
 import { previewReader } from "./queries"
 import { type SignalChannels, SignalPanel } from "./SignalPanel"
 import { StagePicker } from "./StagePicker"
+import { projectSoh, sohBaseline, sohThreshold } from "./soh"
 import type { ReferenceCycle } from "./useSignalWindow"
 import "./curves.css"
 
@@ -71,9 +72,11 @@ function splitGaps(points: Point[]) {
   return result
 }
 
-function capacityPlot(cells: Cell[], metric: Metric, smooth: boolean, scatter: boolean) {
+function capacityPlot(cells: Cell[], metric: Metric, smooth: boolean, scatter: boolean, extend?: boolean) {
   const byNumber = cells.every((c) => ordered(c.preview.cycles))
-  const unit = metric === "retention" ? "%" : "Ah"
+  const unit = metric === "soh" || metric === "retention" ? "%" : "Ah"
+  const projections = new Map<string, number>()
+  const dashed: Line[] = []
   const lines: Line[] = []
   let min = Infinity
   let max = -Infinity
@@ -91,9 +94,27 @@ function capacityPlot(cells: Cell[], metric: Metric, smooth: boolean, scatter: b
     const showAverage = average.some((p) => p[1] !== null)
     lines.push({ ...line, points: scatter ? series : splitGaps(series), scatter, faint: showAverage })
     if (showAverage) lines.push({ ...line, label: `${item.label}（5 圈均值）`, points: average })
+    const last = series.at(-1)
+    if (byNumber && metric === "soh" && last) {
+      const projected = projectSoh(series, item.file.cycles)
+      if (projected === undefined) continue
+      projections.set(item.file.id, projected)
+      dashed.push({
+        ...line,
+        label: `线性外推 · ${item.label}`,
+        points: [last, [projected, sohThreshold]],
+        dashed: true,
+        projected: true,
+      })
+    }
   }
 
-  return { lines, min, max, byNumber, missing }
+  // A nearly horizontal fit can compress the measured data into a few pixels.
+  const horizon = Math.ceil(Math.max(max, ...projections.values()))
+  const distant = horizon - max > max - min
+  const extended = extend ?? !distant
+  if (extended) lines.push(...dashed)
+  return { lines, min, max: extended ? horizon : max, byNumber, missing, projections, extended, distant }
 }
 
 function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active" | "jump"> & { cells: Cell[] }) {
@@ -116,7 +137,8 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
     lastJump.current = jump
   }, [jump])
   const [details, setDetails] = useState(false)
-  const [metric, setMetric] = useState<Metric>("retention")
+  const [metric, setMetric] = useState<Metric>("soh")
+  const [extend, setExtend] = useState<boolean>()
   const [scatter, setScatter] = useState(false)
   const [engine, setEngine] = useState<"WebGL2" | "Canvas">("Canvas")
   const [smooth, setSmooth] = useState(false)
@@ -125,9 +147,9 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
     ? reference
     : undefined
   const [showEol, setShowEol] = useState(true)
-  const { lines, min, max, byNumber, missing } = useMemo(
-    () => capacityPlot(cells, metric, smooth, scatter),
-    [cells, metric, smooth, scatter],
+  const { lines, min, max, byNumber, missing, projections, extended, distant } = useMemo(
+    () => capacityPlot(cells, metric, smooth, scatter, extend),
+    [cells, metric, smooth, scatter, extend],
   )
   const lifetimes = useMemo(
     () =>
@@ -157,6 +179,8 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
   if (!cell) return null
   const { sourceId } = cell.file
   const { cycles, metadata } = cell.preview
+  const projected = extended ? projections.get(cell.file.id) : undefined
+  const base = sohBaseline(metadata.nominalAh, cell.baseline)
   const index = selected.id === cell.file.id && selected.index < cycles.length ? selected.index : 0
   const cycle = cycles[index]
   if (!cycle) return null
@@ -180,9 +204,16 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
           onChange={setMetric}
         />
         <span className="spacer" />
-        {!!lifetimes.length && (
+        {projections.size > 0 && (
+          <Tooltip title="以最近 20% 的有效记录（至少 5 条）拟合下降趋势，从末次实测点延伸至 SOH 80%。仅供读图，不修改 EOL。">
+            <Checkbox checked={extended} onChange={(e) => setExtend(e.target.checked)}>
+              线性外推{distant && "（远期）"}
+            </Checkbox>
+          </Tooltip>
+        )}
+        {lifetimes.length > 0 && (
           <Checkbox checked={showEol} onChange={(e) => setShowEol(e.target.checked)}>
-            寿命标记
+            EOL 标记
           </Checkbox>
         )}
         <Checkbox checked={scatter} onChange={(e) => setScatter(e.target.checked)}>
@@ -207,10 +238,15 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
             <span className="truncate">{item.label}</span>
           </button>
         ))}
-        {metric === "retention" && (
+        {projected !== undefined && (
+          <span className="context">
+            虚线 · SOH {sohThreshold}% ≈ 第 {count(Math.round(projected))} 圈
+          </span>
+        )}
+        {metric !== "chargeAh" && metric !== "dischargeAh" && (
           <span className="reference">
             <i />
-            80% 参考线
+            {sohThreshold}% 参考线
           </span>
         )}
       </div>
@@ -229,14 +265,23 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
             min={min}
             max={max}
             cursor={cursor}
-            reference={metric === "retention" ? 80 : undefined}
+            reference={metric === "soh" || metric === "retention" ? sohThreshold : undefined}
             markers={markers}
-            onPick={pick}
+            onPick={(x, id) => {
+              const measured = cells.find((c) => c.file.id === id)?.preview.cycles.at(-1)?.number
+              if (!extended || !projections.has(id) || measured == null || x <= measured + 0.5) pick(x, id)
+            }}
             onEngine={setEngine}
           />
           <div className="plot-caption context">
             <span>横轴 · {byNumber ? "原始循环号" : "记录序号（循环号缺失或未递增）"}</span>
-            <span>{metric === "retention" ? "各自首个正放电容量为基准" : "单圈最大值 · Ah"}</span>
+            <span>
+              {metric === "soh"
+                ? "标称容量为基准，缺失时用首个正放电容量"
+                : metric === "retention"
+                  ? "首个正放电容量为基准"
+                  : "单圈最大值 · Ah"}
+            </span>
             <span className="spacer" />
             {scatter && <span title="密集散点按需使用 WebGL2，无法启用时由 Canvas 绘制。">散点 · {engine}</span>}
             <span className="desktop">点击轨迹切换电芯与循环</span>
@@ -249,10 +294,9 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
             .filter((c) => c.outside)
             .map((c) => (
               <span key={c.label}>
-                {c.label} 的寿命标签 {count(c.x)} 超出详细记录范围 {count(c.first)}–{count(c.last)}。
+                {c.label} · EOL {count(c.x)} 超出实测范围 {count(c.first)}–{count(c.last)}
               </span>
             ))}
-          <span>标签来自单独文件，曲线只显示实际记录。</span>
         </div>
       )}
       <section className="cycle-detail">
@@ -265,7 +309,7 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
             {metadata.cathode ?? "正极未记录"} · {quantity(metadata.nominalAh, "Ah")}
           </span>
           <span>实际 {count(cycles.length)} 圈</span>
-          <span>寿命标签 {cell.file.cycles === null ? "—" : `${count(cell.file.cycles)} 圈`}</span>
+          <span>EOL {cell.file.cycles === null ? "—" : `${count(cell.file.cycles)} 圈`}</span>
           <span className="spacer" />
           <button type="button" className="link" onClick={() => setDetails(true)}>
             <Info size={14} /> {cells.length > 1 ? "参数对比" : "电芯信息"}
@@ -317,7 +361,7 @@ function Comparison({ cells, dark, active, jump }: Pick<Props, "dark" | "active"
               <CycleJump cell={cell} index={index} onPick={move} />
               <StagePicker cell={cell} onPick={move} />
               <span>放电 {quantity(cycle.dischargeAh, "Ah")}</span>
-              <span>保持率 {quantity(retention(cycle, cell.baseline), "%", 2)}</span>
+              <span>SOH {quantity(retention(cycle, base), "%", 2)}</span>
               <span className="spacer" />
               <Button
                 size="small"

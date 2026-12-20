@@ -146,7 +146,7 @@
 .page {
   height: 100%;
   overflow: auto;
-  padding: 16px 20px;
+  padding: 16px var(--page-gutter);
   container-type: inline-size;
 }
 .page-heading,
@@ -479,7 +479,7 @@
 }
 @media (max-width: 704px) {
   .page {
-    padding: 12px;
+    padding-block: 12px;
   }
   .welcome {
     padding: 20px;

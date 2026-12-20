@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite"
-import { mkdir, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { isMap, isSeq, parseDocument } from "yaml"
+import { isFederated } from "../../contracts/compute/federation"
+import { metricLabel, metricScores, metricUnit } from "../../contracts/compute/metrics"
 import { isTransfer } from "../../contracts/compute/transfer"
 import type { Extensions } from "../../contracts/http/components"
 import {
@@ -18,7 +20,7 @@ import type { Plan } from "../experiments/plan"
 import { assetFile, resolveAsset } from "../models/catalog"
 import type { ComputeEnvironment } from "../runtime/environments"
 import { runDirectory } from "../storage/artifacts"
-import { readLog, readResult, readStatus } from "./experiment"
+import { parsePlatformJson, readLog, readResult, readStatus } from "./experiment"
 import { fileDigest } from "./outcome"
 import { transition } from "./records"
 
@@ -85,11 +87,13 @@ export function dataRoots(db: Database, cells: Plan["cells"]) {
  * 上传的组件按内容摘要写进运行目录的 components/。平台启动时把这个目录里每个 .py
  * 作为独立模块导入并注册，配置用 type 引用它们。
  */
-export async function stageComponents(db: Database, dir: string, extensions?: Extensions) {
-  if (!extensions) return undefined
+export async function stageComponents(db: Database, dir: string, extensions?: Extensions, federationDir?: string) {
+  if (!extensions && !federationDir) return undefined
   const folder = join(dir, "components")
   await mkdir(folder, { mode: 0o700 })
-  for (const [scope, entry] of Object.entries(extensions))
+  if (federationDir)
+    await copyFile(join(federationDir, "batteryland_compute", "federation.py"), join(folder, "federation.py"))
+  for (const [scope, entry] of Object.entries(extensions ?? {}))
     if (entry)
       await writeFile(join(folder, `${scope}_${entry.digest.slice(0, 16)}.py`), sourceText(db, entry.digest), {
         flag: "wx",
@@ -101,6 +105,8 @@ export async function stageComponents(db: Database, dir: string, extensions?: Ex
 /** 迁移对照的每个运行是一个平台实验，由方法决定任务；从头训练的对照组不读取源权重。 */
 function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
   const trial = run.trial
+  // BatteryLand has already materialized the sampled split and seed for this run.
+  if (trial) doc.deleteIn(["mate", "transfer"])
   if (trial?.seed != null) doc.setIn(["mate", "seed"], trial.seed)
   if (trial?.method === "scratch") {
     const staged = doc.getIn(["task", "type"]) === "LPFT"
@@ -138,6 +144,24 @@ export async function prepareExperiment(
   binding: { device: string; workers: number; pretrain?: string },
 ) {
   const doc = parseDocument(run.yaml)
+  if (isFederated(run.config)) {
+    if (!plan.clients?.length || plan.cells.some((cell) => cell.client == null))
+      throw new UserError("缺少联邦客户端划分。", 422)
+    doc.setIn(["task"], { type: "BatteryLandFederation" })
+    doc.setIn(["datafactory", "params", "dataset"], run.id)
+    // The factory requires both arguments. Use the same window for every client.
+    doc.setIn(["datafactory", "params", "eval_cycle_min"], 1)
+    doc.setIn(["datafactory", "params", "eval_cycle_max"], run.config.early_cycles)
+    doc.setIn(["mate", "federation"], {
+      strategy: run.config.federated_strategy,
+      params: run.config.strategy_parameters ?? {},
+      learning_rate: run.config.learning_rate,
+      rounds: run.config.epochs,
+      clients: plan.clients.length,
+    })
+    const assignment = Object.fromEntries(plan.cells.map((cell) => [cell.name, cell.client]))
+    await writeFile(join(dir, "clients.json"), JSON.stringify(assignment, null, 2), { flag: "wx", mode: 0o600 })
+  }
   const dataset = doc.getIn(["datafactory", "params", "dataset"])
   if (doc.errors.length || typeof dataset !== "string" || !dataset.trim())
     throw new UserError("实验配置缺少 datafactory.params.dataset。", 422)
@@ -167,7 +191,7 @@ export async function prepareExperiment(
   doc.setIn([...params, "root_path"], dir)
   doc.setIn([...params, "split_dir"], join(dir, "data_split"))
   doc.setIn([...params, "data_root"], roots)
-  doc.setIn([...params, "num_workers"], binding.workers)
+  doc.setIn([...params, "num_workers"], isFederated(run.config) ? 0 : binding.workers)
   doc.setIn([...mate, "device"], binding.device)
   // 运行组件写死设备时与 mate.device 一致；@device 引用随 mate.device 变化
   const device = doc.getIn(["runtime", "params", "device"])
@@ -216,7 +240,7 @@ export async function runExperiment(
   const group = process.platform !== "win32"
   const child = Bun.spawn({
     ...command,
-    env: { ...command.env, CUDA_VISIBLE_DEVICES: gpu, CUBLAS_WORKSPACE_CONFIG: ":4096:8" },
+    env: { ...command.env, CUDA_VISIBLE_DEVICES: gpu, CUBLAS_WORKSPACE_CONFIG: ":4096:8", FLWR_TELEMETRY_ENABLED: "0" },
     detached: group,
   })
   let output = ""
@@ -285,7 +309,7 @@ export async function runExperiment(
       if (!line.trim()) continue
       let metrics: EpochRecord
       try {
-        metrics = JSON.parse(line.replace(/\bNaN\b|-?Infinity/g, "null"))
+        metrics = parsePlatformJson(line)
       } catch {
         throw new UserError("deeplatform 写出的 metrics.jsonl 无法解析，详见运行目录。", 409)
       }
@@ -336,22 +360,30 @@ export async function runExperiment(
 }
 
 /** 每轮指标到达时更新进度，并写一条运行记录。 */
-export function recordEpoch(db: Database, id: string, metrics: EpochRecord, epoch: number) {
-  const shown = (value: unknown) => (typeof value === "number" ? Number(value.toPrecision(6)) : "—")
-  const parts = [`损失 ${shown(metrics.train.loss)}`]
+export function recordEpoch(
+  db: Database,
+  id: string,
+  metrics: EpochRecord,
+  epoch: number,
+  specs: ExperimentConfig["metrics"],
+) {
+  const shown = (value: number) => Number(value.toPrecision(6))
+  const parts = typeof metrics.train.loss === "number" ? [`损失 ${shown(metrics.train.loss)}`] : []
   for (const [group, label] of [
     ["validation", "验证"],
     ["test", "测试"],
-  ] as const)
-    for (const key of ["mae", "rmse", "mape"])
-      if (typeof metrics[group][key] === "number") parts.push(`${label} ${key} ${shown(metrics[group][key])}`)
+  ] as const) {
+    const items = metricScores(specs, metrics[group])
+    if (items.length)
+      parts.push(`${label} ${items.map((m) => `${metricLabel(m)} ${shown(m.value)}${metricUnit(m)}`).join(" · ")}`)
+  }
   db.transaction(() => {
     db.run("UPDATE runs SET epoch=? WHERE id=?", [epoch, id])
     db.run("INSERT INTO run_events(run_id,at,state,message) VALUES (?,?,?,?)", [
       id,
       Date.now(),
       "training",
-      `第 ${epoch} 轮${metrics.stage ? `（${metrics.stage} 阶段）` : ""} · ${parts.join(" · ")}`,
+      [`第 ${epoch} 轮${metrics.stage ? `（${metrics.stage} 阶段）` : ""}`, ...parts].join(" · "),
     ])
   })()
 }

@@ -59,8 +59,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     logs.write(
       "library",
       "info",
-      `${saved.reused ? "复用" : "保存"}数据集版本 D${saved.version}（${saved.id.slice(0, 8)}）。`,
-      { action: saved.reused ? "restore" : "create", target: input.name ?? `D${saved.version}` },
+      `${saved.reused ? "复用" : "保存"}数据版本 ${saved.version}（${saved.id.slice(0, 8)}）。`,
+      { action: saved.reused ? "restore" : "create", target: input.name ?? `数据版本 ${saved.version}` },
     )
     return c.json(saved, saved.reused ? 200 : 201)
   })
@@ -168,8 +168,8 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     logs.write(
       "library",
       "info",
-      `${saved.reused ? "复用" : "保存"}划分 S${saved.version}（${saved.id.slice(0, 8)}），数据版本 ${c.req.param("id").slice(0, 8)}。`,
-      { action: saved.reused ? "restore" : "create", target: input.name ?? `S${saved.version}` },
+      `${saved.reused ? "复用" : "保存"}划分 ${saved.version}（${saved.id.slice(0, 8)}），数据版本 ${c.req.param("id").slice(0, 8)}。`,
+      { action: saved.reused ? "restore" : "create", target: input.name ?? `划分 ${saved.version}` },
     )
     return c.json(saved, saved.reused ? 200 : 201)
   })
@@ -178,9 +178,9 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     const { id, splitId } = c.req.param()
     const input = await body(c, validUpdate, maxInputBytes)
     const saved = updateSplit(db, id, splitId, input)
-    logs.write("library", "info", `更新划分 S${saved.version}（${splitId.slice(0, 8)}）。`, {
+    logs.write("library", "info", `更新划分 ${saved.version}（${splitId.slice(0, 8)}）。`, {
       action: "update",
-      target: input.name ?? `S${saved.version}`,
+      target: input.name ?? `划分 ${saved.version}`,
     })
     return c.json(saved)
   })

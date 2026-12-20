@@ -214,7 +214,11 @@ export function Frame({
                           library={library}
                           preference={preference}
                           onTheme={onTheme}
-                          onReset={() => setLayout(initial)}
+                          onMenu={narrow ? toggleResources : undefined}
+                          onReset={() => {
+                            setLayout(initial)
+                            setContents(true)
+                          }}
                         />
                       </AsyncView>
                     )}

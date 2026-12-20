@@ -70,7 +70,7 @@ export class Diagnostics {
   }
   async submit(input: AnalyzeDomains) {
     const config = await validated(this.db, this.dataDir, input.yaml)
-    if (!isTransfer(config) || !config.target_train_sizes.includes(input.size))
+    if (!isTransfer(config) || (config.target_train_sizes && !config.target_train_sizes.includes(input.size)))
       throw new UserError("请选择迁移实验中的目标训练电芯数。", 422)
     const { source_run_id: source, source_checkpoint: weight, split_id: split, seed } = config
     if (config.extensions?.model) throw new UserError("当前模型未提供中间特征接口，请改用数据分布诊断。", 422)

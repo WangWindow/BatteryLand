@@ -1,22 +1,22 @@
 import platform from "../../../deeplatform/schemas/deeplatform.catalog.json" with { type: "json" }
-import type { Registration, Registry } from "../../http/components"
+import type { Parameter, Registration, Registry } from "../../http/components"
 
-export const scopeLabels = {
-  mate: "运行参数",
-  task: "实验任务",
-  hook: "钩子",
-  runtime: "运行环境",
-  datafactory: "数据工厂",
-  model: "模型",
-  optimizers: "优化器",
-  schedulers: "学习率调度器",
-  loss: "损失函数",
-  metric: "评估指标",
-  validate: "验证",
-  others: "其他组件",
-} as const
-
-export type Scope = Exclude<keyof typeof scopeLabels, "mate">
+/** Keep the same section names in the component library, editor and YAML. */
+export const configSections = [
+  "mate",
+  "task",
+  "hook",
+  "runtime",
+  "datafactory",
+  "model",
+  "optimizers",
+  "schedulers",
+  "loss",
+  "metric",
+  "validate",
+  "others",
+] as const
+export type Scope = Exclude<(typeof configSections)[number], "mate">
 
 /** 实验可以选择的任务。检查和导出 ONNX 是工作台调用的工具任务，示例任务不进入实验。 */
 const experimentTasks = new Set(["BatteryLifeRun", "BatteryLifeEvaluate", "BatteryLifeFinetune", "LPFT"])
@@ -30,14 +30,8 @@ export const taskTypes: Record<string, string> = {
 /** deeplatform 注册的一个组件类型。 */
 export interface Definition {
   type: string
-  /** 注册时的原始写法。 */
-  registered: string
-  /** 实现所在的模块，例如 components.models.CPMLP。 */
   module: string
-  /** 构造参数的名称，按构造函数的顺序排列。 */
-  params: string[]
-  required: string[]
-  defaults: Record<string, unknown>
+  parameters: Parameter[]
 }
 
 function platformTypes(scope: Scope): Definition[] {
@@ -47,11 +41,13 @@ function platformTypes(scope: Scope): Definition[] {
     .filter((item) => scope !== "task" || experimentTasks.has(item.registered))
     .map((item) => ({
       type: item.registered,
-      registered: item.registered,
       module: item.module,
-      params: item.params.map((field) => field.name),
-      required: item.required,
-      defaults: item.defaults,
+      parameters: item.params.map(({ name, annotation, required }) => ({
+        name,
+        required,
+        annotation: annotation ?? undefined,
+        default: JSON.stringify((item.defaults as Record<string, unknown>)[name]),
+      })),
     }))
 }
 
@@ -76,24 +72,17 @@ export const record = (value: unknown): value is Source => !!value && typeof val
 export type Warn = (path: string, message: string) => void
 
 export function definitions(scope: Scope, registry?: Registry, includeInactive = false): Choice[] {
-  const original: Choice[] = components[scope]
-  if (!registry) return original
-  return [
-    ...original,
-    ...registry
-      .filter((item) => item.scope === scope && (includeInactive || item.state === "enabled"))
-      .map(
-        (item): Choice => ({
-          type: item.type,
-          registered: item.type,
-          module: "",
-          params: item.parameters.map((p) => p.name),
-          required: item.parameters.filter((p) => p.required).map((p) => p.name),
-          defaults: {},
-          registration: item,
-        }),
-      ),
-  ]
+  if (!registry) return components[scope]
+  // A registration can disable or replace a built-in. Resolve it before filtering by state.
+  const choices = new Map<string, Choice>(components[scope].map((entry) => [entry.type.toLowerCase(), entry]))
+  for (const registration of registry) {
+    if (registration.scope !== scope) continue
+    const { type, parameters, state } = registration
+    const key = type.toLowerCase()
+    if (!includeInactive && state !== "enabled") choices.delete(key)
+    else choices.set(key, { type, parameters, module: choices.get(key)?.module ?? "", registration })
+  }
+  return [...choices.values()]
 }
 
 interface Spec {
@@ -129,7 +118,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
     for (const [i, item] of group.entries()) {
       const path = multiple ? `${root}.${i}` : root
       if (!record(item) || typeof item.type !== "string") {
-        problem(path, `${scopeLabels[scope]}需要 type 和可选的 params。`)
+        problem(path, `${scope} 需要 type，可选填 params。`)
         continue
       }
       const type = item.type
@@ -138,7 +127,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
       if (!spec)
         problem(
           `${path}.type`,
-          `未支持的${scopeLabels[scope]} ${type}。可用类型为 ${choices
+          `${scope} 不支持 ${type}。可选 ${choices
             .filter((c) => c.registration?.state === "enabled" || !c.registration)
             .map((c) => c.type)
             .join("、")}。`,
@@ -164,7 +153,8 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
       if (item.params !== undefined && !record(item.params)) problem(`${path}.params`, "params 需要键值映射。")
       if (spec)
         for (const key of Object.keys(params)) {
-          if (!(spec.params as string[]).includes(key)) problem(`${path}.params.${key}`, `${type} 未支持参数 ${key}。`)
+          if (!spec.parameters.some((p) => p.name === key))
+            problem(`${path}.params.${key}`, `${type} 未支持参数 ${key}。`)
         }
       if (
         registration?.origin === "uploaded" &&
@@ -207,7 +197,7 @@ export function readComponents(raw: Source, mate: Source, problem: Warn, registr
     entries,
     first: (scope: Scope, required = false) => {
       const item = entries.get(scope)?.[0]
-      if (required && !item) problem(scope, `缺少${scopeLabels[scope]} ${scope}。`)
+      if (required && !item) problem(scope, `缺少 ${scope}。`)
       return item
     },
     /** 列表形式的组件域按 name 查找，例如 LPFT 的 optimizer_FT。 */

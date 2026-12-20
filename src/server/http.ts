@@ -14,6 +14,8 @@ import { EnvironmentError, ExpiredPreview, UserError } from "./errors"
 import { experimentRoutes } from "./experiments/routes"
 import { guideRoutes } from "./guide"
 import { modelRoutes } from "./models/routes"
+import { netronRoutes } from "./netron/routes"
+import { viewerAsset, viewerPolicy } from "./netron/viewer"
 import { activityReader, currentTask, taskStatus } from "./runs/activity"
 import { eventHistory } from "./runs/events"
 import { dismissHistory, readHistory } from "./runs/history"
@@ -48,7 +50,13 @@ export function createApp(
   app.use("*", async (c, next) => {
     const host = c.req.header("host")
     const origin = c.req.header("origin")
-    if (!host || !/^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host) || (origin && origin !== `http://${host}`)) {
+    const viewer = c.req.method === "GET" && viewerAsset(c.req.path)
+    const sandbox = viewer && origin === "null"
+    if (
+      !host ||
+      !/^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host) ||
+      (origin && !sandbox && origin !== `http://${host}`)
+    ) {
       throw new UserError("请从启动时显示的本机地址访问。", 403)
     }
     const client = c.req.header("X-BatteryLand")
@@ -61,23 +69,26 @@ export function createApp(
       throw new UserError("请通过工作台提交操作。", 403)
     }
     await next()
+    if (sandbox) c.header("Access-Control-Allow-Origin", "null")
     c.header("X-Content-Type-Options", "nosniff")
     c.header("Referrer-Policy", "no-referrer")
     c.header(
       "Content-Security-Policy",
-      c.req.path === "/api/guide/image"
-        ? "default-src 'none'; sandbox; style-src 'unsafe-inline'"
-        : [
-            "default-src 'self'",
-            "base-uri 'none'",
-            "frame-ancestors 'none'",
-            "object-src 'none'",
-            "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
-            "font-src 'self' data:",
-            "worker-src 'self' blob:",
-            "connect-src 'self'",
-          ].join("; "),
+      viewer
+        ? viewerPolicy(host)
+        : c.req.path === "/api/guide/image"
+          ? "default-src 'none'; sandbox; style-src 'unsafe-inline'"
+          : [
+              "default-src 'self'",
+              "base-uri 'none'",
+              "frame-ancestors 'none'",
+              "object-src 'none'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: blob:",
+              "font-src 'self' data:",
+              "worker-src 'self' blob:",
+              "connect-src 'self'",
+            ].join("; "),
     )
     c.header(
       "Cache-Control",
@@ -86,6 +97,7 @@ export function createApp(
   })
 
   app.use("*", compress())
+  app.route("/api/tools/netron", netronRoutes(config.workDir, logs))
   app.route("/api/guide", guideRoutes(config.docsDir))
   app.get("/health", (c) => c.json({ status: "ok", version: config.version, buildId: config.buildId }))
   app.get("/api/activity/history", (c) => c.json(readHistory(db, c.req.query("group"), c.req.query("offset"))))

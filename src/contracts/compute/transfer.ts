@@ -59,20 +59,32 @@ export function isTransfer(config?: ExperimentConfig): config is TransferConfig 
 }
 export const maxSeedRepeats = 5
 
+export function sampleSizeMessage(requested: number, available: number) {
+  if (!available) return "当前观察窗口下没有可用的目标域训练电芯，请缩短观察窗口或更换划分。"
+  return `目标域需要 ${requested} 块训练电芯，当前窗口下可用 ${available} 块。请减小 target_train_sizes 或省略该项以使用全部可用电芯。`
+}
+
+export function transferSizes(config: TransferConfig, available: number) {
+  return config.target_train_sizes ?? [available]
+}
+
 export function transferSeeds(config: Pick<TransferConfig, "seed" | "seed_repeats">) {
   return Array.from({ length: config.seed_repeats ?? 1 }, (_, i) => config.seed + i)
 }
 
 export function transferRunCount(config: TransferConfig) {
   // 一次源模型的直接预测，加上每个样本量和种子的对照组与微调
-  return 1 + transferSeeds(config).length * config.target_train_sizes.length * (1 + config.transfer_strategies.length)
+  return (
+    1 +
+    transferSeeds(config).length * (config.target_train_sizes?.length ?? 1) * (1 + config.transfer_strategies.length)
+  )
 }
 
 /** One fixed source prediction. Each repetition owns a matched control at every sample size. */
-export function trials(config: TransferConfig, series: string, source: SourceModel) {
+export function trials(config: TransferConfig, series: string, source: SourceModel, available: number) {
   const reference = { series, sourceNumber: source.number }
   const records: Trial[] = [{ ...reference, method: "direct", trainCount: 0, seed: config.seed }]
-  const sizes = [...config.target_train_sizes].sort((a, b) => a - b)
+  const sizes = transferSizes(config, available).toSorted((a, b) => a - b)
   for (const trainCount of sizes) {
     for (const seed of transferSeeds(config)) {
       const trial = { ...reference, trainCount, seed }

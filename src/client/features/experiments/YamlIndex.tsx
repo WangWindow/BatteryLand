@@ -1,10 +1,10 @@
 import { Input } from "antd"
 import { Search } from "lucide-react"
 import { useState } from "react"
-import { scopeLabels } from "../../../contracts/compute/components/catalog"
 import type { Registry } from "../../../contracts/http/components"
 import type { EditorTarget } from "../../editor/completions"
-import { describeField, type Token } from "../../editor/fields"
+import { describeField } from "../../editor/fields"
+import type { Token } from "../../editor/yamlFields"
 
 interface Props {
   entries: Map<string, Token>
@@ -25,7 +25,7 @@ export function YamlIndex({ entries, sections, current, registry, locate }: Prop
             ({ path, value }) =>
               path.toLowerCase().includes(query) ||
               value.toLowerCase().includes(query) ||
-              describeField(path, registry).label.toLowerCase().includes(query),
+              describeField(path, entries, registry).description.toLowerCase().includes(query),
           )
           .map((t) => t.path)
       : sections
@@ -56,11 +56,11 @@ export function YamlIndex({ entries, sections, current, registry, locate }: Prop
               type="button"
               aria-current={(query ? current : current.split(".")[0]) === field}
               key={field}
-              title={`${field} · ${describeField(field, registry).description}`}
+              title={`${field} · ${describeField(field, entries, registry).description}`}
               onClick={() => jump(field)}
             >
               <code>{field}</code>
-              <small>{query ? `L${entries.get(field)?.line}` : scopeLabels[field as keyof typeof scopeLabels]}</small>
+              <small>{query ? `L${entries.get(field)?.line}` : (entries.get(`${field}.type`)?.value ?? "")}</small>
             </button>
           ))
         ) : (

@@ -122,13 +122,13 @@ function protocolFlags(list: Protocol, action: string) {
   return result
 }
 
-export const beyondLabel = "寿命标签超出详细曲线"
+export const beyondLabel = "EOL 超出实测范围"
 export function inspect(cell: Cell) {
   const { metadata, quality } = cell.review.profile
   const flags: string[] = []
   const protocol: string[] = []
   const integrity: string[] = []
-  if (cell.cycles == null) flags.push(cell.labelFile || cell.rawLabel !== null ? "寿命标签无效" : "缺少寿命标签")
+  if (cell.cycles == null) flags.push(cell.labelFile || cell.rawLabel !== null ? "EOL 无效" : "缺少 EOL")
   if (cell.conflicting) flags.push("副本标签冲突")
   if (cell.maxCycle != null && (cell.maxLabel ?? cell.cycles ?? 0) > cell.maxCycle) flags.push(beyondLabel)
   if (cell.audit) {

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Drawer, Segmented, Select, Space, Spin } from "antd"
 import { Copy, History } from "lucide-react"
 import { useState } from "react"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import type { Experiment, Revision } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
 import { AsyncView } from "../../ui/AsyncView"
@@ -118,7 +119,7 @@ export default function RevisionHistory({ saved, current, dark, locked, onClose,
             )}
           </div>
           <p className="fine-print">
-            {item.dataset} D{item.version} / S{item.split} · {item.name ?? "未保留当时的实验名"}
+            {partitionLabel(item)} · {item.name ?? "未保留当时的实验名"}
             {view === "对比草稿" && ` → ${current.name}（${dirty ? "当前草稿" : `修订 ${saved.revision}`}）`}
             {view === "对比草稿" && yaml === current.yaml && " · YAML 内容一致"}
           </p>

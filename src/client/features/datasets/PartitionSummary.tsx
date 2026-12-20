@@ -89,8 +89,8 @@ export function GroupStats({
         size="small"
         rowKey="name"
         dataSource={statistics(rows, by)}
-        pagination={{ pageSize: 25, showSizeChanger: false, hideOnSinglePage: true }}
-        scroll={{ x: 450 }}
+        pagination={false}
+        scroll={{ x: 450, y: "min(48dvh, 480px)" }}
         columns={[
           { title: by === "group" ? "分组" : "材料", dataIndex: "name", width: "36%" },
           ...roles.map((role) => ({

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, App, Button, ConfigProvider, Spin } from "antd"
-import { ArrowLeft, Plus, Upload } from "lucide-react"
-import { useRef, useState } from "react"
+import { Alert, Button, ConfigProvider, Spin } from "antd"
+import { ArrowLeft, Plus } from "lucide-react"
+import { useState } from "react"
 import { sourceMismatch, transferRunCount } from "../../../contracts/compute/transfer"
 import { isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
 import { sourceLabel, weightLabel } from "../../../contracts/http/transfer"
@@ -12,6 +12,7 @@ import { StartTransfer } from "../transfer/StartTransfer"
 import { DraftToolbar } from "./DraftToolbar"
 import { createFrom } from "./document"
 import { ExperimentList } from "./ExperimentList"
+import { ImportYaml } from "./ImportYaml"
 import { PartitionPicker } from "./PartitionPicker"
 import { type ExperimentGroup, type ExperimentRequest, experimentGroups, experimentsQuery } from "./queries"
 import { useDraft } from "./useDraft"
@@ -51,8 +52,6 @@ export default function Experiments({
   const { item, config, busy, switchTo } = draft
   const inputs = useExperimentInputs(config, visible)
   const { first, part, asset, weightRun, source, weights, transfer, loading, issue } = inputs
-  const input = useRef<HTMLInputElement>(null)
-  const { message } = App.useApp()
   const error = experiments.error ?? inputs.error
   const fresh = () => {
     switchTo(
@@ -65,16 +64,6 @@ export default function Experiments({
         inputs.options,
       ),
     )
-  }
-  const importYaml = async (file: File) => {
-    if (file.size > 65536) return message.error("配置文件过大。最多支持 16,384 个字符。")
-    try {
-      const yaml = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
-      if (!yaml || yaml.length > 16384) throw new Error()
-      switchTo({ name: file.name.replace(/\.(ya?ml|json)$/i, "").slice(0, 80), yaml })
-    } catch {
-      message.error("请导入非空的 UTF-8 配置，最多 16,384 个字符。")
-    }
   }
   if (experiments.isLoading || (loading && !item))
     return (
@@ -100,17 +89,6 @@ export default function Experiments({
           }
         />
       )}
-      <input
-        ref={input}
-        type="file"
-        accept=".yaml,.yml,.json"
-        hidden
-        onChange={(e) => {
-          const f = e.currentTarget.files?.[0]
-          e.currentTarget.value = ""
-          if (f) void importYaml(f)
-        }}
-      />
       {draft.pendingSwitch}
       <ConfigProvider componentDisabled={busy}>
         <div className="experiment-row experiment-heading">
@@ -122,14 +100,7 @@ export default function Experiments({
             <h1>{experimentGroups[group]}</h1>
           )}
           <span className="spacer" />
-          <Button
-            className="sub-action"
-            title="导入配置"
-            icon={<Upload size={15} />}
-            onClick={() => input.current?.click()}
-          >
-            <span className="action-label">导入配置</span>
-          </Button>
+          <ImportYaml onOpen={switchTo} />
           {!item && (
             <>
               <Button onClick={() => onModel("")}>模型评估</Button>

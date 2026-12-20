@@ -33,10 +33,11 @@ export function refreshCatalog(client: QueryClient) {
   return client.invalidateQueries({ queryKey: ["python", "catalog"] })
 }
 
-export function useCatalog() {
+export function useCatalog(enabled = true) {
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ["python", "catalog"],
+    enabled,
     queryFn: ({ signal }) => request<EnvironmentCatalog>("environments", { signal }),
     refetchInterval: (q) => (active(q.state.data?.operation) ? 1200 : 12000),
     staleTime: 0,

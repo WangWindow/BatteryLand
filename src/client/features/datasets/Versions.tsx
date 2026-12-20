@@ -30,7 +30,7 @@ function differences(before: DatasetMember[], after: DatasetMember[]) {
       original.delete(path)
       if (file.digest !== old.digest) reasons.push("内容变化")
       if (file.cycles !== old.cycles || file.rawLabel !== old.rawLabel)
-        reasons.push(`寿命 ${old.rawLabel ?? "—"} → ${file.rawLabel ?? "—"}`)
+        reasons.push(`EOL ${old.rawLabel ?? "—"} → ${file.rawLabel ?? "—"}`)
       if (file.labelFile !== old.labelFile || file.labelKey !== old.labelKey) reasons.push("标签来源变化")
     }
     if (reasons.length) rows.push({ file: path, description: reasons.join("，") })
@@ -56,9 +56,9 @@ function CompareVersions({ versions, data }: { versions: DatasetVersion[]; data:
           aria-label="比较版本"
           value={baseline}
           onChange={setBaseline}
-          options={candidates.map((v) => ({ value: v.id, label: `D${v.version}` }))}
+          options={candidates.map((v) => ({ value: v.id, label: `数据版本 ${v.version}` }))}
         />
-        <span>→ D{version.version}</span>
+        <span>→ 数据版本 {version.version}</span>
       </div>
       {other.error && <Alert type="error" title={other.error.message} />}
       {other.data && other.data.version.sourceId !== version.sourceId && (
@@ -111,7 +111,7 @@ export function Restore({ data, onBrowse }: { data: DatasetDetail; onBrowse: Bro
       const chosen = members.filter((m) => m.sourceId === sourceId)
       modal.confirm({
         title: "在购物车编辑这份数据集的成员？",
-        content: `将用 D${version.version} 中来自 ${origins.get(sourceId)} 的 ${count(chosen.length)} 个文件替换该来源原有的 ${count(info.count)} 项选择。其他来源、原始文件和历史版本保持不变。`,
+        content: `将用数据版本 ${version.version} 中来自 ${origins.get(sourceId)} 的 ${count(chosen.length)} 个文件替换该来源原有的 ${count(info.count)} 项选择。其他来源、原始文件和历史版本保持不变。`,
         okText: "在购物车编辑",
         cancelText: "取消",
         onOk: () => restore.mutateAsync({ key: info.key, sourceId }).catch(() => {}),
@@ -217,7 +217,7 @@ export function VersionInfo({
       {open && (
         <Drawer
           open
-          title={`${version.name} · D${version.version}`}
+          title={`${version.name} · 数据版本 ${version.version}`}
           onClose={() => setOpen(false)}
           size="min(520px,96vw)"
         >

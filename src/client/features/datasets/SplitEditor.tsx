@@ -11,6 +11,7 @@ import {
   type SaveSplit,
   type SplitParameters,
   type SplitVersion,
+  splitLabel,
 } from "../../../contracts/http/datasets"
 import { request } from "../../api/http"
 import { ManageResource, usage } from "./ManageResource"
@@ -75,7 +76,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
       await cache.invalidateQueries({ queryKey: splitQuery(version.id, saved.id).queryKey })
       await refreshVersions(cache, version.id)
       onChange({ splitId: saved.id })
-      message.success(`${saved.reused ? "已有相同的分配与规则，复用" : "已保存"}划分 S${saved.version}`)
+      message.success(`${saved.reused ? "已有相同的分配与规则，复用" : "已保存"}划分 ${saved.version}`)
     },
     onError: (error: Error) => {
       void refreshVersions(cache, version.id)
@@ -112,12 +113,10 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
           划分列表
         </Button>
         {saved ? (
-          <h2>
-            S{saved.version} {saved.name}
-          </h2>
+          <h2>{splitLabel(saved.version, saved.name)}</h2>
         ) : (
           <>
-            <h2>{updating ? `编辑 S${updating.version}` : "新建划分"}</h2>
+            <h2>{updating ? `编辑划分 ${updating.version}` : "新建划分"}</h2>
             <Input
               className="split-picker"
               placeholder="划分名称（可选）"
@@ -189,7 +188,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
               disabled={disabled}
               onClick={() => submit(!!updating)}
             >
-              {updating ? `更新 S${updating.version}` : "保存划分"}
+              {updating ? `更新划分 ${updating.version}` : "保存划分"}
             </Button>
           </>
         )}
@@ -224,7 +223,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
                 preview.missingCells && data.sourcePresent ? (
                   <>
                     <button type="button" className="link" onClick={onFindCells}>
-                      查找有寿命标签的电芯
+                      查找有 EOL 的电芯
                     </button>
                     ，选齐所需文件后点击“保存数据集 → 追加版本”。原版本保持不变。
                   </>

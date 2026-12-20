@@ -3,7 +3,7 @@ import type { EvaluationRole } from "../../contracts/http/experiments"
 import type { Participant } from "../../contracts/http/federation"
 import type { ModelAsset } from "../../contracts/http/models"
 
-import { trainingSubset } from "./members"
+import { trainingSubset, usable } from "./members"
 
 // When an exported graph is re-imported, retain any known training provenance.
 export function modelSources(db: Database, asset: ModelAsset) {
@@ -38,6 +38,7 @@ interface Reference {
   split: string
   clients: string | null
   seed: number
+  cutoff: number
   size: number | null
 }
 
@@ -47,22 +48,26 @@ function references(db: Database, sources: string[], scope: Scope) {
   const sampled: { split: string; files: string[] }[] = []
   if (scope === "clients") return { complete: sources, sampled }
   const rows = db
-    .query<Reference, [string]>(`SELECT split_id AS split,clients,
+    .query<Reference, [string]>(`SELECT split_id AS split,clients,json_extract(config,'$.early_cycles') AS cutoff,
     coalesce(json_extract(trial,'$.seed'),json_extract(config,'$.seed')) AS seed, json_extract(trial,'$.trainCount') AS size
     FROM runs WHERE id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(sources))
   const training = db.query<
-    { id: string; digest: string },
+    { id: string; digest: string; eol: number | null },
     [string]
-  >(`SELECT a.file_id AS id, m.digest FROM split_members a
+  >(`SELECT a.file_id AS id, m.digest, m.cycles AS eol FROM split_members a
     JOIN dataset_members m ON m.version_id=a.version_id AND m.file_id=a.file_id
     WHERE a.split_id=? AND a.role='train'`)
-  for (const { split, clients, seed, size } of rows) {
+  for (const { split, clients, seed, size, cutoff } of rows) {
     if (size === null || scope === "transfer") {
       complete.add(split)
       if (clients) for (const client of JSON.parse(clients) as Participant[]) complete.add(client.splitId)
     } else {
-      const chosen = trainingSubset(training.all(split), seed, size)
+      const chosen = trainingSubset(
+        training.all(split).filter((row) => usable(row, cutoff)),
+        seed,
+        size,
+      )
       sampled.push({ split, files: [...chosen] })
     }
   }

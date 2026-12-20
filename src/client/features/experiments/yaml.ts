@@ -1,5 +1,6 @@
 import { isScalar, parseDocument, stringify } from "yaml"
 import { baseline } from "../../../contracts/compute/components/templates"
+import { higherIsBetter, primaryMetric } from "../../../contracts/compute/metrics"
 import { isTransfer } from "../../../contracts/compute/transfer"
 import {
   type ExperimentConfig,
@@ -29,7 +30,7 @@ const examples: Record<Template, string> = {
 export type Change = [path: string, value: unknown]
 type Document = ReturnType<typeof parseDocument>
 
-/** Replace scalars in place to keep comments and blank lines, even inside a flow mapping. */
+/** Replace scalars in place to keep comments. An undefined value removes only that entry. */
 export function updateYaml(yaml: string, change: (doc: Document) => Change[]) {
   const doc = parseDocument(yaml)
   if (doc.errors.length) throw new Error("请先修复 YAML 语法，再使用快捷操作。")
@@ -37,7 +38,7 @@ export function updateYaml(yaml: string, change: (doc: Document) => Change[]) {
   const edits: { start: number; end: number; text: string }[] = []
   for (const [path, value] of changes) {
     const node = doc.getIn(path.split("."), true)
-    if (isScalar(node) && node.range && !Array.isArray(value)) {
+    if (isScalar(node) && node.range && value !== undefined && (value === null || typeof value !== "object")) {
       edits.push({ start: node.range[0], end: node.range[1], text: stringify(value, { lineWidth: 0 }).trimEnd() })
     }
   }
@@ -47,7 +48,10 @@ export function updateYaml(yaml: string, change: (doc: Document) => Change[]) {
       next = next.slice(0, edit.start) + edit.text + next.slice(edit.end)
     return next
   }
-  for (const [path, value] of changes) doc.setIn(path.split("."), doc.createNode(value))
+  for (const [path, value] of changes) {
+    if (value === undefined) doc.deleteIn(path.split("."))
+    else doc.setIn(path.split("."), doc.createNode(value))
+  }
   return doc.toString({ lineWidth: 0 })
 }
 
@@ -60,11 +64,15 @@ const network = {
   attention_heads: "n_heads",
 } as const
 
-/** 一份示例配置，带上实验名称和划分。CPMLP 的训练配置取自 mix_large，CPTransformer 取自 matr。 */
+/**
+ * 一份示例配置，带上实验名称和划分。CPMLP 的训练配置取自 mix_large，CPTransformer 取自 matr。
+ * 示例里的 device 是平台自己的写法（cuda:0）；新建的实验默认由调度器分配显卡。
+ */
 export function experimentYaml(template: Template, name: string, part: Pick<Partition, "binding">, model = "CPMLP") {
   const text = template === "train" && model === "CPTransformer" ? transformer : examples[template]
   return updateYaml(text, () => [
     ["mate.experiment", name],
+    ["mate.device", "auto"],
     ["datafactory.params.dataset", part.binding],
   ])
 }
@@ -111,7 +119,30 @@ export function yamlFor(config: ExperimentConfig, part: Pick<Partition, "binding
     ["datafactory.params.early_cycle_threshold", config.early_cycles],
     ["datafactory.params.charge_discharge_len", config.points_per_cycle],
   ]
-  if (config.device === "cpu") values.push(["mate.device", "cpu"])
+  values.push(["mate.device", config.device])
+  if (config.metrics?.length) {
+    const components = new Map(config.metrics.map((m) => [m.component ?? m.name, m]))
+    const declarations = Array.from(components, ([name, m]) => ({
+      type: m.type,
+      name,
+      ...(m.k === undefined ? {} : { params: { k: m.k } }),
+    }))
+    const used = Object.fromEntries(config.metrics.map((m) => [m.name, `@${m.component ?? m.name}`]))
+    values.push(["metric", declarations], ["validate.params.used_metric", used])
+    if (!evaluation) {
+      for (const [index, stage] of (staged ? ["LP", "FT"] : ["train"]).entries()) {
+        const spec = primaryMetric(config, stage)
+        if (!spec) continue
+        const stop = stage === "LP" ? config.components?.earlyStopLP : config.components?.earlyStop
+        const prefix = `others.${index}.params`
+        values.push(
+          [`${prefix}.monitor`, spec.name],
+          [`${prefix}.which_is_better`, stop?.whichIsBetter ?? (higherIsBetter(config, spec) ? "higher" : "less")],
+        )
+        if (stop) values.push([`${prefix}.enable`, stop.enabled ?? true])
+      }
+    }
+  }
   if (evaluation) {
     if (config.evaluation_role === "validation") values.push(["mate.evaluation_role", "validation"])
   } else {
@@ -122,10 +153,11 @@ export function yamlFor(config: ExperimentConfig, part: Pick<Partition, "binding
   else if (evaluation) values.push(["mate.pretrain_path", `runs/${config.weight_run_id}/${config.checkpoint}`])
   else if (transfer) values.push(["mate.pretrain_path", `runs/${config.source_run_id}/${config.source_checkpoint}`])
   if (transfer) {
-    values.push([
-      "mate.transfer",
-      { target_train_sizes: config.target_train_sizes, seed_repeats: config.seed_repeats ?? 1 },
-    ])
+    if (config.target_train_sizes || (config.seed_repeats ?? 1) > 1)
+      values.push([
+        "mate.transfer",
+        { target_train_sizes: config.target_train_sizes, seed_repeats: config.seed_repeats ?? 1 },
+      ])
     if (staged) values.push(["task.params.lp_epochs", config.head_epochs])
     else
       values.push([
@@ -207,8 +239,9 @@ export function transferYaml(
   target: Partition,
   name: string,
   method: TransferMethod,
+  cutoff = source.config.early_cycles,
 ) {
-  const yaml = yamlFor(
+  return yamlFor(
     {
       ...source.config,
       device: "auto",
@@ -216,9 +249,9 @@ export function transferYaml(
       split_id: target.id,
       source_run_id: source.id,
       source_cycles: source.config.early_cycles,
+      early_cycles: cutoff,
       source_checkpoint: weight.name,
       source_sha256: weight.digest,
-      target_train_sizes: [target.counts.train],
       transfer_strategies: [method],
       head_epochs: method === "staged" ? 10 : 0,
       seed_repeats: 1,
@@ -226,5 +259,4 @@ export function transferYaml(
     target,
     name,
   )
-  return yaml
 }

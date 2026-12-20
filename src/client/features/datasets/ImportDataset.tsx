@@ -145,9 +145,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
               />
             </label>
           </p>
-          <p className="context">
-            清单固定每块电芯的用途。没有有效寿命标签或信号不可用的电芯会排除并在下方提示，平台训练时同样不使用它们。
-          </p>
+          <p className="context">按清单分组。缺少有效 EOL 或信号的电芯将被排除，详见下方列表。</p>
         </>
       )}
       {preview.isLoading && <Spin size="small" />}

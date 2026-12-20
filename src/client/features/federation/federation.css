@@ -1,0 +1,49 @@
+.federation-page .simulation-environment {
+  font-size: 13px;
+  gap: 6px 10px;
+}
+.simulation-tabs {
+  margin: 14px 0;
+}
+.simulation-form {
+  display: grid;
+  gap: 18px;
+}
+.simulation-form section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.simulation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 12px 18px;
+}
+.simulation-fields label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  min-width: 0;
+}
+.simulation-fields :is(.ant-input-number, .ant-select) {
+  width: 100%;
+}
+.simulation-form .client-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.simulation-form .caution {
+  margin-top: 4px;
+  font-size: 12px;
+}
+@container (min-width: 860px) {
+  .simulation-title {
+    grid-column: span 2;
+  }
+}

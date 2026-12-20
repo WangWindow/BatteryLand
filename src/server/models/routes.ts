@@ -9,6 +9,7 @@ import { modelRemoval } from "../experiments/removal"
 import { body } from "../input"
 import type { SystemLog } from "../logs"
 import type { Scheduler } from "../runs/scheduler"
+import { artifactResponse } from "../storage/artifacts"
 import { reclaim } from "../storage/removal"
 import { assetFile, getModel, listModels } from "./catalog"
 import { trainedModels } from "./checkpoints"
@@ -65,12 +66,10 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
     const asset = getModel(db, c.req.param("id"))
     const name = c.req.param("file")
     const file = await assetFile(dataDir, asset, name)
-    return new Response(file, {
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="BatteryLand-${asset.runNumber ? `R${asset.runNumber}-${asset.checkpoint?.split(".")[0]}-${asset.precision}` : asset.id.slice(0, 8)}-${name}"`,
-      },
-    })
+    const prefix = asset.runNumber
+      ? `R${asset.runNumber}-${asset.checkpoint?.split(".")[0]}-${asset.precision}`
+      : asset.id.slice(0, 8)
+    return artifactResponse(file, `BatteryLand-${prefix}-${name}`, c.req.query("preview") === "1")
   })
   return api
 }

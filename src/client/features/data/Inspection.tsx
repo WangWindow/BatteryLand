@@ -52,8 +52,7 @@ export function SelectedStats({ info, label = "已选" }: { info: SelectionInfo;
   return (
     <>
       <p>
-        {label} <strong>{count(info.count)}</strong> 个文件，共 {size(info.bytes)}。有效寿命标签 {count(info.labelled)}{" "}
-        个。
+        {label} <strong>{count(info.count)}</strong> 个文件，共 {size(info.bytes)}。有效 EOL {count(info.labelled)} 个。
       </p>
       <div className="selection-groups">
         {info.groups.map(({ name, count: n }) => (

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Dropdown, Input, Modal, Spin, Table, Tooltip } from "antd"
+import { Alert, App, Button, Dropdown, Input, Modal, Spin, Table, type TableRef, Tooltip } from "antd"
 import {
   Box,
   Check,
@@ -12,7 +12,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import {
   type EnvironmentCatalog,
   type Purpose,
@@ -24,6 +24,8 @@ import {
 } from "../../../contracts/http/environments"
 import { request } from "../../api/http"
 import { useAddress } from "../../ui/address"
+import { count } from "../../ui/format"
+import { useBox } from "../../ui/useBox"
 import { openPython, openSettings } from "../../workbench/settingsLocation"
 import { EnvironmentTools, InterpreterPath, OperationNotice } from "./EnvironmentTools"
 import { type Edit, PackageDialog } from "./PackageDialog"
@@ -34,17 +36,45 @@ interface Props {
   catalog: EnvironmentCatalog
 }
 
+/** Keep the server's alphabetical order within each match group. Also accept a pasted name==version. */
+function matchingPackages(packages: PythonPackage[], query: string) {
+  if (!query) return packages
+  const terms = query
+    .toLowerCase()
+    .split(/(?:\s+|==)/)
+    .filter(Boolean)
+    .map((text) => ({ text, key: packageKey(text) }))
+  const first = terms[0]?.key
+  if (!first) return packages
+  const exact: PythonPackage[] = []
+  const prefix: PythonPackage[] = []
+  const other: PythonPackage[] = []
+  for (const pkg of packages) {
+    const name = packageKey(pkg.name)
+    const version = pkg.version.toLowerCase()
+    if (!terms.every(({ text, key }) => name.includes(key) || version.includes(text))) continue
+    if (name === first) exact.push(pkg)
+    else if (name.startsWith(first)) prefix.push(pkg)
+    else other.push(pkg)
+  }
+  return [...exact, ...prefix, ...other]
+}
+
 function Packages({ entry, catalog }: Props) {
   const { data, error, isFetching, refetch } = useQuery(packagesQuery(entry, catalog))
-  const [search, filter] = useState("")
+  const [search, setSearch] = useState("")
+  const table = useRef<TableRef>(null)
+  const box = useBox()
   const [edit, setEdit] = useState<Edit>()
   const locked = active(catalog.operation)
   const writable = catalog.canInstall && entry.writable
-  const items = data?.filter((pkg) => packageKey(pkg.name).includes(packageKey(search.trim())))
+  const query = search.trim()
+  const items = useMemo(() => matchingPackages(data ?? [], query), [data, query])
+  const updating = locked && catalog.operation?.environment === entry.id
   return (
     <div className="env-packages">
       <div className="env-tools">
-        <h2>软件包 {data && <span className="context">{data.length}</span>}</h2>
+        <h2>已安装的软件包 {data && <span className="context">{count(data.length)}</span>}</h2>
         <Tooltip title="刷新软件包列表">
           <Button
             type="text"
@@ -82,31 +112,44 @@ function Packages({ entry, catalog }: Props) {
       {!entry.writable && (
         <p className="fine-print">此环境只读。可以使用已安装的软件包，也可以新建虚拟环境来管理依赖。</p>
       )}
-      {error ? (
-        <Alert type="error" title={error.message} />
-      ) : locked && catalog.operation?.environment === entry.id ? (
-        <p className="context">操作结束后将自动刷新软件包。</p>
-      ) : (
-        <>
-          <Input
-            aria-label="搜索已安装的软件包"
-            value={search}
-            onChange={(e) => filter(e.target.value)}
-            allowClear
-            placeholder="搜索已安装的软件包"
-            prefix={<Search size={15} />}
-          />
+      {!error && !updating && (
+        <Input
+          aria-label="搜索已安装的软件包"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value)
+            table.current?.scrollTo({ top: 0 })
+          }}
+          allowClear
+          placeholder="搜索包名或版本，如 torch、numpy==2.3"
+          prefix={<Search size={15} />}
+          suffix={
+            <span className="context env-matches" role="status">
+              {data && query ? `匹配 ${count(items.length)} 项` : ""}
+            </span>
+          }
+        />
+      )}
+      <div className="env-package-list" ref={box.ref}>
+        {error ? (
+          <Alert type="error" title={error.message} />
+        ) : updating ? (
+          <p className="context">操作结束后将自动刷新软件包。</p>
+        ) : (
           <Table<PythonPackage>
+            ref={table}
             size="small"
             loading={isFetching && !data}
             rowKey="name"
             tableLayout="fixed"
-            pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false, size: "small" }}
-            locale={{ emptyText: search ? "没有匹配的软件包" : "当前环境尚未安装软件包" }}
+            pagination={false}
+            virtual={items.length > 300}
+            scroll={{ x: 390, y: Math.max(150, box.height - 38) }}
+            locale={{ emptyText: query ? "没有匹配的软件包" : "当前环境尚未安装软件包" }}
             dataSource={items}
             columns={[
               { title: "名称", dataIndex: "name", render: (name) => <code>{name}</code> },
-              { title: "版本", dataIndex: "version", width: "32%" },
+              { title: "版本", dataIndex: "version", width: 148 },
               ...(writable
                 ? [
                     {
@@ -117,6 +160,7 @@ function Packages({ entry, catalog }: Props) {
                           <Button
                             size="small"
                             type="link"
+                            aria-label={`更新 ${pkg.name}`}
                             disabled={locked}
                             onClick={() => setEdit({ action: "upgrade", pkg })}
                           >
@@ -125,6 +169,7 @@ function Packages({ entry, catalog }: Props) {
                           <Button
                             size="small"
                             type="text"
+                            aria-label={`卸载 ${pkg.name}`}
                             disabled={locked}
                             onClick={() => setEdit({ action: "uninstall", pkg })}
                           >
@@ -137,8 +182,8 @@ function Packages({ entry, catalog }: Props) {
                 : []),
             ]}
           />
-        </>
-      )}
+        )}
+      </div>
       {edit && <PackageDialog edit={edit} entry={entry} catalog={catalog} onClose={() => setEdit(undefined)} />}
     </div>
   )
@@ -301,7 +346,6 @@ export default function PythonManager() {
   return (
     <div className="env-management">
       <EnvironmentTools catalog={catalog} />
-      <p className="fine-print">可在多个功能中复用同一解释器。工作台只在你确认后安装或更改软件包。</p>
       <OperationNotice catalog={catalog} />
       {catalog.entries.length > 0 ? (
         <div className="env-browser">

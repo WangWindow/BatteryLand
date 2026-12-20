@@ -27,8 +27,11 @@ const filters = {
 
 const sameContent = `SELECT count(*) FROM file_reviews r2 JOIN files f2 ON f2.id=r2.file_id
   WHERE r2.digest=r.digest AND f2.source_id=f.source_id`
-const sameIdentity = `SELECT count(*) FROM cell_profiles p2 JOIN file_reviews r2 ON r2.digest=p2.digest
-  JOIN files f2 ON f2.id=r2.file_id WHERE p2.cell_key=p.cell_key AND f2.source_id=f.source_id`
+// SQLite can otherwise start with every file in the source for each curve.
+// Keep the indexed lookup order: cell key, digest, then file ID.
+const sameIdentity = `SELECT count(*) FROM cell_profiles p2
+  CROSS JOIN file_reviews r2 ON r2.digest=p2.digest
+  CROSS JOIN files f2 ON f2.id=r2.file_id WHERE p2.cell_key=p.cell_key AND f2.source_id=f.source_id`
 const reviews = {
   all: "1",
   pending: "r.file_id IS NULL",

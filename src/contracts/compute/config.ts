@@ -207,7 +207,13 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
     for (const key of keys) {
       if (!legacy && !resolve && (key === "dataset_version_id" || key === "split_id")) continue
       if (!legacy && key === "model" && record(output.extensions) && output.extensions.model) continue
-      if ((key === "evaluation_role" || key === "seed_repeats" || key === "source_cycles") && output[key] === undefined)
+      if (
+        (key === "evaluation_role" ||
+          key === "seed_repeats" ||
+          key === "source_cycles" ||
+          key === "target_train_sizes") &&
+        output[key] === undefined
+      )
         continue
       if (output[key] === undefined) fieldIssue(key, `缺少参数 ${sourcePaths[key] ?? key}。`)
       else {
@@ -221,7 +227,7 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       fieldIssue("model", "ONNX 资源需要使用 ONNX 模型。")
       return status
     }
-    // 平台在 cpu 上也能执行实验；auto 和 cuda:N 由调度器分配显卡
+    // 平台在 cpu 上也能执行实验；auto 由调度器选择空闲显卡，cuda:N 指定显卡
     if (isWeightEvaluation(config)) return { ...status, config }
     if (isOnnx(config)) {
       if (config.device !== "cpu") fieldIssue("device", "ONNX 推理目前使用 cpu。")

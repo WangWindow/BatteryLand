@@ -113,7 +113,7 @@ export async function importSplit(file: File, data: DatasetDetail): Promise<Impo
       // 平台训练时同样不使用没有标签或信号不可用的电芯：排除并提示
       const first = found[0]
       if (!first) continue
-      const reason = supervised && first.cycles === null ? "没有有效寿命标签" : "信号不可用"
+      const reason = supervised && first.cycles === null ? "没有有效 EOL" : "信号不可用"
       skipped.set(reason, [...(skipped.get(reason) ?? []), file])
       listed.add(file)
       assigned.set(first.id, "excluded")

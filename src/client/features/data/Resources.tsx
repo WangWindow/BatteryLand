@@ -55,7 +55,7 @@ export function Resources({
               type="text"
               size="small"
               aria-label="刷新目录索引"
-              title="刷新文件清单和寿命标签。电芯分析索引请在概览中建立。"
+              title="刷新文件清单和 EOL。分析索引在概览中建立。"
               icon={<RefreshCw size={14} />}
               onClick={onRefresh}
               loading={refreshing}
@@ -215,7 +215,7 @@ export function RegistrationDialog({
             : "请输入服务器上的绝对路径。"}
           目录内应包含分组子目录，例如 <code>CALCE/*.pkl</code>。可选标签位于 <code>Life labels/</code>。
         </p>
-        <p>仅登记文件信息和寿命标签。查看曲线或建立分析索引时会解析 PKL，请只使用可信来源。</p>
+        <p>查看曲线或建立索引时会解析 PKL，请只使用可信来源。</p>
         <Button icon={<Upload size={15} />} disabled={busy} onClick={() => setUpload(true)}>
           上传本机文件…
         </Button>

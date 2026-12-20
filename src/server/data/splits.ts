@@ -92,7 +92,7 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
     if (edit) {
       version = editable(db, versionId, edit)
       if (previous && previous.id !== id)
-        throw new UserError(`分配与规则已存在于 S${previous.version}，请直接使用该划分。`, 409)
+        throw new UserError(`分配与规则已存在于划分 ${previous.version}，请直接使用该划分。`, 409)
       if (name) db.run("UPDATE split_versions SET name=? WHERE id=?", [name, id])
       if (previous) return { ...previous, reused: true }
       clearMembers(db, id)
@@ -114,10 +114,10 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
       if (!allocated) throw new UserError("数据集版本已被删除。", 409)
       version = allocated.version
       const dataset = db
-        .query<{ name: string }, [string]>(
-          "SELECT d.name FROM dataset_versions v JOIN datasets d ON d.id=v.dataset_id WHERE v.id=?",
+        .query<{ name: string; version: number }, [string]>(
+          "SELECT d.name,v.version FROM dataset_versions v JOIN datasets d ON d.id=v.dataset_id WHERE v.id=?",
         )
-        .get(versionId)?.name
+        .get(versionId)
       if (!dataset) throw new UserError("数据集版本已被删除。", 409)
       db.run(
         `INSERT INTO split_versions(id,version_id,version,created_at,parameters,signature,name,binding)
@@ -130,7 +130,7 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
           JSON.stringify(result.parameters),
           result.signature,
           name,
-          nextBinding(db, dataset, version, version),
+          nextBinding(db, dataset.name, dataset.version, version),
         ],
       )
     }

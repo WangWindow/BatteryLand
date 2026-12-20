@@ -41,8 +41,8 @@ export default function SourceMatches({ sources, query, onBrowse, onClose }: Pro
         dataSource={data}
         size="small"
         loading={isLoading}
-        pagination={{ hideOnSinglePage: true, pageSize: 25, showSizeChanger: false }}
-        scroll={{ x: 610 }}
+        pagination={false}
+        scroll={{ x: 610, y: "max(220px, 100dvh - 250px)" }}
         columns={[
           {
             title: "数据源",

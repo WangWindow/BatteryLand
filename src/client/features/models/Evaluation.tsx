@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Segmented, Select, Spin } from "antd"
 import { FlaskConical } from "lucide-react"
 import { useState } from "react"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import type { EvaluationRole, Partition } from "../../../contracts/http/experiments"
 import { count } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
-import { inferenceIssue, windowHint } from "../experiments/eligibility"
+import { inferenceIssue, skippedHint, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 
 export interface EvaluationActions {
@@ -42,7 +43,7 @@ export function Evaluation({
   onBrowse,
 }: Props) {
   const [chosen, setChosen] = useState<{ split: string; role: EvaluationRole }>()
-  const splits = useQuery({ ...partitionsQuery(), enabled: visible })
+  const splits = useQuery({ ...partitionsQuery({ cutoff: cycles }), enabled: visible })
   const list = splits.data ?? []
   const selected =
     list.find((p) => p.id === predictionSplit) ??
@@ -54,7 +55,7 @@ export function Evaluation({
       : selected?.counts.validation && !selected.counts.test
         ? "validation"
         : "test"
-  const match = useQuery({ ...partitionsQuery({ ...origin, role }), enabled: visible && !!selected })
+  const match = useQuery({ ...partitionsQuery({ ...origin, role, cutoff: cycles }), enabled: visible && !!selected })
   const part = match.data?.find((p) => p.id === selected?.id)
   const found = part && inferenceIssue(part, cycles, role)
   // 记录少于窗口的电芯由平台补零：只提示，仍可评估
@@ -83,7 +84,7 @@ export function Evaluation({
           options={list.map((p) => ({
             value: p.id,
             disabled: !p.counts.validation && !p.counts.test,
-            label: `${p.dataset} · D${p.version} / S${p.split} ${p.splitName} · 验证 ${count(p.counts.validation)} / 测试 ${count(p.counts.test)}`,
+            label: `${partitionLabel(p)} · 验证 ${count(p.counts.validation)} / 测试 ${count(p.counts.test)}`,
           }))}
         />
         <Segmented<EvaluationRole>
@@ -126,7 +127,7 @@ export function Evaluation({
               {roleLabels[role]}组 {count(part.counts[role])} 块 · 有真值 {count(part.counts[role] - part.unlabelled)}{" "}
               块
             </span>
-            <span>{windowHint(part)}</span>
+            <span>{skippedHint(part, cycles, role) ?? windowHint(part)}</span>
             <code>
               float32 [1, {cycles}, 3, {points}]
             </code>

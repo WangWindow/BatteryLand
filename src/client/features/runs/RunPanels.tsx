@@ -1,122 +1,15 @@
-import { Empty, Segmented, Select, Table, type TableProps } from "antd"
-import { useMemo, useState } from "react"
+import { Empty, Segmented } from "antd"
+import { useState } from "react"
 import { methodName } from "../../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../../contracts/http/devices"
-import type { EpochRecord, RunDetail, RunReport } from "../../../contracts/http/runs"
-import type { Line } from "../../charts/curves/LinePlot"
+import type { RunDetail, RunReport } from "../../../contracts/http/runs"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import { decimal } from "../../ui/format"
-import { palette } from "../../ui/theme"
 import { ArtifactTree } from "./ArtifactTree"
-import { Events } from "./Events"
 import { RunArchive } from "./RunArchive"
 
-const Plot = feature(async () => ({ default: (await import("../../charts/curves/LinePlot")).LinePlot }))
 const ConfigEditor = feature(() => import("../../editor/ConfigEditor"))
-
-const groups = [
-  ["train", "训练"],
-  ["validation", "验证"],
-  ["test", "测试"],
-] as const
-type Group = (typeof groups)[number][0]
-
-/** 每轮指标来自 metrics.jsonl：指标由实验配置里的 metric 组件决定，选一个指标比较各分组。 */
-export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
-  const [cursor, setCursor] = useState<number>()
-  const [picked, setPicked] = useState("mae")
-  const colors = palette(dark)
-  const shades: Record<Group, string> = { train: colors.accent, validation: colors.success, test: colors.warning }
-  // 取各分组实际输出过的键
-  const available = useMemo(() => {
-    const keys = new Set<string>()
-    for (const record of run.history)
-      for (const [group] of groups) for (const key of Object.keys(record[group])) keys.add(key)
-    return [...keys]
-  }, [run.history])
-  const metric = available.includes(picked) ? picked : available[0]
-  const value = (record: EpochRecord, group: Group) => {
-    const number = record[group][metric ?? ""]
-    return typeof number === "number" ? number : null
-  }
-  const reported = groups.filter(([group]) => run.history.some((record) => value(record, group) !== null))
-  const unit = metric === "mae" || metric === "rmse" ? "圈" : ""
-  if (!run.history.length || !metric) return <Events run={run} key={run.id} />
-  const epoch = run.history.find((item) => item.epoch === cursor) ?? run.history.at(-1)
-  const lines: Line[] = reported.map(([group, label]) => ({
-    id: group,
-    label: `${label}集 ${metric}`,
-    unit,
-    color: shades[group],
-    points: run.history.flatMap((record) => {
-      const point = value(record, group)
-      return point === null ? [] : [[record.epoch, point]]
-    }),
-  }))
-  const columns: TableProps<EpochRecord>["columns"] = [
-    { title: "轮次", dataIndex: "epoch", render: (n: number) => (n === run.bestEpoch ? `${n} · 最佳` : n) },
-    ...(run.history.some((item) => item.stage !== undefined) ? [{ title: "阶段", dataIndex: "stage" }] : []),
-    { title: "损失", align: "right", render: (_, record) => decimal(record.train.loss ?? null) },
-    ...reported.map(([group, label]) => ({
-      title: `${label} ${metric}${unit ? `（${unit}）` : ""}`,
-      align: "right" as const,
-      render: (_: unknown, record: EpochRecord) => decimal(value(record, group)),
-    })),
-  ]
-  return (
-    <>
-      <div className="run-row report-heading">
-        <h2>
-          {metric}
-          {unit && ` · ${unit}`}
-        </h2>
-        {reported.map(([group, label]) => (
-          <span key={group} style={{ color: shades[group] }}>
-            ● {label} {decimal(epoch ? value(epoch, group) : null)}
-          </span>
-        ))}
-        <span className="context">第 {epoch?.epoch} 轮</span>
-        <span className="spacer" />
-        <Select
-          size="small"
-          aria-label="曲线指标"
-          value={metric}
-          options={available.map((key) => ({ value: key, label: key }))}
-          onChange={setPicked}
-          style={{ width: 132 }}
-        />
-        <span>
-          {run.bestEpoch
-            ? `选中第 ${run.bestEpoch} 轮 · 验证 MAE ${decimal(run.validation)}`
-            : "无验证组 · 使用末轮权重"}
-        </span>
-      </div>
-      <AsyncView label="训练曲线">
-        <Plot
-          dark={dark}
-          active
-          lines={lines}
-          axis="轮次"
-          min={1}
-          max={run.epoch}
-          cursor={epoch?.epoch}
-          onPick={(n) => setCursor(Math.round(n))}
-        />
-      </AsyncView>
-      <Table<EpochRecord>
-        rowKey="epoch"
-        size="small"
-        columns={columns}
-        dataSource={[...run.history].reverse()}
-        onRow={(row) => ({ onClick: () => setCursor(row.epoch) })}
-        rowClassName={(row) => (row.epoch === epoch?.epoch ? "picked-estimate" : "")}
-        scroll={{ x: 540 }}
-        pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
-      />
-    </>
-  )
-}
 
 export function Configuration({ run, peers, dark }: { run: RunDetail; peers: RunReport[]; dark: boolean }) {
   const [choice, setChoice] = useState("")
@@ -154,7 +47,7 @@ export function Configuration({ run, peers, dark }: { run: RunDetail; peers: Run
   )
 }
 
-export function Artifacts({ run }: { run: RunDetail }) {
+export function Artifacts({ run, dark }: { run: RunDetail; dark: boolean }) {
   const { versions, application, model, features, threads, gpu } = run.environment
   return (
     <>
@@ -197,7 +90,11 @@ export function Artifacts({ run }: { run: RunDetail }) {
           </>
         )}
       </dl>
-      {run.artifacts.length ? <ArtifactTree run={run} /> : <Empty description="本次运行还没有已归档的产物" />}
+      {run.artifacts.length ? (
+        <ArtifactTree key={run.id} run={run} dark={dark} />
+      ) : (
+        <Empty description="本次运行还没有已归档的产物" />
+      )}
     </>
   )
 }

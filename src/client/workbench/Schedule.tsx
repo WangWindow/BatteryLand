@@ -1,16 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Empty, Pagination, Progress, Spin, Tabs } from "antd"
+import { Alert, App, Button, Empty, Pagination, Progress, Segmented, Spin, Tabs } from "antd"
 import { RefreshCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import type { Library } from "../../contracts/http/data"
 import { deviceName } from "../../contracts/http/devices"
-import type { FinishedTask, HistoryGroup, Task, TaskHistory } from "../../contracts/http/system"
+import {
+  type FinishedTask,
+  type HistoryGroup,
+  parallelSchema,
+  type Task,
+  type TaskHistory,
+} from "../../contracts/http/system"
 import { activityQuery } from "../api/activity"
 import { request } from "../api/http"
 import { InspectionControls } from "../features/data/Inspection"
 import { inspectionQuery } from "../features/data/queries"
 import { stateNames } from "../features/runs/queries"
-import { count, dateTime, gpuMemory, size } from "../ui/format"
+import { count, dateTime } from "../ui/format"
 import { openSettings } from "./settingsLocation"
 import "./schedule.css"
 
@@ -28,6 +34,38 @@ interface Props {
   library: Library
   onOpen: (task: Task) => void
   onInspect: (id: string) => void
+}
+
+function Parallelism({ value }: { value: number }) {
+  const cache = useQueryClient()
+  const update = useMutation({
+    mutationFn: (parallelism: number) =>
+      request("training/parallelism", { method: "PUT", body: JSON.stringify({ parallelism }) }),
+    onSuccess: () =>
+      Promise.all(
+        [["training"], ["runs", "activity"], ["runs", "status"]].map((queryKey) =>
+          cache.invalidateQueries({ queryKey }),
+        ),
+      ),
+  })
+  return (
+    <div className="setting-row">
+      <div>
+        <h2>最大并行任务数</h2>
+        <p className="fine-print">
+          训练、诊断、模型操作与索引共用名额。索引按批次占一个名额，读取进程随负载调整。降低上限不会中断任务。
+        </p>
+        {update.error && <p className="negative">{update.error.message}</p>}
+      </div>
+      <Segmented<number>
+        aria-label="最大并行任务数"
+        value={update.isPending ? update.variables : value}
+        options={Array.from({ length: parallelSchema.properties.parallelism.maximum }, (_, i) => i + 1)}
+        onChange={(next) => update.mutate(next)}
+        disabled={update.isPending}
+      />
+    </div>
+  )
 }
 
 function EntryRow({
@@ -160,48 +198,29 @@ export default function Schedule({ library, onOpen, onInspect }: Props) {
   const queued = data.pending.filter((task) => task.state === "queued").length
   return (
     <div className="schedule">
-      <div className="schedule-head">
-        <strong>本机节点 · {data.cpuModel}</strong>
-        <span className="spacer" />
-        <span className="context">每 2.4 秒刷新 · {dateTime(data.at)}</span>
-        <Button size="small" icon={<RefreshCw size={14} />} onClick={() => void refresh()}>
-          立即刷新
-        </Button>
-      </div>
-      <div className="schedule-head">
-        <span>
-          CPU {data.cpuUsage === null ? "采样中" : `${data.cpuUsage}%`} · {data.logicalCpus} 核
-        </span>
-        <span>
-          可用内存 {size(data.available)} / {size(data.total)}
-        </span>
-        <span>GPU {data.gpus.length} 张</span>
-        <button type="button" className="link" onClick={() => openSettings("system")}>
-          系统资源
-        </button>
-      </div>
-      {data.gpus.length > 0 ? (
-        <div className="schedule-gpu">
-          {data.gpus.map((gpu) => (
-            <span key={gpu.index} title={gpu.name}>
-              CUDA {gpu.index} · {gpuMemory(gpu)}
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="caution">{data.issue || "未发现可用的 NVIDIA 显卡"}</p>
-      )}
+      <Parallelism value={data.parallelism} />
       <div className="schedule-head">
         <h2>任务队列</h2>
         <span>
           使用名额 {data.pending.length - queued + (job?.inFlight ? 1 : 0)} / {data.parallelism}
         </span>
         <span>排队 {queued + (job && !job.inFlight && !job.paused ? 1 : 0)}</span>
-        <button type="button" className="link" onClick={() => openSettings("scheduler")}>
-          调整并行上限
+        <button type="button" className="link" onClick={() => openSettings("system")}>
+          系统资源
         </button>
+        <span className="spacer" />
+        <span className="context">自动刷新 · {dateTime(data.at)}</span>
+        <Button size="small" icon={<RefreshCw size={14} />} onClick={() => void refresh()}>
+          立即刷新
+        </Button>
       </div>
       {batch.error && <Alert title={batch.error.message} type="error" />}
+      {!job && batch.data && (
+        <div className="context">
+          上次索引 · {count(batch.data.completed)} / {count(batch.data.total)} 个文件 · 峰值并行{" "}
+          {batch.data.peakWorkers}
+        </div>
+      )}
       {job && (
         <div className="schedule-index">
           <div className="schedule-head">
@@ -211,7 +230,10 @@ export default function Schedule({ library, onOpen, onInspect }: Props) {
             <span>
               {count(job.completed)} / {count(job.total)} 个文件
             </span>
-            <span>{job.reason ?? `并行 ${job.inFlight}`}</span>
+            <span>
+              正在读取 {job.inFlight} · 分配进程 {job.workers}
+            </span>
+            {job.reason && <span className="caution">{job.reason}</span>}
             <span className="spacer" />
             <InspectionControls job={job} />
           </div>

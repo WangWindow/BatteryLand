@@ -29,6 +29,7 @@ platform = [
     "tqdm==4.70.1",
 ]
 training = ["batteryland-compute[platform]"]
+federation = ["flwr==1.46.0"]
 
 # PyTorch is installed separately from the CUDA index selected on the target host.
 [tool.batteryland]

@@ -4,18 +4,21 @@ import { join } from "node:path"
 import type { Difference, Projection, TransferConfig } from "../../contracts/http/transfer"
 import { UserError } from "../errors"
 import { difference } from "./domains"
-import { type InputCell, inputCell, partitionRows, trainingSubset } from "./members"
+import { type InputCell, inputCell, partitionRows, trainingSubset, usable } from "./members"
 import { resolveSource } from "./transfer"
 
-export const projectionVersion = "batteryland.domains.v2"
+export const projectionVersion = "batteryland.domains.v3"
 
 export async function projectionInputs(db: Database, dataDir: string, config: TransferConfig, size: number) {
   const { source, weight } = await resolveSource(db, dataDir, config)
   // At most 128 MiB across both domains and 512 independent cells per side.
   const limit = Math.min(512, Math.floor((64 * 1024 ** 2) / (config.early_cycles * 3 * config.points_per_cycle * 4)))
-  function cohort(versionId: string, splitId: string, count?: number) {
-    const available = partitionRows(db, versionId, splitId, "train")
-    if (!available.length || (count !== undefined && count > available.length))
+  function cohort(versionId: string, splitId: string, cutoff: number, count?: number) {
+    const available = partitionRows(db, versionId, splitId, "train").filter((row) => usable(row, cutoff))
+    if (
+      !available.length ||
+      (count !== undefined && (count > available.length || (!config.target_train_sizes && count !== available.length)))
+    )
       throw new UserError("请核对两域的可用训练电芯数。", 422)
     const chosen = trainingSubset(available, config.seed, Math.min(limit, count ?? available.length))
     return available.filter((m) => chosen.has(m.id)).map((m) => inputCell(config, m))
@@ -23,8 +26,8 @@ export async function projectionInputs(db: Database, dataDir: string, config: Tr
   if (source.config.extensions?.model) throw new UserError("模型特征诊断需要内置网络的圈内和跨圈特征层。", 422)
   if (!source.config.dataset_version_id || !source.config.split_id)
     throw new UserError("模型特征诊断需要可追溯的训练运行。", 422)
-  const a = cohort(source.config.dataset_version_id, source.config.split_id)
-  const b = cohort(config.dataset_version_id, config.split_id, size)
+  const a = cohort(source.config.dataset_version_id, source.config.split_id, source.config.early_cycles)
+  const b = cohort(config.dataset_version_id, config.split_id, config.early_cycles, size)
   return { weight, cells: [...a, ...b], sourceCount: a.length }
 }
 

@@ -2,9 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Checkbox, Drawer, Input, Table, type TableProps, Tag } from "antd"
 import { Search } from "lucide-react"
 import { useEffect, useState } from "react"
+import { aggregation } from "../../../contracts/compute/federation"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { evaluationLabel, evaluationRole } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
-import { count, dateTime, decimal } from "../../ui/format"
+import { count, dateTime } from "../../ui/format"
+import { runScore } from "../../ui/metrics"
 import { queueQuery, stateNames } from "./queries"
 
 interface Props {
@@ -64,7 +67,19 @@ export function RunHistory({ experiment, primary, initial, onClose, onOpen, onCo
       ),
     },
     { title: "模型", width: 126, render: (_, r) => r.config.model },
-    { title: "划分", width: 151, ellipsis: true, render: (_, r) => `${r.dataset} D${r.version}/S${r.split}` },
+    {
+      title: "数据集与划分",
+      width: 230,
+      ellipsis: true,
+      render: (_, r) =>
+        r.clients.length ? (
+          <span title={r.clients.map((p) => partitionLabel(p)).join("\n")}>
+            {aggregation(r.config)} · {r.clients.length} 个客户端
+          </span>
+        ) : (
+          partitionLabel(r)
+        ),
+    },
     {
       title: "评估组",
       width: 95,
@@ -96,7 +111,7 @@ export function RunHistory({ experiment, primary, initial, onClose, onOpen, onCo
             </span>
           ),
         },
-    { title: "MAE（圈）", width: 100, align: "right", render: (_, r) => decimal(r.metrics?.mae) },
+    { title: "评估指标", width: 158, align: "right", render: (_, r) => runScore(r) ?? "—" },
     { title: "提交时间", width: 153, render: (_, r) => dateTime(r.createdAt) },
   ]
   return (
@@ -160,7 +175,7 @@ export function RunHistory({ experiment, primary, initial, onClose, onOpen, onCo
       )}
       {primary && (
         <p className="fine-print">
-          默认按文件内容、寿命真值、任务、预处理版本、观察圈数和评估用途对齐。取消勾选可跨划分选择，回到结果页可仅比较共同电池。
+          默认对齐电池内容、实际 EOL、任务、预处理版本、观察窗口和评估用途。跨划分对比可只看共同电池。
         </p>
       )}
       {error && <Alert type="error" title={error.message} />}

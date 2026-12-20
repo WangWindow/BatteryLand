@@ -110,7 +110,7 @@ export function profiles(dir: string): Recommendations {
   const { project, tool } = Bun.TOML.parse(readFileSync(join(dir, "pyproject.toml"), "utf8")) as {
     project: {
       dependencies: string[]
-      "optional-dependencies": Record<"platform", string[]>
+      "optional-dependencies": Record<"platform" | "federation", string[]>
     }
     tool: { batteryland: { torch: string } }
   }
@@ -128,6 +128,7 @@ export function profiles(dir: string): Recommendations {
     reader,
     // 实验由 deeplatform 在训练环境里执行，它的依赖随训练环境一起安装
     platform: pinned(extra.platform),
+    federation: pinned(extra.federation),
     training: [...reader, ...pinned(extra.platform), torch],
   }
 }

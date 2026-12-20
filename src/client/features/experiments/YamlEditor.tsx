@@ -3,7 +3,9 @@ import { CircleHelp, Lightbulb } from "lucide-react"
 import { useMemo, useState } from "react"
 import { deviceName } from "../../../contracts/http/devices"
 import type { EditorTarget } from "../../editor/completions"
-import { describeField, fieldsIn } from "../../editor/fields"
+import { describeField } from "../../editor/fields"
+import { valuesFor } from "../../editor/suggestions"
+import { definitionOf, fieldsIn } from "../../editor/yamlFields"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import type { useDraft } from "./useDraft"
@@ -28,21 +30,11 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
   const { entries, sections } = useMemo(() => fieldsIn(yaml.slice(0, 16384)), [yaml])
   if (!item) return null
   const key = entries.has(selected) ? selected : (sections[0] ?? "mate")
-  const scope = key.split(".")[0]
-  const value = entries.get(key)?.value
-  const ref = value?.startsWith("@") ? value.slice(1) : undefined
-  const definition = ref
-    ? (entries.get(`mate.${ref}`) ??
-      Array.from(entries.values()).find((t) => t.key === "name" && t.value === ref) ??
-      entries.get(ref))
-    : undefined
+  const definition = definitionOf(entries.get(key)?.value, entries)
   const registry = draft.registry.data
-  const typePath = `${key.match(/^[^.]+(?:\.\d+)?/)?.[0]}.type`
-  const current = entries.get(typePath)?.value
-  const choices = registry?.filter((c) => c.scope === scope)
-  const component = choices?.find((c) => c.type.toLowerCase() === current?.toLowerCase())
-  const param = component?.parameters.find((p) => key.endsWith(`.params.${p.name}`))
-  const help = describeField(key, registry)
+  const hints = { registry, partitions: inputs.options, devices: inputs.devices }
+  const help = describeField(key, entries, registry)
+  const { current, component, choices, typePath } = help.context ?? {}
   const error = problems[0]
   return (
     <>
@@ -88,7 +80,6 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
       {draft.updated && !error && (
         <Alert type="warning" title="组件版本或选择已变更。请核对上传的源码，保存后实验将使用新版本。" />
       )}
-      {!error && draft.notes.length > 0 && <Alert type="warning" title={draft.notes.map((n) => n.message).join(" ")} />}
       {error && (
         <Alert
           type="error"
@@ -108,7 +99,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
             original={mode === "差异" ? saved?.yaml : undefined}
             problems={problems}
             suspended={busy}
-            hints={{ registry, partitions: inputs.options, devices: inputs.devices }}
+            hints={hints}
             onField={setSelected}
             target={target}
             onEdit={archived ? undefined : (yaml) => update({ yaml })}
@@ -123,7 +114,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
               <h2>
                 <Lightbulb size={15} /> {help.label}
               </h2>
-              {current && choices?.length ? (
+              {typePath && current && choices?.length ? (
                 <div className="yaml-type">
                   <Select
                     showSearch
@@ -132,41 +123,28 @@ export function YamlEditor({ draft, inputs, dark, target, locate }: Props) {
                     style={{ width: "100%" }}
                     value={component?.type ?? current}
                     disabled={busy || archived}
-                    options={choices
-                      .filter((c) => c.state === "enabled")
-                      .map((c) => ({ value: c.type, label: c.type + (c.origin === "uploaded" ? " · 上传" : "") }))}
+                    options={choices.map((c) => ({
+                      value: c.type,
+                      label: c.type + (c.registration?.origin === "uploaded" ? " · 上传" : ""),
+                    }))}
                     onChange={(type) => {
                       draft.chooseType(typePath, type)
                       locate({ field: typePath })
                     }}
                   />
-                  {component?.origin === "uploaded" && (
-                    <p>
-                      {component.summary}
-                      <br />
-                      <code title={component.digest}>SHA-256 · {component.digest.slice(0, 12)}</code>
-                    </p>
-                  )}
-                  {key === typePath && <small className="context">切换后保留原参数，请核对其兼容性。</small>}
+                  {key === typePath && <small className="context">切换类型会保留原参数。</small>}
                 </div>
               ) : null}
-              {param && component?.origin === "uploaded" ? (
-                <p>
-                  <code>{param.name}</code> · {param.annotation || "未标注类型"} ·{" "}
-                  {param.required ? "必填" : `可选，默认 ${param.default}`}
-                </p>
-              ) : (
-                <p>{help.description}</p>
-              )}
-              {help.range && !(param && component?.origin === "uploaded") && <p className="context">{help.range}</p>}
+              {help.description && <p>{help.description}</p>}
+              {help.range && <p className="context">{help.range}</p>}
               {definition && (
                 <p>
                   <button type="button" className="link" onClick={() => locate({ field: definition.path })}>
-                    转到 {definition.path} · 第 {definition.line} 行
+                    {definition.path} · 第 {definition.line} 行{definition.value && ` · ${definition.value}`}
                   </button>
                 </p>
               )}
-              {!archived && entries.has(key) && (
+              {!archived && entries.has(key) && valuesFor(key, entries, hints).size > 0 && (
                 <button className="link" type="button" onClick={() => locate({ field: key, suggest: true })}>
                   在编辑器中补全
                 </button>

@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite"
 import { mkdir, realpath, rm } from "node:fs/promises"
 import { join } from "node:path"
+import { aggregation, isFederated } from "../../contracts/compute/federation"
+import { metricLabel, primaryMetric } from "../../contracts/compute/metrics"
 import { methodName } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
@@ -320,6 +322,8 @@ export class Scheduler {
     const cpu = run.config.device === "cpu"
     if (!card && !cpu) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
     if (this.env.status().state !== "ready") await this.env.prepare(signal)
+    const federation = isFederated(run.config)
+    if (federation) this.env.requireFlower()
     signal.throwIfAborted()
     await this.signals.verifyLabels(plan.cells, signal)
     transition(this.db, id, "preparing", `正在为 deeplatform 准备 ${plan.cells.length} 块电芯的划分和寿命标签。`)
@@ -331,7 +335,12 @@ export class Scheduler {
       ...(pretrain ? { pretrain } : {}),
     })
     // 上传的组件由平台在启动时注册
-    const components = await stageComponents(this.db, dir, run.config.extensions)
+    const components = await stageComponents(
+      this.db,
+      dir,
+      run.config.extensions,
+      federation ? this.config.computeDir : undefined,
+    )
     signal.throwIfAborted()
     const environment: RunEnvironment = {
       ...run.environment,
@@ -352,8 +361,9 @@ export class Scheduler {
           ? "正在用源模型直接预测目标域测试电芯。"
           : `正在用已有权重的 checkpoint 预测${evaluationLabel(run.config)}电芯。`,
       )
-    const monitor = ("components" in run.config ? run.config.components?.earlyStop?.monitor : undefined) ?? "mae"
-    const selection = run.counts.validation ? `按验证集 ${monitor.toUpperCase()} 选优。` : "没有验证组，保留末轮权重。"
+    const monitor = primaryMetric(run.config)
+    const last = !run.counts.validation || ("components" in run.config && run.config.components?.saveStoppingCheckpoint)
+    const selection = last ? "保留末轮权重。" : monitor ? `验证指标 ${metricLabel(monitor)}。` : ""
     // 分阶段微调的每个阶段从第 1 轮重新计数，运行记录使用连续的轮次
     let count = 0
     await runExperiment(
@@ -363,7 +373,7 @@ export class Scheduler {
       signal,
       (metrics) => {
         count++
-        recordEpoch(this.db, id, metrics, count)
+        recordEpoch(this.db, id, metrics, count, run.config.metrics)
       },
       predicting
         ? async () => {}
@@ -371,7 +381,10 @@ export class Scheduler {
             const trial = run.trial
               ? `${methodName[run.trial.method]} · ${run.trial.trainCount} 块目标域训练电芯，`
               : ""
-            transition(this.db, id, "training", `${trial}deeplatform 已开始训练，每轮评估验证集和测试集。${selection}`)
+            const action = federation
+              ? `${aggregation(run.config)} · ${run.clients.length} 个客户端。`
+              : `${trial}开始训练。`
+            transition(this.db, id, "training", `${action}${selection}`)
           },
       components,
     )

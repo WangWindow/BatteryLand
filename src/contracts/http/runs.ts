@@ -1,6 +1,6 @@
 import type { Prediction } from "../compute/training"
 import type { Gpu } from "./devices"
-import type { Binding, ExperimentConfig } from "./experiments"
+import type { Binding, ExperimentConfig, MetricSpec } from "./experiments"
 import { isEvaluation } from "./experiments"
 import type { Participant } from "./federation"
 import type { EnvironmentStatus } from "./signals"
@@ -23,12 +23,14 @@ export interface Estimate extends Prediction {
   actual: number | null
 }
 
+export interface MetricScore extends MetricSpec {
+  value: number
+  percent: boolean
+}
+
 export interface Metrics {
-  evaluated?: number
-  requested?: { name: string; value: number; percent: boolean }[]
-  mae: number
-  rmse: number
-  mape: number
+  evaluated: number
+  requested: MetricScore[]
   coverage: number | null
   meanWidth: number | null
 }
@@ -48,6 +50,7 @@ export interface Run extends Binding {
   epoch: number
   bestEpoch: number | null
   validation: number | null
+  validationMetrics?: MetricScore[]
   createdAt: number
   startedAt: number | null
   finishedAt: number | null
@@ -58,7 +61,17 @@ export interface Run extends Binding {
 
 export type SeriesEntry = Pick<
   Run,
-  "id" | "number" | "trial" | "metrics" | "bestEpoch" | "epoch" | "validation" | "state" | "message" | "testKey"
+  | "id"
+  | "number"
+  | "trial"
+  | "metrics"
+  | "bestEpoch"
+  | "epoch"
+  | "validation"
+  | "validationMetrics"
+  | "state"
+  | "message"
+  | "testKey"
 >
 
 export function onlyPredicts(run: Run) {
@@ -139,12 +152,16 @@ export interface Running {
 export type MetricValues = Record<string, number | null>
 
 /** metrics.jsonl 的一行：一轮训练结束时的训练、验证和测试指标。 */
-export interface EpochRecord {
-  stage?: string
-  epoch: number
+export interface GroupMetrics {
   train: MetricValues
   validation: MetricValues
   test: MetricValues
+}
+
+export interface EpochRecord extends GroupMetrics {
+  stage?: string
+  epoch: number
+  clients?: (GroupMetrics & { client: number })[]
 }
 
 /** best_result.json：最佳轮次的指标，以及按电池平均的测试预测。 */

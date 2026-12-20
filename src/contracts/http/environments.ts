@@ -6,7 +6,7 @@ export type Purpose = (typeof purposes)[number]
 export const purposeNames = { reader: "电芯曲线", training: "模型训练" } as const
 
 /** platform 是 deeplatform 的直接依赖，随训练环境一起安装；实验启动前核对它们。 */
-export type Recommendations = Record<Purpose | "platform", string[]>
+export type Recommendations = Record<Purpose | "platform" | "federation", string[]>
 
 export function recommended(recipes: Recommendations, purpose: Purpose) {
   return recipes[purpose]

@@ -1,7 +1,7 @@
 import { isFederated } from "../../../contracts/compute/federation"
 import { observationLimit } from "../../../contracts/compute/training"
-import { isTransfer } from "../../../contracts/compute/transfer"
-import { missingGroups } from "../../../contracts/http/datasets"
+import { isTransfer, sampleSizeMessage } from "../../../contracts/compute/transfer"
+import { includedRoles, missingGroups } from "../../../contracts/http/datasets"
 import {
   type EvaluationRole,
   type ExperimentConfig,
@@ -24,22 +24,20 @@ function eolLimit(part: Partition) {
   return part.minEol == null ? undefined : Math.max(0, Math.ceil(part.minEol) - 1)
 }
 
-/**
- * 划分对观察窗口的说明：窗口多长时全部电芯都能参与，以及多长时每块电芯都有完整的记录。
- * 两句话都以窗口长度为条件，不表示当前配置下电芯是否参与。
- */
+/** Show what the selected partition contains. Validation explains the effect of a longer window. */
 export function windowHint(part: Partition) {
-  const eol = eolLimit(part)
-  const limit = windowLimit(part)
-  if (eol === undefined) return `全部电芯参与；${completeHint(part, limit)}`
-  const all = `窗口不超过 ${eol} 条时全部电芯参与（最早 EOL ${part.minEol} 圈）`
-  return eol <= limit ? all : `${all}；${completeHint(part, limit)}`
+  const summary = []
+  if (part.minEol != null) summary.push(`最早 EOL ${part.minEol} 圈`)
+  if (part.minRecords != null) summary.push(`最短记录 ${part.minRecords} 条`)
+  if (part.rawLimit != null && part.rawLimit === windowLimit(part)) summary.push(`EOL 前最少 ${part.rawLimit} 条`)
+  return summary.join(" · ") || "无窗口统计"
 }
 
-function completeHint(part: Partition, limit: number) {
-  return part.rawLimit === limit
-    ? `窗口建议不超过 ${limit} 条（更长的窗口会读到 EOL 之后的循环）`
-    : `窗口建议不超过 ${limit} 条（最短记录 ${part.minRecords ?? "未知"} 条）`
+export function skippedHint(part: Partition, cutoff: number, role?: EvaluationRole) {
+  const groups = includedRoles
+    .filter((group) => (!role || group === role) && part.skipped[group])
+    .map((group) => `${roleLabels[group]} ${count(part.skipped[group])} 块`)
+  return groups.length ? `EOL ≤ ${cutoff} 圈，跳过${groups.join("、")}` : undefined
 }
 
 /** Each partition query reports only the participants relevant to its purpose. */
@@ -50,6 +48,9 @@ function membershipIssue(part: Partition, purpose: Purpose, role: EvaluationRole
     if (purpose === "transfer") return `与源域重叠 ${n} 块电芯`
     return `${n} 块评估电芯曾参与该模型的训练或验证`
   }
+  const required = purpose === "inference" ? [role] : purpose === "transfer" ? includedRoles : ["train" as const]
+  const empty = required.find((group) => !part.counts[group] && part.skipped[group])
+  if (empty) return `${roleLabels[empty]}组全部电芯的 EOL 都不超过观察窗口`
   if (purpose === "inference") {
     if (!part.counts[role]) return `没有${roleLabels[role]}电芯`
   } else {
@@ -77,6 +78,7 @@ export function inferenceIssue(part: Partition, required: number, role: Evaluati
 
 export interface Issue {
   message: string
+  useAll?: number
   example?: number
   /** false 表示只提示，不挡住运行：平台能处理，但结果值得留意。 */
   blocking?: boolean
@@ -95,10 +97,10 @@ function windowIssue(window: number, part: Partition, prefix = ""): Issue | unde
   const eol = eolLimit(part)
   const reason =
     eol !== undefined && window > eol
-      ? `最早 EOL 为 ${part.minEol} 圈。EOL 不超过观察窗口的电芯无法提供完整的观察窗口，平台不会使用它们，本次实验不包含这些电芯；要让它们参与，可以把观察窗口缩短至 1–${eol} 条`
+      ? `EOL ≤ ${window} 圈的电芯将跳过${eol > 0 ? `。窗口缩至 ${eol} 条以内可保留全部电芯` : ""}`
       : part.rawLimit === limit
-        ? `有电芯在第 ${limit + 1} 条记录的原始循环号已达到 EOL，而平台按记录条数读取，不按原始循环号`
-        : `有电芯的记录少于观察窗口（最短 ${part.minRecords} 条），平台会为缺失的循环补零并当作真实数据`
+        ? `按记录顺序取样时，部分电芯的第 ${limit + 1} 条已达到 EOL`
+        : `少于 ${window} 条的记录将补零后参与计算`
   return { blocking: false, example, message: `${prefix}${reason}。` }
 }
 
@@ -110,12 +112,17 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   for (const [i, part] of parts.entries()) {
     const prefix = federation ? `客户端 C${i + 1} · ` : ""
     if (!part) return { message: `${prefix}找不到配置中的数据版本或划分，请重新选择。` }
-    const problem = isEvaluation(config)
-      ? inferenceIssue(part, config.early_cycles, evaluationRole(config))
-      : partitionIssue(part, purpose)
+    if (isEvaluation(config)) return inferenceIssue(part, config.early_cycles, evaluationRole(config))
+    const problem = partitionIssue(part, purpose)
     if (problem) return { message: `${prefix}${problem}，请核对成员或更换划分。` }
-    if (transfer && Math.max(...config.target_train_sizes) > part.counts.train)
-      return { message: `此划分最多有 ${part.counts.train} 块训练电芯，请调整目标域样本数。` }
+    if (transfer && config.target_train_sizes) {
+      const requested = Math.max(...config.target_train_sizes)
+      if (requested > part.counts.train)
+        return {
+          message: sampleSizeMessage(requested, part.counts.train),
+          useAll: config.target_train_sizes.length === 1 ? part.counts.train : undefined,
+        }
+    }
     participants.push(part)
   }
   // All clients run the same input shape. Report the tightest bound, even when the first client also exceeds it.

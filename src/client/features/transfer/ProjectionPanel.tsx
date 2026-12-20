@@ -192,7 +192,7 @@ export function ProjectionPanel({
           modal.confirm({
             title: "确认两域数据来源并计算特征？",
             content:
-              "将只读解析源域和目标域的训练电芯 PKL。请确认两域文件来源可信。每域最多取 512 块电芯，输入上限 64 MiB，按种子选取。不使用验证、测试电芯或寿命标签作为输入。",
+              "将只读解析源域和目标域的训练电芯 PKL。请确认两域文件来源可信。每域最多取 512 块电芯，输入上限 64 MiB，按种子选取。不使用验证、测试电芯或 EOL 作为输入。",
             okText: "确认并计算",
             cancelText: "取消",
             onOk: () => start.mutateAsync(),

@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef } from "react"
 import type { Problem } from "../../contracts/compute/config"
 import { type EditorTarget, type Hints, locate, registerHints } from "./completions"
-import { fieldsIn } from "./fields"
 import { bindSave, monaco } from "./monaco"
+import { fieldsIn } from "./yamlFields"
 
 interface Props {
   text: string
@@ -79,9 +79,11 @@ export default function ConfigEditor({
         fields = fieldsIn(model.getValue())
         previous = model.getVersionId()
       }
-      const field = fields?.byLine.get(position.lineNumber)
+      const field = fields?.at(position.lineNumber, position.column)
       if (field) cursorChanged(field.path)
     })
+    const initial = fieldsIn(model.getValue()).at(1, 1)
+    if (initial) cursorChanged(initial.path)
     const shortcut = readOnly ? undefined : bindSave(editor, save)
     return () => {
       control.current = null

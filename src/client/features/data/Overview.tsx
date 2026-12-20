@@ -49,7 +49,7 @@ export function Welcome({
           <Database size={29} />
           <h1>开始使用 BatteryLand</h1>
         </div>
-        <p>登记服务器目录或上传本机 BatteryLife 文件，即可浏览数据分组、文件和寿命标签。</p>
+        <p>登记服务器目录或上传本机 BatteryLife 文件。</p>
         <div className="welcome-actions">
           <Button type="primary" icon={<HardDrive size={16} />} onClick={onRegister}>
             添加数据源
@@ -63,7 +63,7 @@ export function Welcome({
         </div>
         <div className="welcome-guide">
           <h2>如何选择数据目录</h2>
-          <p>选择包含各数据分组的上一级目录。寿命标签可选。</p>
+          <p>选择包含各数据分组的上一级目录。EOL 可选。</p>
           <pre>
             BatteryLife_Processed/{"\n"}├─ CALCE/{"\n"}│ └─ CALCE_CS2_33.pkl{"\n"}└─ Life labels/{"\n"} └─
             CALCE_labels.json

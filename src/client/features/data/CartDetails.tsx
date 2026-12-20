@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Input, Spin, Tree, type TreeDataNode } from "antd"
 import { Folder, Search, X } from "lucide-react"
-import { useMemo, useState } from "react"
+import { type ComponentRef, useMemo, useRef, useState } from "react"
 import type { Cart, CartFile } from "../../../contracts/http/catalog"
 import { selectedFiles } from "../../../contracts/http/data"
 import { request } from "../../api/http"
@@ -37,6 +37,7 @@ export default function CartDetails({
   showSelected,
 }: CartProps & { showSelected: () => void }) {
   const [search, setSearch] = useState("")
+  const tree = useRef<ComponentRef<typeof Tree>>(null)
   const { message, modal } = App.useApp()
   const cache = useQueryClient()
   const box = useBox()
@@ -137,6 +138,7 @@ export default function CartDetails({
           onChange={(e) => {
             setSearch(e.target.value)
             setExpanded(undefined)
+            tree.current?.scrollTo(0)
           }}
           allowClear
           placeholder="文件夹、文件名、电芯编号或摘要"
@@ -171,6 +173,7 @@ export default function CartDetails({
           <Spin />
         ) : nodes.length ? (
           <Tree
+            ref={tree}
             blockNode
             selectable={false}
             height={Math.max(100, box.height)}

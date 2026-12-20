@@ -8,16 +8,6 @@
 .schedule .schedule-head h2 {
   margin: 0;
 }
-.schedule-gpu {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(194px, 1fr));
-  gap: 6px;
-}
-.schedule-gpu span {
-  border-left: 2px solid var(--accent);
-  padding: 5px 10px;
-  background: var(--chrome);
-}
 .schedule-row,
 .schedule-index {
   padding: 10px 2px;

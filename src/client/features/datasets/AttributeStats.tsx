@@ -31,7 +31,7 @@ function summarize(members: Row[], attributes: DatasetAttributes) {
       "放电倍率 (C)": meta?.dischargeRates.join(" / "),
       "SOC 起点": meta?.socInterval?.[0],
       "SOC 终点": meta?.socInterval?.[1],
-      "寿命标签 (圈)": row.cycles,
+      "EOL (圈)": row.cycles,
       循环记录数: row.records,
       采样点数: row.points,
       信号核验标记数: row.problems,

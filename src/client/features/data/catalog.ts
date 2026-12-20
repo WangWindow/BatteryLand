@@ -75,7 +75,7 @@ export function protocolLabel(value: string) {
 
 export const filterLabels = {
   all: "全部文件",
-  matched: "有效寿命标签",
+  matched: "有效 EOL",
   unmatched: "标签未匹配",
   invalid: "标签值无效",
   duplicates: "跨组同名",
@@ -99,7 +99,7 @@ export function scopeTitle(query: FileQuery) {
     query.material,
     query.cathode,
     query.form,
-    query.life && `寿命 ${lifeLabels[query.life]} 圈`,
+    query.life && `EOL ${lifeLabels[query.life]} 圈`,
     query.peak && temperatureLabels[query.peak],
     query.capacity && capacityLabels[query.capacity],
     query.chargeProtocol && `充电 ${protocolLabel(query.chargeProtocol)}`,

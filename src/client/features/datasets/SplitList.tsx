@@ -26,7 +26,7 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
   const manage = useManage(version, () => onChange({}))
   const [search, setSearch] = useState("")
   const rows = splits.filter((s) =>
-    `S${s.version} ${s.name} ${modes[s.mode]}`.toLowerCase().includes(search.trim().toLowerCase()),
+    `划分 ${s.version} ${s.name} ${modes[s.mode]} S${s.version}`.toLowerCase().includes(search.trim().toLowerCase()),
   )
   const begin = (draft?: SplitParameters, updating?: SplitVersion) => {
     const apply = () => onChange({ splitId: "", draft, updating, name: updating?.name })
@@ -58,7 +58,7 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
           <Input
             className="resource-search"
             aria-label="搜索划分"
-            placeholder="搜索名称或 S 编号"
+            placeholder="搜索划分名称或编号"
             value={search}
             prefix={<Search size={14} />}
             onChange={(e) => setSearch(e.target.value)}
@@ -98,7 +98,7 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
                   className="link resource-name"
                   onClick={() => onChange({ ...state, splitId: s.id })}
                 >
-                  S{s.version} · {s.name || modes[s.mode]}
+                  划分 {s.version} · {s.name && s.name !== version.name ? s.name : modes[s.mode]}
                 </button>
                 <small>{dateTime(s.createdAt)}</small>
               </>
@@ -169,7 +169,7 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
                   <Button
                     type="text"
                     size="small"
-                    aria-label={`更多划分操作 S${s.version}`}
+                    aria-label={`划分 ${s.version} 的更多操作`}
                     icon={<Ellipsis size={15} />}
                   />
                 </Dropdown>
@@ -178,7 +178,7 @@ export function SplitList({ data, state, onChange, onExperiment, onPredict }: Pr
                   size="small"
                   danger
                   title="删除划分"
-                  aria-label={`删除划分 S${s.version}`}
+                  aria-label={`删除划分 ${s.version}`}
                   icon={<Trash2 size={15} />}
                   onClick={() => void manage.remove(s)}
                 />

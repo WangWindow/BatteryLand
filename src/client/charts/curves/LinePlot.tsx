@@ -3,6 +3,7 @@ import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent }
 import { type ECharts, init, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
 import { useEffect, useRef, useState } from "react"
+import { bounds, coordinates, drawOverview } from "./overview"
 import type { pointLayer } from "./points"
 import "./plot.css"
 import { count } from "../../ui/format"
@@ -21,6 +22,7 @@ export interface Line {
   highlighted?: boolean
   faint?: boolean
   dashed?: boolean
+  projected?: boolean
   scatter?: boolean
 }
 
@@ -28,6 +30,7 @@ interface PlotProps {
   dark: boolean
   active: boolean
   group?: string
+  overview?: boolean
   lines: Line[]
   axis: string
   fractional?: boolean
@@ -44,10 +47,12 @@ interface PlotProps {
 const number = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 7 })
 
 /** Pick the nearest visible series even when individual symbols are hidden. */
-function nearest(chart: ECharts, lines: Line[], x: number, px: number, py: number) {
+function nearest(chart: ECharts, lines: Line[], x: number, px: number, py: number, overview?: boolean) {
+  const axes = overview ? coordinates(chart) : undefined
   let closest = Number.POSITIVE_INFINITY
-  let id = lines[0]?.id
+  let hit: { line: Line; point: Point } | undefined
   for (const [seriesIndex, line] of lines.entries()) {
+    if (line.projected) continue
     let lo = 0
     let hi = line.points.length
     while (lo < hi) {
@@ -58,18 +63,18 @@ function nearest(chart: ECharts, lines: Line[], x: number, px: number, py: numbe
     for (const index of [lo, lo - 1]) {
       const p = line.points[index]
       if (!p || p[1] === null) continue
-      const pixel = chart.convertToPixel({ seriesIndex }, [p[0], p[1]])
+      const pixel = axes ? [axes.x(p[0]), axes.y(p[1])] : chart.convertToPixel({ seriesIndex }, [p[0], p[1]])
       if (!Array.isArray(pixel)) continue
       const [left, top] = pixel
       if (left === undefined || top === undefined) continue
       const d = Math.hypot(left - px, top - py)
       if (d < closest) {
-        id = line.id
+        hit = { line, point: p }
         closest = d
       }
     }
   }
-  return id
+  return hit
 }
 
 function positionCursor(plot: ECharts, node: HTMLSpanElement | null, x?: number) {
@@ -82,6 +87,9 @@ function positionCursor(plot: ECharts, node: HTMLSpanElement | null, x?: number)
 /** Keep navigation and the cursor independent of costly data updates. */
 export function LinePlot(props: PlotProps) {
   const { dark, active, group, lines, min, max, cursor, reference, markers, axis, fractional } = props
+  const overview = props.overview
+  const backdrop = useRef<HTMLCanvasElement>(null)
+  const readout = useRef<HTMLSpanElement>(null)
   const element = useRef<HTMLDivElement>(null)
   const keyboard = useRef<HTMLButtonElement>(null)
   const marker = useRef<HTMLSpanElement>(null)
@@ -140,8 +148,22 @@ export function LinePlot(props: PlotProps) {
       if (!plot.containPixel({ gridIndex: 0 }, point)) return
       const x = plot.convertFromPixel({ xAxisIndex: 0 }, offsetX)
       if (!Number.isFinite(x)) return
-      const id = nearest(plot, current.current.lines, x, offsetX, offsetY)
-      if (id) current.current.onPick(x, id)
+      const hit = nearest(plot, current.current.lines, x, offsetX, offsetY, current.current.overview)
+      if (hit) current.current.onPick(current.current.overview ? hit.point[0] : x, hit.line.id)
+    })
+    plot.getZr().on("mousemove", ({ offsetX, offsetY }) => {
+      const tip = readout.current
+      if (!tip) return
+      tip.hidden = true
+      if (!plot.containPixel({ gridIndex: 0 }, [offsetX, offsetY])) return
+      const x = plot.convertFromPixel({ xAxisIndex: 0 }, offsetX)
+      const hit = nearest(plot, current.current.lines, x, offsetX, offsetY, true)
+      if (!hit || hit.point[1] === null) return
+      tip.textContent = `${hit.line.label} · ${current.current.axis} ${number.format(hit.point[0])} · ${number.format(hit.point[1])} ${hit.line.unit}`
+      tip.hidden = false
+    })
+    plot.getZr().on("globalout", () => {
+      if (readout.current) readout.current.hidden = true
     })
     plot.getZr().on("dblclick", () => plot.dispatchAction({ type: "dataZoom", start: 0, end: 100 }))
     plot.on("datazoom", (event) => {
@@ -207,6 +229,7 @@ export function LinePlot(props: PlotProps) {
           outerBoundsMode: "auto",
         },
         tooltip: {
+          show: !overview,
           trigger: "axis",
           confine: true,
           renderMode: "richText",
@@ -293,7 +316,7 @@ export function LinePlot(props: PlotProps) {
                   handleSize: "115%",
                 },
               ],
-        series: lines.map((line, index) => ({
+        series: (overview ? [bounds(lines, min, max)] : lines).map((line, index) => ({
           type: line.scatter && !gpu ? "scatter" : "line",
           large: !!line.scatter,
           largeThreshold: 900,
@@ -302,7 +325,7 @@ export function LinePlot(props: PlotProps) {
           z: line.highlighted ? 3 : 2,
           data: line.points,
           yAxisIndex: units.indexOf(line.unit),
-          showSymbol: !line.scatter && line.points.length < 90,
+          showSymbol: !line.projected && !line.scatter && line.points.length < 90,
           symbol: "circle",
           symbolSize: line.highlighted ? 5 : compact ? 7 : 3,
           connectNulls: false,
@@ -322,13 +345,24 @@ export function LinePlot(props: PlotProps) {
       },
       { notMerge: true },
     )
-    if (!gpu) return
+    const target = backdrop.current
+    if (!gpu && !target) return
     try {
-      gpu.set(lines, min, max)
-      const draw = () => gpu.draw(plot, zoom.current)
+      gpu?.set(lines, min, max)
+      const draw = () => {
+        if (gpu) gpu.draw(plot, zoom.current)
+        else if (target) drawOverview(target, plot, lines, min, max, zoom.current)
+      }
       draw()
       plot.on("datazoom", draw)
-      const observer = new ResizeObserver(draw)
+      let width = plot.getWidth()
+      let height = plot.getHeight()
+      const observer = new ResizeObserver(() => {
+        if (width === plot.getWidth() && height === plot.getHeight()) return
+        width = plot.getWidth()
+        height = plot.getHeight()
+        draw()
+      })
       observer.observe(plot.getDom())
       return () => {
         plot.off("datazoom", draw)
@@ -337,7 +371,7 @@ export function LinePlot(props: PlotProps) {
     } catch {
       setLayer(undefined)
     }
-  }, [active, group, lines, dark, min, max, reference, markers, axis, fractional, gpu])
+  }, [active, group, lines, dark, min, max, reference, markers, axis, fractional, gpu, overview])
   useEffect(() => {
     if (active && chart.current) positionCursor(chart.current, marker.current, cursor)
   }, [active, cursor])
@@ -377,8 +411,10 @@ export function LinePlot(props: PlotProps) {
       >
         恢复全程 · 加减号缩放 · 方向键平移
       </button>
+      {overview && !gpu && <canvas ref={backdrop} className="dense-points" />}
       {dense && <canvas ref={canvas} className="dense-points" hidden={!gpu} />}
       <div ref={element} className="chart-host" />
+      {overview && <span className="plot-readout" ref={readout} hidden />}
       <span className="plot-cursor" ref={marker} hidden aria-hidden="true" />
     </figure>
   )

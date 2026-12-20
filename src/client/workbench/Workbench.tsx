@@ -33,6 +33,7 @@ const TextEditor = feature(() => import("../editor/TextEditor"))
 const FileList = feature(() => import("../features/data/FileList"))
 const Datasets = feature(() => import("../features/datasets/Datasets"))
 const Experiments = feature(() => import("../features/experiments/Experiments"))
+const Federation = feature(() => import("../features/federation/Federation"))
 const Models = feature(() => import("../features/models/Models"))
 const Runs = feature(() => import("../features/runs/Runs"))
 const ResearchNavigator = () => import("./ResearchNavigator")
@@ -43,6 +44,7 @@ const ComponentNavigator = feature(async () => ({ default: (await ResearchNaviga
 const DatasetNavigator = feature(async () => ({ default: (await ResearchNavigator()).DatasetNavigator }))
 const RunNavigator = feature(async () => ({ default: (await ResearchNavigator()).RunNavigator }))
 const ExperimentNavigator = feature(async () => ({ default: (await ResearchNavigator()).ExperimentNavigator }))
+const FederationNavigator = feature(async () => ({ default: (await ResearchNavigator()).FederationNavigator }))
 const ModelNavigator = feature(async () => ({ default: (await ResearchNavigator()).ModelNavigator }))
 export function Workbench(appearance: Appearance) {
   const changed = useSyncExternalStore(subscribeService, serviceChanged)
@@ -107,6 +109,8 @@ function Session({
   const aggregated = allSources && library.sources.length > 1
   const [adding, setAdding] = useState(false)
   const [start, setStart] = useState<ExperimentRequest>()
+  const [simulation, setSimulation] = useState<ExperimentRequest>()
+  const [simulationId, setSimulationId] = useState("")
   const [focus, setFocus] = useState<{ version: string; split: string }>()
   const [predictionSplit, setPredictionSplit] = useState("")
   const [studyId, setStudyId] = useSelection(library.instance, "study")
@@ -185,6 +189,15 @@ function Session({
             id={versionId ?? ""}
             onOpen={(id) => {
               openDataset(id)
+              setDrawer(false)
+            }}
+          />
+        ) : page === "federation" ? (
+          <FederationNavigator
+            id={simulationId}
+            onOpen={(experiment) => {
+              setSimulation({ experiment })
+              navigate("federation")
               setDrawer(false)
             }}
           />
@@ -320,6 +333,19 @@ function Session({
         />
       </AsyncView>
     ),
+    federation: (
+      <AsyncView label="联邦学习">
+        <Federation
+          visible={!guide && !settings && active === "federation"}
+          dark={dark}
+          start={simulation}
+          onConsume={() => setSimulation(undefined)}
+          onSelect={setSimulationId}
+          onRun={showRun}
+          onBrowse={inspectSplit}
+        />
+      </AsyncView>
+    ),
     runs: (
       <AsyncView label="运行与结果">
         <Runs
@@ -328,6 +354,10 @@ function Session({
           id={runId}
           onSelect={setRunId}
           onConfigure={() => navigate("experiments")}
+          onFederation={(request) => {
+            setSimulation(request)
+            navigate("federation")
+          }}
           onModel={showModel}
           onExperiment={createExperiment}
           onBrowse={inspectSplit}
@@ -355,6 +385,7 @@ function Session({
     models: (
       <AsyncView label="模型库">
         <Models
+          dark={dark}
           visible={!guide && !settings && active === "models"}
           id={modelId}
           predictionSplit={predictionSplit}
@@ -412,6 +443,10 @@ function Session({
               const items = await cache.fetchQuery({ ...experimentsQuery, staleTime: 0 })
               const experiment = items.find((e) => e.id === ref.id)
               if (!experiment) throw new Error("实验已删除。")
+              if (experiment.kind === "federated") {
+                setSimulation({ experiment })
+                return navigate("federation")
+              }
               setStart({ experiment })
               navigate("experiments")
             } catch (error) {

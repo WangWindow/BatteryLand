@@ -30,7 +30,7 @@
 }
 .guide-path {
   flex-wrap: wrap;
-  padding: 10px 24px;
+  padding: 10px var(--page-gutter);
   font-size: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -50,46 +50,108 @@
   padding: 3px 0;
   overflow-wrap: anywhere;
 }
+.guide-content,
 .guide-article {
   min-height: 0;
+  min-width: 0;
   flex: 1;
+}
+.guide-content {
+  display: flex;
+}
+.guide-article {
   overflow: auto;
   overscroll-behavior: contain;
 }
-.guide-copy {
-  max-width: 920px;
-  padding: 16px clamp(18px, 5cqw, 54px) 48px;
-  margin: 0 auto;
-  font-size: 14px;
-  line-height: 1.85;
+.guide-outline {
+  display: none;
+  overflow: auto;
+  width: clamp(180px, 18cqw, 255px);
+  padding: 12px 16px;
+  border-inline-start: 1px solid var(--line);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
-.guide-copy h1 {
-  font-size: 25px;
+@container (min-width: 980px) {
+  .guide-outline {
+    display: block;
+  }
+}
+.guide-outline strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.guide-outline a {
+  display: block;
+  padding-block: 5px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.guide-copy {
+  padding: 10px var(--page-gutter) 48px;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.guide-copy :is(h1, h2, h3, h4, h5, h6) {
   line-height: 1.45;
   font-weight: 600;
-  margin: 0 0 18px;
+  scroll-margin-top: 14px;
+  text-wrap: balance;
+}
+.guide-copy h1 {
+  font-size: 26px;
+  margin: 0 0 16px;
 }
 .guide-copy h2 {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 26px 0 10px;
+  font-size: 19px;
+  margin: 32px 0 12px;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 5px;
+  padding-bottom: 7px;
 }
 .guide-copy h3 {
   font-size: 16px;
-  margin: 20px 0 10px;
+  margin: 22px 0 8px;
 }
 .guide-copy p {
   margin: 10px 0;
 }
 .guide-copy a {
   color: var(--link);
+  text-decoration: none;
   text-underline-offset: 3px;
+}
+.guide-copy :where(a) svg {
+  vertical-align: text-top;
+}
+.guide-copy .guide-open {
+  color: var(--link);
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+.guide-copy hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 24px 0;
 }
 .guide-neighbors a {
   text-decoration: none;
+}
+.guide-outline a.tree-branch {
+  padding-inline-start: 10px;
+  margin-inline-start: 6px;
+}
+.guide-outline a:hover,
+.guide-outline a[aria-current] {
+  color: var(--link);
+}
+.guide-outline a[aria-current] {
+  font-weight: 600;
+  box-shadow: -3px 0 var(--accent);
+  padding-inline-start: 8px;
+  background: var(--active);
 }
 .guide-path a:hover {
   color: var(--link);
@@ -99,51 +161,160 @@
   text-decoration: underline;
 }
 .guide-copy li {
-  margin: 6px 0;
+  padding-inline-start: 3px;
+  margin: 7px 0;
+}
+.guide-copy li::marker {
+  color: var(--muted);
+}
+.guide-copy ol > li::marker {
+  color: var(--link);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 .guide-copy :is(ol, ul) {
-  padding-left: 22px;
+  padding-inline-start: 1.55em;
+  margin: 10px 0;
 }
-.guide-copy pre,
+.guide-copy li > :is(ol, ul) {
+  border-inline-start: 1px solid var(--tree-guide);
+  margin-block: 6px;
+}
+.guide-code,
 .guide-copy blockquote {
   background: var(--chrome);
-  padding: 12px 16px;
-  margin: 14px 0;
+  margin: 16px 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow-x: auto;
+  border-radius: 5px;
+}
+.guide-code {
+  position: relative;
+}
+.guide-code[data-language]::before {
+  content: attr(data-language);
+  display: block;
+  padding: 7px 42px 7px 16px;
+  font:
+    600 11px / 1.8 "Cascadia Mono",
+    Consolas,
+    monospace;
+  color: var(--muted);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line);
+}
+.guide-code pre {
+  padding: 14px 42px 14px 16px;
+  margin: 0;
+  overflow: auto;
+  tab-size: 2;
+  line-height: 1.65;
+  white-space: pre;
+  text-wrap: nowrap;
+}
+.guide-code[data-language] pre {
+  padding-inline-end: 16px;
+}
+.guide-code .ant-btn {
+  position: absolute;
+  inset: 7px 7px auto auto;
+  color: var(--muted);
+  background: var(--chrome);
 }
 .guide-copy blockquote {
+  padding: 10px 16px;
   border-left: 3px solid var(--accent);
 }
-.guide-copy blockquote p {
-  margin: 0;
+.guide-copy blockquote > :first-child {
+  margin-top: 0;
+}
+.guide-copy blockquote > :last-child {
+  margin-bottom: 0;
 }
 .guide-copy code {
-  background: var(--chrome);
-  padding: 1px 4px;
-  font-size: 0.94em;
+  font-family: "Cascadia Mono", Consolas, "Noto Sans Mono", monospace;
+  font-size: 0.91em;
 }
-.guide-copy pre code {
+.guide-copy :not(pre) > code {
+  background: color-mix(in srgb, var(--muted) 11%, transparent);
+  padding: 2px 5px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+}
+.guide-illustration {
+  display: block;
+  margin: 20px auto;
+  text-align: center;
+}
+.guide-figure {
+  display: block;
+  position: relative;
+  margin-inline: auto;
   padding: 0;
+  width: fit-content;
+  max-width: min(100%, 980px);
+  cursor: zoom-in;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.guide-figure .guide-zoom {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  color: var(--muted);
+  box-sizing: content-box;
+  background: var(--surface);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  opacity: 0;
+}
+.guide-figure:is(:hover, :focus-visible) .guide-zoom {
+  opacity: 1;
+}
+.guide-caption {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
 }
 .guide-copy img {
+  display: block;
   max-width: 100%;
+  height: auto;
+}
+.guide-table {
+  overflow-x: auto;
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
 }
 .guide-copy table {
   border-collapse: collapse;
-  font-size: 13px;
-  margin: 14px 0;
+  font-size: 14px;
   width: 100%;
+  line-height: 1.65;
 }
 .guide-copy td,
 .guide-copy th {
-  border: 1px solid var(--line);
-  padding: 7px 10px;
+  padding: 9px 13px;
+  vertical-align: top;
   text-align: left;
+  min-width: 7em;
+}
+.guide-copy tbody tr {
+  border-top: 1px solid var(--line);
 }
 .guide-copy th {
   background: var(--chrome);
+  font-weight: 600;
+}
+.guide-copy td + td,
+.guide-copy th + th {
+  border-inline-start: 1px solid var(--line);
+}
+.guide-copy tbody tr:hover {
+  background: var(--hover);
 }
 .guide-neighbors {
   border-top: 1px solid var(--line);

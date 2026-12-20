@@ -86,7 +86,7 @@ export function ManageResource({ version, split, onRemoved, disabled, multiple }
             ? [
                 {
                   key: "version",
-                  label: `删除版本 D${version.version}`,
+                  label: `删除数据版本 ${version.version}`,
                   icon: <Trash2 size={15} />,
                   danger: true,
                   onClick: () => void manage.remove(),

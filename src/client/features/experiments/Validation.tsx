@@ -69,8 +69,7 @@ export function Validation({ draft, inputs, locate }: Props) {
               )}
               {!!report.skipped && (
                 <p className="caution">
-                  {count(report.skipped)} 块电芯的 EOL 不超过观察窗口 {config?.early_cycles}{" "}
-                  条，无法提供完整的观察窗口，不参与本次实验
+                  {count(report.skipped)} 块电芯的 EOL 不超过观察窗口 {config?.early_cycles} 条，已跳过
                   {report.skippedExamples.length
                     ? `：${report.skippedExamples.join("、")}${report.skipped > 5 ? " 等" : ""}`
                     : ""}
@@ -107,7 +106,7 @@ export function Validation({ draft, inputs, locate }: Props) {
               第 {line} 行 · {message}
             </button>
           ))}
-          <p className="context">校验使用当前索引与已登记模型，不保存草稿、不执行脚本。实际提交时会再次核对。</p>
+          <p className="context">校验不会保存草稿或启动实验。</p>
         </div>
       }
     >

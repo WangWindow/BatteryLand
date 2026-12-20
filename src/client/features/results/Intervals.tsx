@@ -17,7 +17,7 @@ export function Intervals({ rows, models, onPick, selected }: ChartRows) {
   return (
     <>
       <div className="run-row plot-description">
-        <span>◆ 实际寿命　● 预测寿命　横条为第 5 至 95 百分位，未提供区间时只显示点。单位为圈。</span>
+        <span>◆ 实际 EOL　● 预测 EOL　横条为 P5–P95（圈）</span>
         <Pagination size="small" {...options} />
       </div>
       <div className="interval-view">

@@ -50,6 +50,42 @@ function capacity(value: number | null | undefined) {
 }
 
 export function StorageSettings({ library }: { library: Library }) {
+  return (
+    <div className="settings-columns">
+      <section>
+        <h2>本机服务</h2>
+        <dl className="metadata">
+          <dt>版本</dt>
+          <dd>
+            BatteryLand {library.version} · {library.windows ? "Windows" : "Linux"} ·{" "}
+            {distributions[library.distribution]}
+          </dd>
+          <dt>构建标识</dt>
+          <dd>
+            <code>{library.buildId}</code>
+          </dd>
+          <dt>工作台地址</dt>
+          <dd>{location.origin}</dd>
+          <dt>实例标识</dt>
+          <dd>
+            <code>{library.instance}</code>
+          </dd>
+          <dt>数据源</dt>
+          <dd>{library.sources.length} 个已登记目录</dd>
+          <dt>系统日志</dt>
+          <dd>每段 1 MiB，保留最近 4 段</dd>
+        </dl>
+        <p className="fine-print">目录索引和文件选择保存在服务器。本机打开的文本不会上传。</p>
+      </section>
+      <section>
+        <h2>目录与空间</h2>
+        <Storage library={library} />
+      </section>
+    </div>
+  )
+}
+
+function Storage({ library }: { library: Library }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const states = useQueries({
@@ -84,13 +120,6 @@ export function StorageSettings({ library }: { library: Library }) {
   return (
     <>
       <dl className="metadata">
-        <dt>当前版本</dt>
-        <dd>
-          BatteryLand {library.version} · {library.windows ? "Windows" : "Linux"} ·{" "}
-          {distributions[library.distribution]}
-          <br />
-          <span className="context">构建 {library.buildId}</span>
-        </dd>
         <dt>持久目录</dt>
         <dd>
           <code>{dataDir}</code>
@@ -108,7 +137,7 @@ export function StorageSettings({ library }: { library: Library }) {
           {sharedVolume ? <span className="context">与持久目录共用可用空间</span> : capacity(workDisk)}
         </dd>
       </dl>
-      <p className="fine-print">请在环境页管理虚拟环境。清理空间时请保留计算目录下的 environments 和 python 文件夹。</p>
+      <p className="fine-print">清理空间时请保留计算目录下的 environments 和 python 文件夹。</p>
       {refresh}{" "}
       <Button
         size="small"

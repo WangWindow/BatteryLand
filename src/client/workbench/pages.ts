@@ -7,6 +7,7 @@ export const pages = [
   "datasets",
   "studies",
   "experiments",
+  "federation",
   "runs",
   "models",
   "components",
@@ -17,7 +18,7 @@ export function isPage(value: string): value is Page {
   return pages.some((page) => page === value)
 }
 
-export const environmentPages = ["system", "tasks", "python", ...purposes] as const
+export const environmentPages = ["system", "tasks", "tools", "python", ...purposes] as const
 export function guideEnvironment(value: string) {
   return environmentPages.find((page) => value === `environment/${page}`)
 }

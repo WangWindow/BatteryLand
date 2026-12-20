@@ -1,7 +1,8 @@
 import { Alert, Button, Select } from "antd"
+import { partitionLabel } from "../../../contracts/http/datasets"
 import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
 import { count } from "../../ui/format"
-import { windowHint } from "./eligibility"
+import { skippedHint, windowHint } from "./eligibility"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 
@@ -16,14 +17,11 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
   const { transfer, part, issue, sampled } = inputs
   const inference = isEvaluation(config)
   const example = issue?.example
-  function label(p: NonNullable<typeof part>) {
-    return `${p.dataset} · D${p.version} / S${p.split} ${p.splitName}`
-  }
   return (
     <>
       <div className="experiment-row partition-selection">
         {archived ? (
-          part && <strong>{label(part)}</strong>
+          part && <strong>{partitionLabel(part)}</strong>
         ) : (
           <Select
             aria-label="切换划分"
@@ -33,7 +31,7 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
             disabled={busy}
             value={part?.id}
             showSearch={{ optionFilterProp: "label" }}
-            options={inputs.options.map((p) => ({ value: p.id, label: label(p) }))}
+            options={inputs.options.map((p) => ({ value: p.id, label: partitionLabel(p) }))}
             notFoundContent="没有可用划分"
             onChange={(id) => {
               const next = inputs.options.find((p) => p.id === id)
@@ -47,7 +45,7 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
               ? `${evaluationLabel(config)}组 ${count(part.counts[evaluationRole(config)])} 块 · 有真值 ${count(part.counts[evaluationRole(config)] - part.unlabelled)} 块`
               : `${sampled ? `训练池 ${count(part.counts.train)} · 实际取样 ${count(sampled.training)}` : `训练 ${count(part.counts.train)}`} · 验证 ${count(part.counts.validation)} · 测试 ${count(part.counts.test)}`}
             {" · "}
-            {windowHint(part)}
+            {skippedHint(part, config.early_cycles, inference ? evaluationRole(config) : undefined) ?? windowHint(part)}
           </span>
         )}
         <button type="button" className="link" onClick={() => onBrowse(part?.versionId, part?.id)}>
@@ -60,7 +58,11 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
           showIcon
           title={issue.message}
           action={
-            example && !problems.length && !archived && !inference ? (
+            issue.useAll && !problems.length && !archived ? (
+              <Button size="small" disabled={busy} onClick={draft.removeTrainingLimit}>
+                使用全部 {issue.useAll} 块
+              </Button>
+            ) : example && !problems.length && !archived && !inference ? (
               <Button
                 size="small"
                 disabled={busy}

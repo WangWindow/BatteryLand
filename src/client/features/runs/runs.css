@@ -8,6 +8,14 @@
   border-bottom: 1px solid var(--line);
   padding-bottom: 14px;
 }
+.metric-options.ant-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.metric-options .ant-segmented-group {
+  width: max-content;
+}
 .run-picker {
   width: clamp(250px, 34cqw, 465px);
 }
@@ -84,7 +92,7 @@
 }
 .artifact-row {
   display: grid;
-  grid-template-columns: 16px 20px minmax(200px, max-content) minmax(0, 1fr) 68px auto;
+  grid-template-columns: 16px 20px minmax(200px, max-content) minmax(0, 1fr) 68px;
   align-items: center;
   gap: 4px 8px;
   min-height: 36px;
@@ -97,6 +105,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
+  cursor: pointer;
 }
 .artifact-row:hover {
   background: var(--hover);
@@ -136,34 +145,24 @@ button.artifact-row .artifact-name {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.artifact-actions {
-  grid-column: 6;
+.artifact-file {
   display: flex;
   align-items: center;
   gap: 10px;
+  border-bottom: 1px solid var(--line);
 }
-.artifact-actions .link {
-  font-size: 13px;
+.artifact-file .artifact-row {
+  flex: 1;
+  min-width: 0;
+  border: 0;
 }
-.artifact-preview {
-  margin: 0;
-  padding: 10px 12px;
-  max-height: 70dvh;
-  overflow: auto;
-  background: var(--chrome);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.artifact-file .artifact-row:is(:hover, :focus-visible) .artifact-name {
+  text-decoration: underline;
 }
-@media (max-width: 704px) {
+@container (max-width: 704px) {
   .artifact-row {
-    grid-template-columns: 16px 20px minmax(0, 1fr) auto auto;
-  }
-  .artifact-name {
-    grid-column: 3;
+    grid-template-columns: 16px 20px minmax(0, 1fr) auto;
+    gap: 2px 4px;
   }
   .artifact-desc {
     grid-column: 3 / -1;
@@ -171,9 +170,6 @@ button.artifact-row .artifact-name {
   }
   .artifact-size {
     grid-column: 4;
-  }
-  .artifact-actions {
-    grid-column: 5;
   }
 }
 .runs-page .line-plot {
@@ -214,6 +210,7 @@ button.artifact-row .artifact-name {
   flex: 1;
 }
 .result-measures dt {
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--muted);
 }

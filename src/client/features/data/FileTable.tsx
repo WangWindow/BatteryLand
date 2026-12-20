@@ -75,7 +75,7 @@ export function FileTable({
       hidden: compact,
     },
     {
-      title: narrow ? "寿命" : compact ? "寿命 (圈)" : "寿命 / 循环",
+      title: narrow ? "EOL" : "EOL (圈)",
       dataIndex: "cycles",
       width: narrow ? 80 : compact ? 103 : 116,
       align: "right",

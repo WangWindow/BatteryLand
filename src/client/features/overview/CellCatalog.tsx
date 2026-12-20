@@ -166,7 +166,7 @@ export default function CellCatalog({
             render: (_, { cell }) => decimal(cell.review.profile.metadata.nominalAh),
           },
           {
-            title: "寿命",
+            title: "EOL (圈)",
             width: 82,
             align: "right",
             sorter: numeric((r) => r.cell.cycles),

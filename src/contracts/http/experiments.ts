@@ -1,6 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { Extensions } from "./components"
-import type { RoleCounts } from "./datasets"
+import type { IncludedRole, RoleCounts } from "./datasets"
 import type { Device } from "./devices"
 import type { FederationOptions } from "./federation"
 import catalog from "./modelCatalog.json" with { type: "json" }
@@ -46,11 +46,23 @@ export interface TrainingComponents {
   weightDecay: number
   scheduler?: { maxLr: number; pctStart: number }
   loss: "mse" | "mae"
-  earlyStop?: { monitor: "mae" | "mape" | "rmse"; patience: number; leastEpoch: number; delta: number }
+  earlyStop?: EarlyStop
+  earlyStopLP?: EarlyStop
+  saveStoppingCheckpoint?: boolean
   batchLogInterval?: number
 }
+export interface EarlyStop {
+  monitor: string
+  whichIsBetter?: "less" | "higher"
+  enabled?: boolean
+  patience: number
+  leastEpoch: number
+  delta: number
+}
 export interface MetricSpec {
+  /** Output key in validate.params.used_metric, which can differ from the component name. */
   name: string
+  component?: string
   type: "mae" | "rmse" | "mape" | "mse" | "accuracy"
   k?: number
 }
@@ -112,6 +124,8 @@ export interface SampleSummary extends ObservationSummary {
 }
 
 export interface Partition extends Binding, ObservationSummary {
+  /** counts 是本次窗口可用的数量，skipped 只统计因 EOL 被跳过的成员。 */
+  skipped: Record<IncludedRole, number>
   /** 划分在实验配置 datafactory.params.dataset 中使用的名称，创建后不再改变。 */
   binding: string
   splitName: string

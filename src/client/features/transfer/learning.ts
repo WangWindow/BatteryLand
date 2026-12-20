@@ -1,4 +1,6 @@
-import { transferSeeds } from "../../../contracts/compute/transfer"
+import { higherIsBetter } from "../../../contracts/compute/metrics"
+import { transferSeeds, transferSizes } from "../../../contracts/compute/transfer"
+import type { MetricSpec } from "../../../contracts/http/experiments"
 import type { SeriesEntry } from "../../../contracts/http/runs"
 import type { TransferConfig, TransferMethod } from "../../../contracts/http/transfer"
 
@@ -42,15 +44,37 @@ export function baselineKey(row: SeriesEntry) {
   return `${row.trial?.seed ?? ""}/${row.trial?.trainCount}`
 }
 
+export function testScore(row: SeriesEntry | undefined, metric: MetricSpec) {
+  return row?.metrics?.requested.find((m) => m.name === metric.name)?.value ?? null
+}
+
+export function validationScore(row: SeriesEntry | undefined, metric: MetricSpec) {
+  return row?.validationMetrics?.find((m) => m.name === metric.name)?.value ?? null
+}
+
+export function improvement(
+  row: SeriesEntry | undefined,
+  reference: SeriesEntry | undefined,
+  metric: MetricSpec,
+  higher: boolean,
+) {
+  if (!row || !reference || row.id === reference.id || row.testKey !== reference.testKey) return null
+  const current = testScore(row, metric)
+  const base = testScore(reference, metric)
+  return current === null || base === null ? null : higher ? current - base : base - current
+}
+
 /** Never interpolate a sample requirement or select a strategy using the held-out set. */
 export function learningCurves(
   config: TransferConfig,
   rows: SeriesEntry[],
   pool: number,
+  metric: MetricSpec,
   target: number | null,
   selectedSeed?: number,
 ): LearningCurve[] {
-  const sizes = [...config.target_train_sizes].sort((a, b) => a - b)
+  const higher = higherIsBetter(config, metric)
+  const sizes = transferSizes(config, pool).toSorted((a, b) => a - b)
   const seeds = selectedSeed === undefined ? transferSeeds(config) : [selectedSeed]
   const methods: Method[] = ["scratch", ...config.transfer_strategies]
   const byTrial = new Map(
@@ -60,14 +84,14 @@ export function learningCurves(
   return methods.map((method) => {
     const samples = sizes.map((size) => {
       const runs = seeds.map((seed) => find(method, seed, size))
-      const validation = estimate(runs.map((r) => (r?.state === "succeeded" ? r.validation : null)))
-      const test = estimate(runs.map((r) => r?.metrics?.mae ?? null))
+      const validation = estimate(runs.map((r) => (r?.state === "succeeded" ? validationScore(r, metric) : null)))
+      const test = estimate(runs.map((r) => (r?.state === "succeeded" ? testScore(r, metric) : null)))
       const gain = estimate(
         seeds.map((seed, index) => {
           const other = find("scratch", seed, size)
           const run = runs[index]
-          return method !== "scratch" && run?.metrics && other?.metrics && run.testKey === other.testKey
-            ? other.metrics.mae - run.metrics.mae
+          return run?.state === "succeeded" && other?.state === "succeeded"
+            ? improvement(run, other, metric, higher)
             : null
         }),
       )
@@ -82,7 +106,11 @@ export function learningCurves(
       }
     })
     const reached =
-      target === null ? null : (samples.find((r) => r.validation.mean !== null && r.validation.mean <= target) ?? null)
+      target === null
+        ? null
+        : (samples.find(
+            (r) => r.validation.mean !== null && (higher ? r.validation.mean >= target : r.validation.mean <= target),
+          ) ?? null)
     return { method, samples, reached }
   })
 }

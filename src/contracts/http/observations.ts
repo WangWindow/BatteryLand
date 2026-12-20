@@ -20,7 +20,8 @@ export interface CellPage {
   items: AnalyzedCell[]
   after: string | null
 }
-export const trajectoryLimit = 300
+/** Per-request bound. The overview reads all eligible digests in batches. */
+export const trajectoryBatchSize = 300
 export const compareLimit = 200
 const digest = { type: "string", pattern: "^[0-9a-f]{64}$" } as const
 export const trajectoriesSchema = {
@@ -28,7 +29,7 @@ export const trajectoriesSchema = {
   additionalProperties: false,
   required: ["digests", "full"],
   properties: {
-    digests: { type: "array", minItems: 1, maxItems: trajectoryLimit, items: digest, uniqueItems: true },
+    digests: { type: "array", minItems: 1, maxItems: trajectoryBatchSize, items: digest, uniqueItems: true },
     full: { type: "boolean" },
   },
 } as const

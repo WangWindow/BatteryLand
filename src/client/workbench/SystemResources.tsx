@@ -123,15 +123,8 @@ export function SystemResources() {
             })}
           </section>
           <div className="section-heading resource-footer">
-            <span>
-              并行上限 {data.parallelism} · 正在执行 {data.pending.filter((t) => t.state !== "queued").length} · 排队{" "}
-              {data.pending.filter((t) => t.state === "queued").length}
-            </span>
-            <Button type="link" onClick={() => openSettings("python")}>
-              管理 Python 环境
-            </Button>
-            <Button type="link" onClick={() => openSettings("scheduler")}>
-              任务调度设置
+            <Button type="link" onClick={() => openSettings("tasks")}>
+              查看队列与任务调度
             </Button>
           </div>
         </>
