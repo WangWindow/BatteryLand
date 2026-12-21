@@ -1,6 +1,6 @@
 import { SankeyChart } from "echarts/charts"
 import { TooltipComponent } from "echarts/components"
-import { init, use } from "echarts/core"
+import { init, PRIORITY, registerLayout, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
 import { useEffect, useRef } from "react"
 import type { FileQuery } from "../../contracts/http/data"
@@ -24,23 +24,40 @@ type Node = {
   itemStyle: { color: string }
 }
 
-const nodeGap = 16
-const verticalInset = 10
+const compositionId = "batteryland-composition"
+const maxNodeGap = 32
+type Position = { index: number; y: number; dy: number }
 
-/** 每列承载相同总量。最密的一列决定流带比例，稀疏列多出的空间平分到上下两端。 */
-function packColumns(columns: Node[][], counts: Map<string, number>, height: number) {
-  const largest = Math.max(1, ...columns.map((column) => column.length))
-  const flowHeight = height - (largest - 1) * nodeGap
-  return columns.flatMap((column) => {
-    const total = column.reduce((sum, node) => sum + (counts.get(node.name) ?? 0), 0)
-    let y = ((largest - column.length) * nodeGap) / 2
-    return column.map((node) => {
-      const localY = y / height
-      y += nodeGap + (flowHeight * (counts.get(node.name) ?? 0)) / Math.max(1, total)
-      return { ...node, localY }
+// 保留 ECharts 按流向排出的节点顺序和自然间距，只收紧过大的空隙。
+registerLayout(PRIORITY.VISUAL.POST_CHART_LAYOUT, {
+  seriesType: "sankey",
+  reset(series) {
+    if (series.id !== compositionId) return
+    const data = series.getData()
+    const columns = new Map<number, Position[]>()
+    data.each((index: number) => {
+      const { x, y, dy } = data.getItemLayout(index)
+      const column = columns.get(x) ?? []
+      column.push({ index, y, dy })
+      columns.set(x, column)
     })
-  })
-}
+
+    for (const column of columns.values()) {
+      column.sort((a, b) => a.y - b.y)
+      let bottom: number | undefined
+      let removed = 0
+      for (const node of column) {
+        if (bottom !== undefined) removed += Math.max(0, node.y - bottom - maxNodeGap)
+        bottom = node.y + node.dy
+        node.y -= removed
+      }
+      // 上下各留一半收回的空间，保持这一列原来的中心位置。
+      if (removed > 0) {
+        for (const { index, y } of column) data.setItemLayout(index, { y: y + removed / 2 }, true)
+      }
+    }
+  },
+})
 
 interface Edge {
   source: string
@@ -61,7 +78,7 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
     const labels = new Map<string, [number, string]>()
     const names = new Map<string, string>()
     const actions = new Map<string, Partial<FileQuery>>()
-    const levels: Node[][] = []
+    const nodes: Node[] = []
     const links: Edge[] = []
     const categories = new Map<string, string>()
     const edges = new Map<string, Edge>()
@@ -77,8 +94,7 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
           names.set(id, category.text)
           labels.set(id, [depth, category.text])
           actions.set(id, category.query)
-          levels[depth] ??= []
-          levels[depth].push({
+          nodes.push({
             name: id,
             depth,
             itemStyle: {
@@ -109,7 +125,6 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
       }
     }
 
-    const packed = packColumns(levels, counts, height - 2 * verticalInset)
     const chartLabel = (id: string) => names.get(id) ?? ""
     function draw() {
       const columns = Math.max(1, rows[0]?.path.length ?? 0)
@@ -131,19 +146,19 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
         },
         series: [
           {
+            id: compositionId,
             type: "sankey",
-            data: packed,
+            data: nodes,
             links,
-            top: verticalInset,
-            bottom: verticalInset,
+            top: 10,
+            bottom: 10,
             left: 8,
             // Match the column headers and leave the last label its own space.
             right: Math.max(0, column - nodeWidth),
-            nodeGap,
+            nodeGap: 16,
             nodeWidth,
             draggable: false,
-            // Keep the edge stacking order consistent with the packed node order.
-            layoutIterations: 0,
+            layoutIterations: 24,
             label: {
               color: color.text,
               fontSize: 12,
@@ -184,6 +199,6 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
       observer.disconnect()
       chart.dispose()
     }
-  }, [rows, height, dark, unit])
+  }, [rows, dark, unit])
   return <div className="composition" ref={element} style={{ height, minWidth: (rows[0]?.path.length ?? 0) * 112 }} />
 }
