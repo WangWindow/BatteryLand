@@ -47,6 +47,7 @@ import componentModulesSchema from "./migrations/036_component_modules.sql" with
 import stagedEpochsSchema from "./migrations/037_staged_epochs.sql" with { type: "text" }
 import modelImportsSchema from "./migrations/038_model_imports.sql" with { type: "text" }
 import experimentTaskSchema from "./migrations/039_experiment_task.sql" with { type: "text" }
+import archivedInputsSchema from "./migrations/040_archived_inputs.sql" with { type: "text" }
 import { separateSubmissions } from "./submissions"
 
 function indexCurrentExperiments(db: Database) {
@@ -147,6 +148,7 @@ const migrations = [
   stagedEpochsSchema,
   modelImportsSchema,
   experimentTaskSchema,
+  archivedInputsSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */

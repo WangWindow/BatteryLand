@@ -12,7 +12,7 @@ import {
 import { extensionDigests, samePins } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
 import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
-import { isOnnx, samePredictionRange } from "../../contracts/http/experiments"
+import { isOnnx, missingInputs, samePredictionRange } from "../../contracts/http/experiments"
 import type {
   EpochRecord,
   HistoryFilter,
@@ -292,6 +292,8 @@ export async function enqueueControl(
   function existing() {
     const experiment = getExperiment(db, experimentId)
     if (experiment.archived) throw new UserError("还原归档实验后才能添加对照。", 409)
+    const missing = missingInputs(experiment)
+    if (missing) throw new UserError(`${missing}，无法追加对照。`, 409)
     if (experiment.running) throw new UserError("等待微调任务结束后再添加对照。", 409)
     const jobs = db
       .query<{ id: string; trial: string; state: RunState }, [string]>(

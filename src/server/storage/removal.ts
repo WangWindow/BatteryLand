@@ -1,8 +1,22 @@
 import type { Database } from "bun:sqlite"
 import { realpath, rm } from "node:fs/promises"
+import type { Reference } from "../../contracts/http/removal"
 import type { SystemLog } from "../logs"
 import { assetPath } from "../models/catalog"
 import { runDirectory } from "./artifacts"
+
+export type Dependency = Reference & { archived: number }
+
+/** Archived experiments are shown on confirmation but do not own the live resource. */
+export function removalUsage(dependencies: Dependency[]) {
+  const blocked: Reference[] = []
+  const archived: Reference[] = []
+  for (const { archived: historical, ...ref } of dependencies) {
+    if (historical) archived.push(ref)
+    else blocked.push(ref)
+  }
+  return { blocked, archived }
+}
 
 interface Pending {
   kind: "model" | "run"

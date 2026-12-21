@@ -1,6 +1,4 @@
 import type { Database } from "bun:sqlite"
-import { parse } from "yaml"
-import { record } from "../../contracts/compute/components/catalog"
 import {
   bindingKey,
   type ComponentDetails,
@@ -53,33 +51,18 @@ export function sourceText(db: Database, digest: string) {
   return code
 }
 
-export function references(yaml: string) {
-  const keys = new Set<string>()
-  try {
-    const raw: unknown = parse(yaml, { maxAliasCount: 0 })
-    if (!record(raw)) return keys
-    for (const [key, value] of Object.entries(raw)) {
-      if (key.toLowerCase() === "mate") continue
-      for (const v of Array.isArray(value) ? value : [value]) {
-        if (record(v) && typeof v.type === "string") keys.add(bindingKey(key, v.type))
-      }
-    }
-    if (typeof raw.model === "string") keys.add(bindingKey("model", raw.model))
-  } catch {
-    // A historic, unsupported document still belongs in experiment history.
-  }
-  return keys
-}
-
 export function componentDetail(db: Database, binding: string, revision?: string): ComponentDetails {
   const item = requireEntry(db, binding)
-  const dependencies = db
-    .query<{ id: string; name: string; yaml: string }, []>(
-      "SELECT id,name,yaml FROM experiments ORDER BY updated_at DESC",
-    )
-    .all()
-    .filter((e) => references(e.yaml).has(binding))
-    .map(({ id, name }) => ({ id, name }))
+  const dependencies: ComponentDetails["references"] = []
+  const archivedReferences: ComponentDetails["archivedReferences"] = []
+  const experiments = db.query<{ id: string; name: string; archived: number }, [string]>(
+    `SELECT e.id,e.name,e.archived FROM experiment_components c JOIN experiments e ON e.id=c.experiment_id
+     WHERE c.binding=? ORDER BY e.updated_at DESC`,
+  )
+  for (const { id, name, archived } of experiments.iterate(binding)) {
+    const list = archived ? archivedReferences : dependencies
+    list.push({ id, name })
+  }
   const versions = db
     .query<ComponentDetails["versions"][number], [string]>(
       `SELECT s.digest,s.created_at AS updatedAt,s.filename FROM component_sources s
@@ -94,7 +77,7 @@ export function componentDetail(db: Database, binding: string, revision?: string
     .filter((other) => other.origin === item.origin && other.digest === item.digest)
     .map((other) => other.type)
   if (source === undefined) throw new UserError("未找到对应的内置组件代码。", 404)
-  return { ...item, versions, source, members, references: dependencies }
+  return { ...item, versions, source, members, references: dependencies, archivedReferences }
 }
 
 function update(db: Database, binding: string, state: ComponentState, digest: string | null) {

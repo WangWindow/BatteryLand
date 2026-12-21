@@ -207,6 +207,14 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
+.archive-notice {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.archive-notice summary {
+  color: var(--muted);
+  cursor: pointer;
+}
 .activities button:where(:enabled):hover,
 .status-bar button:hover {
   background: var(--hover);

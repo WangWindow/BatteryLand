@@ -27,7 +27,7 @@ interface Props {
   dark: boolean
   run: RunDetail
   rows: SeriesEntry[]
-  onSource: (id: string) => void
+  onSource?: (id: string) => void
   onOpen: (id: string) => void
   onCompare: (id: string, reference: string) => void
 }
@@ -203,9 +203,11 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
           微调完成 {main.filter((r) => r.state === "succeeded").length} / {transferRunCount(config)}{" "}
           {rows.length > main.length && ` · 对照 ${rows.length - main.length} 项`}
         </h2>
-        <button className="link" type="button" onClick={() => onSource(config.source_run_id)}>
-          {run.trial?.importedSource ? "查看源权重" : "查看源实验"}
-        </button>
+        {onSource && (
+          <button className="link" type="button" onClick={() => onSource(config.source_run_id)}>
+            {run.trial?.importedSource ? "查看源权重" : "查看源实验"}
+          </button>
+        )}
         <span className="spacer" />
         <Segmented<"table" | "curves">
           aria-label="迁移结果展示"

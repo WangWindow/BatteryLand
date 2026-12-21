@@ -62,7 +62,7 @@ export default function Experiments({
   const locate = (target: EditorTarget) => setFocus({ session: draft.session, target })
   const target = focus?.session === draft.session ? focus.target : undefined
   const { item, config, busy, switchTo } = draft
-  const inputs = useExperimentInputs(config, visible && !draft.result, draft.registry.data)
+  const inputs = useExperimentInputs(config, visible && !draft.result && !draft.archived, draft.registry.data)
   const { first, part, weightRun, source, weights, transfer, loading, issue } = inputs
   const error = experiments.error ?? inputs.error
   const fresh = () => {
@@ -148,12 +148,12 @@ export default function Experiments({
         ) : (
           <>
             <DraftToolbar draft={draft} list={list} part={part} blocked={loading || !!error || !!issue} dark={dark} />
-            {loading && (
+            {loading && !draft.archived && (
               <span className="context" role="status">
                 正在核对实验输入…
               </span>
             )}
-            {transfer && (
+            {transfer && !draft.archived && (
               <div className="experiment-row partition-selection">
                 <span className="context binding-label">源权重</span>
                 <Select
@@ -196,15 +196,15 @@ export default function Experiments({
                 </span>
               </div>
             )}
-            <PartitionPicker draft={draft} inputs={inputs} onBrowse={onBrowse} />
-            {isOnnx(config) && inputs.asset && (
+            {!draft.archived && <PartitionPicker draft={draft} inputs={inputs} onBrowse={onBrowse} />}
+            {!draft.archived && isOnnx(config) && inputs.asset && (
               <div className="experiment-row partition-selection">
                 <button type="button" className="link" onClick={() => onModel(config.model_asset_id)}>
                   ONNX · {inputs.asset.displayName}
                 </button>
               </div>
             )}
-            {isWeightEvaluation(config) && (
+            {!draft.archived && isWeightEvaluation(config) && weightRun && (
               <div className="experiment-row partition-selection">
                 <button type="button" className="link" onClick={() => onModel(weightKey(config.weight_run_id))}>
                   训练权重 · {weightRun?.name}

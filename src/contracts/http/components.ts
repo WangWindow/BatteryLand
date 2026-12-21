@@ -53,6 +53,7 @@ export interface ComponentDetails extends Registration {
   source: string
   members: string[]
   references: { id: string; name: string }[]
+  archivedReferences: { id: string; name: string }[]
   versions: { digest: string; updatedAt: number; filename: string }[]
 }
 export type Registry = readonly Registration[]

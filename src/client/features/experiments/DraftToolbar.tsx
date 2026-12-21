@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore, ArrowLeft, Copy, Download, Ellipsis, History, 
 import { useState } from "react"
 import { isTransfer } from "../../../contracts/compute/transfer"
 import type { Experiment, Partition } from "../../../contracts/http/experiments"
-import { isEvaluation } from "../../../contracts/http/experiments"
+import { isEvaluation, missingInputs } from "../../../contracts/http/experiments"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import type { useDraft } from "./useDraft"
@@ -26,6 +26,7 @@ export function DraftToolbar({ draft, list, part, blocked, dark, backLabel = "�
   if (!item) return null
   const transfer = isTransfer(config)
   const inference = isEvaluation(config)
+  const missing = saved && !dirty && missingInputs(saved)
   const restore = () => {
     const latest = list.find((e) => e.id === saved?.id)
     if (latest) switchTo({ name: latest.name, yaml: latest.yaml, saved: latest })
@@ -136,9 +137,9 @@ export function DraftToolbar({ draft, list, part, blocked, dark, backLabel = "�
                   {
                     key: "copy",
                     icon: <Copy size={15} />,
-                    label: "另存为副本",
-                    disabled: !!problems.length || !item.name.trim(),
-                    onClick: () => saveDraft.mutate(true),
+                    label: archived ? "用此配置新建" : "另存为副本",
+                    disabled: !archived && (!!problems.length || !item.name.trim()),
+                    onClick: () => (archived ? draft.duplicate(item) : saveDraft.mutate(true)),
                   },
                   {
                     key: "export",
@@ -181,6 +182,11 @@ export function DraftToolbar({ draft, list, part, blocked, dark, backLabel = "�
           </>
         )}
       </div>
+      {missing && (
+        <p className="context">
+          {missing}。{archived ? "还原后可重新选择输入。" : "请重新选择输入。"}
+        </p>
+      )}
       {old && (
         <Alert
           type="warning"

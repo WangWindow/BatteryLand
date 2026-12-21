@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite"
 import { partitionLabel } from "../../contracts/http/datasets"
-import type { Reference, Removal } from "../../contracts/http/removal"
+import type { Removal } from "../../contracts/http/removal"
 import { UserError } from "../errors"
+import { type Dependency, removalUsage } from "../storage/removal"
 import { fingerprint } from "./catalog"
 
 type Selection = { version: string; split?: string } | { dataset: string }
@@ -45,13 +46,13 @@ export function dataRemoval(db: Database, selection: Selection) {
   const target = resolve(db, selection)
   const { first, versions, splits, name, split } = target
   const ids = JSON.stringify(splits.map((s) => s.id))
-  const blocked = db
-    .query<Reference, [string]>(`WITH selected AS (SELECT value FROM json_each(?1))
+  const dependencies = db
+    .query<Dependency, [string]>(`WITH selected AS (SELECT value FROM json_each(?1))
     SELECT DISTINCT 'experiment' AS kind,e.id,e.name,
-      coalesce((SELECT min(created_at) FROM runs WHERE experiment_id=e.id),e.updated_at) AS at
+      coalesce((SELECT min(created_at) FROM runs WHERE experiment_id=e.id),e.updated_at) AS at,e.archived
       FROM experiments e JOIN experiment_splits i ON e.id=i.experiment_id
       WHERE i.split_id IN selected
-    UNION ALL SELECT 'analysis',id,'进行中的域诊断',created_at FROM domain_analyses
+    UNION ALL SELECT 'analysis',id,'进行中的域诊断',created_at,0 FROM domain_analyses
       WHERE split_id IN selected AND state IN ('queued','preparing')
     ORDER BY 1,4 DESC,2`)
     .all(ids)
@@ -60,7 +61,8 @@ export function dataRemoval(db: Database, selection: Selection) {
     SELECT split_id AS id FROM experiment_revisions WHERE split_id IN selected
     UNION SELECT split_id FROM client_dependencies WHERE split_id IN selected
     UNION SELECT split_id FROM run_splits WHERE split_id IN selected
-    UNION SELECT split_id FROM domain_analyses WHERE split_id IN selected ORDER BY id`)
+    UNION SELECT split_id FROM domain_analyses WHERE split_id IN selected
+    UNION SELECT source_split_id FROM experiment_inputs WHERE source_split_id IN selected ORDER BY id`)
     .all(ids)
   const effects = [
     split ? "移除此划分。保留数据集和其他划分。" : `移除 ${versions.length} 个数据版本和 ${splits.length} 个划分。`,
@@ -71,8 +73,8 @@ export function dataRemoval(db: Database, selection: Selection) {
   const preview: Removal = {
     name,
     effects,
-    blocked,
-    key: fingerprint([selection, versions, splits, blocked, retained]),
+    ...removalUsage(dependencies),
+    key: fingerprint([selection, versions, splits, dependencies, retained]),
   }
   return {
     preview,
@@ -80,8 +82,8 @@ export function dataRemoval(db: Database, selection: Selection) {
       const oldKey = split ? splits[0]?.signature : !splits.length && "version" in selection ? first.signature : null
       if (key !== preview.key && (key !== oldKey || retained.length))
         throw new UserError("待删除的内容或引用已变化，请重新确认。", 409)
-      if (blocked.length)
-        throw new UserError(`仍被「${blocked[0]?.name}」使用。请更换引用的划分、删除实验或等待任务结束。`, 409)
+      if (preview.blocked.length)
+        throw new UserError(`仍被「${preview.blocked[0]?.name}」使用。请更换划分、归档实验或等待任务结束。`, 409)
       db.run("UPDATE split_versions SET removed=1 WHERE id IN (SELECT value FROM json_each(?))", [ids])
       if (!split) {
         db.run("UPDATE dataset_versions SET removed=1 WHERE id IN (SELECT value FROM json_each(?))", [
@@ -103,8 +105,8 @@ export function dataRemoval(db: Database, selection: Selection) {
 /** Drop only snapshots no longer required for lineage or a historical revision. */
 export function releaseSnapshots(db: Database) {
   const unused = db
-    .query<{ id: string }, []>(`SELECT s.id FROM split_versions s JOIN split_usage u ON u.id=s.id
-    WHERE s.removed=1 AND u.experiments=0 AND u.runs=0 AND u.analyses=0`)
+    .query<{ id: string }, []>(`SELECT s.id FROM split_versions s JOIN split_access u ON u.id=s.id
+    WHERE s.removed=1 AND u.retained=0`)
     .all()
   if (unused.length) {
     const ids = JSON.stringify(unused.map((s) => s.id))

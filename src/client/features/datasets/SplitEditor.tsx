@@ -241,7 +241,11 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
                 ? "仅推理 · 无标签成员只保留预测"
                 : "手动分配"}{" "}
             · 已指定 {preview.parameters.pins.length} 项{" "}
-            {locked ? ` · 已被 ${locked} 引用，复制后可修改` : " · 尚无引用，可直接编辑"}
+            {locked
+              ? ` · 已被 ${locked} 引用，复制后可修改`
+              : saved.retained
+                ? " · 可直接编辑，历史实验保留原划分"
+                : " · 尚无引用，可直接编辑"}
           </p>
         )
       )}

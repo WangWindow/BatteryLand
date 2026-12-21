@@ -192,11 +192,23 @@ export function experimentTask(item: Experiment) {
   return item.kind === "federated" ? experimentKinds.federated : (item.taskType ?? experimentKinds[item.kind])
 }
 
+export function missingInputs(item: Experiment) {
+  return [
+    item.removedInput && `来源「${item.removedInput}」已删除`,
+    item.removedSplits.length > 0 && `${item.removedSplits.length} 份原划分仅保留快照`,
+  ]
+    .filter(Boolean)
+    .join("，")
+}
+
 export interface Experiment extends Binding {
   componentPins: string
   kind: ExperimentKind
   /** Registered DeepPlatform task.type. Older flat configurations have no task component. */
   taskType: string | null
+  /** Inputs removed after archiving. The original YAML and results remain intact. */
+  removedInput: string | null
+  removedSplits: string[]
   versionId: string
   splitId: string
   splitName: string

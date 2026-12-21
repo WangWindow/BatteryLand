@@ -92,9 +92,9 @@ export default function Federation({
     cycles <= numberFields.early_cycles.max
       ? cycles
       : undefined
-  const inputs = useExperimentInputs(config, visible && !!item, draft.registry.data, cutoff)
+  const inputs = useExperimentInputs(config, visible && !!item && !draft.archived, draft.registry.data, cutoff)
   const runtime = useFlower(visible && !draft.result)
-  const yaml = editor?.session === session || !plan
+  const yaml = draft.archived || editor?.session === session || !plan
   const locate = (target: EditorTarget) => setEditor({ session, target })
   const patch = (...changes: Change[]) => {
     if (!item || busy || draft.archived) return
@@ -234,7 +234,7 @@ export default function Federation({
               <Segmented
                 aria-label="联邦配置视图"
                 value={yaml ? "配置 YAML" : "模拟设置"}
-                options={[{ label: "模拟设置", value: "模拟设置", disabled: !plan }, "配置 YAML"]}
+                options={[{ label: "模拟设置", value: "模拟设置", disabled: draft.archived || !plan }, "配置 YAML"]}
                 onChange={(value) => setEditor(value === "配置 YAML" ? { session } : undefined)}
               />
               <span className="context">{plan?.model}</span>

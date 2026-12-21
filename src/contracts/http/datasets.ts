@@ -221,13 +221,15 @@ export interface SplitVersion extends VersionRef {
   experiments: number
   analyses: number
   runs: number
+  /** Editing must preserve the previous members for a saved revision or result. */
+  retained: number
   createdAt: number
   counts: RoleCounts
   signature: string
 }
 
-/** 同一实验下的所有任务共享划分。旧库中只有任务快照时仍需保护原始成员。 */
+/** 归档和历史修订只使用成员快照，不锁住当前划分。 */
 export function splitUsage(split: Pick<SplitVersion, "experiments" | "runs" | "analyses">) {
-  const experiments = split.experiments ? `${split.experiments} 个实验（含历史修订）` : split.runs ? "历史实验" : ""
+  const experiments = split.experiments ? `${split.experiments} 个实验` : split.runs ? "实验任务" : ""
   return [experiments, split.analyses && `${split.analyses} 个域诊断`].filter(Boolean).join("、")
 }

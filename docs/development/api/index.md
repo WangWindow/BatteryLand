@@ -46,7 +46,7 @@
 | 请求 | 作用 |
 | --- | --- |
 | `GET /api/components` | 按注册域、名称、来源和状态列出组件与版本摘要 |
-| `GET /api/components/:scope/:type` | 读取构造参数、源码和版本。用 `?digest=…` 查看历史版本 |
+| `GET /api/components/:scope/:type` | 读取构造参数、源码和版本。`references` 列出未归档实验，`archivedReferences` 列出归档实验。用 `?digest=…` 查看历史版本 |
 | `POST /api/components/sync` | 同步已安装的注册项。`count` 为同步数量，`missing` 列出需要核对声明的上传项 |
 | `POST /api/components/inspect` | 传入 `filename` 和 `source`，只解析声明，供登记前预览 |
 | `POST /api/components` | 登记文件中的注册项。更新时附当前 `key` 并保留原注册名和注册域 |
@@ -114,16 +114,20 @@
 
 ## 删除前检查引用
 
-先在下表的资源路径后加 `/usage` 发起 `GET`，展示 `effects` 和 `blocked`。存在阻止删除的引用时先处理引用。用户确认后，向**资源路径本身**发送 `DELETE`，JSON 请求体只携带此次预览返回的 `key`。若收到冲突，重新预览并确认范围。
+先在下表的资源路径后加 `/usage` 发起 `GET`。`effects` 说明删除范围，`blocked` 列出必须先处理的引用，`archived` 列出只需提示的归档实验。用户确认后，向**资源路径本身**发送 `DELETE`，JSON 请求体只携带此次预览返回的 `key`。若收到冲突，重新预览并确认范围。
 
 | 资源路径 | 删除范围 |
 | --- | --- |
 | `/api/datasets/:version/splits/:split` | 指定划分 |
 | `/api/datasets/:version` | 一个版本及其划分 |
 | `/api/datasets/groups/:datasetId` | 整个数据集及其版本和划分 |
+| `/api/weights/:id` | 模型库中单独导入的权重及配套文件 |
+| `/api/models/:id` | ONNX 模型及部署包 |
 | `/api/experiments/:id` | 实验的修订、结果和产物。响应中的 `cleaned` 表示文件是否已清理完毕 |
 
 这里的 `key` 由服务端根据引用和删除范围生成。它与调用方为提交实验生成的 `key` 用途不同。
+
+归档实验仍可读取原始报告。`GET /api/experiments` 中的 `removedInput` 记录已移除的模型或源实验名称，`removedSplits` 列出仅剩快照的划分 ID。还原实验不会恢复这些资源。
 
 ## 环境操作
 

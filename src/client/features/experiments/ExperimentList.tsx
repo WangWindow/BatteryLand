@@ -140,6 +140,8 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
             render: (_, e) =>
               simulation ? (
                 simulation(e)
+              ) : e.removedSplits.includes(e.splitId) ? (
+                <span className="context">{partitionLabel(e)} · 快照</span>
               ) : (
                 <button type="button" className="link resource-name" onClick={() => onBrowse(e.versionId, e.splitId)}>
                   {partitionLabel(e)}

@@ -20,6 +20,7 @@ type Scope = "inference" | "transfer" | "clients"
 
 interface Reference {
   split: string
+  sourceSplit: string | null
   clients: string | null
   seed: number
   cutoff: number
@@ -32,9 +33,11 @@ function references(db: Database, sources: string[], scope: Scope) {
   const sampled: { split: string; files: string[] }[] = []
   if (scope === "clients") return { complete: sources, sampled }
   const rows = db
-    .query<Reference, [string]>(`SELECT split_id AS split,clients,json_extract(config,'$.early_cycles') AS cutoff,
+    .query<Reference, [string]>(`SELECT r.split_id AS split,r.clients,json_extract(config,'$.early_cycles') AS cutoff,
+    CASE WHEN json_extract(trial,'$.method')<>'scratch' THEN i.source_split_id END AS sourceSplit,
     coalesce(json_extract(trial,'$.seed'),json_extract(config,'$.seed')) AS seed, json_extract(trial,'$.trainCount') AS size
-    FROM runs WHERE id IN (SELECT value FROM json_each(?))`)
+    FROM runs r LEFT JOIN experiment_inputs i ON i.experiment_id=r.experiment_id
+    WHERE r.id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(sources))
   const training = db.query<
     { id: string; digest: string; eol: number | null },
@@ -42,7 +45,8 @@ function references(db: Database, sources: string[], scope: Scope) {
   >(`SELECT a.file_id AS id, m.digest, m.cycles AS eol FROM split_members a
     JOIN dataset_members m ON m.version_id=a.version_id AND m.file_id=a.file_id
     WHERE a.split_id=? AND a.role='train'`)
-  for (const { split, clients, seed, size, cutoff } of rows) {
+  for (const { split, sourceSplit, clients, seed, size, cutoff } of rows) {
+    if (sourceSplit) complete.add(sourceSplit)
     if (size === null || scope === "transfer") {
       complete.add(split)
       if (clients) for (const client of JSON.parse(clients) as Participant[]) complete.add(client.splitId)

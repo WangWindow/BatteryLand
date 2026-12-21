@@ -53,7 +53,7 @@ export async function refreshVersions(cache: QueryClient, id: string, removed = 
   await Promise.all([
     cache.invalidateQueries({ queryKey: ["datasets"] }),
     cache.invalidateQueries({ queryKey: ["partitions"] }),
-    cache.invalidateQueries({ queryKey: ["experiments", "references"] }),
+    cache.invalidateQueries({ queryKey: ["experiments"] }),
     cache.invalidateQueries({ queryKey: ["dataset", id], refetchType: removed ? "none" : "active" }),
     cache.invalidateQueries({ queryKey: ["logs"] }),
   ])

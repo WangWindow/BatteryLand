@@ -52,4 +52,6 @@ React 工作台通过 HTTP 调用本机的 Bun 服务。服务负责登记数据
 
 数据库定义和升级步骤在 `src/server/storage/migrations/`。`034_experiment_submissions.sql` 与 `src/server/storage/submissions.ts` 处理历史上重复提交的实验，保留运行标识、原始 YAML 和已有产物路径。`035_named_partitions.sql` 支持按名称管理划分。
 
+`039_experiment_task.sql` 保存任务类型和组件引用索引。归档状态由实验记录统一维护，查询组件和删除依赖时再区分活动引用与归档引用。`040_archived_inputs.sql` 将划分的修改限制与历史保留分开。只剩历史引用时可以修改划分，旧成员快照留给原实验查看结果和核对数据重叠。
+
 升级前[备份用户库](../../usages/settings/index.md)。给已有库增加字段或调整约束时追加迁移，保留已交付的迁移文件。涉及划分引用时，同时核对 `src/server/data/removal.ts` 的阻止条件和历史快照保留条件。

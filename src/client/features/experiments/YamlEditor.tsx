@@ -48,7 +48,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
   const hints = { registry, partitions: inputs.options, devices: inputs.devices, names: draft.names }
   const help = describeField(key, entries, registry)
   const { current, component, choices, typePath } = help.context ?? {}
-  const error = problems[0]
+  const error = archived ? undefined : problems[0]
   return (
     <>
       <div className="experiment-row config-row">
@@ -136,7 +136,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
           }
         />
       )}
-      {draft.updated && !error && (
+      {draft.updated && !archived && !error && (
         <Alert type="warning" title="组件版本或选择已变更。请核对上传的源码，保存后实验将使用新版本。" />
       )}
       {error && (
@@ -157,7 +157,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
             text={yaml}
             dark={dark}
             original={mode === "差异" ? original : undefined}
-            problems={problems}
+            problems={archived ? [] : problems}
             suspended={busy}
             hints={hints}
             onField={setSelected}

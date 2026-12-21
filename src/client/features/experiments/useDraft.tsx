@@ -223,7 +223,11 @@ export function useDraft(
     mutationFn: archive,
     onSuccess: async (result) => {
       await invalidate()
-      if (result.id === saved?.id) reset()
+      if (result.id === saved?.id) {
+        setLocal((current) => (current?.saved?.id === result.id ? { ...current, saved: result } : current))
+        setListView(defaultList)
+        onGroup(result.archived ? "archived" : "all")
+      }
       message.success(result.archived ? "实验已归档，可在归档列表还原" : "实验已还原")
     },
     onError: (error) => void message.error(error.message),
@@ -347,7 +351,7 @@ export function useDraft(
     create,
     rename: (name: string) => revise(() => renameDocument(yaml, name.trim())),
     item,
-    saved,
+    saved: current && current.revision === saved?.revision ? current : saved,
     config,
     dirty,
     needsSave,

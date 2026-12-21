@@ -3,7 +3,7 @@ import { App, Button } from "antd"
 import { controlTrial, isControl, isTransfer, matchesControl, methodName } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { deviceName } from "../../../contracts/http/devices"
-import type { Experiment } from "../../../contracts/http/experiments"
+import { type Experiment, missingInputs } from "../../../contracts/http/experiments"
 import { active, type Run, type RunDetail, type SeriesEntry } from "../../../contracts/http/runs"
 import { type ControlMethod, type ControlRequest, controlMethods } from "../../../contracts/http/transfer"
 import { request } from "../../api/http"
@@ -65,7 +65,8 @@ export function Controls({ run, experiment, rows, selected, limit, onOpen, onCom
       onOk: () => submit.mutateAsync({ method, trusted: true, retryOf }),
     })
   }
-  const allowed = run.state === "succeeded" && !experiment.running && !experiment.archived
+  const missing = missingInputs(experiment)
+  const allowed = run.state === "succeeded" && !experiment.running && !experiment.archived && !missing
   return (
     <section className="run-row transfer-controls" aria-label="可选对照">
       <span className="context">可选对照</span>
@@ -111,7 +112,7 @@ export function Controls({ run, experiment, rows, selected, limit, onOpen, onCom
           </div>
         )
       })}
-      {!allowed && (
+      {!allowed && !missing && (
         <span className="context">{experiment.archived ? "还原后可添加对照" : "微调结束后可为成功的结果添加对照"}</span>
       )}
     </section>

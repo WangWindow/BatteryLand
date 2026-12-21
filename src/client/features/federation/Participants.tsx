@@ -10,10 +10,11 @@ import { roleLabels } from "../datasets/labels"
 
 interface Props {
   run: RunDetail
+  removedSplits: string[]
   onBrowse: (version: string, split: string) => void
 }
 
-export function Participants({ run, onBrowse }: Props) {
+export function Participants({ run, removedSplits, onBrowse }: Props) {
   const [round, setRound] = useState<number>()
   const [picked, setPicked] = useState<IncludedRole>()
   const { history, config } = run
@@ -35,11 +36,14 @@ export function Participants({ run, onBrowse }: Props) {
       title: "数据划分",
       width: 266,
       ellipsis: true,
-      render: (_, row) => (
-        <button type="button" className="link" onClick={() => onBrowse(row.part.versionId, row.part.splitId)}>
-          {partitionLabel(row.part)}
-        </button>
-      ),
+      render: (_, row) =>
+        removedSplits.includes(row.part.splitId) ? (
+          <span className="context">{partitionLabel(row.part)} · 快照</span>
+        ) : (
+          <button type="button" className="link" onClick={() => onBrowse(row.part.versionId, row.part.splitId)}>
+            {partitionLabel(row.part)}
+          </button>
+        ),
     },
     { title: `${roleLabels[group]}电芯`, width: 90, align: "right", render: (_, row) => count(row.size) },
   ]

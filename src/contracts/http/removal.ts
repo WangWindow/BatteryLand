@@ -11,4 +11,5 @@ export interface Removal {
   name: string
   effects: string[]
   blocked: Reference[]
+  archived: Reference[]
 }

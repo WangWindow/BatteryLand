@@ -5,6 +5,7 @@ import type {
   SavedVersion,
   SaveSplit,
   SplitPreview,
+  SplitVersion,
   UpdateSplit,
   VersionRef,
 } from "../../contracts/http/datasets"
@@ -22,17 +23,17 @@ interface Editing {
 function editable(db: Database, version: string, { id, previous }: Editing) {
   const row = db
     .query<
-      { version: number; signature: string; experiments: number; analyses: number; runs: number },
+      Pick<SplitVersion, "version" | "name" | "signature" | "experiments" | "analyses" | "runs" | "retained">,
       [string, string]
     >(
-      "SELECT s.version,s.signature,u.experiments,u.analyses,u.runs FROM split_versions s JOIN split_usage u ON u.id=s.id WHERE s.version_id=? AND s.id=? AND s.removed=0",
+      "SELECT s.version,s.name,s.signature,u.* FROM split_versions s JOIN split_access u ON u.id=s.id WHERE s.version_id=? AND s.id=? AND s.removed=0",
     )
     .get(version, id)
   if (!row) throw new UserError("该划分不属于此数据集版本。", 404)
   if (row.signature !== previous) throw new UserError("划分已经变化，请重新载入再修改。", 409)
   const usage = splitUsage(row)
   if (usage) throw new UserError(`此划分被 ${usage} 引用。请复制后修改。`, 409)
-  return row.version
+  return row
 }
 
 function clearMembers(db: Database, id: string) {
@@ -72,19 +73,22 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
     const result = partition(versionId, readMembers(db, versionId), input.parameters)
     if (result.signature !== input.signature) throw new UserError("预览已变化，请重新确认划分。", 409)
     if (result.blockers[0]) throw new UserError(result.blockers[0], 422)
-    const id = edit?.id ?? crypto.randomUUID()
-    const name = input.name === undefined ? "" : resourceName(input.name)
+    const current = edit && editable(db, versionId, edit)
+    const name = input.name === undefined ? (current?.name ?? "") : resourceName(input.name)
     const previous = db
       .query<VersionRef & { signature: string }, [string, string, string]>(
         `SELECT id,version,signature FROM split_versions
        WHERE version_id=? AND name=? COLLATE NOCASE AND removed=0 AND (name<>'' OR signature=?)`,
       )
       .get(versionId, name, result.signature)
-    if (previous && previous.id !== id && (edit || previous.signature !== result.signature))
+    if (previous && previous.id !== edit?.id && (edit || previous.signature !== result.signature))
       throw new UserError(`已存在名为「${name || "默认划分"}」的划分，请使用其他名称。`, 409)
+    // Preserve the old binding and roles when a saved experiment still needs the snapshot.
+    const replace = current?.retained && current.signature !== result.signature
+    const id = edit && !replace ? edit.id : crypto.randomUUID()
     let version: number
-    if (edit) {
-      version = editable(db, versionId, edit)
+    if (edit && current && !replace) {
+      version = current.version
       if (name) db.run("UPDATE split_versions SET name=? WHERE id=?", [name, id])
       if (edit.previous === result.signature) return { id, version, reused: true }
       clearMembers(db, id)
@@ -94,7 +98,8 @@ export function saveSplit(db: Database, versionId: string, input: SaveSplit, edi
         id,
       ])
     } else {
-      if (previous) return { id: previous.id, version: previous.version, reused: true }
+      if (edit) db.run("UPDATE split_versions SET removed=1 WHERE id=?", [edit.id])
+      else if (previous) return { id: previous.id, version: previous.version, reused: true }
       const allocated = db
         .query<{ version: number }, [string]>(
           "UPDATE dataset_versions SET last_split=last_split+1 WHERE id=? RETURNING last_split AS version",

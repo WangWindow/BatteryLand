@@ -29,6 +29,7 @@ import {
   isEvaluation,
   isOnnx,
   isWeightEvaluation,
+  missingInputs,
 } from "../../../contracts/http/experiments"
 import { active, type RunDetail, type RunReport, type SeriesEntry } from "../../../contracts/http/runs"
 import { environmentQuery, preparationMessage } from "../../api/environment"
@@ -67,7 +68,7 @@ interface Props {
   onModel: (id: string) => void
   onEvaluate: (model?: string) => void
   onRun: (id: string) => void
-  onBrowse: (version: string, split: string) => void
+  onBrowse: (version?: string, split?: string) => void
   onPreview: PreviewEstimate
 }
 
@@ -111,9 +112,12 @@ function Details({
   const comparing = compared.length > 0
   const [section, setSection] = useState<string>()
   const { config, counts } = run
+  const frozen = experiment.removedSplits.includes(config.split_id)
+  const browse = () => (frozen ? onBrowse() : onBrowse(config.dataset_version_id, config.split_id))
   const federated = run.clients.length > 0
   const inference = isEvaluation(config)
   const transfer = isTransfer(config) && run.trial ? config : undefined
+  const missing = missingInputs(experiment)
   const control = isControl(run.trial) ? run.trial : undefined
   const main =
     control && transfer
@@ -191,11 +195,13 @@ function Details({
           <StartTransfer
             from={run.id}
             onStart={(version, split, name, yaml) => draft.create({ version, split, name, yaml })}
-            onBrowse={() => onBrowse(config.dataset_version_id, config.split_id)}
+            onBrowse={browse}
           />
         )}
-        {isOnnx(config) && <Button onClick={() => onModel(config.model_asset_id)}>查看模型</Button>}
-        {isWeightEvaluation(config) && (
+        {!experiment.removedInput && isOnnx(config) && (
+          <Button onClick={() => onModel(config.model_asset_id)}>查看模型</Button>
+        )}
+        {!experiment.removedInput && isWeightEvaluation(config) && (
           <Button onClick={() => onModel(weightKey(config.weight_run_id))}>查看来源权重</Button>
         )}
         {trained && <Button onClick={() => onModel(weightKey(run.id))}>查看训练权重</Button>}
@@ -206,8 +212,10 @@ function Details({
             {aggregation(config)} · {run.clients.length} 个客户端 · Rounds {config.epochs} · Local Epochs{" "}
             {config.local_epochs}
           </span>
+        ) : frozen ? (
+          <span>{partitionLabel(run)} · 快照</span>
         ) : (
-          <button type="button" className="link" onClick={() => onBrowse(config.dataset_version_id, config.split_id)}>
+          <button type="button" className="link" onClick={browse}>
             {partitionLabel(run)}
           </button>
         )}
@@ -326,13 +334,23 @@ function Details({
               dark={dark}
               run={run}
               rows={rows}
-              onSource={run.trial?.importedSource ? (id) => onModel(weightKey(id)) : onRun}
+              onSource={
+                experiment.removedInput ? undefined : run.trial?.importedSource ? (id) => onModel(weightKey(id)) : onRun
+              }
               onOpen={review}
               onCompare={(id, ref) => review(id, [ref])}
             />
           )}
-          {selected === "域分析" && transfer && <RunDomains config={transfer} dark={dark} trial={run.trial} />}
-          {selected === "客户端" && <Participants run={run} onBrowse={onBrowse} />}
+          {selected === "域分析" &&
+            transfer &&
+            (missing ? (
+              <p className="context">域分析需要原始权重和目标划分。</p>
+            ) : (
+              <RunDomains config={transfer} dark={dark} trial={run.trial} />
+            ))}
+          {selected === "客户端" && (
+            <Participants run={run} removedSplits={experiment.removedSplits} onBrowse={onBrowse} />
+          )}
           {(selected === "结果" || selected === "配置") && !ready && (
             <p className="fine-print" role="status">
               等待全部对照记录。可清除对照，单独查看当前运行。
@@ -357,6 +375,7 @@ function Details({
 /** 提交后留在同一个实验。默认呈现主实验，只有主动切换才展示对照任务。 */
 export default function ExperimentResults(props: Props) {
   const { draft, experiment, visible, dark } = props
+  const missing = missingInputs(experiment)
   const [history, setHistory] = useState(false)
   const [choosing, setChoosing] = useState(false)
   // Follow the list's status on entry, then keep the selected trial while the queue advances.
@@ -436,6 +455,7 @@ export default function ExperimentResults(props: Props) {
           {experimentTask(experiment)} · {experiment.model} · {dateTime(experiment.submittedAt ?? experiment.updatedAt)}
         </span>
       </div>
+      {missing && <p className="context">{missing}。复用配置时请重新选择输入。</p>}
       {error && (
         <Alert
           type="error"

@@ -21,7 +21,7 @@ export function Validation({ draft, inputs, locate }: Props) {
   const [open, setOpen] = useState(false)
   const { problems, item, componentPins, notes, config } = draft
   const check = useMutation({ mutationFn: validateExperiment })
-  if (!item) return null
+  if (!item || draft.archived) return null
   const body = JSON.stringify({ name: item.name, yaml: item.yaml, componentPins })
   const current = !problems.length && body === check.variables
   const report = current ? check.data : undefined

@@ -75,7 +75,9 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
 const control = `coalesce(json_extract(trial,'$.method') IN ('${controlMethods.join("','")}'),0)`
 const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.created_at,0)) AS updatedAt,
   coalesce((SELECT recorded_at FROM experiment_revisions WHERE experiment_id=x.id ORDER BY revision LIMIT 1),x.updated_at) AS createdAt,
-  x.model, x.yaml, x.archived, i.task_type AS taskType,
+  x.model, x.yaml, x.archived, i.task_type AS taskType, i.removed_input AS removedInput,
+  (SELECT json_group_array(id) FROM split_versions WHERE removed=1 AND id IN
+    (SELECT x.split_id UNION ALL SELECT value FROM json_each(i.clients))) AS removedSplits,
   s.id AS splitId,s.name AS splitName,v.id AS versionId,i.kind,i.component_pins AS componentPins,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control}) AS runs,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control} AND state='succeeded') AS completed,
@@ -90,14 +92,15 @@ const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.cre
   LEFT JOIN runs r ON r.number=(SELECT number FROM runs WHERE experiment_id=x.id
     ORDER BY ${control},(finished_at IS NULL) DESC, (state='queued'), (state='failed') DESC,
       (state='interrupted') DESC, (state='cancelled') DESC, number LIMIT 1)`
-type Row = Omit<Experiment, "archived" | "counts" | "planned"> & {
+type Row = Omit<Experiment, "archived" | "counts" | "planned" | "removedSplits"> & {
   archived: number
+  removedSplits: string
   transferConfig: string | null
 } & CountsRow
-function draft({ transferConfig, ...row }: Row): Experiment {
+function draft({ transferConfig, removedSplits, ...row }: Row): Experiment {
   const config: ExperimentConfig | undefined = transferConfig ? JSON.parse(transferConfig) : undefined
   const planned = isTransfer(config) && config.transfer_strategies ? transferRunCount(config) : row.runs
-  return { ...binding(row), planned, archived: !!row.archived }
+  return { ...binding(row), planned, archived: !!row.archived, removedSplits: JSON.parse(removedSplits) }
 }
 
 /** Only return the fields needed to select and preflight an experiment. */

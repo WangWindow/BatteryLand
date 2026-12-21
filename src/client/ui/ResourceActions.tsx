@@ -8,6 +8,20 @@ import { dateTime } from "./format"
 export const OpenReference = createContext<(ref: Reference) => void>(() => {})
 const labels = { experiment: "实验", run: "实验任务", model: "模型", weight: "权重", analysis: "域诊断" }
 
+export function ArchiveNotice({ items }: { items: Pick<Reference, "id" | "name">[] }) {
+  if (!items.length) return null
+  return (
+    <details className="archive-notice">
+      <summary>{items.length} 个归档实验曾使用此项，已有结果和产物保留</summary>
+      <div className="resource-blockers">
+        {items.map((item) => (
+          <span key={item.id}>{item.name}</span>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 interface RemoveRequest {
   path: string
   label: string
@@ -28,7 +42,7 @@ export function useRemoval() {
       message.error((error as Error).message)
       return
     }
-    const { blocked, name, effects, key } = preview
+    const { blocked, archived, name, effects, key } = preview
     if (revision !== undefined && revision !== preview.revision) {
       message.warning("实验已在其他页面更新，请先查看最新修订。")
       void cache.invalidateQueries({ queryKey: ["experiments"] })
@@ -39,7 +53,7 @@ export function useRemoval() {
         title: `暂时无法删除「${name}」`,
         content: (
           <>
-            <p>下列项目仍在使用它。可修改草稿的输入，或等待任务结束。已提交的实验需要保留关联内容。</p>
+            <p>下列项目仍在使用它。可更换草稿输入、归档关联实验或等待任务结束。</p>
             <div className="resource-blockers">
               {blocked.map((ref) =>
                 ref.kind === "analysis" || (ref.kind === "model" && path === `models/${ref.id}`) ? (
@@ -62,6 +76,7 @@ export function useRemoval() {
                 ),
               )}
             </div>
+            <ArchiveNotice items={archived} />
           </>
         ),
         okText: "关闭",
@@ -70,7 +85,14 @@ export function useRemoval() {
     }
     modal.confirm({
       title: `删除${label}「${name}」？`,
-      content: effects.map((effect) => <p key={effect}>{effect}</p>),
+      content: (
+        <>
+          {effects.map((effect) => (
+            <p key={effect}>{effect}</p>
+          ))}
+          <ArchiveNotice items={archived} />
+        </>
+      ),
       okText: `删除${label}`,
       cancelText: "取消",
       okButtonProps: { danger: true },
@@ -81,6 +103,7 @@ export function useRemoval() {
             body: JSON.stringify({ key }),
           })
           await onRemoved()
+          if (archived.length) void cache.invalidateQueries({ queryKey: ["experiments"] })
           void cache.invalidateQueries({ queryKey: ["logs"] })
           if (result?.cleaned === false) message.warning("记录已删除。部分产物未能清理，重启后将重试。")
           else message.success(`已删除${label}「${name}」`)

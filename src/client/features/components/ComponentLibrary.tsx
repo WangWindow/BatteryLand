@@ -14,7 +14,7 @@ import { AsyncView } from "../../ui/AsyncView"
 import { download } from "../../ui/download"
 import { feature } from "../../ui/feature"
 import { dateTime } from "../../ui/format"
-import { OpenReference } from "../../ui/ResourceActions"
+import { ArchiveNotice, OpenReference } from "../../ui/ResourceActions"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { changeState, componentId, entryQuery, registryQuery, syncPlatform, upload } from "./queries"
@@ -156,22 +156,39 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
       void client.invalidateQueries({ queryKey: ["components"] })
     },
   })
-  function change(item: Registration, state: ComponentState) {
-    const affected = details.data?.references.length ?? 0
+  async function change(item: ComponentDetails, state: ComponentState) {
     const apply = () => mutation.mutate({ item, state })
     if (state === "enabled") return apply()
+    const latest = await details.refetch()
+    if (latest.error || !latest.data || latest.data.key !== item.key) {
+      message.error(latest.error?.message ?? "组件已变化，请重新核对。")
+      return
+    }
+    const affected = latest.data.references.length
     const action = state === "deleted" ? "删除" : "停用"
     modal.confirm({
       title: `${action}组件 ${item.type}？`,
-      content:
-        (affected ? `${affected} 个实验仍引用该组件，重新启用前无法提交。` : "") +
-        "已提交的任务和快照保留。" +
-        (state === "deleted" ? "可从已删除分组恢复。" : ""),
+      content: (
+        <>
+          {!!affected && <p>{affected} 个未归档实验使用此组件。草稿需更换组件或重新启用后才能提交。</p>}
+          <p>已提交的任务和快照保留。{state === "deleted" && "可从已删除分组恢复。"}</p>
+          <ArchiveNotice items={latest.data.archivedReferences} />
+        </>
+      ),
       okText: action,
       cancelText: "取消",
       okButtonProps: { danger: true },
       onOk: apply,
     })
+  }
+  function linkedExperiment(ref: ComponentDetails["references"][number]) {
+    return (
+      <div className="component-row" key={ref.id}>
+        <button type="button" className="link" onClick={() => open({ kind: "experiment", ...ref })}>
+          {ref.name}
+        </button>
+      </div>
+    )
   }
   function showDialog(current?: ComponentDetails) {
     mutation.reset()
@@ -342,17 +359,20 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
               {
                 key: "references",
                 label: `关联实验 · ${item.references.length}`,
-                children: item.references.length ? (
-                  item.references.map((ref) => (
-                    <div className="component-row" key={ref.id}>
-                      <button type="button" className="link" onClick={() => open({ kind: "experiment", ...ref })}>
-                        {ref.name}
-                      </button>
-                    </div>
-                  ))
-                ) : (
-                  <Empty description="暂无实验引用此组件" />
-                ),
+                children:
+                  item.references.length || item.archivedReferences.length ? (
+                    <>
+                      {item.references.map(linkedExperiment)}
+                      {!!item.archivedReferences.length && (
+                        <details className="archive-notice">
+                          <summary>已归档 · {item.archivedReferences.length}</summary>
+                          <div className="tree-branch">{item.archivedReferences.map(linkedExperiment)}</div>
+                        </details>
+                      )}
+                    </>
+                  ) : (
+                    <Empty description="暂无实验引用此组件" />
+                  ),
               },
             ]}
           />

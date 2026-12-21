@@ -59,6 +59,15 @@ export class Studies {
     if (summary.key !== key) throw new UserError("分析输入已变化，请重新核对文件和权重。", 409)
     this.reader.requireSelected()
     if (spec.space === "model") this.training.requireSelected()
+    // A deletion can finish while plan() is reading the checkpoint from disk.
+    if (
+      spec.space === "model" &&
+      spec.weights &&
+      !this.db
+        .query("SELECT 1 FROM runs WHERE id=?1 UNION ALL SELECT 1 FROM imported_weights WHERE id=?1")
+        .get(spec.weights.id)
+    )
+      throw new UserError("所选权重已删除，请重新选择。", 409)
     const id = crypto.randomUUID()
     this.db.run(
       `INSERT INTO study_jobs(id,name,state,message,device,created_at,spec,network,inputs,total)

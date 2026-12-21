@@ -45,7 +45,7 @@ export function indexInputs(db: Database, id: string, config: ExperimentConfig) 
      VALUES(?,?,?,?,?,?,?,?)
      ON CONFLICT(experiment_id) DO UPDATE SET kind=excluded.kind,task_type=excluded.task_type,
        source_id=excluded.source_id,weight_id=excluded.weight_id,asset_id=excluded.asset_id,
-       clients=excluded.clients,component_pins=excluded.component_pins`,
+       clients=excluded.clients,component_pins=excluded.component_pins,removed_input=NULL,source_split_id=NULL`,
     [
       id,
       kind,
