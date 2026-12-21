@@ -1,7 +1,7 @@
 import { App, Button, Dropdown } from "antd"
 import { ChevronDown, Download } from "lucide-react"
 import { aggregation } from "../../../contracts/compute/federation"
-import { evaluationRole, isEvaluation, predictionRange } from "../../../contracts/http/experiments"
+import { evaluationRole, isEvaluation, isOnnx, predictionRange } from "../../../contracts/http/experiments"
 import type { Estimate, RunReport } from "../../../contracts/http/runs"
 import { saveCopy } from "../../editor/documents"
 import { downloadPrefix } from "../../ui/format"
@@ -18,7 +18,7 @@ function field(value: string | number | null | undefined) {
 function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
   const reference = new Map((selection ?? base.estimates).map((e) => [e.digest, e]))
   const lines = [
-    "reference_run,run,run_id,experiment,revision,model,method,evaluation_role,metric_aggregation,test_key,build_id,model_sha256,points_per_cycle,source_id,dataset_version_id,split_id,cell_sha256,group,file,client,early_cycles,observation_min,observation_max,last_cycle,actual_eol,predicted_eol,absolute_error,relative_error_percent,error_reduction,p05,p95,covered",
+    "reference_run,run,run_id,experiment,revision,model,method,evaluation_role,metric_aggregation,test_key,build_id,model_sha256,points_per_cycle,source_id,dataset_version_id,split_id,cell_sha256,group,file,client,early_cycles,observation_min,observation_max,last_cycle,actual_eol,predicted_eol,absolute_error,relative_error_percent,error_reduction,p05,p95,covered,export_model,precision,absolute_prediction_difference",
   ]
   for (const run of runs) {
     const identity = [
@@ -67,6 +67,9 @@ function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
         lower,
         upper,
         covered,
+        isOnnx(run.config) ? run.config.export_model : null,
+        isOnnx(run.config) ? run.config.precision : null,
+        run === base ? null : Math.abs(anchor.estimate - row.estimate),
       ]
       lines.push(`${identity},${cells.map(field).join(",")}`)
     }
@@ -88,6 +91,7 @@ function json(runs: RunReport[], intersection: boolean) {
       environment: item.environment,
       trial: item.trial,
       metrics: item.metrics,
+      inference: item.inference,
       testKey: item.testKey,
       predictionRange: predictionRange(item.config),
       evaluationScope: intersection ? "common-labelled" : "all",

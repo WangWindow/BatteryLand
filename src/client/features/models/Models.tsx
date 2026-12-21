@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Empty, Segmented, Select, Spin } from "antd"
 import { Box, ChevronRight, Package, PencilLine, RefreshCw, Square, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { evaluableAsset, onnxIssue } from "../../../contracts/compute/onnx"
 import { predictionTarget } from "../../../contracts/http/datasets"
 import { deployment, deploymentTargets, type ModelAsset, type ModelManifest } from "../../../contracts/http/models"
 import { weightLabel } from "../../../contracts/http/transfer"
@@ -11,7 +12,7 @@ import { useRemoval, useRename } from "../../ui/ResourceActions"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
-import type { EvaluationActions } from "./Evaluation"
+import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { cancel, modelsQuery, modelStates as states, weightKey, weightsQuery } from "./queries"
 import { Weights } from "./Weights"
 import "./models.css"
@@ -107,7 +108,10 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
   const path = `models/${asset.id}`
   const client = useQueryClient()
   const refresh = () =>
-    Promise.all([...["models", "logs", "runs", "activity"].map((key) => client.invalidateQueries({ queryKey: [key] }))])
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["experiments", "references"] }),
+      ...["models", "logs", "runs", "activity"].map((key) => client.invalidateQueries({ queryKey: [key] })),
+    ])
   const { message } = App.useApp()
   const stop = useMutation({
     mutationFn: cancel,
@@ -192,6 +196,11 @@ function Details({ asset, ...props }: Props & { asset: ModelAsset }) {
               <TechnicalValue value={info.modelSha256} />
             </dd>
           </dl>
+          {evaluableAsset(asset) ? (
+            <Evaluation {...props} asset={asset} />
+          ) : (
+            asset.state === "ready" && <Alert type="warning" showIcon title={onnxIssue(asset)} />
+          )}
           <Files asset={asset} dark={props.dark} />
         </>
       ) : (

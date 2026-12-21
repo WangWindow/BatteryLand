@@ -19,6 +19,7 @@ export interface PlatformCatalog {
       methods?: string[]
       schema?: Declaration["schema"]
       capabilities?: string[]
+      accepts_curve_mask?: boolean
       points_per_cycle?: number
       preprocessing?: string
       channels?: string[]
@@ -62,6 +63,7 @@ export function platformDefinitions(catalog: PlatformCatalog): Definition[] {
         methods: item.methods,
         schema: item.schema ?? schemaFor(scope, item.registered),
         capabilities: item.capabilities,
+        acceptsCurveMask: item.accepts_curve_mask,
         pointsPerCycle: item.points_per_cycle,
         preprocessing: item.preprocessing,
         channels: item.channels,
@@ -115,6 +117,29 @@ export function definition(scope: string, name: unknown, registry?: Registry) {
 
 export function taskSpec(name: unknown, registry?: Registry) {
   return definition("task", name, registry)?.task
+}
+
+/** The ONNX model and its fixed-window data source only work in an evaluation task. */
+export function onnxOnly(item?: Declaration) {
+  return (item?.scope === "model" || item?.scope === "datafactory") && !!item.capabilities?.includes("onnx_evaluation")
+}
+
+/** A declared channel order is part of the model input, even when the counts agree. */
+export function channelMismatch(model: Declaration, factory: Declaration) {
+  const expected = model.channels
+  const channels = factory.channels
+  if (expected && channels && (expected.length !== channels.length || expected.some((name, i) => name !== channels[i])))
+    return `${model.type} 需要 ${expected.join("、")} 通道，当前为 ${channels.join("、")}。`
+}
+
+/** The local Flower task calls the same model for all clients and for validation. */
+export function federationIssue(item: Declaration) {
+  if (onnxOnly(item)) return "ONNX 仅用于普通评估实验。"
+  if (item.scope === "model" && item.acceptsCurveMask === false)
+    return `${item.type} 的 forward 无法接收曲线和掩码两个位置参数。`
+  if (item.scope === "datafactory" && !item.capabilities?.includes("federated")) return "请选择支持联邦模拟的数据工厂。"
+  if (item.scope === "validate" && !item.capabilities?.includes("federated")) return "请选择支持联邦模拟的验证组件。"
+  if (item.scope === "task" && item.task?.kind !== "train") return "联邦模拟的本地任务应使用训练任务。"
 }
 
 export function defaultTask(kind: NonNullable<Declaration["task"]>["kind"]) {

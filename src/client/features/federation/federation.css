@@ -2,6 +2,19 @@
   font-size: 13px;
   gap: 6px 10px;
 }
+.simulation-model {
+  width: min(260px, 100%);
+}
+.simulation-option {
+  display: grid;
+  max-width: min(360px, 72vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.simulation-option small {
+  color: var(--muted);
+  font-size: 12px;
+}
 .simulation-tabs {
   margin: 14px 0;
 }

@@ -9,6 +9,7 @@ export function referenceIndex(entries: ResourceReference[]) {
     label: (value: string) => labels.get(value) ?? value,
     display: (text: string) => translateReferences(text, labels),
     resolve: (text: string) => translateReferences(text, keys),
+    graphs: entries.filter((r) => r.kind === "onnx"),
     weights: entries.filter((r) => r.kind === "checkpoint"),
   }
 }

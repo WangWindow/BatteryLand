@@ -1,7 +1,7 @@
 import { Empty, Segmented } from "antd"
 import { useState } from "react"
 import { deviceName, gpuName } from "../../../contracts/http/devices"
-import { isOnnx } from "../../../contracts/http/experiments"
+import { isOnnx, modelLabel } from "../../../contracts/http/experiments"
 import type { RunDetail, RunReport } from "../../../contracts/http/runs"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
@@ -78,8 +78,17 @@ export function Artifacts({ run, dark }: { run: RunDetail; dark: boolean }) {
         </dd>
         <dt>模型</dt>
         <dd>
-          {run.config.model} · <code>{model}</code>
+          {modelLabel(run.config)} · <TechnicalValue value={model} />
         </dd>
+        {run.inference && (
+          <>
+            <dt>单次推理</dt>
+            <dd>
+              中位数 {run.inference.medianMs.toFixed(3)} ms · P95 {run.inference.p95Ms.toFixed(3)} ms · 预热{" "}
+              {run.inference.warmup} 次 · 实测 {run.inference.samples} 次，不含文件读取和预处理
+            </dd>
+          </>
+        )}
         <dt>预处理</dt>
         <dd>
           {run.config.platform?.factory.type ?? features} · {inputShape(run.config)}

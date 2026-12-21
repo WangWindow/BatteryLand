@@ -180,6 +180,7 @@ export async function summarize(run: Run, dir: string): Promise<Run> {
   return {
     ...run,
     metrics: evaluated ? resultMetrics(metricScores(specs, result.test), evaluated, aggregation) : null,
+    inference: result.inference,
     bestEpoch,
     validationMetrics,
     validation: validationMetrics.find((m) => m.name === monitor?.name)?.value ?? null,

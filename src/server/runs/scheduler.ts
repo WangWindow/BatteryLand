@@ -7,7 +7,7 @@ import { methodName } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
 import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
-import { evaluationLabel } from "../../contracts/http/experiments"
+import { evaluationLabel, isOnnx } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
 import type { Task } from "../../contracts/http/system"
@@ -19,6 +19,7 @@ import { UserError } from "../errors"
 import { type Plan, restorePlan } from "../experiments/plan"
 import type { SystemLog } from "../logs"
 import { getModel, updateModel } from "../models/catalog"
+import { stageGraph } from "../models/evaluation"
 import { ModelLibrary } from "../models/library"
 import type { DeviceInventory } from "../runtime/devices"
 import type { ComputeEnvironment } from "../runtime/environments"
@@ -179,9 +180,11 @@ export class Scheduler {
     }
     return getModel(this.db, id)
   }
-  private async preflight(config: ExperimentConfig) {
-    await this.env.prepare()
+  private async preflight(config: ExperimentConfig, signal?: AbortSignal) {
+    const cpu = isOnnx(config) && config.device === "cpu"
+    await this.env.prepare(signal, false, cpu)
     this.env.requirePackages()
+    if (isOnnx(config)) this.env.requireOnnx(cpu)
     if (isFederated(config)) this.env.requireFlower()
     this.queue.requireOpen()
     return this.env.requireSelected().name
@@ -329,19 +332,20 @@ export class Scheduler {
     const { card } = active
     const predicting = onlyPredicts(run)
     // 调度器为实验选择显卡，进程只看见这张卡。
-    if (!card) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
-    if (this.env.status().state !== "ready") await this.env.prepare(signal)
-    this.env.requirePackages()
+    const cpu = isOnnx(run.config) && run.config.device === "cpu"
+    if (!card && !cpu) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
+    await this.preflight(run.config, signal)
     const federation = isFederated(run.config)
-    if (federation) this.env.requireFlower()
     signal.throwIfAborted()
     await this.signals.verifyLabels(plan.cells, signal)
     transition(this.db, id, "preparing", `正在为 deeplatform 准备 ${plan.cells.length} 块电芯的划分和寿命标签。`)
     // 已有权重复制到本次运行目录，平台的任务从 pretrain/ 读取
-    const pretrain = reference && (await stagePretrain(this.config.dataDir, reference, dir, signal))
+    const pretrain = plan.graph
+      ? await stageGraph(plan.graph, dir, signal)
+      : reference && (await stagePretrain(this.config.dataDir, reference, dir, signal))
     await prepareExperiment(dir, run, plan, dataRoots(this.db, plan.cells), {
-      device: "cuda:0",
-      workers: federation ? 0 : await this.queue.loaderWorkers(),
+      device: cpu ? "cpu" : "cuda:0",
+      workers: federation || plan.graph ? 0 : await this.queue.loaderWorkers(),
       createWorkDir: () => this.jobs.create(id),
       ...(pretrain ? { pretrain } : {}),
     })
@@ -356,11 +360,11 @@ export class Scheduler {
     const environment: RunEnvironment = {
       ...run.environment,
       versions: this.env.status().versions,
-      gpu: card.info,
+      gpu: card?.info ?? null,
       engine: "deeplatform",
     }
     this.db.run("UPDATE runs SET environment=? WHERE id=?", [JSON.stringify(environment), id])
-    const target = gpuName(card.info)
+    const target = card ? gpuName(card.info) : "CPU"
     transition(this.db, id, "preparing", `输入准备完成，正在 ${target} 上启动 deeplatform。`)
     if (predicting)
       transition(
@@ -369,7 +373,7 @@ export class Scheduler {
         "evaluating",
         run.trial?.method === "direct"
           ? "正在用源模型直接预测目标域测试电芯。"
-          : `正在用已有权重的 checkpoint 预测${evaluationLabel(run.config)}电芯。`,
+          : `正在用${plan.graph ? " ONNX 模型" : "训练权重"}预测${evaluationLabel(run.config)}电芯。`,
       )
     const monitor = primaryMetric(run.config)
     const last = !run.counts.validation || ("components" in run.config && run.config.components?.saveStoppingCheckpoint)

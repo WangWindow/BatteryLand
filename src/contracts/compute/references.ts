@@ -1,20 +1,34 @@
 import { isMap, isScalar, isSeq, parseDocument, type Range, stringify } from "yaml"
 import { yamlLimit } from "../http/experiments"
-import { checkpointName } from "../http/models"
+import { checkpointName, type DeploymentTarget } from "../http/models"
 
 export type ResourceReference = {
   key: string
   label: string
-} & ({ kind: "dataset" } | { kind: "checkpoint"; transferSource: boolean })
+} & (
+  | { kind: "dataset" }
+  | { kind: "checkpoint"; transferSource: boolean }
+  | { kind: "onnx"; targets: DeploymentTarget[] }
+)
 
 /** Keep the human-readable and persisted forms of weight references in sync. */
 export function checkpointPath(run: string) {
   return `runs/${run}/${checkpointName}`
 }
 
+export function onnxPath(asset: string) {
+  return `models/${asset}`
+}
+
 export const referenceHint = checkpointPath("<实验名称>")
+export const onnxHint = onnxPath("<ONNX 模型名称>")
 const runId = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 const checkpoint = new RegExp(`^${checkpointPath(`(${runId})`)}$`)
+const graph = new RegExp(`^${onnxPath(`(${runId})`)}$`)
+
+export function parseOnnxReference(value: unknown) {
+  return typeof value === "string" ? graph.exec(value)?.[1] : undefined
+}
 
 export function parseReference(value: unknown) {
   if (typeof value !== "string") return

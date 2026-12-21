@@ -128,6 +128,22 @@ export async function readResult(dir: string): Promise<ExperimentResult | null> 
     test_predictions_aggregation: "mean_by_battery",
     test_predictions,
   }
+  const timing = value.inference
+  if (timing !== undefined) {
+    if (
+      !timing ||
+      !Number.isSafeInteger(timing.samples) ||
+      timing.samples < 1 ||
+      !Number.isSafeInteger(timing.warmup) ||
+      timing.warmup < 0 ||
+      !Number.isFinite(timing.medianMs) ||
+      timing.medianMs < 0 ||
+      !Number.isFinite(timing.p95Ms) ||
+      timing.p95Ms < timing.medianMs
+    )
+      throw new UserError("实验目录中的推理耗时记录无效。", 409)
+    result.inference = timing
+  }
   if (value.epoch !== undefined) result.epoch = value.epoch
   if (value.stage !== undefined) result.stage = required(value.stage, "stage")
   if (value.train !== undefined) result.train = metrics(value.train, "train")

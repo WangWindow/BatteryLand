@@ -47,11 +47,11 @@ export function align(run: RunReport, peers: RunReport[]): Alignment[] {
     )
       differences.push("数据划分")
     if (current.points_per_cycle !== other.points_per_cycle) differences.push("采样点数")
+    if (run.environment.gpu?.name !== report.environment.gpu?.name) differences.push("计算设备")
     if (!isEvaluation(current) && !isEvaluation(other)) {
       if ((run.trial?.seed ?? current.seed) !== (report.trial?.seed ?? other.seed)) differences.push("种子")
       if (current.epochs !== other.epochs) differences.push("训练轮数")
       if (run.counts.train !== report.counts.train) differences.push("训练样本量")
-      if (!!run.environment.gpu !== !!report.environment.gpu) differences.push("计算设备")
     }
     return { report, common, excluded, differences, compatible: common > 0 && sampleIssues === excluded.length }
   })
@@ -72,7 +72,8 @@ export function intersectReports(base: RunReport, partners: Alignment[]) {
     // including metrics for which the workbench has no subset calculation.
     const complete = r.metrics?.aggregation === "mean_by_battery" && r.metrics.evaluated === estimates.length
     const metrics = complete ? r.metrics : evaluateEstimates(estimates, r.config.metrics ?? r.metrics?.requested)
-    return { ...r, estimates, metrics }
+    // Timings are aggregate measurements of the complete run, not a subset of rows.
+    return { ...r, estimates, metrics, inference: estimates.length === r.estimates.length ? r.inference : undefined }
   })
 }
 
@@ -95,8 +96,17 @@ export function pairPredictions(base: RunReport, estimates: Map<string, Estimate
   let better = 0,
     worse = 0,
     tied = 0
+  let pairs = 0
+  let totalDifference = 0
+  let largestDifference = 0
   for (const row of base.estimates) {
-    const delta = errorReduction(row, estimates.get(row.digest))
+    const other = estimates.get(row.digest)
+    if (!other) continue
+    const difference = Math.abs(row.estimate - other.estimate)
+    pairs++
+    totalDifference += difference
+    largestDifference = Math.max(largestDifference, difference)
+    const delta = errorReduction(row, other)
     if (delta === null) continue
     if (delta > 0) better++
     else if (delta < 0) worse++
@@ -106,5 +116,7 @@ export function pairPredictions(base: RunReport, estimates: Map<string, Estimate
     better,
     worse,
     tied,
+    meanDifference: pairs ? totalDifference / pairs : null,
+    largestDifference,
   }
 }

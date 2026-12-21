@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { clientSplits, isFederated } from "../../../contracts/compute/federation"
+import { onnxIssue } from "../../../contracts/compute/onnx"
 import { defaultSeedRepeats, isTransfer, sourceMismatch, weightMismatch } from "../../../contracts/compute/transfer"
 import type { Registry } from "../../../contracts/http/components"
 import { missingGroups } from "../../../contracts/http/datasets"
@@ -9,11 +10,12 @@ import {
   type ExperimentConfig,
   evaluationRole,
   isEvaluation,
+  isOnnx,
   isWeightEvaluation,
   type SampleSummary,
 } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
-import { weightsQuery } from "../models/queries"
+import { modelsQuery, weightsQuery } from "../models/queries"
 import { sourcesQuery } from "../transfer/queries"
 import { configurationIssue, partitionIssue } from "./eligibility"
 import { partitionsQuery } from "./queries"
@@ -26,6 +28,9 @@ export function useExperimentInputs(
   draftCutoff?: number,
 ) {
   const weightConfig = isWeightEvaluation(config) ? config : undefined
+  const graph = isOnnx(config) ? config : undefined
+  const models = useQuery({ ...modelsQuery, enabled: visible && !!graph })
+  const asset = graph && models.data?.find((item) => item.id === graph.model_asset_id)
   const evaluation = isEvaluation(config)
   const transfer = isTransfer(config) ? config : undefined
   const peers = isFederated(config) ? clientSplits(config) : undefined
@@ -34,10 +39,10 @@ export function useExperimentInputs(
       peers,
       source: transfer?.source_run_id,
       role: evaluation ? evaluationRole(config) : undefined,
-      weights: weightConfig?.weight_run_id,
+      weights: weightConfig?.weight_run_id ?? asset?.sourceId ?? undefined,
       cutoff: config?.early_cycles ?? draftCutoff,
     }),
-    enabled: visible,
+    enabled: visible && (!graph || !models.isPending),
   })
   const options = parts.data ?? []
   // The scope of an evaluation is narrower than that of a training draft.
@@ -87,6 +92,7 @@ export function useExperimentInputs(
     ...(partial ? [sample] : []),
     ...(transfer ? [sources] : []),
     ...(weightConfig ? [checkpoints] : []),
+    ...(graph ? [models] : []),
   ]
   const loading = queries.some((q) => q.isPending)
   const error = queries.find((q) => q.error)?.error
@@ -98,6 +104,10 @@ export function useExperimentInputs(
     if (!config || loading || error) return
     const warning = deviceWarning(config.device, devices.data)
     if (warning) return { message: warning }
+    if (graph) {
+      const problem = onnxIssue(asset, graph)
+      if (problem) return { message: problem }
+    }
     if (weightConfig) {
       if (!weightRun?.weights.some((item) => item.name === weightConfig.checkpoint))
         return { message: "未找到与摘要一致的归档权重。请从模型库重新选择。" }
@@ -120,6 +130,7 @@ export function useExperimentInputs(
     part,
     options,
     weightRun,
+    asset,
     source,
     sources: sources.data ?? [],
     weights,

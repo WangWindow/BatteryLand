@@ -4,17 +4,16 @@ import type { Registry } from "../http/components"
 import { predictionTarget } from "../http/datasets"
 import {
   type ExperimentConfig,
-  isWeightEvaluation,
+  isEvaluation,
   type NumericKey,
   numberFields,
   numericKeys,
   type TrainingConfig,
-  type WeightEvaluation,
   yamlLimit,
 } from "../http/experiments"
 import { checkpointName } from "../http/models"
 import { strategies, type TransferOptions } from "../http/transfer"
-import { definition, record } from "./components/catalog"
+import { definition, onnxOnly, record } from "./components/catalog"
 import { compile, modelFields, type ResolveSplit } from "./components/compile"
 import { isTransfer, transferFields } from "./transfer"
 
@@ -24,12 +23,14 @@ const validSizes = new Validator(sizes as Schema, "7")
 const validSeeds = new Validator(seeds as Schema, "7")
 
 export interface Problem {
+  path?: string
   line: number
   column: number
   message: string
 }
 type TransferField = Exclude<keyof TransferOptions, "source_sha256">
 export type Field =
+  | "model_asset_id"
   | "weight_run_id"
   | "checkpoint"
   | "evaluation_role"
@@ -49,9 +50,11 @@ const transfer: Field[] = [
 ]
 const evaluation: Field[] = [...common, "evaluation_role", "early_cycles", "points_per_cycle"]
 const weights: Field[] = [...evaluation, "weight_run_id", "checkpoint"]
+const onnx: Field[] = [...evaluation, "model_asset_id"]
 
 /** Shared by validation and Monaco, including while a user is editing an incomplete document. */
 function configFields(has: (key: Field) => boolean): readonly Field[] {
+  if (has("model_asset_id")) return onnx
   if (has("weight_run_id") || has("checkpoint")) return weights
   if (has("source_run_id") || has("transfer_strategies")) return transfer
   return training
@@ -99,6 +102,7 @@ function issue(key: Field, value: unknown) {
       )
         return `请在 ${strategies.join("、")} 中选择至少一种策略，不可重复。`
       break
+    case "model_asset_id":
     case "weight_run_id":
     case "source_run_id":
       if (typeof value !== "string" || !/^[0-9a-f-]{36}$/.test(value)) return "请选择已有模型。"
@@ -114,10 +118,12 @@ function issue(key: Field, value: unknown) {
       if (typeof value !== "string" || !/^(auto|cuda:(0|[1-9]\d*))$/.test(value))
         return "工作台实验使用 CUDA，请选择 auto 或 cuda:N。"
       break
-    case "model":
-      if (!definition("model", value) || definition("model", value)?.capabilities?.includes("deployment_only"))
+    case "model": {
+      const model = definition("model", value)
+      if (!model || onnxOnly(model) || model.capabilities?.includes("deployment_only"))
         return "请选择 DeepPlatform 可训练的模型。"
       break
+    }
     default:
       return numericIssue(key, value)
   }
@@ -136,9 +142,9 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
   const problems: Problem[] = []
   const notes: Problem[] = []
   const lines = new LineCounter()
-  const mark = (offset: number, message: string, list = problems) => {
+  const mark = (offset: number, message: string, list = problems, path?: string) => {
     const { line, col } = lines.linePos(offset)
-    list.push({ line, column: col, message })
+    list.push({ line, column: col, message, path })
   }
   try {
     if (!text.length || text.length > yamlLimit) throw new Error()
@@ -185,8 +191,12 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       }
       return 0
     }
-    const problem = (path: string, message: string) => mark(offset(path), message)
+    const problem = (path: string, message: string) => mark(offset(path), message, problems, path)
     const legacy = Object.hasOwn(raw, "schema_version") && !raw.mate && !raw.task
+    if (legacy && Object.hasOwn(raw, "model_asset_id")) {
+      problem("model_asset_id", "旧版 ONNX 配置缺少输入清单，请从模型库重新创建评估实验。")
+      return { problems, notes, legacy }
+    }
     if (!legacy && record(raw.batteryland)) {
       problem(
         "batteryland",
@@ -210,6 +220,7 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       if (!legacy && !resolve && (key === "dataset_version_id" || key === "split_id")) continue
       // The component registry has already validated the model in DeepPlatform YAML.
       if (!legacy && (key === "model" || Object.hasOwn(modelFields, key))) continue
+      if (!legacy && key === "device" && keys === onnx && output.device === "cpu") continue
       if (
         (key === "evaluation_role" ||
           key === "seed_repeats" ||
@@ -225,8 +236,8 @@ export function parseConfig(text: string, resolve?: ResolveSplit, registry?: Reg
       }
     }
     if (problems.length) return status
-    const config = output as TrainingConfig | WeightEvaluation
-    if (isWeightEvaluation(config)) return { ...status, config }
+    const config = output as ExperimentConfig
+    if (isEvaluation(config)) return { ...status, config }
     if (isTransfer(config)) {
       if (config.source_cycles !== undefined && config.early_cycles > config.source_cycles)
         fieldIssue("early_cycles", `观察窗口不能超过源模型的 ${config.source_cycles} 条记录。`)

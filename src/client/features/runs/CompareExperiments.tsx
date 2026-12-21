@@ -4,7 +4,7 @@ import { Search } from "lucide-react"
 import { useEffect, useState } from "react"
 import { aggregation } from "../../../contracts/compute/federation"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { evaluationLabel, evaluationRole, samePredictionRange } from "../../../contracts/http/experiments"
+import { evaluationLabel, evaluationRole, modelLabel, samePredictionRange } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
 import { count, dateTime, predictionLabel } from "../../ui/format"
 import { runScore } from "../../ui/metrics"
@@ -60,7 +60,7 @@ export function CompareExperiments({ primary, initial, onClose, onCompare }: Pro
         </button>
       ),
     },
-    { title: "模型", width: 126, render: (_, r) => r.config.model },
+    { title: "模型", width: 154, render: (_, r) => modelLabel(r.config) },
     {
       title: "数据集与划分",
       width: 230,

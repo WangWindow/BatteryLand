@@ -45,7 +45,8 @@ export class ComputeEnvironment {
   private startedAt = 0
   private detail: string | null = null
   private failure: string | null = null
-  private pending?: { promise: Promise<void>; stop: AbortController; waiting: number }
+  private pending?: { promise: Promise<void>; stop: AbortController; waiting: number; cpuOnly: boolean }
+  private gpuChecked = false
   private readonly stop = new AbortController()
   private inUse = 0
   private state: EnvironmentStatus["state"] = "idle"
@@ -115,6 +116,17 @@ export class ComputeEnvironment {
       throw new EnvironmentError("training", `联邦模拟需要 ${recipe}，请在训练环境中安装并重新检查。`, 422)
   }
 
+  requireOnnx(cpu: boolean) {
+    const packages = this.versions?.packages
+    if (packages?.["onnxruntime-gpu"] && packages.onnxruntime)
+      throw new EnvironmentError("training", "训练环境中有两种 ONNX Runtime，请只保留一种并重新检查环境。", 422)
+    if (packages?.["onnxruntime-gpu"] || (cpu && packages?.onnxruntime)) return
+    const hint = cpu
+      ? "请在训练环境中安装 onnxruntime。"
+      : "请在训练环境中使用 onnxruntime-gpu，或将 mate.device 改为 cpu。"
+    throw new EnvironmentError("training", `缺少 ONNX 推理依赖。${hint}`, 422)
+  }
+
   status(): EnvironmentStatus {
     const entry = this.manager.current(this.purpose)
     const interpreter = entry?.path ?? null
@@ -143,25 +155,27 @@ export class ComputeEnvironment {
     this.stop.abort()
   }
 
-  async prepare(signal?: AbortSignal, recheck = false): Promise<void> {
+  async prepare(signal?: AbortSignal, recheck = false, cpuOnly = false): Promise<void> {
     if (this.stop.signal.aborted) throw new UserError("服务正在关闭。", 503)
     signal?.throwIfAborted()
-    if (this.state === "ready" && !recheck) return
+    const needsGpu = this.purpose === "training" && !cpuOnly
+    if (this.state === "ready" && !recheck && (!needsGpu || this.gpuChecked)) return
     this.requireSelected()
     // Cancellation belongs to the requesting job. Shared preparation stops only after its last waiter leaves.
-    if (this.pending?.stop.signal.aborted) {
+    // A failed GPU probe must not prevent an independent CPU evaluation, and a CPU probe cannot validate CUDA.
+    if (this.pending && (this.pending.stop.signal.aborted || this.pending.cpuOnly !== cpuOnly)) {
       await this.pending.promise.catch(() => {})
-      return this.prepare(signal, recheck)
+      return this.prepare(signal, recheck, cpuOnly)
     }
     if (!this.pending) {
       const stop = new AbortController()
-      const promise = this.initialize(stop.signal).finally(() => {
+      const promise = this.initialize(stop.signal, needsGpu).finally(() => {
         this.phase = null
         this.detail = null
         this.startedAt = 0
         this.pending = undefined
       })
-      this.pending = { promise, stop, waiting: 0 }
+      this.pending = { promise, stop, waiting: 0, cpuOnly }
     }
     const shared = this.pending
     shared.waiting++
@@ -247,7 +261,7 @@ export class ComputeEnvironment {
     }
   }
 
-  private async initialize(cancel: AbortSignal) {
+  private async initialize(cancel: AbortSignal, needsGpu: boolean) {
     const signal = AbortSignal.any([this.stop.signal, cancel])
     const training = this.purpose === "training"
     this.state = "preparing"
@@ -272,7 +286,7 @@ export class ComputeEnvironment {
             ]
           : []),
       )
-      if (training) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
+      if (needsGpu) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
       signal.throwIfAborted()
       const timeout = 90_000
       const started = Date.now()
@@ -308,6 +322,8 @@ export class ComputeEnvironment {
       )
         throw new Error("Invalid compute environment")
       this.checkedAt = Date.now()
+      this.gpuChecked = needsGpu
+      if (training) versions.onnxruntime = versions.packages["onnxruntime-gpu"] ?? versions.packages.onnxruntime
       this.versions = versions
       this.state = "ready"
       const libraries = [`Python ${versions.python}`, `Polars ${versions.polars}`, `NumPy ${versions.numpy}`]

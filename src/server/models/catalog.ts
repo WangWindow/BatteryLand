@@ -4,15 +4,20 @@ import type { CheckpointName, ModelAsset, ModelState, Precision } from "../../co
 import { UserError } from "../errors"
 import { checkedFile } from "../storage/artifacts"
 
-type Row = Omit<ModelAsset, "manifest" | "files"> & { manifest: string | null; files: string | null }
+type Row = Omit<ModelAsset, "manifest" | "files" | "metrics"> & {
+  manifest: string | null
+  files: string | null
+  metrics: string | null
+}
 
 const select = `SELECT a.id,a.name,a.display_name AS displayName,a.origin,a.source_id AS sourceId,a.run_number AS runNumber,a.source_name AS sourceName,a.split_id AS splitId,
   a.checkpoint,a.precision,a.state,a.message,a.created_at AS createdAt,a.finished_at AS finishedAt,
-  a.manifest,a.files FROM model_catalog a`
+  a.manifest,a.files,(SELECT json_extract(config,'$.metrics') FROM runs WHERE id=a.source_id) AS metrics FROM model_catalog a`
 
 function decode(row: Row): ModelAsset {
   return {
     ...row,
+    metrics: row.metrics ? JSON.parse(row.metrics) : undefined,
     manifest: row.manifest ? JSON.parse(row.manifest) : null,
     files: row.files ? JSON.parse(row.files) : [],
   }

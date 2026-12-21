@@ -1,8 +1,7 @@
 import { parse } from "yaml"
-import { definition, record, taskSpec } from "../../../contracts/compute/components/catalog"
-import type { Registry } from "../../../contracts/http/components"
+import { definition, onnxOnly, record, taskSpec } from "../../../contracts/compute/components/catalog"
 
-export type Template = "train" | "evaluate" | "finetune" | "staged"
+export type Template = "train" | "evaluate" | "onnx" | "finetune" | "staged"
 
 const sources = import.meta.glob<string>("../../../deeplatform/configs/*.yaml", {
   query: "?raw",
@@ -25,26 +24,15 @@ export const examples = Object.values(sources).flatMap((text) => {
   }
   const task = taskSpec(type("task"))
   if (!task || !type("model") || !type("datafactory")) return []
-  const template = task.kind === "transfer" ? (task.staged ? "staged" : "finetune") : task.kind
+  const template = onnxOnly(definition("model", type("model")))
+    ? "onnx"
+    : task.kind === "transfer"
+      ? task.staged
+        ? "staged"
+        : "finetune"
+      : task.kind
   return [{ doc, text, template, type }]
 })
-
-/** Only offer templates that can run with the active local training components. */
-export function simulationModels(registry?: Registry) {
-  const models = new Set<string>()
-  for (const { template, type } of examples) {
-    if (template !== "train" || !taskSpec(type("task"), registry)) continue
-    const model = definition("model", type("model"), registry)
-    if (
-      model &&
-      ["datafactory", "validate"].every((scope) =>
-        definition(scope, type(scope), registry)?.capabilities?.includes("federated"),
-      )
-    )
-      models.add(model.type)
-  }
-  return [...models].sort()
-}
 
 function example(template: Template, model?: string) {
   const matches = examples.filter((example) => example.template === template)

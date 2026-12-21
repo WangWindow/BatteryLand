@@ -1,22 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button } from "antd"
-import { deviceWarning } from "../../contracts/http/devices"
+import { type Device, deviceWarning } from "../../contracts/http/devices"
 import { type Purpose, purposeNames } from "../../contracts/http/environments"
 import { environmentQuery, type Status } from "../api/environment"
 import { openSettings } from "../workbench/settingsLocation"
 
 interface Requirement {
   purpose: Purpose
+  device?: Device
 }
 
-function issue(data: Status | undefined, { purpose }: Requirement) {
+function issue(data: Status | undefined, { purpose, device = "auto" }: Requirement) {
   if (!data) return "正在读取环境设置…"
   if (data.updating) return "这个 Python 环境正在更新，请等待安装完成。"
   if ("gpus" in data) {
-    const warning = deviceWarning("auto", data)
+    const warning = deviceWarning(device, data)
     if (warning) return warning
   }
-  if (data.failure) return data.failure
+  if (data.failure && device !== "cpu") return data.failure
   if (!data.installed) return `请先为${purposeNames[purpose]}选择 Python 环境。`
   if (data.missing?.length) return `训练环境缺少 ${data.missing.join("、")}。请安装推荐依赖后重新检查。`
 }

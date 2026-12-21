@@ -1,5 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { predictionTarget } from "./datasets"
+import type { MetricSpec } from "./experiments"
 
 /** The same graph is packaged with a separate runtime for each supported execution provider. */
 export const deployment = {
@@ -84,6 +85,7 @@ export function pointsPerCycle(shape: ModelManifest["shape"]) {
 
 export interface ModelAsset {
   id: string
+  metrics?: MetricSpec[]
   name: string
   displayName: string
   precision: Precision | null

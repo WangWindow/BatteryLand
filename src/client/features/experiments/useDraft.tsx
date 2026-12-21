@@ -90,7 +90,7 @@ export function useDraft(
   const processed = useRef<ExperimentRequest>(undefined)
 
   const reset = (draft?: Local, group?: ExperimentGroup) => {
-    if (draft && refs.isStale) void refs.refetch()
+    if (draft && (!draft.saved || refs.isStale)) void refs.refetch()
     let next = draft && !draft.saved?.runId && !draft.converted ? documentFor(draft, parts) : draft
     if (next && !next.saved) {
       const name = suggestedName(next.name, list)
@@ -144,7 +144,7 @@ export function useDraft(
       message.error((error as Error).message)
     }
   }
-  const edit = (patch: Partial<ExperimentConfig>) => revise(() => changeConfig(yaml, patch))
+  const edit = (patch: Partial<ExperimentConfig>) => revise(() => changeConfig(yaml, patch, registry.data))
   const chooseSplit = (part: Partition) => revise(() => bindSplit(yaml, part))
 
   async function exportYaml() {
@@ -306,7 +306,7 @@ export function useDraft(
       .mutateAsync(JSON.stringify({ name: item.name, yaml, componentPins }))
       .catch(() => undefined)
     if (!summary) return
-    const runtime = await check.mutateAsync({ purpose: "training" })
+    const runtime = await check.mutateAsync({ purpose: "training", device: config.device })
     if (!runtime) return
     const key = crypto.randomUUID()
     modal.confirm({

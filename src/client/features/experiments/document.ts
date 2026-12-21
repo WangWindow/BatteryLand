@@ -2,6 +2,7 @@ import { isMap, isScalar, isSeq, parseDocument } from "yaml"
 import { definition } from "../../../contracts/compute/components/catalog"
 import { parseConfig } from "../../../contracts/compute/config"
 import { checkpointPath, componentPath } from "../../../contracts/compute/references"
+import type { Registry } from "../../../contracts/http/components"
 import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
 import { checkpointName } from "../../../contracts/http/models"
 import type { ExperimentStart } from "./queries"
@@ -149,7 +150,7 @@ export function removeTrainingLimit(yaml: string) {
   return doc.toString({ lineWidth: 0 })
 }
 
-export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
+export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>, registry?: Registry) {
   return updateYaml(yaml, (doc) => {
     if (doc.has("schema_version")) return Object.entries(patch)
     const changes: Change[] = []
@@ -165,8 +166,7 @@ export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
         const entry = doc.getIn(path)
         if (entry === undefined) {
           const type = doc.getIn([...section, "type"])
-          if (typeof type !== "string" || !definition(scope, type)?.parameters.some((p) => p.name === threshold))
-            continue
+          if (!definition(scope, type, registry)?.parameters.some((p) => p.name === threshold)) continue
         }
         if (scope === "model" && "source_cycles" in patch) {
           if (patch.source_cycles) changes.push([path.join("."), patch.source_cycles])

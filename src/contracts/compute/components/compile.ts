@@ -1,9 +1,9 @@
 import type { Extensions, Registry } from "../../http/components"
 import { predictionTarget } from "../../http/datasets"
 import { type EarlyStop, type MetricSpec, numberFields, type TrainingComponents } from "../../http/experiments"
-import { parseReference, referenceHint } from "../references"
+import { onnxHint, parseOnnxReference, parseReference, referenceHint } from "../references"
 import { transferFields } from "../transfer"
-import { readComponents, record, type Source, type Warn } from "./catalog"
+import { channelMismatch, federationIssue, onnxOnly, readComponents, record, type Source, type Warn } from "./catalog"
 import { compileFederation } from "./federation"
 import { factoryBindings } from "./schema"
 
@@ -41,6 +41,13 @@ export function compile(
   const transfer = spec?.kind === "transfer"
   const factory = primary("datafactory", true)
   const model = primary("model", true)
+  const onnx = onnxOnly(model?.definition)
+  if (onnx && (!evaluating || !task?.definition?.capabilities?.includes("onnx_evaluation") || mate.federation))
+    problem("task.type", "ONNX 模型需要支持 ONNX 的普通评估任务。")
+  if (factory && onnx !== onnxOnly(factory.definition))
+    problem(`${factory.path}.type`, onnx ? "请选择按 ONNX 清单读取电芯的数据工厂。" : "此数据工厂只用于 ONNX 评估。")
+  if (onnx && !primary("validate")?.definition?.capabilities?.includes("onnx_evaluation"))
+    problem("validate.type", "请选择支持直接按 EOL 圈数评分的验证组件。")
   const factoryPath = `${factory?.path ?? "datafactory"}.params`
   const modelPath = `${model?.path ?? "model"}.params`
 
@@ -81,14 +88,8 @@ export function compile(
   }
   if (Object.keys(extensions).length) output.extensions = extensions
   if (factory?.definition && model) {
-    const channels = factory.definition.channels
-    const expected = model.definition?.channels
-    if (
-      channels &&
-      expected &&
-      (channels.length !== expected.length || channels.some((name, i) => name !== expected[i]))
-    )
-      problem("datafactory.type", `${model.type} 需要 ${expected.join("、")} 通道，当前为 ${channels.join("、")}。`)
+    const mismatch = model.definition && channelMismatch(model.definition, factory.definition)
+    if (mismatch) problem(`${factory.path}.type`, mismatch)
     const params = Object.fromEntries(
       Object.entries(factory.params).filter(([key]) => key !== "dataset" && !factoryBindings.includes(key)),
     )
@@ -97,7 +98,7 @@ export function compile(
         type: factory.type,
         params: resolveParam(params),
         preprocessing: factory.definition.preprocessing,
-        channels,
+        channels: factory.definition.channels,
         capabilities: factory.definition.capabilities,
         inputs: factory.definition.acceptsExtraParams ? undefined : factory.definition.parameters.map((p) => p.name),
       },
@@ -119,9 +120,11 @@ export function compile(
 
   const federation = compileFederation(mate, resolve, problem)
   if (federation) {
-    if (spec?.kind !== "train") problem("task.type", "联邦模拟的本地任务应使用训练任务。")
-    if (!factory?.definition?.capabilities?.includes("federated"))
-      problem("datafactory.type", "请选择支持联邦模拟的数据工厂。")
+    for (const item of [task, model, factory, primary("validate", true)]) {
+      if (!item?.definition) continue
+      const issue = federationIssue(item.definition)
+      if (issue) problem(`${item.path}.type`, issue)
+    }
     if (factory?.params.dataset !== undefined)
       problem(`${factoryPath}.dataset`, "请在联邦客户端中选择划分，移除此处的 dataset。")
   }
@@ -141,8 +144,12 @@ export function compile(
   const runtime = primary("runtime", false, "accelerator")
   if (runtime?.params.device !== undefined && read(runtime.params.device) !== mate.device)
     problem(`${runtime.path}.params.device`, '运行设备与 mate.device 不一致，可使用 "@device"。')
-  const reference = parseReference(mate.pretrain_path)
-  if (evaluating || transfer) {
+  const reference = onnx ? undefined : parseReference(mate.pretrain_path)
+  if (onnx) {
+    const id = parseOnnxReference(mate.pretrain_path)
+    if (!id) problem("mate.pretrain_path", `请选择模型库中的 ONNX 模型，格式为 ${onnxHint}。`)
+    else bind("model_asset_id", "mate.pretrain_path", id)
+  } else if (evaluating || transfer) {
     if (!reference) problem("mate.pretrain_path", `请选择训练权重，格式为 ${referenceHint}。`)
   } else if (mate.pretrain_path !== undefined) problem("mate.pretrain_path", "只有评估和微调任务读取已有权重。")
   if (reference) {
@@ -308,8 +315,6 @@ export function compile(
     sourcePaths.epochs = "mate.federation.rounds"
     if (!named("others", "early_stop")) problem("others", "请保留 early_stop 组件。")
     if (!named("schedulers", "scheduler")) problem("schedulers", "请保留 scheduler 组件。")
-    if (!validate?.definition?.capabilities?.includes("federated"))
-      problem("validate.type", "请选择支持联邦模拟的验证组件。")
   }
   if (!evaluating) {
     const components = output.components as TrainingComponents

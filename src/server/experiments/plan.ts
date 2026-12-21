@@ -17,6 +17,7 @@ import type { Trial } from "../../contracts/http/transfer"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { resolveWeight } from "../models/checkpoints"
+import { resolveGraph } from "../models/evaluation"
 import { overlaps, weightSources } from "./lineage"
 import { type InputCell, inputCell, partitionRows, sampledRows, snapshot, usable } from "./members"
 import { resolveSource } from "./transfer"
@@ -35,6 +36,7 @@ export interface Plan {
   datasetSignature: string
   splitSignature: string
   sourceModel?: Awaited<ReturnType<typeof resolveSource>>
+  graph?: Awaited<ReturnType<typeof resolveGraph>>
   testKey: string
 }
 
@@ -81,9 +83,10 @@ async function planPartition(
     : isWeightEvaluation(config)
       ? await resolveWeight(db, dataDir, config)
       : undefined
-  if (isOnnx(config)) throw new UserError("ONNX 仅用于部署，评估请选择训练权重。", 422)
-  if (isWeightEvaluation(config)) {
-    const sources = weightSources(db, config.weight_run_id)
+  const graph = isOnnx(config) ? await resolveGraph(db, dataDir, config) : undefined
+  const origin = isWeightEvaluation(config) ? config.weight_run_id : graph?.sourceId
+  if (origin) {
+    const sources = weightSources(db, origin)
     const collisions = overlaps(db, sources, config.split_id, "inference", role).get(config.split_id)
     if (collisions)
       throw new UserError(`有 ${collisions} 块所选电芯曾参与该模型的训练或验证，请选择独立的评估组。`, 422)
@@ -150,7 +153,7 @@ async function planPartition(
       ? sampledRows(kept, limit, trial ? [trial.seed ?? config.seed] : transferSeeds(config))
       : kept
   const cells = participants.map((row) => inputCell(config, row))
-  return { cells, sourceModel, skipped }
+  return { cells, sourceModel, graph, skipped }
 }
 
 /** A client may own a subset of a version. Only participating cells can conflict. */
@@ -164,12 +167,10 @@ export async function planTraining(
   const primary = snapshot(db, config.split_id, historical)
   if (primary.versionId !== config.dataset_version_id) throw new UserError("该划分不属于所选数据集版本。", 422)
   if (!isFederated(config)) {
-    const { cells, sourceModel, skipped } = await planPartition(db, dataDir, config, primary, trial)
+    const part = await planPartition(db, dataDir, config, primary, trial)
     return {
-      cells,
-      sourceModel,
-      skipped,
-      testKey: evaluationKey(config, cells),
+      ...part,
+      testKey: evaluationKey(config, part.cells),
       datasetSignature: primary.datasetSignature,
       splitSignature: primary.splitSignature,
     }
@@ -217,7 +218,10 @@ export async function planTraining(
 /** Rebuild the submitted binding using the same rules for execution and retrospective checks. */
 export async function restorePlan(db: Database, dataDir: string, run: RunReport): Promise<Plan> {
   const { config, environment } = run
-  if (environment.features !== featureVersion(config) || environment.model !== modelVersion)
+  if (
+    environment.features !== featureVersion(config) ||
+    environment.model !== (isOnnx(config) ? config.model_sha256 : modelVersion)
+  )
     throw new UserError("当前模型或预处理版本与提交时不一致，请使用原版本。", 409)
   const plan = await planTraining(db, dataDir, config, run.trial, true)
   // A display-name edit changes neither the members nor their frozen identities.

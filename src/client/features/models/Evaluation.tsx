@@ -1,14 +1,18 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, Button, Segmented, Select, Spin } from "antd"
+import { Alert, Button, Checkbox, Segmented, Select, Spin } from "antd"
 import { FlaskConical } from "lucide-react"
+import { useState } from "react"
+import { hasExportInputs } from "../../../contracts/compute/components/catalog"
+import { type EvaluationAsset, onnxInput } from "../../../contracts/compute/onnx"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import type { EvaluationRole } from "../../../contracts/http/experiments"
+import { type DeploymentTarget, deployment } from "../../../contracts/http/models"
 import type { SourceModel, WeightRef } from "../../../contracts/http/transfer"
 import { count, predictionLabel } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
 import { inferenceIssue, skippedHint, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
-import { weightYaml } from "../experiments/yaml"
+import { onnxYaml, weightYaml } from "../experiments/yaml"
 
 export interface EvaluationSelection {
   split: string
@@ -23,19 +27,28 @@ export interface EvaluationActions {
   onBrowse: (version?: string, split?: string) => void
 }
 
-/** Evaluate one archived checkpoint against just the selected group. */
+type Source =
+  | { run: SourceModel; weight: WeightRef; asset?: never }
+  | { asset: EvaluationAsset; run?: never; weight?: never }
+
+/** Both model formats use the same split, label and training-overlap checks. */
 export function Evaluation({
   run,
   weight,
+  asset,
   visible,
   evaluation,
   onEvaluationChange,
   onExperiment,
   onBrowse,
-}: EvaluationActions & { run: SourceModel; weight: WeightRef }) {
-  const { name, config } = run
+}: EvaluationActions & Source) {
+  const [single, setSingle] = useState(false)
+  const targets = asset?.manifest.targets ?? []
+  const [device, setDevice] = useState<DeploymentTarget>(targets[0] ?? "cpu")
+  const name = asset ? asset.displayName : run.name
+  const config = asset ? onnxInput(asset.manifest) : run.config
   const { early_cycles: cycles } = config
-  const preferred = run.clients?.length ? undefined : config.split_id
+  const preferred = asset ? asset.splitId : run.clients?.length ? undefined : run.config.split_id
   const splits = useQuery({ ...partitionsQuery({ cutoff: cycles }), enabled: visible })
   const list = splits.data ?? []
   const selected = evaluation.split
@@ -45,7 +58,7 @@ export function Evaluation({
   // Never silently substitute the test set for a validation group the user selected.
   const role = evaluation.role ?? (selected?.counts.validation && !selected.counts.test ? "validation" : "test")
   const match = useQuery({
-    ...partitionsQuery({ weights: run.id, role, cutoff: cycles }),
+    ...partitionsQuery({ weights: asset ? asset.sourceId : run.id, role, cutoff: cycles }),
     enabled: visible && !!selected,
   })
   const part = match.data?.find((p) => p.id === selected?.id)
@@ -58,12 +71,31 @@ export function Evaluation({
   function start() {
     if (!part || problem) return
     const dataset = name.includes(part.dataset) ? "" : `${part.dataset.slice(0, 24)} · `
-    const title = `${name.slice(0, 70 - dataset.length)} · ${dataset}${roleLabels[role]}组${label}`
-    onExperiment(part.versionId, part.id, title, weightYaml(part, run, weight, role, title))
+    const suffix = ` · ${dataset}${roleLabels[role]}组${label}`
+    const title = name.slice(0, 80 - suffix.length).trimEnd() + suffix
+    const yaml = asset ? onnxYaml(part, asset, role, title, device) : weightYaml(part, run, weight, role, title, single)
+    onExperiment(part.versionId, part.id, title, yaml)
   }
   return (
     <section className="model-section">
       <h2>评估数据</h2>
+      {asset ? (
+        <div className="model-line">
+          <span>推理设备</span>
+          <Segmented<DeploymentTarget>
+            aria-label="ONNX 推理设备"
+            value={device}
+            onChange={setDevice}
+            options={targets.map((value) => ({ value, label: deployment[value].label }))}
+          />
+        </div>
+      ) : (
+        hasExportInputs(run.config) && (
+          <Checkbox checked={single} onChange={(event) => setSingle(event.target.checked)}>
+            与 ONNX 对齐 · 完整窗口，逐块计时
+          </Checkbox>
+        )
+      )}
       <div className="model-line">
         <Select
           className="model-split"
@@ -122,7 +154,7 @@ export function Evaluation({
               块
             </span>
             <span>{skippedHint(part, cycles, role) ?? windowHint(part)}</span>
-            <span>{predictionLabel(config)}</span>
+            <span>{single ? `前 ${cycles} 圈 · 单次预测` : predictionLabel(config)}</span>
           </p>
           {problem && <Alert type="warning" showIcon title={problem} />}
           {caution && <Alert type="warning" showIcon title={caution} />}

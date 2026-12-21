@@ -1,7 +1,14 @@
 import type { Schema } from "@cfworker/json-schema"
-import { componentScopes, definitions } from "../../contracts/compute/components/catalog"
+import {
+  channelMismatch,
+  componentScopes,
+  definition,
+  definitions,
+  federationIssue,
+  onnxOnly,
+} from "../../contracts/compute/components/catalog"
 import { constraintText } from "../../contracts/compute/components/schema"
-import { referenceHint } from "../../contracts/compute/references"
+import { onnxHint, referenceHint } from "../../contracts/compute/references"
 import { parameterHints } from "../../contracts/compute/strategies"
 import { transferFields } from "../../contracts/compute/transfer"
 import type { Registry } from "../../contracts/http/components"
@@ -76,9 +83,21 @@ const descriptions: Record<string, string> = {
   "others.params.patience": "连续未改善的轮数。",
 }
 
-function choicesFor(scope: string, registry?: Registry) {
+function choicesFor(scope: string, entries: Entries, registry?: Registry) {
+  const federation = entries.has("mate.federation")
+  const evaluation = definition("task", entries.get("task.type")?.value, registry)?.task?.kind === "evaluate"
+  const graph = onnxOnly(definition("model", entries.get("model.type")?.value, registry))
+  const factory =
+    federation && scope === "model" && definition("datafactory", entries.get("datafactory.type")?.value, registry)
   return definitions(scope, registry).filter(
-    (c) => !c.capabilities?.includes("deployment_only") && (scope !== "task" || !!c.task),
+    (c) =>
+      !c.capabilities?.includes("deployment_only") &&
+      (!onnxOnly(c) || evaluation) &&
+      (scope !== "datafactory" || graph === onnxOnly(c)) &&
+      (!graph || !["task", "validate"].includes(scope) || !!c.capabilities?.includes("onnx_evaluation")) &&
+      (scope !== "task" || !!c.task) &&
+      (!federation || !federationIssue(c)) &&
+      (!factory || !channelMismatch(c, factory)),
   )
 }
 
@@ -88,8 +107,8 @@ export function componentAt(path: string, entries: Entries, registry?: Registry)
   const owner = path.match(/^[^.]+(?:\.\d+)?/)?.[0]
   const typePath = `${owner}.type`
   const current = entries.get(typePath)?.value
-  const choices = choicesFor(scope, registry)
-  const component = choices.find((c) => c.type.toLowerCase() === current?.toLowerCase())
+  const choices = choicesFor(scope, entries, registry)
+  const component = definition(scope, current, registry)
   const parameter = component?.parameters.find((p) => path === `${owner}.params.${p.name}`)
   const bound =
     entries.has("mate.federation") && path === "datafactory.params.dataset"
@@ -105,6 +124,10 @@ export function describeField(path: string, entries: Entries, registry?: Registr
   const type = component?.type
   const metadata: string[] = []
   let description = descriptions[key] ?? ""
+  if (onnxOnly(definition("model", entries.get("model.type")?.value, registry))) {
+    if (key === "mate.pretrain_path") description = onnxHint
+    if (key === "mate.device") description = "cpu 使用 CPU。支持 CUDA 的模型还可用 auto 或 cuda:N。"
+  }
   if (entries.has("mate.federation")) {
     if (key === "mate.epochs") description = "每个客户端在一轮聚合中遍历本地训练集的次数。"
     if (key === "mate.device") description = "auto 由调度器分配空闲 GPU，cuda:N 指定可见显卡。"

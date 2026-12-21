@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { clientLabel, isFederated } from "../../../contracts/compute/federation"
 import { metricLabel, relativeTolerance } from "../../../contracts/compute/metrics"
 import type { IndexedFile } from "../../../contracts/http/data"
-import { isEvaluation, predictionRange } from "../../../contracts/http/experiments"
+import { isEvaluation, isOnnx, predictionRange } from "../../../contracts/http/experiments"
 import type { Estimate, RunDetail, RunReport } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { comparisonLabel } from "../runs/queries"
@@ -143,6 +143,7 @@ function Report({
     () =>
       models.slice(1).map((model) => ({
         ...pairPredictions(run, model.values),
+        graph: isOnnx(run.config) || isOnnx(model.run.config),
         id: model.run.id,
         label: model.label,
       })),
@@ -310,12 +311,16 @@ function Report({
     )
   return (
     <>
-      {!!evaluated && predictions.length > 0 && (
+      {predictions.length > 0 && (!!evaluated || predictions.some((p) => p.graph)) && (
         <div className="paired-errors">
-          <span className="context">与「{models[0]?.label}」对比逐电芯绝对误差</span>
-          {predictions.map(({ id, label, better, worse, tied }) => (
+          <span className="context">逐电芯对比 · 基准「{models[0]?.label}」</span>
+          {predictions.map(({ id, label, better, worse, tied, graph, meanDifference, largestDifference }) => (
             <span key={id}>
-              <strong>{label}</strong> · 减小 {count(better)} · 增大 {count(worse)} · 相同 {count(tied)}
+              <strong>{label}</strong>
+              {!!evaluated && ` · 绝对误差减小 ${count(better)} · 增大 ${count(worse)} · 相同 ${count(tied)}`}
+              {graph &&
+                meanDifference != null &&
+                ` · 预测绝对差均值 ${Number(meanDifference.toPrecision(4))} 圈 · 最大 ${Number(largestDifference.toPrecision(4))} 圈`}
             </span>
           ))}
         </div>

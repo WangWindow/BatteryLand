@@ -38,7 +38,16 @@ export interface Metrics {
   meanWidth: number | null
 }
 
+/** Single-input latency on the full evaluation set, after warming up the model. */
+export interface InferenceTiming {
+  samples: number
+  warmup: number
+  medianMs: number
+  p95Ms: number
+}
+
 export interface Run extends Binding {
+  inference?: InferenceTiming
   splitName: string
   targetPool?: number
   trial: Trial | null
@@ -172,6 +181,7 @@ export interface EpochRecord extends GroupMetrics {
 
 /** best_result.json：最佳轮次的指标，以及按电池平均的测试预测。 */
 export interface ExperimentResult {
+  inference?: InferenceTiming
   stage?: string
   epoch?: number
   train?: MetricValues

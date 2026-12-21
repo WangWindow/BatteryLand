@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
-import { checkpointPath, type ResourceReference } from "../../contracts/compute/references"
+import { checkpointPath, onnxPath, type ResourceReference } from "../../contracts/compute/references"
 import { partitionLabel } from "../../contracts/http/datasets"
+import type { DeploymentTarget } from "../../contracts/http/models"
 
 /** 只读取名称，避免打开编辑器时扫描权重和模型文件。原始引用永远优先。 */
 export function references(db: Database): ResourceReference[] {
@@ -20,8 +21,15 @@ export function references(db: Database): ResourceReference[] {
     )
     .all()
   const results: ResourceReference[] = []
+  const graphs = db
+    .query<{ id: string; name: string; targets: string | null }, []>(
+      `SELECT id,display_name AS name,json_extract(manifest,'$.targets') AS targets FROM model_catalog
+     WHERE origin='export' AND state='ready' AND json_extract(manifest,'$.jsonInput')=1 ORDER BY created_at,id`,
+    )
+    .all()
   const used = new Set(splits.map((s) => s.binding))
   for (const row of weights) used.add(checkpointPath(row.id))
+  for (const row of graphs) used.add(onnxPath(row.id))
   function labelFor(key: string, name: string, format = (text: string) => text) {
     let label = format(name)
     for (let n = 2; label !== key && used.has(label); n++) label = format(`${name}（${n}）`)
@@ -39,6 +47,11 @@ export function references(db: Database): ResourceReference[] {
       label: labelFor(key, r.name, checkpointPath),
       transferSource: !!r.baseline,
     })
+  }
+  for (const row of graphs) {
+    const key = onnxPath(row.id)
+    const targets: DeploymentTarget[] = row.targets ? JSON.parse(row.targets) : []
+    results.push({ kind: "onnx", key, label: labelFor(key, row.name, onnxPath), targets })
   }
   return results
 }

@@ -1,31 +1,60 @@
-import { parseDocument } from "yaml"
+import { parseDocument, stringify } from "yaml"
 import { record } from "../../../contracts/compute/components/catalog"
+import { factoryBindings, federatedBindings } from "../../../contracts/compute/components/schema"
 import { strategyName } from "../../../contracts/compute/strategies"
+import type { Registration } from "../../../contracts/http/components"
 import { numberFields, yamlLimit } from "../../../contracts/http/experiments"
 import { type StrategyParameters, simulationStrategies } from "../../../contracts/http/federation"
-import { experimentYaml } from "../experiments/yaml"
+import { initialParameters } from "../components/samples"
+import { matches, type SimulationSetup } from "./models"
 
 export interface ClientInput {
   name: string
   dataset: string
 }
 
-export function newSimulation(model: string) {
-  const name = `${model} · 联邦模拟`
-  const doc = parseDocument(experimentYaml("train", name, { binding: "" }, model))
-  // The local task keeps its own epochs. The server binds a combined dataset at launch.
-  doc.setIn(["mate", "epochs"], 1)
-  doc.setIn(
-    ["mate", "federation"],
-    doc.createNode({
-      rounds: numberFields.epochs.initial,
-      strategy: simulationStrategies[0],
-      clients: [{ dataset: "" }, { dataset: "" }],
-    }),
+export function newSimulation({ model, factory, validate, task, example }: SimulationSetup) {
+  const name = `${model.type} · 联邦模拟`
+  const preset = (item: Registration) => {
+    const entry = example.doc[item.scope]
+    return matches(example, item) && record(entry) && record(entry.params) ? entry.params : {}
+  }
+  const data = initialParameters(factory, preset(factory), !matches(example, factory))
+  for (const key of [...factoryBindings, ...federatedBindings]) delete data[key]
+  const params = initialParameters(
+    model,
+    {
+      early_cycle_threshold: data.early_cycle_threshold,
+      charge_discharge_length: data.charge_discharge_len ?? factory.pointsPerCycle,
+      datafactory: "@datafactory",
+      ...preset(model),
+    },
+    !matches(example, model),
   )
-  for (const key of ["dataset", "root_path", "num_workers", "eval_cycle_min", "eval_cycle_max"])
-    doc.deleteIn(["datafactory", "params", key])
-  return { name, yaml: doc.toString({ lineWidth: 0 }) }
+  const validator = example.doc.validate
+  const used = record(validator) && record(validator.params) ? validator.params.used_metric : undefined
+  const draft = {
+    ...example.doc,
+    mate: {
+      ...(record(example.doc.mate) && example.doc.mate),
+      experiment: name,
+      device: "auto",
+      epochs: 1,
+      federation: {
+        rounds: numberFields.epochs.initial,
+        strategy: simulationStrategies[0],
+        clients: [{ dataset: "" }, { dataset: "" }],
+      },
+    },
+    task: matches(example, task) ? example.doc.task : { type: task.type },
+    datafactory: { type: factory.type, params: data },
+    model: { type: model.type, name: "model", params },
+    validate: {
+      type: validate.type,
+      params: initialParameters(validate, { used_metric: used, ...preset(validate) }, false),
+    },
+  }
+  return { name, yaml: stringify(draft, { lineWidth: 0 }) }
 }
 
 /** Read partially filled rows too, keeping the YAML as the only editable state. */

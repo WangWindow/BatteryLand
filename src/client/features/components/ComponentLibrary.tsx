@@ -260,6 +260,8 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
           )}
           <div className="component-row context">
             <code>{item.filename}</code>
+            {item.channels && <span>通道顺序 · {item.channels.join("、")}</span>}
+            {item.capabilities?.includes("federated") && <span>支持联邦模拟</span>}
             {item.members.length > 1 && <span>同文件注册项 · {item.members.join("、")}</span>}
             <TechnicalValue value={item.digest} label="查看源码 SHA-256" />
             {item.updatedAt && <span>更新于 {dateTime(item.updatedAt)}</span>}

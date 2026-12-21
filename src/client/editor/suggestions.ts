@@ -1,4 +1,4 @@
-import { componentScopes, definition, taskSpec } from "../../contracts/compute/components/catalog"
+import { componentScopes, definition, onnxOnly, taskSpec } from "../../contracts/compute/components/catalog"
 import { strategyDefaults, strategyHints, strategyName } from "../../contracts/compute/strategies"
 import { transferFields } from "../../contracts/compute/transfer"
 import type { Parameter, Registry } from "../../contracts/http/components"
@@ -75,6 +75,7 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
   const owner = componentAt(path, entries, hints.registry)
   if (owner?.bound) return choices
   const task = taskSpec(entries.get("task.type")?.value, hints.registry)
+  const graph = onnxOnly(definition("model", entries.get("model.type")?.value, hints.registry))
   const reference = (name: string) => {
     const field = entries.get(`mate.${name}`)
     if (field?.value) choices.set(JSON.stringify(`@${name}`), `${field.path} = ${field.value}`)
@@ -104,6 +105,10 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
       )
     }
   } else if (key === "mate.pretrain_path") {
+    if (graph) {
+      for (const item of hints.names?.graphs ?? []) choices.set(JSON.stringify(item.label), "ONNX 模型")
+      return choices
+    }
     for (const item of hints.names?.weights ?? []) {
       if (task?.kind === "transfer" && !item.transferSource) continue
       choices.set(JSON.stringify(item.label), "训练权重")
@@ -113,6 +118,12 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
   } else if (key === "mate.federation.params.server_optimizer") {
     for (const name of serverOptimizers) choices.set(name, "服务端优化器")
   } else if (key === "mate.device") {
+    if (graph) {
+      const path = entries.get("mate.pretrain_path")?.value
+      const selected = hints.names?.graphs.find((item) => item.label === path || item.key === path)
+      if (!selected || selected.targets.includes("cpu")) choices.set("cpu", "CPU 推理")
+      if (selected && !selected.targets.includes("cuda")) return choices
+    }
     choices.set("auto", "调度器分配空闲 GPU")
     for (const gpu of hints.devices?.gpus ?? []) choices.set(`cuda:${gpu.index}`, gpuName(gpu))
   } else if (key === "mate.evaluation_role") {

@@ -4,7 +4,7 @@ import { Archive, Plus } from "lucide-react"
 import { useState } from "react"
 import { methodName, sourceMismatch, transferRunCount } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { baselineName, isWeightEvaluation } from "../../../contracts/http/experiments"
+import { baselineName, isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
 import { weightLabel } from "../../../contracts/http/transfer"
 import type { EditorTarget } from "../../editor/completions"
 import { AsyncView } from "../../ui/AsyncView"
@@ -191,6 +191,13 @@ export default function Experiments({
               </div>
             )}
             <PartitionPicker draft={draft} inputs={inputs} onBrowse={onBrowse} />
+            {isOnnx(config) && inputs.asset && (
+              <div className="experiment-row partition-selection">
+                <button type="button" className="link" onClick={() => onModel(config.model_asset_id)}>
+                  ONNX · {inputs.asset.displayName}
+                </button>
+              </div>
+            )}
             {isWeightEvaluation(config) && (
               <div className="experiment-row partition-selection">
                 <button type="button" className="link" onClick={() => onModel(weightKey(config.weight_run_id))}>

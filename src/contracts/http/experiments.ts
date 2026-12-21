@@ -3,7 +3,7 @@ import type { Extensions, MetricDisplay } from "./components"
 import { type IncludedRole, predictionTarget, type RoleCounts } from "./datasets"
 import type { Device } from "./devices"
 import type { FederationOptions } from "./federation"
-import type { CheckpointName } from "./models"
+import type { CheckpointName, Precision } from "./models"
 import type { RunState } from "./runs"
 import type { TransferOptions } from "./transfer"
 
@@ -92,11 +92,14 @@ export type TrainingConfig = NetworkConfig &
   (TransferOptions | FederationOptions | { source_run_id?: never; federated_strategy?: never })
 export type EvaluationRole = "validation" | "test"
 type Evaluation = BaseConfig & { model_sha256: string; evaluation_role?: EvaluationRole }
-/** Kept for archived runs created before ONNX became export-only. */
+/** The asset identifies the graph. Its file digest and export metadata are resolved by the server. */
 export type InferenceConfig = Evaluation & {
-  model: "ONNX"
-  device: "cpu"
+  model: ModelName
+  device: Device
   model_asset_id: string
+  export_model?: string
+  precision?: Precision
+  manifest_sha256?: string
 }
 export type WeightEvaluation = Evaluation & {
   model: ModelName
@@ -108,13 +111,18 @@ export type EvaluationConfig = InferenceConfig | WeightEvaluation
 export type ExperimentConfig = TrainingConfig | EvaluationConfig
 
 export function isOnnx(config?: ExperimentConfig): config is InferenceConfig {
-  return config?.model === "ONNX" && "model_asset_id" in config
+  return !!config && "model_asset_id" in config
 }
 export function isWeightEvaluation(config?: ExperimentConfig): config is WeightEvaluation {
   return !!config && "weight_run_id" in config
 }
 export function isEvaluation(config?: ExperimentConfig): config is EvaluationConfig {
   return isOnnx(config) || isWeightEvaluation(config)
+}
+export function modelLabel(config: ExperimentConfig) {
+  return isOnnx(config)
+    ? [config.export_model, config.model, config.precision?.toUpperCase()].filter(Boolean).join(" · ")
+    : config.model
 }
 /** Old ONNX configurations always used the test group. */
 export function evaluationRole(config: ExperimentConfig): EvaluationRole {
@@ -235,6 +243,7 @@ export type SaveExperiment = FromSchema<typeof experimentSchema>
 
 /** Distinct cells across the proposed runs, counted by their assigned use. */
 export interface ValidationSummary {
+  modelLabel: string
   counts: Pick<RoleCounts, "train" | "validation" | "test">
   unlabelled: number
   /** 记录少于观察窗口的电芯数，平台为缺失的循环补零。 */

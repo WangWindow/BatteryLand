@@ -403,8 +403,10 @@ export async function finishExperiment(db: Database, id: string, dir: string, pl
       !!cell &&
       (item.target === null || cell.eol === null || Math.abs(item.target - cell.eol) <= 1e-6 * Math.max(1, cell.eol))
     if (!close) throw new UserError("平台的预测与本次运行的测试电芯不一致。", 409)
+    byName.delete(item.file_name)
   }
-  if (result.test_predictions.length !== cells.length) throw new UserError("平台的预测没有覆盖全部测试电芯。", 409)
+  if (byName.size || result.test_predictions.length !== cells.length)
+    throw new UserError("平台的预测没有覆盖全部评估电芯。", 409)
   transition(
     db,
     id,

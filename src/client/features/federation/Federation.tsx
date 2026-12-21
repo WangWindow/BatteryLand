@@ -8,7 +8,6 @@ import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import { DraftToolbar } from "../experiments/DraftToolbar"
 import { ExperimentList } from "../experiments/ExperimentList"
-import { simulationModels } from "../experiments/examples"
 import { ImportYaml } from "../experiments/ImportYaml"
 import { type ExperimentRequest, experimentsQuery } from "../experiments/queries"
 import { useDraft } from "../experiments/useDraft"
@@ -19,6 +18,7 @@ import { type Change, updateYaml } from "../experiments/yaml"
 import type { PreviewEstimate } from "../results/Results"
 import { Clients } from "./Clients"
 import { FlowerEnvironment, useFlower } from "./FlowerEnvironment"
+import { simulationModels } from "./models"
 import { newSimulation, simulationPlan } from "./plan"
 import { Settings } from "./Settings"
 import "../experiments/experiments.css"
@@ -77,8 +77,10 @@ export default function Federation({
     onSelect,
     true,
   )
-  const models = simulationModels(draft.registry.data)
-  const model = selectedModel && models.includes(selectedModel) ? selectedModel : models[0]
+  const { registry } = draft
+  const models = useMemo(() => (registry.data ? simulationModels(registry.data) : []), [registry.data])
+  const first = models.find((option) => !option.disabled)
+  const model = selectedModel ? models.find((option) => option.value === selectedModel) : first
   const { message } = App.useApp()
   const { item, config, busy, switchTo, session } = draft
   const plan = useMemo(() => simulationPlan(item?.yaml ?? ""), [item?.yaml])
@@ -102,9 +104,11 @@ export default function Federation({
       message.error((error as Error).message)
     }
   }
-  const error = experiments.error ?? (item && inputs.error)
-  const problem = draft.problems[0]
-  const missing = plan?.clients.findIndex((c) => !c.dataset.trim()) ?? -1
+  const error = experiments.error ?? (item ? inputs.error : registry.error)
+  // Empty client rows have their own prompts. Keep missing model parameters visible from the first edit.
+  const problem = draft.problems.find(
+    (p) => !plan?.clients.some((c, i) => !c.dataset.trim() && p.path === `mate.federation.clients.${i}`),
+  )
   const disabled = busy || draft.archived
   const issue = inputs.issue?.message
   if (draft.result)
@@ -140,6 +144,7 @@ export default function Federation({
             <Button
               onClick={() => {
                 void experiments.refetch()
+                if (registry.error) void registry.refetch()
                 inputs.retry()
               }}
             >
@@ -158,20 +163,45 @@ export default function Federation({
               <span className="spacer" />
               <ImportYaml onOpen={switchTo} />
               <Select
-                aria-label="本地模型模板"
-                value={model}
-                options={models.map((value) => ({ value, label: value }))}
+                className="simulation-model"
+                aria-label="本地模型"
+                prefix={<span className="context">本地模型</span>}
+                placeholder="请选择"
+                loading={registry.isFetching}
+                disabled={registry.isPending || !!registry.error || !models.length}
+                showSearch
+                value={model?.value}
+                options={models}
+                popupMatchSelectWidth={false}
+                optionRender={({ data }) => (
+                  <div className="simulation-option">
+                    <span>
+                      {data.label}
+                      {data.setup?.model.origin === "uploaded" && <small> · 上传</small>}
+                    </span>
+                    {data.issue && <small>{data.issue}</small>}
+                  </div>
+                )}
                 onChange={setModel}
               />
               <Button
                 type="primary"
                 icon={<Plus size={15} />}
-                disabled={!model}
-                onClick={() => model && draft.create(newSimulation(model))}
+                disabled={!model?.setup || !!registry.error}
+                onClick={() => model?.setup && draft.create(newSimulation(model.setup))}
               >
                 新建模拟
               </Button>
             </div>
+            {registry.data && !registry.error && !model?.setup && (
+              <Alert
+                type="warning"
+                title={
+                  model?.issue ??
+                  (first ? "所选模型已不可用，请重新选择。" : (models[0]?.issue ?? "请在组件库启用可训练的模型。"))
+                }
+              />
+            )}
             <div className="experiment-row simulation-tabs">
               <Segmented
                 aria-label="联邦方案范围"
@@ -223,7 +253,7 @@ export default function Federation({
               />
             ) : (
               <>
-                {problem && missing === -1 && (
+                {problem && (
                   <Alert
                     type="error"
                     title={problem.message}

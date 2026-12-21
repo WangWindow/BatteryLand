@@ -28,14 +28,12 @@ for (const { doc } of providerExamples) {
   }
 }
 
-export function example(item: Registration, includeDefaults: boolean) {
-  const { scope, type } = item
-  const entry = examples.get(bindingKey(scope, type))
+/** Only materialize parameters declared by this component. Missing required keys remain visible to schema validation. */
+export function initialParameters(item: Registration, values: Record<string, unknown>, includeDefaults: boolean) {
   const params: Record<string, unknown> = Object.create(null)
   for (const p of item.parameters) {
-    if (entry && Object.hasOwn(entry.params, p.name)) params[p.name] = entry.params[p.name]
-    else if (p.required) params[p.name] = null
-    else if (includeDefaults && p.default !== undefined) {
+    if (Object.hasOwn(values, p.name) && values[p.name] !== undefined) params[p.name] = values[p.name]
+    else if (!p.required && includeDefaults && p.default !== undefined) {
       try {
         params[p.name] = JSON.parse(p.default)
       } catch {
@@ -43,6 +41,14 @@ export function example(item: Registration, includeDefaults: boolean) {
       }
     }
   }
+  return params
+}
+
+export function example(item: Registration, includeDefaults: boolean) {
+  const { scope, type } = item
+  const entry = examples.get(bindingKey(scope, type))
+  const params = initialParameters(item, entry?.params ?? {}, includeDefaults)
+  for (const p of item.parameters) if (p.required && !Object.hasOwn(params, p.name)) params[p.name] = null
   const name = entry?.name
   const component = { type, ...(name && { name }), ...(Object.keys(params).length && { params }) }
   return stringify({ [scope]: entry?.multiple ? [component] : component }, { lineWidth: 0 })

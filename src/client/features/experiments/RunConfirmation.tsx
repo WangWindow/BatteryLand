@@ -5,6 +5,7 @@ import { deviceName } from "../../../contracts/http/devices"
 import {
   type ExperimentConfig,
   isEvaluation,
+  isOnnx,
   type Partition,
   type ValidationSummary,
 } from "../../../contracts/http/experiments"
@@ -49,7 +50,7 @@ export function RunConfirmation({ config, name, environment, partition, summary,
       <p>
         <strong>{name}</strong>
         <br />
-        {config.model} · {deviceName(config.device)}
+        {summary.modelLabel} · {deviceName(config.device)}
         {environment && ` · ${environment}`}
       </p>
       <p>
@@ -96,7 +97,7 @@ export function RunConfirmation({ config, name, environment, partition, summary,
         </p>
       )}
       <p className="fine-print">
-        请确认 PKL {isEvaluation(config) || transfer ? "和权重" : "文件"}
+        请确认 PKL {isOnnx(config) ? "和 ONNX 模型" : isEvaluation(config) || transfer ? "和权重" : "文件"}
         来源可信。提交后配置只读，关闭浏览器不会停止任务。
       </p>
     </>

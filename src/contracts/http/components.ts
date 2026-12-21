@@ -30,6 +30,7 @@ export interface Declaration {
   methods?: string[]
   schema?: Schema
   capabilities?: string[]
+  acceptsCurveMask?: boolean
   pointsPerCycle?: number
   preprocessing?: string
   channels?: string[]

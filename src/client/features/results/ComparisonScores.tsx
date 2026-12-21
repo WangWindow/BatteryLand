@@ -3,9 +3,10 @@ import { useState } from "react"
 import { aggregation } from "../../../contracts/compute/federation"
 import { higherIsBetter, metricKey, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { evaluationLabel, isEvaluation } from "../../../contracts/http/experiments"
+import { evaluationLabel, isEvaluation, modelLabel } from "../../../contracts/http/experiments"
 import { count, signed } from "../../ui/format"
 import { comparisonMetric, scoreText } from "../../ui/metrics"
+import { timing } from "./Measures"
 import type { ModelSeries } from "./predictionPlots"
 
 export function ComparisonScores({ models }: { models: ModelSeries[] }) {
@@ -50,12 +51,13 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
         <div className="compare-score" key={r.id}>
           <div className="run-row">
             <strong>{label}</strong>
-            <span>{r.config.model}</span>
+            <span>{modelLabel(r.config)}</span>
             <span className="context">
               {r.clients.length ? `${aggregation(r.config)} · ${r.clients.length} 个客户端` : partitionLabel(r)} ·{" "}
               {evaluationLabel(r.config)} {count(total)} 块
               {!isEvaluation(r.config) && ` · 训练 ${count(r.counts.train)} 块 · 第 ${r.bestEpoch ?? r.epoch} 轮权重`}
             </span>
+            {r.inference && <span className="context">推理中位数 / P95 · {timing(r)}</span>}
           </div>
           <div className="score-row">
             <div className="score-track">

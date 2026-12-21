@@ -10,7 +10,9 @@ import {
   type ArchiveExperiment,
   type Experiment,
   type ExperimentConfig,
+  isOnnx,
   isWeightEvaluation,
+  modelLabel,
   numberFields,
   type Partition,
   type SampleSummary,
@@ -24,6 +26,7 @@ import { bindingLookup } from "../data/binding"
 import { cycleNumberLimit, memberState } from "../data/datasets"
 import { UserError } from "../errors"
 import { resolveWeight, trainedModels } from "../models/checkpoints"
+import { bindGraph, resolveGraph } from "../models/evaluation"
 import { binding, bindingColumns, bindingJoin, type CountsRow } from "../runs/rows"
 import { indexInputs } from "./inputs"
 import { overlaps, weightSources } from "./lineage"
@@ -51,6 +54,7 @@ export async function validated(
 
 /** 配置只记录已有权重的位置。摘要按持久目录里的记录补全，执行前仍会重新核对。 */
 async function bindReference(db: Database, dataDir: string, config: ExperimentConfig): Promise<ExperimentConfig> {
+  if (isOnnx(config)) return bindGraph(db, config)
   const { pretrain_path, ...rest } = config as ExperimentConfig & { pretrain_path?: string }
   if (!pretrain_path) return rest as ExperimentConfig
   const reference = parseReference(pretrain_path)
@@ -257,6 +261,7 @@ export async function validateExperiment(
     if ((records ?? 0) < config.early_cycles) short++
   }
   return {
+    modelLabel: modelLabel(config),
     counts,
     unlabelled,
     short,
@@ -282,6 +287,7 @@ export async function saveExperiment(db: Database, dataDir: string, input: SaveE
   if (existing) editableExperiment(db, existing, input.revision)
   const { name, config, pins, yaml } = await checkedDraft(db, dataDir, input)
   if (isWeightEvaluation(config)) await resolveWeight(db, dataDir, config)
+  if (isOnnx(config)) await resolveGraph(db, dataDir, config)
   if (isTransfer(config)) await resolveSource(db, dataDir, config)
   if (isFederated(config)) await planTraining(db, dataDir, config)
   const id = existing ?? crypto.randomUUID()

@@ -2,15 +2,24 @@ import { isScalar, parseDocument } from "yaml"
 import { embeddingModels, transferSupport } from "../../../contracts/compute/components/catalog"
 import { modelParameters } from "../../../contracts/compute/components/templates"
 import { higherIsBetter, metricParameters, primaryMetric } from "../../../contracts/compute/metrics"
-import { applyScalarEdits, checkpointPath, componentPath, type ScalarEdit } from "../../../contracts/compute/references"
+import type { EvaluationAsset } from "../../../contracts/compute/onnx"
+import {
+  applyScalarEdits,
+  checkpointPath,
+  componentPath,
+  onnxPath,
+  type ScalarEdit,
+} from "../../../contracts/compute/references"
 import { defaultSeedRepeats, isTransfer } from "../../../contracts/compute/transfer"
 import {
   type EvaluationRole,
   isWeightEvaluation,
+  type MetricSpec,
   type Partition,
   type TrainingConfig,
   type WeightEvaluation,
 } from "../../../contracts/http/experiments"
+import { type DeploymentTarget, pointsPerCycle } from "../../../contracts/http/models"
 import type { SourceModel, Strategy, WeightRef } from "../../../contracts/http/transfer"
 import { exampleText, initialHeadEpochs, type Template } from "./examples"
 
@@ -78,6 +87,20 @@ function trainingValues(config: TrainingConfig): Change[] {
   ]
 }
 
+function metricValues(metrics?: MetricSpec[]): Change[] {
+  if (!metrics) return []
+  const components = new Map(metrics.map((m) => [m.component ?? m.name, m]))
+  const declarations = Array.from(components, ([name, m]) => {
+    const params = metricParameters(m)
+    return { type: m.type, name, ...(params && { params }) }
+  })
+  const used = Object.fromEntries(metrics.map((m) => [m.name, `@${m.component ?? m.name}`]))
+  return [
+    ["metric", declarations.length ? declarations : undefined],
+    ["validate.params.used_metric", used],
+  ]
+}
+
 /**
  * 由工作台内部的配置生成平台格式的 YAML，用于打开旧版快照、生成组件示例和发起域诊断。
  * 微调方式和已有权重都按平台的写法表达。
@@ -98,13 +121,7 @@ export function yamlFor(config: TrainingConfig | WeightEvaluation, part: Pick<Pa
   ]
   values.push(["mate.device", config.device])
   if (config.metrics?.length) {
-    const components = new Map(config.metrics.map((m) => [m.component ?? m.name, m]))
-    const declarations = Array.from(components, ([name, m]) => {
-      const params = metricParameters(m)
-      return { type: m.type, name, ...(params && { params }) }
-    })
-    const used = Object.fromEntries(config.metrics.map((m) => [m.name, `@${m.component ?? m.name}`]))
-    values.push(["metric", declarations], ["validate.params.used_metric", used])
+    values.push(...metricValues(config.metrics))
     if (!evaluation) {
       for (const stage of staged ? ["LP", "FT"] : ["train"]) {
         const spec = primaryMetric(config, stage)
@@ -170,8 +187,15 @@ export function yamlFor(config: TrainingConfig | WeightEvaluation, part: Pick<Pa
 }
 
 /** 用一次运行归档的训练权重评估一个划分。模型结构和观察窗口沿用该次运行。 */
-export function weightYaml(part: Partition, run: SourceModel, weight: WeightRef, role: EvaluationRole, name: string) {
-  return yamlFor(
+export function weightYaml(
+  part: Partition,
+  run: SourceModel,
+  weight: WeightRef,
+  role: EvaluationRole,
+  name: string,
+  single = false,
+) {
+  const text = yamlFor(
     {
       ...run.config,
       device: "auto",
@@ -185,6 +209,38 @@ export function weightYaml(part: Partition, run: SourceModel, weight: WeightRef,
     part,
     name,
   )
+  if (!single) return text
+  const factory = run.config.platform?.factory
+  return updateYaml(text, () => {
+    const changes: Change[] = [["datafactory.params.batch_size", 1]]
+    if (!factory || factory.capabilities?.includes("viq")) {
+      changes.push(
+        ["datafactory.params.eval_cycle_min", run.config.early_cycles],
+        ["datafactory.params.eval_cycle_max", run.config.early_cycles],
+      )
+    }
+    return changes
+  })
+}
+
+export function onnxYaml(
+  part: Partition,
+  asset: EvaluationAsset,
+  role: EvaluationRole,
+  name: string,
+  device: DeploymentTarget,
+) {
+  const { shape } = asset.manifest
+  return updateYaml(exampleText("onnx"), () => [
+    ["mate.experiment", name],
+    ["mate.device", device === "cuda" ? "auto" : "cpu"],
+    ["mate.pretrain_path", onnxPath(asset.id)],
+    ["mate.evaluation_role", role],
+    ["datafactory.params.dataset", part.binding],
+    ["datafactory.params.early_cycle_threshold", shape[1]],
+    ["datafactory.params.charge_discharge_len", pointsPerCycle(shape)],
+    ...metricValues(asset.metrics),
+  ])
 }
 
 /** 迁移实验沿用源模型的网络和观察窗口，一份配置对应一种微调方式。 */
