@@ -85,8 +85,6 @@ function Outline({ article, tree, page, heading }: OutlineProps) {
 function Illustration({ src, alt, title }: ComponentProps<"img">) {
   const [open, setOpen] = useState(false)
   if (typeof src !== "string") return null
-  const file = new URL(src, location.href).searchParams.get("file")
-  const density = file?.match(/@([234]x)\.\w+$/)?.[1]
   return (
     <>
       <span className="guide-illustration">
@@ -97,13 +95,7 @@ function Illustration({ src, alt, title }: ComponentProps<"img">) {
           title="查看原图"
           aria-label={`放大查看 ${alt || "插图"}`}
         >
-          <img
-            src={density ? undefined : src}
-            srcSet={density ? `${src} ${density}` : undefined}
-            alt={alt}
-            loading="lazy"
-            decoding="async"
-          />
+          <img src={src} alt={alt} loading="lazy" decoding="async" />
           <Maximize2 className="guide-zoom" size={16} aria-hidden="true" />
         </button>
         {title && <span className="guide-caption">{title}</span>}

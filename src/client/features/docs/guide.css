@@ -251,7 +251,7 @@
   margin-inline: auto;
   padding: 0;
   width: fit-content;
-  max-width: min(100%, 980px);
+  max-width: 100%;
   cursor: zoom-in;
   overflow: hidden;
   border: 1px solid var(--line);
