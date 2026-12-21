@@ -68,6 +68,7 @@
   border-color: var(--line);
 }
 .file-tile[data-selected="true"],
+.file-tile[data-selected="mixed"],
 .file-tile[data-marquee="add"] {
   background: var(--active);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
@@ -129,7 +130,8 @@
   max-width: 100%;
   color: var(--muted);
 }
-.folder-tile[data-selected="true"] small {
+.folder-tile[data-selected="true"] small,
+.folder-tile[data-selected="mixed"] small {
   color: var(--link);
 }
 .tile-actions {

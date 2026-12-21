@@ -253,7 +253,7 @@ export default function FileList({
       <footer className="pagination">
         <span>
           {folders ? `${count(source.groups.length)} 个文件夹` : `${scope} · ${count(quantity)} 个文件`}
-          {display === "grid" && <span className="marquee-tip"> · 拖动框选，Alt + 拖动移出</span>}
+          {display === "grid" && <span className="marquee-tip"> · 拖动框选，框内全选时取消 · Alt + 拖动移出</span>}
         </span>
         {!folders && (
           <Pagination

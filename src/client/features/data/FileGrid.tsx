@@ -18,12 +18,16 @@ function clearPreview(selection: VanillaSelectionArea) {
   for (const tile of selection.getSelectables()) tile.removeAttribute("data-marquee")
 }
 
+function marqueeAction(tiles: Element[], forceRemove: boolean) {
+  return forceRemove || tiles.every((tile) => tile.getAttribute("data-selected") === "true") ? "remove" : "add"
+}
+
 /** Preview locally during drag, then publish one selection on release. */
 export function FileGrid({ label, children, busy, onSelect }: GridProps) {
   const id = useId()
   const drag = useRef<VanillaSelectionArea | null>(null)
   const dragged = useRef(false)
-  const remove = useRef(false)
+  const forceRemove = useRef(false)
   useEffect(() => {
     const cancel = () => {
       const selection = drag.current
@@ -57,22 +61,27 @@ export function FileGrid({ label, children, busy, onSelect }: GridProps) {
       onStart={({ selection, event }) => {
         drag.current = selection
         dragged.current = true
-        remove.current = Boolean(event?.altKey)
+        forceRemove.current = Boolean(event?.altKey)
         selection.clearSelection(true, true)
       }}
       onMove={({ store }) => {
-        for (const tile of store.changed.added) tile.setAttribute("data-marquee", remove.current ? "remove" : "add")
+        if (!store.changed.added.length && !store.changed.removed.length) return
         for (const tile of store.changed.removed) tile.removeAttribute("data-marquee")
+        // Crossing a single unchecked tile changes the preview for the whole rectangle.
+        const action = marqueeAction(store.selected, forceRemove.current)
+        for (const tile of store.selected) {
+          if (tile.getAttribute("data-marquee") !== action) tile.setAttribute("data-marquee", action)
+        }
       }}
       onStop={({ store, selection }) => {
         if (!drag.current) return
         drag.current = null
         clearPreview(selection)
-        const ids = [...store.selected].flatMap((tile) => {
+        const ids = store.selected.flatMap((tile) => {
           const value = tile.getAttribute("data-tile-id")
           return value ? [value] : []
         })
-        if (!busy && ids.length) onSelect(ids, !remove.current)
+        if (!busy && ids.length) onSelect(ids, marqueeAction(store.selected, forceRemove.current) === "add")
       }}
       onPointerDownCapture={() => {
         dragged.current = false
@@ -99,14 +108,16 @@ interface TileProps {
 
 export function FolderTile({ group, busy, onSelect, onOpen }: TileProps & { group: Group }) {
   const { selected, files, name } = group
+  const checked = files > 0 && selected === files
+  const partial = selected > 0 && selected < files
   return (
-    <li data-tile-id={name} className="file-tile folder-tile" data-selected={selected > 0}>
+    <li data-tile-id={name} className="file-tile folder-tile" data-selected={partial ? "mixed" : checked}>
       <Checkbox
         className="tile-check"
         aria-label={`选择整个 ${name}`}
         disabled={busy}
-        checked={selected === files}
-        indeterminate={selected > 0 && selected < files}
+        checked={checked}
+        indeterminate={partial}
         onChange={(e) => onSelect(e.target.checked)}
       />
       <button
