@@ -190,10 +190,4 @@ def analyze_physical(
     result["features"].sort(
         key=lambda f: -(f["importance"] if f["importance"] is not None else -1)
     )
-    if any(
-        g["temperature"] is not None and g["temperature"] < 0.5 for g in groups
-    ):
-        result["warnings"].append(
-            "部分分组温度覆盖不足一半，差异可能由采集方式引起。"
-        )
     return coords

@@ -1,13 +1,14 @@
-import { Checkbox, Empty, Segmented, Select, Table } from "antd"
+import { Checkbox, Segmented, Select } from "antd"
 import { BarChart, BoxplotChart } from "echarts/charts"
 import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components"
 import { init, use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { FeatureProfile, StudyReport } from "../../../contracts/http/studies"
 import { seriesStyle } from "../../charts/series"
 import { palette } from "../../ui/theme"
 import { featureName, groupLabels, number } from "./format"
+import { StudyTable } from "./StudyTable"
 
 use([BarChart, BoxplotChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -115,12 +116,14 @@ function DistributionChart({
 
 export function Distributions({
   data,
-  selected,
+  features,
+  item,
   onChange,
   dark,
 }: {
   data: StudyReport
-  selected: string
+  features: FeatureProfile[]
+  item: FeatureProfile
   onChange: (name: string) => void
   dark: boolean
 }) {
@@ -128,9 +131,10 @@ export function Distributions({
   const [view, setView] = useState("直方图")
   const [bins, setBins] = useState(12)
   const [normalize, setNormalize] = useState(true)
-  const item = data.features.find((f) => f.name === selected) ?? data.features[0]
-  if (!item) return <Empty description="没有满足条件的特征" />
-  const labels: Record<string, string> = { ...groupLabels(data.groups), source: "全部源域", target: "全部目标域" }
+  const labels = useMemo<Record<string, string>>(
+    () => ({ ...groupLabels(data.groups), source: "全部源域", target: "全部目标域" }),
+    [data.groups],
+  )
   const groups = scope === "按分组"
   const boxes = view === "箱线图"
   return (
@@ -142,7 +146,10 @@ export function Distributions({
           showSearch={{ optionFilterProp: "label" }}
           value={item.name}
           onChange={onChange}
-          options={data.features.map((f) => ({ value: f.name, label: `${featureName(f.name)} · ${f.name}` }))}
+          options={features.map((f) => ({
+            value: f.name,
+            label: featureName(f.name) === f.name ? f.name : `${featureName(f.name)} · ${f.name}`,
+          }))}
         />
         <Segmented size="small" value={scope} onChange={setScope} options={["按域", "按分组"]} />
         <Segmented size="small" value={view} onChange={setView} options={["直方图", "箱线图"]} />
@@ -176,11 +183,9 @@ export function Distributions({
           ? "箱体展示第 25、50、75 百分位，须线到最小值和最大值。"
           : "各组使用相同的分箱边界，最后一箱包含上边界。"}
       </p>
-      <Table
-        size="small"
+      <StudyTable
         rowKey="key"
-        pagination={false}
-        scroll={{ x: 650 }}
+        minWidth={530}
         dataSource={groups ? item.distributions.slice(2) : item.distributions.slice(0, 2)}
         columns={[
           { title: "分组", dataIndex: "key", render: (key: string) => labels[key] },

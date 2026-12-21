@@ -227,7 +227,7 @@ export function Parameters({ spec, onChange }: Props) {
           </p>
         )}
         <div className="study-fields">
-          {number("seed", "随机种子", 2147483647, 0)}
+          {number("seed", "Seed", 2147483647, 0)}
           {number("points", "每组最多展示", 10000)}
           {!model && (
             <label htmlFor={`${id}-fit`}>

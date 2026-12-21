@@ -1,4 +1,4 @@
-import { App, Button, Empty, Segmented, Table } from "antd"
+import { App, Button, Empty, Segmented } from "antd"
 import { useMemo, useState } from "react"
 import type { IndexedFile } from "../../../contracts/http/data"
 import type { StudyReport } from "../../../contracts/http/studies"
@@ -7,10 +7,13 @@ import Scatter from "../../charts/Scatter"
 import { seriesStyle } from "../../charts/series"
 import { count } from "../../ui/format"
 import { featureName, number, percent } from "./format"
+import { StudySearch, StudyTable } from "./StudyTable"
 
 export type OpenPoint = (sourceId: string, file: IndexedFile, cycle: number | undefined, digest: string) => void
 export function Projection({ data, dark, onPreview }: { data: StudyReport; dark: boolean; onPreview: OpenPoint }) {
   const { message } = App.useApp()
+  const [search, setSearch] = useState("")
+  const query = search.trim().toLowerCase()
   const [mode, setMode] = useState("按域")
   const [revision, setRevision] = useState(0)
   const [opening, setOpening] = useState(false)
@@ -84,12 +87,18 @@ export function Projection({ data, dark, onPreview }: { data: StudyReport; dark:
       </p>
       {!!data.features.length && (
         <>
-          <h2>主成分载荷</h2>
-          <Table
-            size="small"
+          <div className="study-row">
+            <h2>主成分载荷</h2>
+            <span className="spacer" />
+            <StudySearch label="搜索特征名称或字段" value={search} onChange={setSearch} />
+          </div>
+          <StudyTable
             rowKey="name"
-            dataSource={data.features}
-            pagination={{ pageSize: 8, showSizeChanger: false }}
+            minWidth={400}
+            filter={query}
+            dataSource={data.features.filter((item) =>
+              `${featureName(item.name)} ${item.name}`.toLowerCase().includes(query),
+            )}
             columns={[
               { title: "特征", dataIndex: "name", render: featureName },
               ...[0, 1].map((i) => ({

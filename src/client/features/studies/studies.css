@@ -139,3 +139,43 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.study-row .study-search {
+  width: min(100%, clamp(180px, 23cqw, 245px));
+}
+.study-notes {
+  margin: 10px 0;
+}
+.study-table-large {
+  height: clamp(230px, 43dvh + 40px, 560px);
+}
+.study-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.studies .study-selected > .ant-table-cell {
+  background-color: var(--active);
+}
+.studies .study-selected > .ant-table-cell:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.study-distribution {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.study-distribution .study-plot {
+  height: clamp(290px, 36dvh, 460px);
+}
+@container (min-width: 1340px) {
+  .study-comparison.with-distribution {
+    grid-template-columns: minmax(760px, 1.25fr) minmax(530px, 1fr);
+  }
+  .study-distribution {
+    padding-left: 14px;
+    border-top: none;
+    border-left: 1px solid var(--line);
+  }
+  .study-distribution > .study-row:first-child {
+    margin-top: 0;
+  }
+}
