@@ -1,10 +1,22 @@
 import type { Source } from "../../contracts/http/data"
 import type { Gpu } from "../../contracts/http/devices"
+import { type ModelInput, predictionRange } from "../../contracts/http/experiments"
 import { dateTime } from "../../contracts/http/format"
 
 const integer = new Intl.NumberFormat("zh-CN")
 export function count(value: number) {
   return integer.format(value)
+}
+
+export function predictionLabel(config: ModelInput) {
+  const { min, max } = predictionRange(config)
+  return min === max ? `前 ${max} 圈 · 单次预测` : `观察长度 ${min}–${max} 圈 · ${max - min + 1} 次预测均值`
+}
+
+export function inputShape(config: ModelInput) {
+  const channels = config.platform?.factory.channels?.length
+  const window = `${config.early_cycles} 圈 × ${config.points_per_cycle} 点`
+  return channels ? `${window} · ${channels} 通道` : window
 }
 
 const decimalFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, minimumFractionDigits: 2 })

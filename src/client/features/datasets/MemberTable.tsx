@@ -1,4 +1,4 @@
-import { App, Button, Checkbox, Dropdown, Input, Select, Table, type TableColumnsType, Tooltip } from "antd"
+import { Alert, App, Button, Checkbox, Dropdown, Input, Select, Table, type TableColumnsType, Tooltip } from "antd"
 import { BarChart3, ChevronDown, Copy, Pin, Search, TriangleAlert } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { observationLimit } from "../../../contracts/compute/training"
@@ -66,22 +66,25 @@ interface Props {
   preview: SplitPreview
   busy: boolean
   onLocate: (file: DatasetMember) => void
+  onFindCells?: () => void
   onAssign?: (pins: SplitParameters["pins"]) => void
 }
 
-export function MemberTable({ version, members, preview, busy, onLocate, onAssign }: Props) {
+export function MemberTable({ version, members, preview, busy, onLocate, onAssign, onFindCells }: Props) {
   const inference = preview.parameters.mode === "inference"
   const options = inference ? inferenceOptions : trainingOptions
   const { modal, message } = App.useApp()
   const [search, setSearch] = useState("")
   const text = useDeferredValue(search).trim().toLowerCase()
-  const [filter, setFilter] = useState<Filter>("all")
+  const [selectedFilter, setFilter] = useState<Filter>("all")
   const [detail, setDetail] = useState("")
   const [stats, setStats] = useState(false)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
   const rows = useMemo(() => memberRows(members, preview, preview.parameters.pins), [members, preview])
   const limit = useMemo(() => rows.reduce((max, row) => Math.min(max, rowLimit(row)), Infinity), [rows])
+  const pending = useMemo(() => rows.some((row) => matches(row, "pending", limit)), [rows, limit])
+  const filter = selectedFilter === "pending" && !pending ? "all" : selectedFilter
   const filtered = useMemo(
     () =>
       rows.filter(
@@ -135,7 +138,7 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
     if (!bulk && !replaced) return apply()
     modal.confirm({
       title: choice === "auto" ? "取消这些成员的手动指定？" : `将选中成员设为“${roleLabels[choice]}”？`,
-      content: `涉及 ${count(ids.length)} 项。${replaced ? `将解除 ${count(replaced)} 个同身份成员的原指定。` : ""}仅更新当前草稿。`,
+      content: `涉及 ${count(ids.length)} 项。${replaced ? `将解除 ${count(replaced)} 个关联文件的原指定。` : ""}仅更新当前草稿。`,
       okText: "应用",
       cancelText: "取消",
       onOk: apply,
@@ -162,7 +165,7 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
             )}
           </button>
           {row.related > 1 && (
-            <button type="button" className="copies" title="查看同一身份组的文件" onClick={() => setDetail(row.id)}>
+            <button type="button" className="copies" title="查看关联文件" onClick={() => setDetail(row.id)}>
               <Copy size={12} />
               {row.related}
             </button>
@@ -253,6 +256,34 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
 
   return (
     <>
+      {!busy && !!preview.blockers.length && (
+        <Alert
+          type="warning"
+          showIcon
+          title={preview.blockers.join(" ")}
+          action={
+            pending && (filter !== "pending" || search) ? (
+              <Button
+                size="small"
+                onClick={() => {
+                  setSearch("")
+                  pick("pending")
+                }}
+              >
+                查看待处理文件
+              </Button>
+            ) : undefined
+          }
+          description={
+            preview.missingCells && onFindCells ? (
+              <button type="button" className="link" onClick={onFindCells}>
+                查找有 EOL 的电芯并追加版本
+              </button>
+            ) : undefined
+          }
+        />
+      )}
+      {!busy && !!preview.warnings.length && <p className="fine-print">{preview.warnings.join(" ")}</p>}
       <RoleSummary counts={preview.counts} value={filter} onPick={pick} limit={limit} />
       <div ref={box.ref} className="split-bar member-tools">
         <Input
@@ -267,7 +298,12 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
             setPage(1)
           }}
         />
-        <Select<Filter> aria-label="筛选成员" options={choices(filters)} value={filter} onChange={pick} />
+        <Select<Filter>
+          aria-label="筛选成员"
+          options={choices(filters).filter((opt) => pending || opt.value !== "pending")}
+          value={filter}
+          onChange={pick}
+        />
         <span className="context">{count(filtered.length)} 项</span>
         <span className="spacer" />
         {onAssign && (

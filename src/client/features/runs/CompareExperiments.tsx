@@ -4,9 +4,9 @@ import { Search } from "lucide-react"
 import { useEffect, useState } from "react"
 import { aggregation } from "../../../contracts/compute/federation"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { evaluationLabel, evaluationRole } from "../../../contracts/http/experiments"
+import { evaluationLabel, evaluationRole, samePredictionRange } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
-import { count, dateTime } from "../../ui/format"
+import { count, dateTime, predictionLabel } from "../../ui/format"
 import { runScore } from "../../ui/metrics"
 import { queueQuery, runTitle } from "./queries"
 
@@ -87,7 +87,13 @@ export function CompareExperiments({ primary, initial, onClose, onCompare }: Pro
       title: "条件",
       width: 90,
       render: (_, r) =>
-        r.testKey === primary.testKey ? <span className="positive">一致</span> : <span className="caution">不同</span>,
+        r.testKey === primary.testKey && samePredictionRange(r.config, primary.config) ? (
+          <span className="positive">一致</span>
+        ) : (
+          <span className="caution" title={predictionLabel(r.config)}>
+            不同
+          </span>
+        ),
     },
     { title: "评估指标", width: 158, align: "right", render: (_, r) => runScore(r) ?? "—" },
     { title: "提交时间", width: 153, render: (_, r) => dateTime(r.createdAt) },
@@ -143,9 +149,7 @@ export function CompareExperiments({ primary, initial, onClose, onCompare }: Pro
           </button>
         )}
       </div>
-      <p className="fine-print">
-        默认对齐电池内容、实际 EOL、任务、预处理版本、观察窗口和评估用途。跨划分对比可只看共同电池。
-      </p>
+      <p className="fine-print">{predictionLabel(primary.config)}。跨划分对比时，可选择只看共同电池。</p>
       {error && <Alert type="error" title={error.message} />}
       <Table<Run>
         className="resource-table"

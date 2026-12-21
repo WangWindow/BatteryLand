@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Input, Modal, Select, Spin, Table } from "antd"
+import { Alert, App, Button, Input, Modal, Spin } from "antd"
 import { FileJson, RefreshCw } from "lucide-react"
 import { useId, useMemo, useRef, useState } from "react"
 import type { CreatedMerge } from "../../../contracts/http/merge"
-import type { ImportIssue, ImportPreview, ImportRequest } from "../../../contracts/http/splitImport"
+import type { ImportPreview, ImportRequest } from "../../../contracts/http/splitImport"
 import { request } from "../../api/http"
 import { count } from "../../ui/format"
-import { roleLabels } from "./labels"
+import { ImportMatches } from "./ImportMatches"
 import { type Manifest, readManifest } from "./manifests"
 import { refreshVersions } from "./queries"
 import type { BrowseDirectory } from "./Versions"
@@ -88,10 +88,7 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
       okButtonProps={{ disabled: blocked }}
       onOk={() => !blocked && create.mutate(data.signature)}
     >
-      <p>
-        按文件名在已登记的数据源匹配文件。JSON 与 deeplatform 的 data_split 文件相同：dataset 名称和 train、val、test
-        三个文件名列表。同名文件视为同一块电芯：内容相同的副本自动合并，内容不同时取修改时间最新的一份，与平台按文件名读取时一致。
-      </p>
+      <p>选择 DeepPlatform 的 data_split 文件。按文件名匹配已登记的数据源，遇到不同内容或标签时可选择来源。</p>
       <div className="split-bar">
         <input
           hidden
@@ -127,26 +124,23 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
         )}
       </div>
       {manifest && (
-        <>
-          <p>
-            <label htmlFor={`${id}-name`}>
-              数据集与划分名称
-              <Input
-                id={`${id}-name`}
-                aria-label="导入的数据集与划分名称"
-                maxLength={80}
-                placeholder="数据集与划分名称"
-                value={name}
-                onChange={(e) => {
-                  create.reset()
-                  setName(e.target.value)
-                }}
-                disabled={create.isPending}
-              />
-            </label>
-          </p>
-          <p className="context">按清单分组。缺少有效 EOL 或信号的电芯将被排除，详见下方列表。</p>
-        </>
+        <p>
+          <label htmlFor={`${id}-name`}>
+            数据集与划分名称
+            <Input
+              id={`${id}-name`}
+              aria-label="导入的数据集与划分名称"
+              maxLength={80}
+              placeholder="数据集与划分名称"
+              value={name}
+              onChange={(e) => {
+                create.reset()
+                setName(e.target.value)
+              }}
+              disabled={create.isPending}
+            />
+          </label>
+        </p>
       )}
       {preview.isLoading && <Spin size="small" />}
       {error && <Alert type="error" title={error.message} />}
@@ -170,69 +164,15 @@ function Dialog({ onBrowse, onCreated, close }: Props & { close: () => void }) {
           {data.issues.length > 0 ? (
             <>
               <p className="caution">请处理 {count(data.issues.length)} 项匹配问题</p>
-              <Table<ImportIssue>
-                size="small"
-                rowKey="index"
-                dataSource={data.issues}
-                pagination={{ pageSize: 5, hideOnSinglePage: true }}
-                columns={[
-                  {
-                    title: "清单文件",
-                    width: "36%",
-                    render: (_, r) => {
-                      const entry = payload?.entries[r.index]
-                      return (
-                        <>
-                          {r.file}
-                          {entry && <div className="context">{roleLabels[entry.role]}</div>}
-                        </>
-                      )
-                    },
-                  },
-                  {
-                    title: "匹配情况",
-                    render: (_, r) => (
-                      <>
-                        <div>{r.reason}</div>
-                        {r.options.length > 1 && (
-                          <Select
-                            aria-label={`${r.file} 的来源`}
-                            style={{ width: "100%" }}
-                            placeholder="选择来源"
-                            value={selection[r.index]}
-                            options={r.options.map((o) => ({
-                              value: o.id,
-                              label: [o.source, o.path, o.issue].filter(Boolean).join(" · "),
-                              disabled: !!o.issue,
-                            }))}
-                            onChange={(id) => setSelection((prev) => ({ ...prev, [r.index]: id }))}
-                          />
-                        )}
-                        {r.options
-                          .filter((o) => o.issue || r.options.length === 1)
-                          .map((option) => (
-                            <div key={option.id}>
-                              <button
-                                type="button"
-                                className="link"
-                                onClick={() => {
-                                  const entry = payload?.entries[r.index]
-                                  if (!entry) return
-                                  onBrowse(option.sourceId, {
-                                    group: option.path.slice(0, -entry.file.length - 1),
-                                    search: entry.file,
-                                  })
-                                  close()
-                                }}
-                              >
-                                {option.source} · {option.path}
-                              </button>
-                            </div>
-                          ))}
-                      </>
-                    ),
-                  },
-                ]}
+              <ImportMatches
+                issues={data.issues}
+                entries={payload?.entries ?? []}
+                selection={selection}
+                onSelect={(index, id) => setSelection((prev) => ({ ...prev, [index]: id }))}
+                onBrowse={(source, options) => {
+                  onBrowse(source, options)
+                  close()
+                }}
               />
             </>
           ) : (

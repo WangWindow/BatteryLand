@@ -5,10 +5,15 @@ import type {
   Partition,
   SaveExperiment,
   Submission,
+  ValidationSummary,
 } from "../../../contracts/http/experiments"
 import type { Run } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { stateNames } from "../runs/queries"
+
+export function validateExperiment(body: string) {
+  return request<ValidationSummary>("experiments/validate", { method: "POST", body })
+}
 
 export function experimentState(item: Experiment) {
   if (item.running) return "active"
@@ -32,17 +37,15 @@ export function experimentColor(item: Experiment) {
 
 interface Scope {
   peers?: string[]
-  model?: string
   source?: string
   role?: EvaluationRole
   weights?: string
   cutoff?: number
 }
 export function partitionsQuery(scope: Scope = {}) {
-  const { model, source, role, weights, cutoff } = scope
+  const { source, role, weights, cutoff } = scope
   const params = new URLSearchParams()
   if (scope.peers?.length) params.set("peers", scope.peers.join(","))
-  if (model) params.set("model", model)
   if (source) params.set("source", source)
   if (role) params.set("role", role)
   if (weights) params.set("weights", weights)

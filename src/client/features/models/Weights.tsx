@@ -1,13 +1,13 @@
-import { Button, Select } from "antd"
+import { Button } from "antd"
 import { useState } from "react"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { decimal, downloadPrefix, size } from "../../ui/format"
+import { decimal, downloadPrefix, inputShape, size } from "../../ui/format"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
 import { StartTransfer } from "../transfer/StartTransfer"
-import { Evaluation, type EvaluationActions, weightInput } from "./Evaluation"
+import { Evaluation, type EvaluationActions } from "./Evaluation"
 import { Export } from "./Export"
 
 interface Props extends EvaluationActions {
@@ -18,8 +18,7 @@ interface Props extends EvaluationActions {
 }
 export function Weights({ run, onRun, onSelect, ...props }: Props) {
   const [preview, setPreview] = useState(false)
-  const [key, setKey] = useState("")
-  const weight = run.weights.find((w) => w.name === key) ?? run.weights[0]
+  const weight = run.weights[0]
   if (!weight) return <p>此运行没有可用的训练权重。请核对运行产物。</p>
   const { config } = run
   const filename = "model.safetensors"
@@ -55,26 +54,17 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
       <dl className="metadata">
         <dt>网络</dt>
         <dd>
-          {config.model} · 隐藏维度 {config.width} · 圈内 {config.cycle_layers} 层 · 跨圈 {config.sequence_layers} 层
+          {config.model}
+          {config.platform?.factory.type && ` · ${config.platform.factory.type}`}
         </dd>
         <dt>输入</dt>
-        <dd>
-          每块电芯前 {config.early_cycles} 条记录 · 电压、倍率、相对容量 · 每圈 {config.points_per_cycle} 点
-        </dd>
-        <dt>标签缩放</dt>
+        <dd>{inputShape(config)}</dd>
+        <dt>{config.platform?.factory.params.log_eol === true ? "log(EOL)" : "标签缩放"}</dt>
         <dd>{run.labels ? `均值 ${decimal(run.labels.mean)} · 尺度 ${decimal(run.labels.scale)}` : "—"}</dd>
         <dt>检查点</dt>
         <dd>
           <div className="model-line">
-            <Select
-              aria-label="选择训练权重"
-              value={weight.name}
-              onChange={setKey}
-              options={run.weights.map((w) => ({
-                value: w.name,
-                label: `${weightLabel(w.epoch)} · ${w.name}`,
-              }))}
-            />
+            <span>{weightLabel(weight.epoch)}</span>
             <span>{size(weight.bytes)}</span>
             <Button onClick={() => setPreview(true)}>预览权重</Button>
             <DownloadFile path={path} name={download} />
@@ -96,11 +86,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
           <TechnicalValue value={weight.digest} />
         </dd>
       </dl>
-      <p className="fine-print">
-        评估时按原实验配置重建网络，从 <code>model.safetensors</code>{" "}
-        读取权重，并使用同一检查点的标签缩放参数。下载只包含权重文件。需要独立推理时，请导出 CPU 推理包。
-      </p>
-      <Evaluation {...props} {...weightInput(run, weight)} />
+      <Evaluation {...props} run={run} weight={weight} />
     </article>
   )
 }

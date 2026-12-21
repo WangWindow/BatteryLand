@@ -108,6 +108,9 @@ export async function readResult(dir: string): Promise<ExperimentResult | null> 
   const { test_predictions } = value ?? {}
   if (
     value?.test_predictions_aggregation !== "mean_by_battery" ||
+    (value.metric_aggregation != null &&
+      value.metric_aggregation !== "per_window" &&
+      value.metric_aggregation !== "mean_by_battery") ||
     !Array.isArray(test_predictions) ||
     test_predictions.some(
       (item) =>
@@ -121,6 +124,7 @@ export async function readResult(dir: string): Promise<ExperimentResult | null> 
     throw new UserError("实验目录中的 best_result.json 无法识别。", 409)
   const result: ExperimentResult = {
     test: metrics(value.test, "test"),
+    metric_aggregation: value.metric_aggregation,
     test_predictions_aggregation: "mean_by_battery",
     test_predictions,
   }

@@ -3,25 +3,6 @@
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
-.weight-form .ant-form-item {
-  margin-bottom: 10px;
-}
-.weight-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
-}
-.weight-fields.layout-shape {
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-}
-.weight-fields .ant-input-number {
-  width: 100%;
-}
-@media (max-width: 540px) {
-  .weight-fields {
-    grid-template-columns: 1fr;
-  }
-}
 .model-picker,
 .model-split {
   width: clamp(250px, 39cqw, 460px);
@@ -49,20 +30,10 @@
 .model-detail .ant-alert {
   margin: 16px 0;
 }
-.model-section,
-.model-protocol {
+.model-section {
   border-top: 1px solid var(--line);
   padding-top: 14px;
   margin-top: 18px;
-}
-.model-protocol {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.model-protocol summary {
-  color: var(--text);
-  cursor: pointer;
 }
 .model-file {
   padding: 6px 0;

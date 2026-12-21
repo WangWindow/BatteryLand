@@ -5,7 +5,7 @@ from itertools import product
 import numpy as np
 import polars as pl
 
-from batteryland_compute.analysis.physical import feature_group, is_comparable
+from .physical import feature_group, is_comparable
 
 
 def _valid(array):

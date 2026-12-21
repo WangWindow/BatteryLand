@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from batteryland_compute.analysis.study_stats import analyze_physical
-from batteryland_compute.analysis.study_vectors import (
+from .study_stats import analyze_physical
+from .study_vectors import (
     compare_cells,
     pool_vectors,
     project,

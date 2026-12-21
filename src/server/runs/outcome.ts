@@ -4,38 +4,63 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { parse } from "yaml"
 import { metricScores, primaryMetric, resultMetrics } from "../../contracts/compute/metrics"
-import { evaluationRole } from "../../contracts/http/experiments"
+import { evaluationRole, type NetworkConfig, predictionRange } from "../../contracts/http/experiments"
 import { type Artifact, type Estimate, type ExperimentResult, onlyPredicts, type Run } from "../../contracts/http/runs"
 import { UserError } from "../errors"
 import { partitionRows } from "../experiments/members"
 import { readMetrics, readResult } from "./experiment"
 
 interface Entry {
-  key: string
-  value: unknown
+  version: string
+  bytes: number
+  value: Promise<unknown>
 }
+
+// Bound retained JSON by its serialized size. Hashes never retain the weight files themselves.
+const maxJsonBytes = 32 * 1024 ** 2
+const maxEntries = 2048
+let jsonBytes = 0
 const cache = new Map<string, Entry>()
 
-/** 文件的版本：修改时间和大小。实验每写一次，版本都会变。 */
-async function version(path: string) {
-  try {
-    const info = await stat(path)
-    return info.isFile() ? `${info.mtimeMs}:${info.size}` : undefined
-  } catch {
-    return undefined
-  }
+function forget(key: string) {
+  const entry = cache.get(key)
+  if (!entry) return
+  jsonBytes -= entry.bytes
+  cache.delete(key)
 }
 
-/** 同一个文件可以按不同的方式读取（解析后的内容或摘要），缓存按用途分开。 */
+/** Concurrent views share a read. A replacement, even of equal length, invalidates the result. */
 async function cached<T>(kind: string, path: string, load: () => Promise<T>): Promise<T | undefined> {
-  const key = await version(path)
-  if (key === undefined) return undefined
-  const entry = `${kind}:${path}`
-  const hit = cache.get(entry)
-  if (hit?.key === key) return hit.value as T
-  const value = await load()
-  cache.set(entry, { key, value })
-  return value
+  const key = `${kind}:${path}`
+  const info = await stat(path).catch(() => undefined)
+  if (!info?.isFile()) {
+    forget(key)
+    return
+  }
+  const version = `${info.ino}:${info.ctimeMs}:${info.mtimeMs}:${info.size}`
+  const hit = cache.get(key)
+  if (hit?.version === version) {
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit.value as Promise<T>
+  }
+  forget(key)
+  const bytes = kind === "digest" ? 0 : info.size
+  if (bytes > maxJsonBytes) return load()
+  while (cache.size >= maxEntries || jsonBytes + bytes > maxJsonBytes) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    forget(oldest)
+  }
+  const value = load()
+  cache.set(key, { version, bytes, value })
+  jsonBytes += bytes
+  try {
+    return await value
+  } catch (error) {
+    if (cache.get(key)?.value === value) forget(key)
+    throw error
+  }
 }
 
 /** 最佳轮次的指标和逐电池预测，来自实验目录的 best_result.json。 */
@@ -72,17 +97,20 @@ export async function scalers(dir: string) {
   )
 }
 
-/** 实验绑定的配置里的模型：类型和参数。参数引用了变量时不能脱离配置使用。 */
-export async function modelSection(dir: string) {
-  const model = parse(await readFile(join(dir, "config.yaml"), "utf8")).model as {
-    type?: unknown
-    params?: Record<string, unknown>
-  } | null
+/** 取实验启动时解析的模型参数。只有旧版运行需要重新读取归档的 YAML。 */
+export async function modelSection(dir: string, config: Pick<NetworkConfig, "platform" | "model">) {
+  const model = config.platform
+    ? { type: config.model, params: config.platform.modelParams }
+    : (parse(await readFile(join(dir, "config.yaml"), "utf8")).model as {
+        type?: unknown
+        params?: Record<string, unknown>
+      } | null)
   const params = model?.params ?? {}
-  if (
-    typeof model?.type !== "string" ||
-    Object.values(params).some((value) => typeof value === "string" && value.startsWith("@"))
-  )
+  function hasReference(value: unknown): boolean {
+    if (value && typeof value === "object") return Object.values(value).some(hasReference)
+    return typeof value === "string" && value.startsWith("@")
+  }
+  if (typeof model?.type !== "string" || hasReference(params))
     throw new UserError("运行目录的配置里没有可直接使用的模型结构。", 409)
   return { type: model.type, params }
 }
@@ -113,6 +141,8 @@ export async function files(dir: string): Promise<Artifact[]> {
     }
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "tmp") continue
+      // Older data factories wrote regenerable feature arrays next to the checkpoint.
+      if (!relative && entry.isDirectory() && entry.name === "cache") continue
       const name = relative ? `${relative}/${entry.name}` : entry.name
       if (entry.isDirectory()) await walk(name)
       else if (entry.isFile()) {
@@ -128,23 +158,28 @@ export async function files(dir: string): Promise<Artifact[]> {
   return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
-/** A saved result may belong to either LPFT stage. Only that stage's monitor selected its checkpoint. */
+/** Stage-local epochs in best_result.json must match the continuous timeline in the workbench. */
+export async function checkpointEpoch(dir: string, result?: ExperimentResult) {
+  if (result?.epoch === undefined) return null
+  const offset = result.stage ? (await history(dir))?.findIndex((record) => record.stage === result.stage) : 0
+  return result.epoch + Math.max(0, offset ?? 0)
+}
+
 export async function summarize(run: Run, dir: string): Promise<Run> {
   const result = await outcome(dir)
   if (!result) return { ...run, metrics: null, bestEpoch: null, validation: null }
-  const { epoch, stage } = result
-  let bestEpoch: number | null = null
-  if (!onlyPredicts(run) && epoch !== undefined) {
-    const offset = stage ? (await history(dir))?.findIndex((record) => record.stage === stage) : 0
-    bestEpoch = epoch + Math.max(0, offset ?? 0)
-  }
+  const { stage } = result
+  const bestEpoch = onlyPredicts(run) ? null : await checkpointEpoch(dir, result)
   const specs = run.config.metrics
+  // Historical validators scored each prefix before pooling the published estimates.
+  const { min, max } = predictionRange(run.config)
+  const aggregation = result.metric_aggregation ?? (min === max ? "mean_by_battery" : "per_window")
   const evaluated = result.test_predictions.filter((item) => item.target !== null).length
   const validationMetrics = metricScores(specs, result.validation ?? {})
   const monitor = primaryMetric(run.config, stage)
   return {
     ...run,
-    metrics: evaluated ? resultMetrics(metricScores(specs, result.test), evaluated) : null,
+    metrics: evaluated ? resultMetrics(metricScores(specs, result.test), evaluated, aggregation) : null,
     bestEpoch,
     validationMetrics,
     validation: validationMetrics.find((m) => m.name === monitor?.name)?.value ?? null,

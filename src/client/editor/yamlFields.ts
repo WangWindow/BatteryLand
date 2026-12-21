@@ -1,4 +1,5 @@
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from "yaml"
+import { yamlLimit } from "../../contracts/http/experiments"
 
 export interface Token {
   path: string
@@ -58,7 +59,7 @@ export function fieldsIn(text: string) {
     }
   }
   try {
-    const doc = parseDocument(text.slice(0, 16384), { lineCounter: counter, prettyErrors: false })
+    const doc = parseDocument(text.slice(0, yamlLimit), { lineCounter: counter, prettyErrors: false })
     index(doc.contents, "")
   } catch {
     // Incomplete input can exceed the parser depth limit. Validation owns the diagnostic.

@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml"
 import { record } from "../../../contracts/compute/components/catalog"
 import { strategyName } from "../../../contracts/compute/strategies"
-import { numberFields } from "../../../contracts/http/experiments"
+import { numberFields, yamlLimit } from "../../../contracts/http/experiments"
 import { type StrategyParameters, simulationStrategies } from "../../../contracts/http/federation"
 import { experimentYaml } from "../experiments/yaml"
 
@@ -30,7 +30,7 @@ export function newSimulation(model: string) {
 
 /** Read partially filled rows too, keeping the YAML as the only editable state. */
 export function simulationPlan(text: string) {
-  if (!text || text.length > 16384) return
+  if (!text || text.length > yamlLimit) return
   try {
     const doc = parseDocument(text)
     if (doc.errors.length) return

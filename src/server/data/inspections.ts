@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import type { InspectionJob } from "../../contracts/http/catalog"
-import type { InspectionRequest } from "../../contracts/http/data"
+import { defaultQuery, type InspectionRequest } from "../../contracts/http/data"
 import { UserError } from "../errors"
 import type { SystemLog } from "../logs"
 import type { BackgroundPool } from "../runs/background"
@@ -32,7 +32,7 @@ export class Inspections {
       throw new UserError("该目录正在建立分析索引。请先停止任务或等待完成。", 409)
   }
 
-  start(sourceId: string, { key, scope, query }: InspectionRequest) {
+  start(sourceId: string, { key, scope, query = defaultQuery }: InspectionRequest) {
     if (this.running || this.closing) throw new UserError("正在建立分析索引，请稍后再试。", 409)
     const { files } = selection(this.db, sourceId, key, query)
     const batch = scope === "remaining" ? files.filter((file) => !file.digest || file.outdated) : files
@@ -117,6 +117,7 @@ export class Inspections {
         signal,
         (file) => this.processFile(job, label, file),
         ({ workers, reason, active }) => {
+          this.signals.inspectors.trim(workers)
           const first = active[0]
           job.inFlight = active.length
           job.workers = workers

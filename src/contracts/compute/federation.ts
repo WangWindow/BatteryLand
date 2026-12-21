@@ -1,6 +1,8 @@
 import type { Binding, ExperimentConfig } from "../http/experiments"
 import { type FederatedConfig, federationStrategies } from "../http/federation"
 
+import { strategyDefaults, strategyName } from "./strategies"
+
 export function isFederated(config?: ExperimentConfig): config is FederatedConfig {
   return (
     !!config &&
@@ -10,9 +12,10 @@ export function isFederated(config?: ExperimentConfig): config is FederatedConfi
 }
 export function aggregation(config: ExperimentConfig) {
   if (!isFederated(config)) return ""
-  return config.federated_strategy === "FedOpt"
-    ? `FedOpt · ${config.strategy_parameters?.server_optimizer ?? "yogi"}`
-    : config.federated_strategy
+  const strategy = strategyName(config.federated_strategy)
+  const optimizer =
+    config.strategy_parameters?.server_optimizer ?? (strategy && strategyDefaults(strategy).server_optimizer)
+  return optimizer ? `${config.federated_strategy} · ${optimizer}` : config.federated_strategy
 }
 
 export function clientLabel(config: FederatedConfig, index: number, dataset?: string) {

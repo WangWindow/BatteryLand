@@ -154,7 +154,13 @@
   margin-top: 8px;
   gap: 8px 18px;
 }
+.score-track > span {
+  position: absolute;
+  inset-block: -2px;
+  border-inline-start: 1px solid var(--text);
+}
 .score-track {
+  position: relative;
   height: 10px;
   flex: 1;
   min-width: 120px;

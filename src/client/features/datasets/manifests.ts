@@ -7,7 +7,7 @@ import {
   type SplitPreview,
   type SplitVersion,
 } from "../../../contracts/http/datasets"
-import type { ImportRequest } from "../../../contracts/http/splitImport"
+import { ambiguousSource, type ImportIssue, type ImportRequest, matchSource } from "../../../contracts/http/splitImport"
 import { download } from "../../ui/download"
 import { downloadPrefix } from "../../ui/format"
 import { available } from "./labels"
@@ -73,12 +73,15 @@ export async function readManifest(file: File): Promise<Manifest> {
   if (Object.keys(input).some((key) => key !== "dataset" && !keys.includes(key)) || keys.some((key) => !(key in input)))
     throw new Error("划分需包含 dataset 和 train、val、test 三个文件名列表，与 deeplatform 的 data_split 文件相同。")
   const entries: ManifestEntry[] = []
+  const names = new Set<string>()
   for (const role of Object.keys(groups) as (keyof typeof groups)[]) {
     const list = input[groups[role]]
     if (!Array.isArray(list)) throw new Error("train、val 和 test 应为文件名数组。")
     for (const file of list) {
       if (typeof file !== "string" || !file || file.length > 255 || /[\\/]/.test(file) || file.includes("\0"))
         throw new Error("划分只记录不含路径的文件名。")
+      if (names.has(file)) throw new Error(`清单中重复分配了 ${file}。`)
+      names.add(file)
       entries.push({ file, role })
     }
   }
@@ -88,8 +91,11 @@ export async function readManifest(file: File): Promise<Manifest> {
 }
 
 /** Membership is portable across mounts. Never use an imported path to open a server file. */
-export async function importSplit(file: File, data: DatasetDetail): Promise<Imported> {
-  const { name, entries } = await readManifest(file)
+export function importSplit(
+  { name, entries }: Manifest,
+  data: DatasetDetail,
+  selection: Record<number, string>,
+): Imported | { conflicts: ImportIssue[] } {
   const index = new Map<string, DatasetMember[]>()
   for (const m of data.members) {
     const group = index.get(m.name) ?? []
@@ -98,34 +104,42 @@ export async function importSplit(file: File, data: DatasetDetail): Promise<Impo
   }
   const issues = new Set<string>()
   const assigned = new Map<string, Role>()
-  const listed = new Set<string>()
+  const conflicts: ImportIssue[] = []
   const skipped = new Map<string, string[]>()
   const pins: SplitParameters["pins"] = []
   const supervised = entries.some((e) => e.role === "train" || e.role === "validation")
   let inference = false
-  for (const { file, role } of entries) {
-    // 同名文件视为同一块电芯，取成员顺序中第一份可用的记录
+  for (const [i, { file, role }] of entries.entries()) {
     const found = index.get(file) ?? []
-    const member = found.find((m) => available(m, !supervised)) ?? (role === "excluded" ? found[0] : undefined)
+    const member = matchSource(found, selection[i])
     if (!found.length) issues.add(`当前版本缺少 ${file}`)
-    else if (listed.has(file)) issues.add(`重复分配 ${file}`)
     else if (!member) {
+      conflicts.push({
+        index: i,
+        file,
+        reason: ambiguousSource,
+        options: found.map((m) => ({
+          id: m.id,
+          sourceId: m.sourceId,
+          source: m.sourceName,
+          path: `${m.group}/${m.name}`,
+          cycles: m.cycles,
+        })),
+      })
+    } else if (!available(member, !supervised)) {
       // 平台训练时同样不使用没有标签或信号不可用的电芯：排除并提示
-      const first = found[0]
-      if (!first) continue
-      const reason = supervised && first.cycles === null ? "没有有效 EOL" : "信号不可用"
+      const reason = supervised && member.cycles === null ? "没有有效 EOL" : "信号不可用"
       skipped.set(reason, [...(skipped.get(reason) ?? []), file])
-      listed.add(file)
-      assigned.set(first.id, "excluded")
-      pins.push({ id: first.id, role: "excluded" })
+      assigned.set(member.id, "excluded")
+      pins.push({ id: member.id, role: "excluded" })
     } else {
-      listed.add(file)
       if (member.cycles === null) inference = true
       assigned.set(member.id, role)
       pins.push({ id: member.id, role })
     }
   }
   report(issues)
+  if (conflicts.length) return { conflicts }
   // 清单未列出的成员排除；列出的成员固定各自的用途
   for (const { id } of data.members) {
     if (assigned.has(id)) continue
@@ -135,8 +149,8 @@ export async function importSplit(file: File, data: DatasetDetail): Promise<Impo
   const parameters: SplitParameters = { ...defaultParameters, mode: inference ? "inference" : "manual", pins }
   const notes = [...skipped].map(([reason, names]) =>
     names.length > 5
-      ? `共 ${names.length} 块电芯${reason}，已排除（${names.slice(0, 5).join("、")} 等）；平台训练时同样不使用它们。`
-      : `电芯 ${names.join("、")} ${reason}，已排除；平台训练时同样不使用它们。`,
+      ? `共 ${names.length} 块电芯${reason}，已排除（${names.slice(0, 5).join("、")} 等）。`
+      : `电芯 ${names.join("、")} ${reason}，已排除。`,
   )
   return { name, parameters, roles: assigned, notes }
 }

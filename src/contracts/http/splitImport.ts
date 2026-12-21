@@ -37,8 +37,23 @@ export interface ImportIssue {
   index: number
   file: string
   reason: string
-  options: { id: string; sourceId: string; source: string; path: string; issue?: string }[]
+  options: { id: string; sourceId: string; source: string; path: string; cycles: number | null; issue?: string }[]
 }
+/** A DeepPlatform split records basenames only. Never guess between different signals or conflicting labels. */
+export function matchSource<T extends { id: string; digest: string | null; cycles: number | null }>(
+  files: readonly T[],
+  selected?: string,
+) {
+  if (selected) return files.find((item) => item.id === selected)
+  const first = files[0]
+  if (!first || files.some((item) => item.digest !== first.digest)) return
+  const labelled = files.find((item) => item.cycles !== null)
+  if (labelled && files.some((item) => item.cycles !== null && item.cycles !== labelled.cycles)) return
+  return labelled ?? first
+}
+
+export const ambiguousSource = "同名文件的内容或 EOL 不同，请选择来源。"
+
 export interface ImportPreview {
   counts: RoleCounts
   issues: ImportIssue[]

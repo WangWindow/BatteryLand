@@ -96,11 +96,6 @@
   color: var(--muted);
   min-width: 0;
 }
-.env-dialog .ant-modal-body {
-  max-height: calc(100dvh - 155px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 .env-location code,
 .env-target {
   text-overflow: ellipsis;

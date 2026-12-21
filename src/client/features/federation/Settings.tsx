@@ -1,8 +1,14 @@
 import { Input, InputNumber, Select } from "antd"
-import { parameterHints, strategyDefaults, strategyHints } from "../../../contracts/compute/strategies"
+import {
+  numericFields,
+  parameterHints,
+  strategyDefaults,
+  strategyHints,
+  validateParameters,
+} from "../../../contracts/compute/strategies"
 import { type Devices, deviceName, gpuName } from "../../../contracts/http/devices"
 import { numberFields } from "../../../contracts/http/experiments"
-import { type ServerOptimizer, serverOptimizers, simulationStrategies } from "../../../contracts/http/federation"
+import { serverOptimizers, simulationStrategies } from "../../../contracts/http/federation"
 import type { Change } from "../experiments/yaml"
 import type { SimulationPlan } from "./plan"
 
@@ -13,21 +19,16 @@ interface Props {
   onWindow: (cycles: number) => void
 }
 
-const fields = {
-  mu: "近端项 μ",
-  server_lr: "服务端学习率",
-  server_beta1: "β₁ / 动量",
-  server_beta2: "β₂",
-  server_tau: "τ",
-} as const
-
 export function Settings({ plan, devices, patch, onWindow }: Props) {
   const { strategy, params } = plan
   const defaults = strategy ? strategyDefaults(strategy, params.server_optimizer) : {}
   const optimizer = params.server_optimizer ?? defaults.server_optimizer
-  const setOptimizer = (value: ServerOptimizer) => {
-    const next = strategyDefaults("FedOpt", value)
-    for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+  const invalid = new Set<string>()
+  if (strategy) validateParameters(strategy, params, (key) => invalid.add(key))
+  const setOptimizer = (value: string) => {
+    if (!strategy) return
+    const next = strategyDefaults(strategy, value)
+    for (const { key } of numericFields) {
       if (key in next && params[key] !== undefined) next[key] = params[key]
     }
     patch(["mate.federation.params", next])
@@ -122,28 +123,31 @@ export function Settings({ plan, devices, patch, onWindow }: Props) {
               onChange={value("mate.federation.rounds")}
             />
           </label>
-          {strategy === "FedOpt" && (
+          {"server_optimizer" in defaults && (
             <label htmlFor="simulation-optimizer" title={parameterHints.server_optimizer}>
               服务端优化器
               <Select
                 id="simulation-optimizer"
                 aria-label="服务端优化器"
-                value={optimizer}
+                value={typeof optimizer === "string" ? optimizer : undefined}
+                status={invalid.has("server_optimizer") ? "error" : undefined}
                 options={serverOptimizers.map((o) => ({ value: o, label: o }))}
                 onChange={setOptimizer}
               />
             </label>
           )}
-          {(Object.keys(fields) as Array<keyof typeof fields>)
-            .filter((key) => key in defaults)
-            .map((key) => (
+          {numericFields
+            .filter(({ key }) => key in defaults)
+            .map(({ key, rule }) => (
               <label htmlFor={`simulation-${key}`} key={key} title={parameterHints[key]}>
-                {fields[key]}
+                {rule.title}
                 <InputNumber
                   id={`simulation-${key}`}
-                  aria-label={fields[key]}
-                  value={params[key] ?? defaults[key]}
-                  min={0}
+                  aria-label={rule.title}
+                  value={typeof params[key] === "number" ? params[key] : defaults[key]}
+                  status={invalid.has(key) ? "error" : undefined}
+                  min={rule.minimum}
+                  max={rule.maximum}
                   step={0.001}
                   onChange={value(`mate.federation.params.${key}`)}
                 />

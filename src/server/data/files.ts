@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import type { CellProfile } from "../../contracts/compute/signals"
-import type { Cart, CartFile, SelectionInfo } from "../../contracts/http/catalog"
+import { type Cart, type CartFile, lifeRanges, type SelectionInfo } from "../../contracts/http/catalog"
 import {
   type BulkSelection,
   type FilePage,
@@ -83,8 +83,10 @@ export const peakBand = `CASE WHEN p.digest IS NULL THEN NULL WHEN p.temperature
   WHEN p.temperature_max<0 THEN 'sub0' WHEN p.temperature_max<15 THEN '0to15'
   WHEN p.temperature_max<30 THEN '15to30' WHEN p.temperature_max<45 THEN '30to45' ELSE 'over45' END`
 
-export const lifeBand = `CASE WHEN f.cycles IS NULL THEN NULL WHEN f.cycles<300 THEN 'lt300'
-  WHEN f.cycles<1000 THEN '300to999' WHEN f.cycles<2000 THEN '1000to1999' ELSE 'gte2000' END`
+// Only validated integer bounds and the keys generated from them enter this constant.
+export const lifeBand = `CASE WHEN f.cycles IS NULL THEN NULL ${lifeRanges
+  .map(({ band, max }) => `${max === null ? "ELSE" : `WHEN f.cycles <= ${max} THEN`} '${band}'`)
+  .join(" ")} END`
 
 /** Drill-down, pagination and bulk selection all use the same bound predicates. */
 export function fileScope(db: Database, sourceId: string | undefined, q: FileQuery) {

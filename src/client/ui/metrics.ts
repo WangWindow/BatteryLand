@@ -1,4 +1,4 @@
-import { metricLabel, metricUnit, primaryMetric } from "../../contracts/compute/metrics"
+import { metricLabel, metricUnit, primaryMetric, relativeTolerance } from "../../contracts/compute/metrics"
 import type { MetricSpec } from "../../contracts/http/experiments"
 import type { Run } from "../../contracts/http/runs"
 import { decimal } from "./format"
@@ -6,6 +6,11 @@ import { decimal } from "./format"
 export function metricTitle(spec: MetricSpec) {
   const unit = metricUnit(spec)
   return unit ? `${metricLabel(spec)}（${unit}）` : metricLabel(spec)
+}
+
+export function comparisonMetric(spec: MetricSpec) {
+  const limit = relativeTolerance(spec)
+  return limit === undefined ? metricTitle(spec) : `${metricTitle(spec)} · ±${Number((100 * limit).toPrecision(10))}%`
 }
 
 export function scoreText(value: number | undefined | null, unit: string) {

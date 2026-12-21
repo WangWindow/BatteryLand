@@ -1,8 +1,9 @@
 import { ChevronRight, File, FileArchive, FileText, Folder } from "lucide-react"
 import { useMemo, useState } from "react"
+import { artifactDownload, artifactLabel } from "../../../contracts/http/format"
 import type { Artifact, RunDetail } from "../../../contracts/http/runs"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { downloadPrefix, size } from "../../ui/format"
+import { size } from "../../ui/format"
 import { ArtifactPreview, artifactType } from "../artifacts/ArtifactPreview"
 
 type Node =
@@ -31,16 +32,6 @@ const descriptions: [RegExp, string][] = [
   [/^pretrain\//, "评估或微调读取的已有权重"],
   [/^components\//, "上传的组件，平台启动时注册"],
 ]
-
-/** 划分等文件的名称在写入时做了百分号编码，显示时还原；解不开或含有控制字符时保留原名。 */
-export function displayName(name: string) {
-  try {
-    const decoded = decodeURIComponent(name)
-    return /[\p{Cc}\\/]/u.test(decoded) ? name : decoded
-  } catch {
-    return name
-  }
-}
 
 const describe = (node: Node, run: Pick<RunDetail, "bestEpoch" | "epoch">) => {
   if (node.kind === "file" && node.path === "checkpoint/model.safetensors")
@@ -127,9 +118,9 @@ export function ArtifactTree({
       {preview && (
         <ArtifactPreview
           path={artifactPath(run.id, preview.path)}
-          name={displayName(preview.name)}
-          title={preview.path.split("/").map(displayName).join("/")}
-          download={`${downloadPrefix(run)}-${preview.path.replaceAll("/", "-")}`}
+          name={artifactLabel(run, preview.name)}
+          title={artifactLabel(run, preview.path)}
+          download={artifactDownload(run, preview.path)}
           bytes={preview.bytes}
           dark={dark}
           onClose={() => setPreview(null)}
@@ -180,7 +171,7 @@ function Nodes({
                 <button
                   type="button"
                   className="artifact-row"
-                  aria-label={`预览 ${displayName(node.name)}`}
+                  aria-label={`预览 ${artifactLabel(run, node.name)}`}
                   onClick={() => preview(node)}
                 >
                   <span className="artifact-icon">
@@ -192,14 +183,11 @@ function Nodes({
                       <File size={15} />
                     )}
                   </span>
-                  <span className="artifact-name">{displayName(node.name)}</span>
+                  <span className="artifact-name">{artifactLabel(run, node.name)}</span>
                   <span className="artifact-desc">{description}</span>
                   <span className="artifact-size">{size(node.bytes)}</span>
                 </button>
-                <DownloadFile
-                  path={artifactPath(run.id, node.path)}
-                  name={`${downloadPrefix(run)}-${node.path.replaceAll("/", "-")}`}
-                />
+                <DownloadFile path={artifactPath(run.id, node.path)} name={artifactDownload(run, node.path)} />
               </div>
             )}
             {open && (

@@ -125,7 +125,7 @@ export function createApp(
   app.route("/api/environments", environmentRoutes(services.environments))
   app.route("/api/datasets", datasetRoutes(db, logs))
   app.route("/api/studies", studyRoutes(db, services.scheduler, logs))
-  app.route("/api/components", componentRoutes(db, services.reader, logs))
+  app.route("/api/components", componentRoutes(db, services.reader, logs, config.buildId))
   app.route("/api", modelRoutes(db, config.dataDir, services.scheduler, logs))
   const archive: { runId?: string } = {}
   app.route("/api", runRoutes(db, config, services, archive, isWorkbench))
@@ -167,6 +167,7 @@ export function createApp(
   })
   app.onError((error, c) => {
     const { method, path } = c.req
+    if (error.name === "AbortError" && c.req.raw.signal.aborted) return new Response(null, { status: 499 })
     if (error instanceof UserError) {
       // 被拒绝的写操作记一条：排查“为什么没成功”时先看这里。读取失败和预览过期是正常现象，不记
       if (rejected(method) && !(error instanceof ExpiredPreview))

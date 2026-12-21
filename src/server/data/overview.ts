@@ -62,7 +62,8 @@ export function readCatalog(db: Database, source: string | undefined, query: Fil
   if (!summary) throw new UserError("无法读取分析概览。", 503)
   const reviewed = `${from} AND p.digest IS NOT NULL`
   const lifetimes = db
-    .query<Catalog["lifetimes"][number], (string | number)[]>(`SELECT ${lifeBand} AS band,count(*) AS files
+    .query<Catalog["lifetimes"][number], (string | number)[]>(`SELECT ${lifeBand} AS band,count(*) AS files,
+      min(f.cycles) AS min,max(f.cycles) AS max,avg(f.cycles) AS mean
       ${from} AND f.cycles IS NOT NULL GROUP BY band`)
     .all(...values)
   const issuesByRule = db

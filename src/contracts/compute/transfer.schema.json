@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "BatteryLand 迁移实验分组",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "target_train_sizes": {
+      "description": "每档从目标训练组抽取的电芯数。省略时使用观察窗口内全部可用电芯。",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1, "maximum": 100000 }
+    },
+    "seed_repeats": {
+      "description": "每档样本量使用的连续种子数。",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "default": 1
+    }
+  }
+}

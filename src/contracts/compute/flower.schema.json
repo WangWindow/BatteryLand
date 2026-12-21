@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Flower 聚合参数",
+  "definitions": {
+    "FedAvg": {
+      "description": "按训练电芯数加权平均客户端模型。",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "FedProx": {
+      "description": "用近端项限制本地模型偏离轮初全局模型。",
+      "type": "object",
+      "required": ["mu"],
+      "properties": {
+        "mu": { "title": "近端项 μ", "type": "number", "minimum": 0, "default": 0.01 }
+      },
+      "additionalProperties": false
+    },
+    "FedOpt": {
+      "description": "用服务端优化器更新全局模型。",
+      "type": "object",
+      "properties": {
+        "server_optimizer": {
+          "title": "服务端优化器",
+          "type": "string",
+          "enum": ["yogi", "adam", "adagrad", "sgd"],
+          "default": "yogi"
+        },
+        "server_lr": { "title": "服务端学习率", "type": "number", "exclusiveMinimum": 0, "default": 0.01 },
+        "server_beta1": { "title": "β₁ / 动量", "type": "number", "minimum": 0, "exclusiveMaximum": 1, "default": 0.9 },
+        "server_beta2": { "title": "β₂", "type": "number", "minimum": 0, "exclusiveMaximum": 1, "default": 0.99 },
+        "server_tau": { "title": "τ", "type": "number", "exclusiveMinimum": 0, "default": 0.01 }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["server_optimizer"], "properties": { "server_optimizer": { "const": "adagrad" } } },
+          "then": { "properties": { "server_beta1": false, "server_beta2": false } }
+        },
+        {
+          "if": { "required": ["server_optimizer"], "properties": { "server_optimizer": { "const": "sgd" } } },
+          "then": { "properties": { "server_beta2": false, "server_tau": false } }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

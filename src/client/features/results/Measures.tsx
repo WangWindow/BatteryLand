@@ -5,7 +5,7 @@ import { methodName } from "../../../contracts/compute/transfer"
 import { isEvaluation } from "../../../contracts/http/experiments"
 import type { RunReport } from "../../../contracts/http/runs"
 import { count, decimal } from "../../ui/format"
-import { metricTitle, scoreText } from "../../ui/metrics"
+import { comparisonMetric, scoreText } from "../../ui/metrics"
 import { comparisonLabel } from "../runs/queries"
 
 export function Measures({ runs }: { runs: RunReport[] }) {
@@ -38,10 +38,7 @@ export function Measures({ runs }: { runs: RunReport[] }) {
           },
           ...Array.from(metrics, ([key, metric]) => ({
             key,
-            title:
-              metric.type === "accuracy" && metric.k != null
-                ? `${metricTitle(metric)} · ±${Number((100 * metric.k).toPrecision(10))}%`
-                : metricTitle(metric),
+            title: comparisonMetric(metric),
             align: "right" as const,
             render: (_: unknown, r: RunReport) =>
               scoreText(r.metrics?.requested.find((m) => metricKey(m) === key)?.value, ""),
@@ -73,7 +70,7 @@ export function Measures({ runs }: { runs: RunReport[] }) {
             <dl>
               {r.metrics.requested.map((m) => (
                 <div key={m.name}>
-                  <dt>{metricTitle(m)}</dt>
+                  <dt>{comparisonMetric(m)}</dt>
                   <dd>{scoreText(m.value, "")}</dd>
                 </div>
               ))}

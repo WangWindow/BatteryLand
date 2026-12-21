@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button } from "antd"
+import { App, Button, Modal } from "antd"
 import { FileUp } from "lucide-react"
 import { useRef, useState } from "react"
 import type { DatasetDetail, SplitParameters } from "../../../contracts/http/datasets"
+import type { ImportIssue } from "../../../contracts/http/splitImport"
 import { count } from "../../ui/format"
-import { importSplit } from "./manifests"
+import { ImportMatches } from "./ImportMatches"
+import { importSplit, type Manifest, readManifest } from "./manifests"
 import { previewQuery } from "./queries"
 
 export function ImportSplit({
@@ -20,10 +22,19 @@ export function ImportSplit({
   const input = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
   const { modal } = App.useApp()
-  const read = async (file: File) => {
+  const [source, setSource] = useState<{ manifest: Manifest; conflicts: ImportIssue[] }>()
+  const [selection, setSelection] = useState<Record<number, string>>({})
+  const read = async (file: File | Manifest) => {
     setLoading(true)
     try {
-      const result = await importSplit(file, data)
+      const manifest = file instanceof File ? await readManifest(file) : file
+      const result = importSplit(manifest, data, file instanceof File ? {} : selection)
+      if ("conflicts" in result) {
+        if (file instanceof File) setSelection({})
+        setSource({ manifest, conflicts: result.conflicts })
+        return
+      }
+      setSource(undefined)
       const preview = await cache.fetchQuery(previewQuery(data.version.id, result.parameters))
       if (preview.blockers.length) throw new Error(preview.blockers.join(" "))
       // 清单列出的成员固定用途，未列出的成员排除
@@ -46,8 +57,7 @@ export function ImportSplit({
                 {note}
               </p>
             ))}
-            <Alert type="warning" title="划分只记录文件名，按当前版本的成员名匹配。未列出的成员会被排除。" />
-            <p className="fine-print">将替换当前版本的未保存草稿。已有数据集与划分版本保持不变。</p>
+            <p className="fine-print">将替换当前未保存的草稿。未列出的成员会被排除。</p>
           </>
         ),
         okText: "载入草稿",
@@ -62,6 +72,25 @@ export function ImportSplit({
   }
   return (
     <>
+      {source && (
+        <Modal
+          open
+          title="确认同名文件来源"
+          width={780}
+          onCancel={() => setSource(undefined)}
+          okText="核对划分"
+          okButtonProps={{ disabled: source.conflicts.some((issue) => !selection[issue.index]) }}
+          confirmLoading={loading}
+          onOk={() => void read(source.manifest)}
+        >
+          <ImportMatches
+            issues={source.conflicts}
+            entries={source.manifest.entries}
+            selection={selection}
+            onSelect={(index, id) => setSelection((prev) => ({ ...prev, [index]: id }))}
+          />
+        </Modal>
+      )}
       <input
         type="file"
         accept=".json,application/json"

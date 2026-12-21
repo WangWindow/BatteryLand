@@ -1,95 +1,49 @@
-import { parse, stringify } from "yaml"
-import type { Registration, UploadScope } from "../../../contracts/http/components"
-import { experimentYaml } from "../experiments/yaml"
+import { stringify } from "yaml"
+import { record } from "../../../contracts/compute/components/catalog"
+import { bindingKey, type Registration } from "../../../contracts/http/components"
 
-export const samples: Record<UploadScope, string> = {
-  model: `from torch import nn
-from core.register.registryhub import R
+import { examples as providerExamples } from "../experiments/examples"
 
-
-@R.model.register("CycleMean")
-class CycleMean(nn.Module):
-    """按循环和采样点取均值，输出每块电池的标准化 EOL。"""
-
-    def __init__(self, width: int = 24):
-        super().__init__()
-        self.layers = nn.Sequential(nn.Linear(3, width), nn.ReLU(), nn.Linear(width, 1))
-
-    def forward(self, signals):
-        # [批次, 循环, 电压/电流/容量, 采样点]
-        return self.layers(signals.mean(dim=(1, 3)))
-`,
-  loss: `from core.register.registryhub import R
-
-
-@R.loss.register("SquaredLoss")
-class Squared:
-    """自定义均方损失，直接在 CUDA 张量上计算。"""
-
-    def __init__(self, factor: float = 1.0):
-        self.factor = factor
-
-    def __call__(self, y_pred, y_true):
-        return self.factor * (y_pred - y_true).square().mean()
-`,
-  optimizers: `from torch.optim import SGD
-from core.register.registryhub import R
-
-
-@R.optimizers.register("SGDBuilder")
-def build_sgd(model, lr: float, momentum: float = 0.9):
-    """对所有参与训练的参数使用带动量的 SGD。"""
-    return SGD(model.parameters(), lr=lr, momentum=momentum)
-`,
-  schedulers: `from torch.optim.lr_scheduler import StepLR
-from core.register.registryhub import R
-
-
-@R.schedulers.register("StepDecay")
-class StepDecay:
-    """每轮结束时衰减学习率。调度器在每个批次后调用。"""
-
-    def __init__(self, gamma: float = 0.95):
-        self.gamma = gamma
-
-    def build(self, optimizer, train_steps):
-        return StepLR(optimizer, step_size=train_steps, gamma=self.gamma)
-`,
-  hook: `from core.register.registryhub import R
-
-
-@R.hook.register("FiniteLoss")
-class FiniteLoss:
-    """检测损失异常并停止当前任务。"""
-
-    def run(self, context, batch, loss):
-        if not loss.isfinite().all():
-            raise ValueError(f"Non-finite loss at epoch {context['epoch']}, batch {batch}")
-`,
-}
-const examples: Record<string, unknown> = {
-  schedulers: { train_epochs: "@epochs", max_lr: "@lr", pct_start: 0.2 },
-  hook: { interval: 10 },
+interface Example {
+  name?: string
+  params: Record<string, unknown>
+  multiple: boolean
 }
 
-/** Built-in parameter examples come from the same platform examples as new drafts. */
-export function example(item: Registration) {
+/** Use a matching example from the provider, never another component's parameters. */
+const examples = new Map<string, Example>()
+for (const { doc } of providerExamples) {
+  for (const [scope, group] of Object.entries(doc)) {
+    if (scope === "mate") continue
+    for (const entry of Array.isArray(group) ? group : [group]) {
+      if (!record(entry) || typeof entry.type !== "string") continue
+      const key = bindingKey(scope, entry.type)
+      if (!examples.has(key))
+        examples.set(key, {
+          name: typeof entry.name === "string" ? entry.name : undefined,
+          params: record(entry.params) ? entry.params : {},
+          multiple: Array.isArray(group),
+        })
+    }
+  }
+}
+
+export function example(item: Registration, includeDefaults: boolean) {
   const { scope, type } = item
-  const template = parse(
-    experimentYaml("train", "示例", { binding: "示例-version1-split1" }, type === "CPTransformer" ? type : "CPMLP"),
-  )
-  const group = template[scope]
-  const entry = Array.isArray(group) ? group.find((spec) => spec.type.toLowerCase() === type.toLowerCase()) : group
-  const defaults = entry?.params ?? examples[scope] ?? {}
-  const params = Object.fromEntries(
-    item.parameters.flatMap((p) => {
-      if (item.origin === "builtin" && Object.hasOwn(defaults, p.name)) return [[p.name, defaults[p.name]]]
-      if (item.origin === "uploaded" && scope === "optimizers" && (p.name === "model" || p.name === "lr"))
-        return [[p.name, `@${p.name}`]]
-      return p.required ? [[p.name, null]] : []
-    }),
-  )
+  const entry = examples.get(bindingKey(scope, type))
+  const params: Record<string, unknown> = Object.create(null)
+  for (const p of item.parameters) {
+    if (entry && Object.hasOwn(entry.params, p.name)) params[p.name] = entry.params[p.name]
+    else if (p.required) params[p.name] = null
+    else if (includeDefaults && p.default !== undefined) {
+      try {
+        params[p.name] = JSON.parse(p.default)
+      } catch {
+        // Non-literal Python expressions are evaluated by the constructor.
+      }
+    }
+  }
   const name = entry?.name
   const component = { type, ...(name && { name }), ...(Object.keys(params).length && { params }) }
-  return stringify({ [scope]: scope === "metric" ? [component] : component }, { lineWidth: 0 })
+  return stringify({ [scope]: entry?.multiple ? [component] : component }, { lineWidth: 0 })
 }

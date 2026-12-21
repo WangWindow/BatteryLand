@@ -5,9 +5,6 @@
 权重是平台保存在实验目录里的 safetensors。
 """
 
-import os
-import sys
-
 import torch
 from safetensors.torch import load_file
 
@@ -17,11 +14,6 @@ def network(model: dict, checkpoint: str | None, seed: int) -> torch.nn.Module:
 
     给出 checkpoint 时加载权重，否则按种子初始化。
     """
-    root = os.environ.get("BATTERYLAND_PLATFORM")
-    if not root:
-        raise RuntimeError("BATTERYLAND_PLATFORM is not set")
-    if root not in sys.path:
-        sys.path.insert(0, root)
     from core.register.autodiscover import autodiscover_components
     from core.register.registryhub import R
 
@@ -47,7 +39,14 @@ def embedding(
     """
     _, hidden = module(values, mask, return_embedding=True)
     hidden = hidden.reshape(len(values), -1)
-    return hidden.mean(dim=1) if hidden.shape[1] != width else hidden
+    if hidden.shape[1] == width:
+        return hidden
+    if hidden.shape[1] != width * mask.shape[1]:
+        raise ValueError("Embedding width does not match the model")
+    # Pool visible positions, preserving the hidden dimension for PCA.
+    tokens = hidden.reshape(len(values), mask.shape[1], width)
+    visible = mask.to(tokens.dtype).unsqueeze(-1)
+    return (tokens * visible).sum(dim=1) / visible.sum(dim=1).clamp_min(1)
 
 
 def pad(values: torch.Tensor, observed: int, capacity: int) -> torch.Tensor:

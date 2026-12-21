@@ -16,7 +16,7 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
   const { config, archived, busy, edit, problems } = draft
   const { transfer, part, issue, sampled } = inputs
   const inference = isEvaluation(config)
-  const example = issue?.example
+  const window = issue?.trainingWindow
   return (
     <>
       <div className="experiment-row partition-selection">
@@ -59,27 +59,31 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
           showIcon
           title={issue.message}
           action={
-            issue.useAll && !problems.length && !archived ? (
+            issue.disableEarlyStop && !problems.length && !archived ? (
+              <Button size="small" disabled={busy} onClick={draft.disableEarlyStop}>
+                关闭提前停止
+              </Button>
+            ) : issue.useAll && !problems.length && !archived ? (
               <Button size="small" disabled={busy} onClick={draft.removeTrainingLimit}>
                 使用全部 {issue.useAll} 块
               </Button>
-            ) : example && !problems.length && !archived && !inference ? (
+            ) : window && !problems.length && !archived && !inference ? (
               <Button
                 size="small"
                 disabled={busy}
-                title="将当前草稿改为快速开始示例的观察窗口，保存前可以继续编辑"
+                title="仅调整当前草稿的观察窗口及关联参数"
                 onClick={() =>
                   edit(
                     transfer
                       ? {
-                          early_cycles: example,
+                          early_cycles: window,
                           source_cycles: transfer.source_cycles ?? transfer.early_cycles,
                         }
-                      : { early_cycles: example },
+                      : { early_cycles: window },
                   )
                 }
               >
-                使用示例值 {example} 条
+                窗口改为 {window} 条
               </Button>
             ) : undefined
           }

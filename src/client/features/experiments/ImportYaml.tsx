@@ -1,19 +1,20 @@
 import { App, Button } from "antd"
 import { Upload } from "lucide-react"
 import { useRef } from "react"
+import { yamlLimit } from "../../../contracts/http/experiments"
 import type { Local } from "./document"
 
 export function ImportYaml({ onOpen }: { onOpen: (draft: Local) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const { message } = App.useApp()
   async function read(file: File) {
-    if (file.size > 65536) return message.error("配置文件过大。最多支持 16,384 个字符。")
+    if (file.size > yamlLimit * 4) return message.error(`配置文件过大。最多支持 ${yamlLimit.toLocaleString()} 个字符。`)
     try {
       const yaml = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
-      if (!yaml.trim() || yaml.length > 16384) throw new Error()
+      if (!yaml.trim() || yaml.length > yamlLimit) throw new Error()
       onOpen({ name: file.name.replace(/\.(ya?ml|json)$/i, "").slice(0, 80), yaml })
     } catch {
-      message.error("请导入非空的 UTF-8 配置，最多 16,384 个字符。")
+      message.error(`请导入非空的 UTF-8 配置，最多 ${yamlLimit.toLocaleString()} 个字符。`)
     }
   }
   return (

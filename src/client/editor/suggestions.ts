@@ -1,9 +1,10 @@
-import { configSections, taskSpec } from "../../contracts/compute/components/catalog"
+import { componentScopes, definition, taskSpec } from "../../contracts/compute/components/catalog"
 import { strategyDefaults, strategyHints, strategyName } from "../../contracts/compute/strategies"
+import { transferFields } from "../../contracts/compute/transfer"
 import type { Parameter, Registry } from "../../contracts/http/components"
-import { partitionLabel } from "../../contracts/http/datasets"
+import { partitionLabel, predictionTarget } from "../../contracts/http/datasets"
 import { type Devices, gpuName } from "../../contracts/http/devices"
-import { modelCatalog, type Partition } from "../../contracts/http/experiments"
+import type { Partition } from "../../contracts/http/experiments"
 import { serverOptimizers, simulationStrategies } from "../../contracts/http/federation"
 import type { referenceIndex } from "../features/experiments/references"
 import { componentAt, describeField } from "./fields"
@@ -18,8 +19,8 @@ export interface Hints {
 
 function keysFor(parent: string, entries: Entries, registry?: Registry): readonly string[] {
   const path = normalizePath(parent)
-  const task = taskSpec(entries.get("task.type")?.value)
-  if (!path) return configSections
+  const task = taskSpec(entries.get("task.type")?.value, registry)
+  if (!path) return ["mate", ...componentScopes(registry)]
   if (path === "mate") {
     const keys = ["seed", "device", "experiment", "target_task_type"]
     if (task?.kind !== "evaluate") keys.push("epochs", "lr")
@@ -27,7 +28,7 @@ function keysFor(parent: string, entries: Entries, registry?: Registry): readonl
     if (task?.kind === "transfer") keys.push("pretrain_path", "transfer")
     return keys
   }
-  if (path === "mate.transfer") return ["target_train_sizes", "seed_repeats"]
+  if (path === "mate.transfer") return Object.keys(transferFields)
   if (path === "mate.federation") return ["strategy", "rounds", "clients", "params"]
   if (path === "mate.federation.clients") return ["dataset", "name"]
   if (path === "mate.federation.params") {
@@ -39,7 +40,7 @@ function keysFor(parent: string, entries: Entries, registry?: Registry): readonl
   if (!owner) return []
   if (owner.scope === path) {
     const keys = owner.scope === "task" ? ["type"] : ["type", "name"]
-    if (owner.component?.parameters.length) keys.push("params")
+    if (owner.component?.parameters.length || owner.component?.acceptsExtraParams) keys.push("params")
     return keys
   }
   if (path === `${owner.scope}.params`) return owner.component?.parameters.map((p) => p.name) ?? []
@@ -73,30 +74,20 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
   const key = normalizePath(path)
   const owner = componentAt(path, entries, hints.registry)
   if (owner?.bound) return choices
-  const task = taskSpec(entries.get("task.type")?.value)
-  const onnx = entries.get("model.type")?.value.toLowerCase() === "onnx"
+  const task = taskSpec(entries.get("task.type")?.value, hints.registry)
   const reference = (name: string) => {
     const field = entries.get(`mate.${name}`)
     if (field?.value) choices.set(JSON.stringify(`@${name}`), `${field.path} = ${field.value}`)
   }
   if (owner && key === `${owner.scope}.type`) {
     for (const item of owner.choices) {
-      const summary =
-        owner.scope === "task"
-          ? taskSpec(item.type)?.description
-          : owner.scope === "model"
-            ? modelCatalog[item.type]?.description
-            : undefined
       const name =
         owner.scope === "metric" &&
         owner.typePath !== "metric.type" &&
         !entries.has(owner.typePath.replace(/\.type$/, ".name"))
           ? item.type.toLowerCase()
           : item.type
-      choices.set(
-        name,
-        item.registration?.summary || summary || item.parameters.map((p) => p.name).join(", ") || owner.scope,
-      )
+      choices.set(name, item.summary || item.parameters.map((p) => p.name).join(", ") || owner.scope)
     }
   } else if (key === "datafactory.params.dataset" || key === "mate.federation.clients.dataset") {
     const clients = new Set(
@@ -115,24 +106,20 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
   } else if (key === "mate.pretrain_path") {
     for (const item of hints.names?.weights ?? []) {
       if (task?.kind === "transfer" && !item.transferSource) continue
-      if (item.key.startsWith("models/") === onnx)
-        choices.set(JSON.stringify(item.label), onnx ? "ONNX 模型" : "训练权重")
+      choices.set(JSON.stringify(item.label), "训练权重")
     }
   } else if (key === "mate.federation.strategy") {
     for (const strategy of simulationStrategies) choices.set(strategy, strategyHints[strategy])
   } else if (key === "mate.federation.params.server_optimizer") {
-    for (const name of serverOptimizers) choices.set(name, "FedOpt")
+    for (const name of serverOptimizers) choices.set(name, "服务端优化器")
   } else if (key === "mate.device") {
-    if (!onnx) {
-      choices.set("auto", "调度器分配空闲 GPU")
-      for (const gpu of hints.devices?.gpus ?? []) choices.set(`cuda:${gpu.index}`, gpuName(gpu))
-    }
-    if (!entries.has("mate.federation")) choices.set("cpu", onnx ? "ONNX · CPU" : "CPU")
+    choices.set("auto", "调度器分配空闲 GPU")
+    for (const gpu of hints.devices?.gpus ?? []) choices.set(`cuda:${gpu.index}`, gpuName(gpu))
   } else if (key === "mate.evaluation_role") {
     choices.set("validation", "验证组")
     choices.set("test", "测试组")
   } else if (key === "mate.target_task_type") {
-    choices.set("eol", "EOL / 圈")
+    choices.set(predictionTarget.type, `${predictionTarget.type.toUpperCase()} / ${predictionTarget.unit}`)
   } else if (key === "runtime.params.device") reference("device")
   else if (key === "optimizers.params.model") {
     for (const [name, field] of references(entries, "model")) choices.set(JSON.stringify(`@${name}`), field.path)
@@ -140,6 +127,9 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
     for (const [name, field] of references(entries, "metric")) choices.set(JSON.stringify(`@${name}`), field.path)
   } else if (owner?.parameter) {
     const { parameter, component } = owner
+    const rule = parameter.constraint
+    if (rule?.enum) for (const option of rule.enum) choices.set(JSON.stringify(option), "组件允许的取值")
+    if (rule && "const" in rule) choices.set(JSON.stringify(rule.const), "组件固定值")
     const value = literal(parameter)
     if (value !== undefined) choices.set(value, "构造参数默认值")
     if (component?.registration?.origin === "uploaded") {
@@ -154,7 +144,8 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
     } else if (key === "optimizers.params.used_parameters") {
       const lp = task?.staged && entries.get(owner.typePath.replace(/\.type$/, ".name"))?.value === "optimizer_LP"
       if (!lp) choices.set("ALL", "训练全部参数")
-      if ((task?.kind === "transfer" && !task.staged) || lp) choices.set("[head_output]", "只训练预测头")
+      const head = definition("model", entries.get("model.type")?.value, hints.registry)?.headParameters
+      if (head && ((task?.kind === "transfer" && !task.staged) || lp)) choices.set(JSON.stringify(head), "只训练预测头")
     } else if (key === "model.params.charge_discharge_length" || key === "model.params.early_cycle_threshold") {
       const mate = key.endsWith(".charge_discharge_length") ? "charge_discharge_len" : "early_cycle_threshold"
       const linked = entries.get(`datafactory.params.${mate}`)
@@ -166,22 +157,30 @@ export function valuesFor(path: string, entries: Entries, hints: Hints) {
       for (const field of entries.values())
         if (normalizePath(field.path).startsWith("validate.params.used_metric.") && field.value.startsWith("@"))
           choices.set(field.key, field.value)
-    } else if (key === "others.params.which_is_better") {
-      choices.set("less", "越小越好")
-      choices.set("higher", "越大越好")
-    } else if (key === "datafactory.params.weighted_loss") choices.set("false", "未加权")
-    else if (key === "datafactory.params.seq_len") choices.set("1", "固定窗口")
-    else if (
-      key === "others.params.enable" ||
-      value === "true" ||
-      value === "false" ||
-      parameter.annotation === "bool"
-    ) {
+    } else if (rule?.type === "boolean" || value === "true" || value === "false" || parameter.annotation === "bool") {
       choices.set("true", "启用")
       choices.set("false", "关闭")
-    } else if (key === "schedulers.params.train_epochs" || key === "task.params.ft_epochs") reference("epochs")
-    else if (key === "optimizers.params.lr" || key === "schedulers.params.max_lr") reference("lr")
+    } else if (key === "schedulers.params.train_epochs" || key === "task.params.ft_epochs") {
+      const lp = entries.get(owner.typePath.replace(/\.type$/, ".name"))?.value === "scheduler_LP"
+      reference(lp ? "lp_epochs" : "epochs")
+    } else if (key === "optimizers.params.lr" || key === "schedulers.params.max_lr") reference("lr")
     else reference(parameter.name)
+  }
+  if (
+    owner &&
+    key.startsWith(`${owner.scope}.params.`) &&
+    (owner.component?.acceptsExtraParams || owner.component?.registration?.origin === "uploaded")
+  ) {
+    for (const [name, token] of references(entries)) {
+      if (
+        !name ||
+        token.path === owner.typePath ||
+        token.path === owner.typePath.replace(/\.type$/, ".name") ||
+        token.path === "task.type"
+      )
+        continue
+      choices.set(JSON.stringify(`@${name}`), token.path)
+    }
   }
   return choices
 }

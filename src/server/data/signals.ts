@@ -6,7 +6,7 @@ import type { Config } from "../config"
 import { ExpiredPreview, UserError } from "../errors"
 import type { SystemLog } from "../logs"
 import type { ComputeEnvironment } from "../runtime/environments"
-import { decode, WindowReader } from "../runtime/python"
+import { decode, InspectionReaders, WindowReader } from "../runtime/python"
 import { SignalCache } from "../storage/cache"
 import type { FeatureCache } from "../storage/features"
 import { profileExists, saveProfile } from "./catalog"
@@ -24,9 +24,12 @@ interface OpenCell {
 export class Signals {
   private readonly cache: SignalCache
   private readonly windows: WindowReader
+  readonly inspectors: InspectionReaders
   private readonly opened = new Map<string, OpenCell>()
   private readonly pending = new Map<string, Promise<CellPreview>>()
   private readonly reports = new Map<string, Promise<unknown>>()
+  private writes: { id: string; digest: string; result: unknown }[] = []
+  private commit?: Promise<void>
   private queue = Promise.resolve()
   private closing = false
 
@@ -38,12 +41,14 @@ export class Signals {
   ) {
     this.cache = new SignalCache(config.workDir)
     this.windows = new WindowReader(this.env, this.cache.root)
+    this.inspectors = new InspectionReaders(this.env, this.cache.root)
   }
 
   releaseReader() {
     if (this.previewing || this.reports.size || this.windows.busy)
       throw new UserError("正在读取电芯，请稍后再更换或修改 Python 环境。", 409)
     this.windows.close()
+    this.inspectors.trim(0)
   }
 
   requireReader() {
@@ -66,6 +71,7 @@ export class Signals {
   close() {
     this.closing = true
     this.windows.close()
+    this.inspectors.trim(0)
     this.env.close()
     return this.queue
   }
@@ -108,19 +114,36 @@ export class Signals {
   async inspect(sourceId: string, id: string) {
     if (this.closing) throw new UserError("服务正在关闭。", 503)
     let reused = true
-    const { digest, result } = await readCell(this.db, sourceId, id, async (fd, digest) => {
-      if (profileExists(this.db, digest)) return undefined
-      const ongoing = this.reports.get(digest)
-      if (ongoing) return ongoing
-      reused = false
-      const report = this.cache
-        .status()
-        .then(() => decode(this.env, this.cache.root, fd, digest, "inspect"))
-        .finally(() => this.reports.delete(digest))
-      this.reports.set(digest, report)
-      return report
+    const { digest, result } = await readCell(
+      this.db,
+      sourceId,
+      id,
+      async (fd, digest, _, inline) => {
+        if (profileExists(this.db, digest)) return undefined
+        const ongoing = this.reports.get(digest)
+        if (ongoing) return ongoing
+        reused = false
+        const report = this.cache
+          .status()
+          .then(() => this.inspectors.read(fd, digest, inline))
+          .finally(() => this.reports.delete(digest))
+        this.reports.set(digest, report)
+        return report
+      },
+      undefined,
+      this.inspectors.inlineLimit,
+    )
+    // Group concurrent workers' results into one durable WAL commit. Each worker holds
+    // its slot until commit, so the scheduler bounds this batch even on a slow disk.
+    this.writes.push({ id, digest, result })
+    this.commit ??= Bun.sleep(6).then(() => {
+      const batch = this.writes.splice(0)
+      this.commit = undefined
+      this.db.transaction(() => {
+        for (const row of batch) saveProfile(this.db, row.id, row.digest, row.result)
+      })()
     })
-    saveProfile(this.db, id, digest, result)
+    await this.commit
     return { reused }
   }
 

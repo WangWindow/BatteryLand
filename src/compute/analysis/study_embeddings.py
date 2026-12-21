@@ -7,22 +7,22 @@ import numpy as np
 import polars as pl
 import torch
 
-from batteryland_compute.analysis.model_features import embedding, network, pad
+from .model_features import embedding, network, pad
 
 
 def encode() -> None:
     request = json.loads(Path("study.json").read_text(encoding="utf-8"))
     spec = request["spec"]
     source = request["embedding"]
-    width = source["model"]["params"]["d_model"]
     cycles = request["architecture"]["early_cycles"]
-    capacity = source["model"]["params"]["early_cycle_threshold"]
     torch.set_num_threads(2)
     torch.use_deterministic_algorithms(True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "cuda"
     model = network(source["model"], source["checkpoint"], spec["seed"]).to(
         device
     )
+    width = model.d_model
+    capacity = model.early_cycle_threshold
     for item in request["files"]:
         if item["cached"]:
             continue

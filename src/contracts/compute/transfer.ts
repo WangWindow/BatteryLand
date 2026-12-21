@@ -1,5 +1,4 @@
-import type { Extensions } from "../http/components"
-import type { ExperimentConfig } from "../http/experiments"
+import type { ExperimentConfig, WeightEvaluation } from "../http/experiments"
 import {
   type ControlMethod,
   controlMethods,
@@ -8,35 +7,59 @@ import {
   type TransferMethod,
   type Trial,
 } from "../http/transfer"
+import { definition } from "./components/catalog"
+import rules from "./transfer.schema.json" with { type: "json" }
 
 /** Model arguments are mappings. Reordering their keys in YAML does not change the model. */
-function modelSignature(extensions?: Extensions) {
-  return JSON.stringify(extensions?.model, (_, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
+function signature(value: unknown) {
+  return JSON.stringify(value, (_, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(
-          Object.keys(value)
+          Object.keys(item)
             .sort()
-            .map((key) => [key, value[key]]),
+            .map((key) => [key, item[key]]),
         )
-      : value,
+      : item,
   )
 }
-export function modelMismatch(config: { extensions?: Extensions }, source: SourceModel) {
-  if (modelSignature(config.extensions) !== modelSignature(source.config.extensions)) {
-    return "模型源码版本或构造参数与权重不一致，请在组件库恢复原版本，并使用权重关联的参数。"
+
+type ModelConfig = Pick<ExperimentConfig, "model" | "extensions" | "platform" | "points_per_cycle" | "early_cycles">
+
+function modelMismatch(config: ModelConfig, source: SourceModel) {
+  const prior = source.config
+  if (config.model !== prior.model) return `请选择权重对应的模型 ${prior.model}。`
+  if (config.extensions?.model?.digest !== prior.extensions?.model?.digest)
+    return "模型源码与权重不一致，请在组件库恢复训练时的版本。"
+  if (
+    (config.platform && prior.platform && config.platform.factory.type !== prior.platform.factory.type) ||
+    config.extensions?.datafactory?.digest !== prior.extensions?.datafactory?.digest
+  )
+    return `请使用训练时的数据工厂 ${prior.platform?.factory.type ?? ""}。`
+  const preprocessing = prior.platform?.factory.preprocessing
+  if (preprocessing && preprocessing !== config.platform?.factory.preprocessing)
+    return "数据工厂的预处理版本与权重不一致，请在组件库恢复训练时的版本。"
+  const current = config.platform?.modelParams ?? config.extensions?.model?.params
+  const original = prior.platform?.modelParams ?? prior.extensions?.model?.params
+  if (current && original) {
+    const parameters = definition("model", prior.model)?.parameters
+    const keys = new Set([...Object.keys(current), ...Object.keys(original)])
+    for (const key of keys) {
+      const fallback = parameters?.find((p) => p.name === key)?.default
+      const read = (params: Record<string, unknown>) => (Object.hasOwn(params, key) ? signature(params[key]) : fallback)
+      if (read(current) !== read(original)) return `model.params.${key} 与权重不一致，请恢复训练时的值。`
+    }
   }
+  if (prior.points_per_cycle !== config.points_per_cycle) return `权重要求每圈采样 ${prior.points_per_cycle} 点。`
 }
 
-const architecture = [
-  "model",
-  "points_per_cycle",
-  "width",
-  "inner_width",
-  "cycle_layers",
-  "sequence_layers",
-  "attention_heads",
-  "dropout",
-] as const
+export function weightMismatch(config: WeightEvaluation, source: SourceModel) {
+  const mismatch = modelMismatch(config, source)
+  if (mismatch) return mismatch
+  if (source.config.early_cycles !== config.early_cycles)
+    return `权重要求使用前 ${source.config.early_cycles} 条循环记录。`
+}
+
+const architecture = ["width", "inner_width", "cycle_layers", "sequence_layers", "attention_heads", "dropout"] as const
 /** Records beyond the observation cutoff never enter feature extraction. The source head keeps its original width. */
 export function sourceMismatch(config: TransferConfig, source: SourceModel) {
   const mismatch = modelMismatch(config, source)
@@ -45,6 +68,8 @@ export function sourceMismatch(config: TransferConfig, source: SourceModel) {
   // source_cycles 来自 model.params.early_cycle_threshold，目标窗口来自 datafactory.params.early_cycle_threshold
   if ((config.source_cycles ?? config.early_cycles) !== expected)
     return `源模型按 ${expected} 条记录训练。请把 model.params.early_cycle_threshold 保持为 ${expected}，只缩短 datafactory.params.early_cycle_threshold 来调整观察窗口。`
+  // Before modelParams was recorded the only available comparison was the numeric summary.
+  if (config.platform && source.config.platform) return
   const field = architecture.find((key) => config[key] !== source.config[key])
   if (field) return `参数 ${field} 与源模型不一致，请保持网络结构和每圈采样点数不变。`
 }
@@ -64,7 +89,15 @@ export const methodName: Record<TransferMethod, string> = {
 export function isTransfer(config?: ExperimentConfig): config is TransferConfig {
   return !!config && "source_run_id" in config && !!config.source_run_id
 }
-export const maxSeedRepeats = 5
+/** Each stage has its own epoch budget. Scratch controls only run the training stage. */
+export function trainingEpochs(config: ExperimentConfig, trial?: Trial | null) {
+  if (!("epochs" in config) || trial?.method === "direct") return 0
+  const staged = trial ? trial.method === "staged" : isTransfer(config) && config.transfer_strategies.includes("staged")
+  return config.epochs + (staged && isTransfer(config) ? config.head_epochs : 0)
+}
+
+export const transferFields = rules.properties
+export const defaultSeedRepeats = transferFields.seed_repeats.default
 
 export function sampleSizeMessage(requested: number, available: number) {
   if (!available) return "当前观察窗口下没有可用的目标域训练电芯，请缩短观察窗口或更换划分。"
@@ -76,7 +109,7 @@ export function transferSizes(config: TransferConfig, available: number) {
 }
 
 export function transferSeeds(config: Pick<TransferConfig, "seed" | "seed_repeats">) {
-  return Array.from({ length: config.seed_repeats ?? 1 }, (_, i) => config.seed + i)
+  return Array.from({ length: config.seed_repeats ?? defaultSeedRepeats }, (_, i) => config.seed + i)
 }
 
 export function transferRunCount(config: TransferConfig) {

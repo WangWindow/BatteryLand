@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query"
-import { App, ConfigProvider } from "antd"
+import { App, ConfigProvider, type ConfigProviderProps } from "antd"
 import zhCN from "antd/locale/zh_CN"
 import { StrictMode, useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -11,6 +11,13 @@ import { Workbench } from "./workbench/Workbench"
 import "./ui/base.css"
 
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
+const modal = {
+  centered: true,
+  styles: {
+    container: { display: "flex", flexDirection: "column", maxHeight: "calc(100dvh - 40px)" },
+    body: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
+  },
+} satisfies ConfigProviderProps["modal"]
 
 function Product() {
   const [preference, setTheme] = useState(() => getPreference("theme") ?? "system")
@@ -31,7 +38,7 @@ function Product() {
   }, [preference, dark])
 
   return (
-    <ConfigProvider locale={zhCN} theme={theme}>
+    <ConfigProvider locale={zhCN} theme={theme} modal={modal}>
       <QueryClientProvider client={queryClient}>
         <App>
           <Workbench dark={dark} preference={preference} onTheme={setTheme} />

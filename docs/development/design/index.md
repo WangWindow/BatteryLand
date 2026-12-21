@@ -2,7 +2,7 @@
 
 React 工作台通过 HTTP 调用本机的 Bun 服务。服务负责登记数据、检查实验输入、调度计算，并把索引和运行记录保存在 SQLite 中。查看已有划分、编写配置和查阅手册都能独立于 Python 工作。
 
-读取电芯和执行分析时，服务调用 `batteryland_compute`。训练、评估和微调由 [DeepPlatform 的实验入口](../compute/index.md)执行。联邦模拟复用该入口，由工作台的 Python 模块对接 Flower。每次运行都有独立的输入、日志和结果文件。
+读取电芯和执行分析时，服务调用 `src/compute`。训练、评估和微调由 [DeepPlatform 的实验入口](../compute/index.md)执行。联邦模拟复用该入口，由工作台的 Python 模块对接 Flower。每次运行都有独立的输入、日志和结果文件。
 
 | 位置 | 主要职责 | 阅读起点 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ React 工作台通过 HTTP 调用本机的 Bun 服务。服务负责登记数据
 | `src/contracts/http/` | 请求参数、返回类型和 JSON Schema | `data.ts`、`datasets.ts`、`experiments.ts` |
 | `src/server/` | Bun 服务、Hono 路由、调度和持久数据 | `main.ts`、`http.ts` |
 | `src/contracts/compute/` | 信号、计算输入和结果约定 | 按任务查找对应类型 |
-| `src/compute/batteryland_compute/` | 电芯解析、信号处理和域分析 | `__main__.py` |
+| `src/compute/` | 电芯解析、信号处理和域分析 | `__main__.py` |
 | `src/deeplatform/` | 训练、评估、微调和模型导出 | `main.py` |
 | `src/docs/` | 文档目录、正文编译及离线手册 | `library.ts` |
 
@@ -21,7 +21,7 @@ React 工作台通过 HTTP 调用本机的 Bun 服务。服务负责登记数据
 ![按内容摘要查询信号缓存，命中则返回曲线，未命中则先用 Python 生成缓存](./signal-cache.svg "同一份电芯内容可以复用曲线缓存。选定循环后，再读取该段信号。")
 
 1. `src/server/data/signals.ts` 核对文件，按内容摘要查找信号缓存。相同电芯同时收到的预览请求可以共用一次读取。
-2. 缓存缺失时，`batteryland_compute` 解析 PKL，生成逐圈概要和信号数据。`src/server/storage/cache.ts` 管理这些文件。
+2. 缓存缺失时，`src/compute` 解析 PKL，生成逐圈概要和信号数据。`src/server/storage/cache.ts` 管理这些文件。
 3. 工作台拿到逐圈概要就可以画出容量曲线。选定某一圈时，只请求对应的信号片段。
 
 分析索引和信号缓存的用途不同。前者供概览、质量核验和划分复用，后者加速曲线查看。排查概览中缺少电芯的问题时，可以先看 `src/server/data/files.ts` 选择的索引范围，再检查相应的分析记录。

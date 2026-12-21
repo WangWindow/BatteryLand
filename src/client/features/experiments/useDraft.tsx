@@ -2,14 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { App, Button, Modal } from "antd"
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { parseConfig } from "../../../contracts/compute/config"
-import { aggregation, isFederated } from "../../../contracts/compute/federation"
-import { isTransfer, methodName, transferRunCount, transferSeeds } from "../../../contracts/compute/transfer"
-import { extensionDigests } from "../../../contracts/http/components"
-import { partitionLabel } from "../../../contracts/http/datasets"
-import { deviceName } from "../../../contracts/http/devices"
-import type { Experiment, ExperimentConfig, Partition, ValidationSummary } from "../../../contracts/http/experiments"
-import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
-import { request } from "../../api/http"
+import { isFederated } from "../../../contracts/compute/federation"
+import { isTransfer, transferRunCount } from "../../../contracts/compute/transfer"
+import { extensionDigests, samePins } from "../../../contracts/http/components"
+import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
+import { useServiceChanged } from "../../api/query"
 import { saveCopy } from "../../editor/documents"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
 import { copyName, downloadPrefix, suggestedName } from "../../ui/format"
@@ -25,7 +22,6 @@ import {
   removeTrainingLimit,
   renameDocument,
 } from "./document"
-import { skippedHint } from "./eligibility"
 import {
   archive,
   type ExperimentGroup,
@@ -34,8 +30,11 @@ import {
   partitionsQuery,
   save,
   submit,
+  validateExperiment,
 } from "./queries"
+import { RunConfirmation, submissionTitle } from "./RunConfirmation"
 import { emptyReferences, referencesQuery } from "./references"
+import { disableEarlyStop } from "./yaml"
 
 const defaultList = { kind: "", filter: "all", search: "", page: 1 }
 
@@ -49,6 +48,7 @@ export function useDraft(
 ) {
   const { modal, message } = App.useApp()
   const client = useQueryClient()
+  const changed = useServiceChanged()
   const remove = useRemoval()
   const [listView, setListView] = useState(defaultList)
   const [local, setLocal] = useState<Local>()
@@ -84,15 +84,20 @@ export function useDraft(
   const config = result ? undefined : parsed.config
   const pins = extensionDigests(config?.extensions)
   const componentPins = JSON.stringify(pins)
-  const updated = !!saved && !!config && !!registry.data && saved.componentPins !== componentPins
+  const updated = !!saved && !!config && !!registry.data && !samePins(saved.componentPins, pins)
   const needsSave = dirty || updated || converted
   const old = !!saved && (current?.revision !== saved.revision || !!current?.runId)
   const processed = useRef<ExperimentRequest>(undefined)
 
   const reset = (draft?: Local, group?: ExperimentGroup) => {
     if (draft && refs.isStale) void refs.refetch()
-    const next = draft && !draft.saved?.runId && !draft.converted ? documentFor(draft, parts) : draft
-    setLocal(next && !next.saved ? { ...next, yaml: names.resolve(next.yaml) } : next)
+    let next = draft && !draft.saved?.runId && !draft.converted ? documentFor(draft, parts) : draft
+    if (next && !next.saved) {
+      const name = suggestedName(next.name, list)
+      if (name !== next.name) next = documentFor({ ...next, name }, parts, true)
+      next = { ...next, yaml: names.resolve(next.yaml) }
+    }
+    setLocal(next)
     if (group) {
       if (!draft?.saved) setListView(defaultList)
       onGroup(group)
@@ -107,8 +112,7 @@ export function useDraft(
   function open(experiment: Experiment, taskId?: string, group?: ExperimentGroup) {
     switchTo({ saved: experiment, name: experiment.name, yaml: experiment.yaml, taskId }, group)
   }
-  const create = (start: ExperimentStart) =>
-    switchTo(createFrom({ ...start, name: suggestedName(start.name, list) }, parts), "all")
+  const create = (start: ExperimentStart) => switchTo(createFrom(start, parts), "all")
   const accept = useEffectEvent((next: ExperimentRequest) => {
     if ("group" in next) switchTo(undefined, next.group)
     else if ("experiment" in next || "resume" in next) {
@@ -232,10 +236,11 @@ export function useDraft(
         ])
       },
     })
-  const canSave = !!registry.data && !!item?.name.trim() && !parsed.problems.length && !saved?.archived && !old
+  const canSave =
+    !changed && !!registry.data && !!item?.name.trim() && !parsed.problems.length && !saved?.archived && !old
   const check = useEnvironmentCheck()
   const preview = useMutation({
-    mutationFn: (body: string) => request<ValidationSummary>("experiments/validate", { method: "POST", body }),
+    mutationFn: validateExperiment,
     onError: (error) => void message.error(error.message),
   })
   const busy = saveDraft.isPending || run.isPending || toggleArchive.isPending || check.isPending || preview.isPending
@@ -290,94 +295,32 @@ export function useDraft(
     >
       <p>“{item?.name || "未命名实验"}” 的当前修改尚未保存。已提交的运行会继续。</p>
       {reloadSaved && <p>载入已有修订会替换当前草稿。如需保留修改，请先返回编辑并保存。</p>}
-      {!canSave && <p>请先修正配置、填写名称或解决修订冲突，再保存当前修改。</p>}
+      {changed && <Button onClick={() => void exportYaml()}>导出 YAML</Button>}
+      {!changed && !canSave && <p>请先修正配置、填写名称或解决修订冲突，再保存当前修改。</p>}
     </Modal>
   )
 
   async function confirm(partition: Partition) {
     if (!item || !config || !canSave || busy) return
+    const summary = await preview
+      .mutateAsync(JSON.stringify({ name: item.name, yaml, componentPins }))
+      .catch(() => undefined)
+    if (!summary) return
     const runtime = await check.mutateAsync({ purpose: "training" })
     if (!runtime) return
-    const simulation = isFederated(config) ? config : undefined
-    const summary = simulation
-      ? await preview.mutateAsync(JSON.stringify({ name: item.name, yaml, componentPins })).catch(() => undefined)
-      : undefined
-    if (simulation && !summary) return
     const key = crypto.randomUUID()
-    const transfer = isTransfer(config) ? config : undefined
-    const skipped = skippedHint(
-      partition,
-      config.early_cycles,
-      isEvaluation(config) ? evaluationRole(config) : undefined,
-    )
     modal.confirm({
-      title: simulation
-        ? "提交单机联邦模拟？"
-        : transfer
-          ? "确认目标域数据并提交微调？"
-          : isEvaluation(config)
-            ? "确认模型和评估范围？"
-            : "确认数据来源并提交训练？",
+      title: submissionTitle(config),
       width: 510,
       content: (
-        <>
-          <p>
-            {item.name} · {config.model} · {deviceName(config.device)} · {runtime.name}
-          </p>
-          {simulation && summary ? (
-            <p>
-              {aggregation(simulation)} · {summary.clients} 个客户端 · 全局 {simulation.epochs} 轮 · 每轮本地{" "}
-              {simulation.local_epochs} 轮
-              <br />
-              训练 {summary.counts.train} · 验证 {summary.counts.validation} · 测试 {summary.counts.test}
-              {!!summary.skipped && ` · 跳过 ${summary.skipped} 块`}
-            </p>
-          ) : (
-            <>
-              <p>
-                {partitionLabel(partition)}
-                <br />
-                {!isEvaluation(config) &&
-                  `${transfer ? "可用训练电芯" : "训练"} ${partition.counts.train} · 验证 ${partition.counts.validation} · `}
-                {evaluationLabel(config)} {partition.counts[evaluationRole(config)]}
-                {!!partition.unlabelled && `（其中 ${partition.unlabelled} 块无有效标签）`}
-              </p>
-              {skipped && <p className="caution">{skipped}。</p>}
-              <p>
-                前 {config.early_cycles} 条循环记录，每圈 {config.points_per_cycle} 点
-                {isEvaluation(config) ? `，只评估${evaluationLabel(config)}组。` : `，训练 ${config.epochs} 轮。`}
-              </p>
-            </>
-          )}
-          {transfer && (
-            <p>
-              {transfer.target_train_sizes
-                ? `目标训练样本量 ${transfer.target_train_sizes.join("、")} 块`
-                : "使用全部可用训练电芯"}
-              ，种子 {transferSeeds(transfer).join("、")}。
-              <br />
-              本次运行{transfer.transfer_strategies.map((s) => methodName[s]).join("、")}，共{" "}
-              {transferRunCount(transfer)} 项微调。微调成功后可单独选择源模型直接预测或从头训练。
-            </p>
-          )}
-          {Object.keys(pins).length > 0 && (
-            <p>
-              本次计算将以服务器账户的权限执行上传的 Python 源码，未经隔离。请先核对并确认信任以下版本。
-              <br />
-              {Object.entries(pins).map(([name, digest]) => (
-                <code key={name}>
-                  {name} · {digest.slice(0, 12)}
-                  <br />
-                </code>
-              ))}
-            </p>
-          )}
-          <p>提交后配置只读。如需再次运行，请用此配置新建实验。</p>
-          <p className="fine-print">
-            将只读解析参与计算的 PKL，请确认文件{isEvaluation(config) ? "和模型" : ""}
-            来源可信。计算使用“环境”中为该功能选择的解释器。关闭浏览器不会停止任务。
-          </p>
-        </>
+        <RunConfirmation
+          config={config}
+          name={item.name}
+          environment={runtime.name}
+          partition={partition}
+          summary={summary}
+          pins={pins}
+        />
       ),
       okText: needsSave ? "保存并运行" : "提交运行",
       cancelText: "取消",
@@ -408,10 +351,12 @@ export function useDraft(
     problems: parsed.problems,
     notes: parsed.notes,
     chooseSplit,
+    disableEarlyStop: () => revise(() => disableEarlyStop(yaml)),
     removeTrainingLimit: () => revise(() => removeTrainingLimit(yaml)),
     chooseType: (path: string, type: string) => revise(() => chooseType(yaml, path, type)),
     converted,
     canSave,
+    changed,
     busy,
     pendingSwitch,
     switchTo,

@@ -5,11 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
-from batteryland_compute.analysis.observations import WindowAudit
-from batteryland_compute.analysis.quality import QualityReport
-from batteryland_compute.analysis.sampling import envelope, hidden_gaps
-from batteryland_compute.data.batterylife import metadata
-from batteryland_compute.data.signals import CHANNELS, cycle_columns, number
+from ..analysis.observations import WindowAudit
+from ..analysis.quality import QualityReport
+from ..analysis.sampling import envelope, hidden_gaps
+from .batterylife import metadata
+from .signals import CHANNELS, cycle_columns, number
 
 _PART_ROWS = 262_144
 

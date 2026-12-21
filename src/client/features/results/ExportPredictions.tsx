@@ -1,7 +1,7 @@
 import { App, Button, Dropdown } from "antd"
 import { ChevronDown, Download } from "lucide-react"
 import { aggregation } from "../../../contracts/compute/federation"
-import { evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
+import { evaluationRole, isEvaluation, predictionRange } from "../../../contracts/http/experiments"
 import type { Estimate, RunReport } from "../../../contracts/http/runs"
 import { saveCopy } from "../../editor/documents"
 import { downloadPrefix } from "../../ui/format"
@@ -18,7 +18,7 @@ function field(value: string | number | null | undefined) {
 function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
   const reference = new Map((selection ?? base.estimates).map((e) => [e.digest, e]))
   const lines = [
-    "reference_run,run,run_id,experiment,revision,model,method,evaluation_role,test_key,build_id,model_sha256,points_per_cycle,source_id,dataset_version_id,split_id,cell_sha256,group,file,client,early_cycles,last_cycle,actual_eol,predicted_eol,absolute_error,relative_error_percent,error_reduction,p05,p95,covered",
+    "reference_run,run,run_id,experiment,revision,model,method,evaluation_role,metric_aggregation,test_key,build_id,model_sha256,points_per_cycle,source_id,dataset_version_id,split_id,cell_sha256,group,file,client,early_cycles,observation_min,observation_max,last_cycle,actual_eol,predicted_eol,absolute_error,relative_error_percent,error_reduction,p05,p95,covered",
   ]
   for (const run of runs) {
     const identity = [
@@ -31,6 +31,7 @@ function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
       run.trial?.method ??
         (run.clients.length ? aggregation(run.config) : isEvaluation(run.config) ? "inference" : "baseline"),
       evaluationRole(run.config),
+      run.metrics?.aggregation,
       run.testKey,
       run.environment.buildId,
       isEvaluation(run.config) ? run.config.model_sha256 : null,
@@ -38,6 +39,7 @@ function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
     ]
       .map(field)
       .join(",")
+    const range = predictionRange(run.config)
     for (const row of run.estimates) {
       const anchor = reference.get(row.digest)
       if (!anchor) continue
@@ -54,6 +56,8 @@ function csv(base: RunReport, runs: RunReport[], selection?: Estimate[]) {
         row.name,
         row.client,
         run.config.early_cycles,
+        range.min,
+        range.max,
         row.window?.last,
         actual,
         row.estimate,
@@ -85,6 +89,7 @@ function json(runs: RunReport[], intersection: boolean) {
       trial: item.trial,
       metrics: item.metrics,
       testKey: item.testKey,
+      predictionRange: predictionRange(item.config),
       evaluationScope: intersection ? "common-labelled" : "all",
       estimates: item.estimates,
     })),

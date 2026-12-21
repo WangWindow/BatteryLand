@@ -1,16 +1,20 @@
 import type { FromSchema } from "json-schema-to-ts"
-import type { Extensions } from "./components"
-import type { IncludedRole, RoleCounts } from "./datasets"
+import type { Extensions, MetricDisplay } from "./components"
+import { type IncludedRole, predictionTarget, type RoleCounts } from "./datasets"
 import type { Device } from "./devices"
 import type { FederationOptions } from "./federation"
-import catalog from "./modelCatalog.json" with { type: "json" }
 import type { CheckpointName } from "./models"
 import type { RunState } from "./runs"
 import type { TransferOptions } from "./transfer"
 
-export type ModelName = keyof typeof catalog | (string & { readonly registeredModel: unique symbol })
-export const modelCatalog: Partial<Record<string, { description: string; attention: boolean }>> = catalog
-export const models = Object.keys(modelCatalog) as [keyof typeof catalog, ...(keyof typeof catalog)[]]
+export type ModelName = string
+
+export function baselineName(partition?: string) {
+  return [partition, `${predictionTarget.type.toUpperCase()} 基线`].filter(Boolean).join(" · ")
+}
+
+export const experimentYamlSchema = { type: "string", minLength: 1, maxLength: 16 * 1024 } as const
+export const yamlLimit = experimentYamlSchema.maxLength
 
 export const numberFields = {
   early_cycles: { label: "前 N 条循环记录", min: 1, max: 200, step: 1, initial: 20 },
@@ -24,47 +28,61 @@ export const numberFields = {
   epochs: { label: "训练轮数", min: 1, max: 500, step: 1, initial: 20 },
   batch_size: { label: "批次大小", min: 1, max: 64, step: 1, initial: 8 },
   learning_rate: { label: "学习率", min: 0.000001, max: 0.1, step: 0.0001, initial: 0.001 },
-  seed: { label: "随机种子", min: 0, max: 2147483647, step: 1, initial: 42 },
+  seed: { label: "随机种子", min: 0, max: 4294967295, step: 1, initial: 42 },
 } as const
 
 export type NumericKey = keyof typeof numberFields
 export const numericKeys = Object.keys(numberFields) as NumericKey[]
 type BaseConfig = {
   extensions?: Extensions
+  /** Provider arguments needed to reopen a model with the same input layout. */
+  platform?: {
+    factory: {
+      type: string
+      params: Record<string, unknown>
+      inputs?: string[]
+      preprocessing?: string
+      channels?: string[]
+      capabilities?: string[]
+    }
+    modelParams: Record<string, unknown>
+    headParameters?: string[]
+    shortWindow?: boolean
+    validate?: string
+  }
   schema_version: 1
   metrics?: MetricSpec[]
   dataset_version_id: string
   split_id: string
-  target_task_type: "eol"
+  target_task_type: typeof predictionTarget.type
   early_cycles: number
   points_per_cycle: number
   /** 只出现在接入平台配置之前的运行记录里。MC Dropout 区间不再是实验配置的一部分。 */
   mc_samples?: number
 }
 export interface TrainingComponents {
-  optimizer: "adamBuilder" | "adamWBuilder"
-  weightDecay: number
-  scheduler?: { maxLr: number; pctStart: number }
-  loss: "mse" | "mae"
+  loss?: string
+  lossParams?: Record<string, unknown>
   earlyStop?: EarlyStop
   earlyStopLP?: EarlyStop
   saveStoppingCheckpoint?: boolean
-  batchLogInterval?: number
 }
 export interface EarlyStop {
   monitor: string
   whichIsBetter?: "less" | "higher"
   enabled?: boolean
-  patience: number
-  leastEpoch: number
-  delta: number
 }
 export interface MetricSpec {
   /** Output key in validate.params.used_metric, which can differ from the component name. */
   name: string
   component?: string
-  type: "mae" | "rmse" | "mape" | "mse" | "accuracy"
+  /** Source version for a user-defined metric, recovered from the run’s pinned module. */
+  sourceDigest?: string
+  type: string
+  /** Older snapshots stored the relative tolerance outside params. */
   k?: number
+  params?: Record<string, unknown>
+  display?: MetricDisplay
 }
 export type NetworkConfig = BaseConfig & { model: ModelName; device: Device; components?: TrainingComponents } & Record<
     NumericKey,
@@ -74,6 +92,7 @@ export type TrainingConfig = NetworkConfig &
   (TransferOptions | FederationOptions | { source_run_id?: never; federated_strategy?: never })
 export type EvaluationRole = "validation" | "test"
 type Evaluation = BaseConfig & { model_sha256: string; evaluation_role?: EvaluationRole }
+/** Kept for archived runs created before ONNX became export-only. */
 export type InferenceConfig = Evaluation & {
   model: "ONNX"
   device: "cpu"
@@ -95,7 +114,7 @@ export function isWeightEvaluation(config?: ExperimentConfig): config is WeightE
   return !!config && "weight_run_id" in config
 }
 export function isEvaluation(config?: ExperimentConfig): config is EvaluationConfig {
-  return config?.model === "ONNX" || isWeightEvaluation(config)
+  return isOnnx(config) || isWeightEvaluation(config)
 }
 /** Old ONNX configurations always used the test group. */
 export function evaluationRole(config: ExperimentConfig): EvaluationRole {
@@ -103,6 +122,24 @@ export function evaluationRole(config: ExperimentConfig): EvaluationRole {
 }
 export function evaluationLabel(config: ExperimentConfig) {
   return evaluationRole(config) === "validation" ? "验证" : "测试"
+}
+
+export type ModelInput = Pick<ExperimentConfig, "platform" | "early_cycles" | "points_per_cycle">
+
+/** Each mask exposes a prefix of the input. The task averages predictions per cell. */
+export function predictionRange(config: ModelInput) {
+  const limit = config.early_cycles
+  const params = config.platform?.factory.params
+  if (typeof params?.seq_len !== "number") return { min: limit, max: limit }
+  const min = Math.max(params.seq_len, typeof params.eval_cycle_min === "number" ? params.eval_cycle_min : 1)
+  const max = Math.min(limit, typeof params.eval_cycle_max === "number" ? params.eval_cycle_max : limit)
+  return { min, max }
+}
+
+export function samePredictionRange(a: ModelInput, b: ModelInput) {
+  const left = predictionRange(a)
+  const right = predictionRange(b)
+  return left.min === right.min && left.max === right.max
 }
 
 export interface Binding {
@@ -126,6 +163,8 @@ export interface SampleSummary extends ObservationSummary {
 export interface Partition extends Binding, ObservationSummary {
   /** counts 是本次窗口可用的数量，skipped 只统计因 EOL 被跳过的成员。 */
   skipped: Record<IncludedRole, number>
+  /** Window supported by all skipped training cells, independent of validation and test labels. */
+  skippedTrainingWindow?: number
   /** 划分在实验配置 datafactory.params.dataset 中使用的名称，创建后不再改变。 */
   binding: string
   splitName: string
@@ -186,8 +225,8 @@ export const experimentSchema = {
   required: ["name", "yaml"],
   properties: {
     name: { type: "string", minLength: 1, maxLength: 80 },
-    yaml: { type: "string", minLength: 1, maxLength: 16384 },
-    componentPins: { type: "string", maxLength: 2048 },
+    yaml: experimentYamlSchema,
+    componentPins: { type: "string", maxLength: 32768 },
     revision,
   },
 } as const

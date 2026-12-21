@@ -13,12 +13,17 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { aggregation, isFederated } from "../../../contracts/compute/federation"
-import { controlTrial, isControl, isTransfer, matchesControl } from "../../../contracts/compute/transfer"
-import { partitionLabel } from "../../../contracts/http/datasets"
+import {
+  controlTrial,
+  isControl,
+  isTransfer,
+  matchesControl,
+  trainingEpochs,
+} from "../../../contracts/compute/transfer"
+import { includedRoles, partitionLabel } from "../../../contracts/http/datasets"
 import { deviceName } from "../../../contracts/http/devices"
 import {
   type Experiment,
-  evaluationLabel,
   evaluationRole,
   experimentKinds,
   isEvaluation,
@@ -30,6 +35,7 @@ import { environmentQuery, preparationMessage } from "../../api/environment"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import { count, dateTime } from "../../ui/format"
+import { roleLabels } from "../datasets/labels"
 import { experimentColor, experimentStatus } from "../experiments/queries"
 import type { useDraft } from "../experiments/useDraft"
 import { Participants } from "../federation/Participants"
@@ -121,8 +127,16 @@ function Details({
   const succeeded = run.state === "succeeded"
   const hasResult = succeeded && run.estimates.length > 0
   const running = active(run.state)
-  const selected = section ?? (hasResult ? "结果" : !prediction && (running || succeeded) ? "训练过程" : "日志")
-  const total = !prediction && run.state === "training" ? config.epochs : 0
+  const activeId = experiment.running > 0 ? experiment.runId : null
+  const selected =
+    section && (section !== "结果" || hasResult)
+      ? section
+      : hasResult
+        ? "结果"
+        : !prediction && (running || succeeded)
+          ? "训练过程"
+          : "日志"
+  const total = !prediction && run.state === "training" ? trainingEpochs(config, run.trial) : 0
   const environment = useQuery({ ...environmentQuery("training"), enabled: visible && run.state === "preparing" })
   return (
     <>
@@ -147,6 +161,11 @@ function Details({
         {main && (
           <Button type="link" icon={<ArrowLeft size={15} />} onClick={() => review(main.id)}>
             返回微调结果
+          </Button>
+        )}
+        {!running && activeId && activeId !== run.id && (
+          <Button type="link" onClick={() => review(activeId)}>
+            查看进度
           </Button>
         )}
         {hasResult && (
@@ -188,12 +207,9 @@ function Details({
           </button>
         )}
         <span>
-          {!prediction && (
-            <>
-              训练 {count(counts.train)} · 验证 {count(counts.validation)} ·{" "}
-            </>
-          )}
-          {evaluationLabel(config)} {count(counts[evaluationRole(config)])}
+          {(prediction ? [evaluationRole(config)] : includedRoles.filter((role) => counts[role]))
+            .map((role) => `${roleLabels[role]} ${count(counts[role])}`)
+            .join(" · ")}
         </span>
         <span>
           前 {config.early_cycles} 条记录
@@ -235,18 +251,14 @@ function Details({
           <Alert type={run.state === "failed" ? "error" : "warning"} showIcon title={run.message} />
         )
       )}
-      {succeeded &&
-        !hasResult &&
-        (!prediction && !counts.test ? (
-          <p className="fine-print">本次未设置测试组，已保留训练曲线和权重。可用上方“用此权重评估”选择独立划分。</p>
-        ) : (
-          <Alert type="warning" showIcon title="未读取到逐电芯预测，请查看日志和产物。" />
-        ))}
+      {succeeded && !hasResult && (prediction || counts.test > 0) && (
+        <Alert type="warning" showIcon title="未读取到逐电芯预测，请查看日志和产物。" />
+      )}
       <div className="run-row run-switch">
         <Segmented
           aria-label="实验详情"
           options={[
-            { label: "结果", value: "结果", disabled: !hasResult },
+            ...(hasResult ? ["结果"] : []),
             ...(!prediction ? [{ label: federated ? "联邦轮次" : "训练过程", value: "训练过程" }] : []),
             ...(federated ? ["客户端"] : []),
             ...(transfer ? ["对照", "域分析"] : []),
@@ -320,7 +332,8 @@ export default function ExperimentResults(props: Props) {
   const { draft, experiment, visible, dark } = props
   const [history, setHistory] = useState(false)
   const [choosing, setChoosing] = useState(false)
-  const [task, setTask] = useState(draft.taskId)
+  // Follow the list's status on entry, then keep the selected trial while the queue advances.
+  const [task, setTask] = useState(draft.taskId ?? experiment.runId)
   const [ids, setIds] = useState<string[]>([])
   const [revision, setRevision] = useState(0)
   const current = task ?? experiment.runId ?? ""
@@ -328,7 +341,7 @@ export default function ExperimentResults(props: Props) {
   const run = primary.data
   const multiple = experiment.runs + experiment.controls > 1
   const group = useQuery({
-    ...seriesQuery(experiment.runId ?? current),
+    ...seriesQuery(draft.saved?.runId ?? current),
     enabled: visible && experiment.kind === "transfer" && multiple && !!current,
   })
   const cache = useQueryClient()
@@ -337,7 +350,7 @@ export default function ExperimentResults(props: Props) {
     combine: collectReports,
   })
   const error = primary.error ?? reportError
-  function review(id?: string, compare: string[] = []) {
+  function review(id: string, compare: string[] = []) {
     setTask(id)
     setIds(compare)
     setChoosing(false)

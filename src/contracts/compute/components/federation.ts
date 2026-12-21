@@ -16,7 +16,7 @@ export function compileFederation(mate: Source, resolve: ResolveSplit | undefine
   for (const key of Object.keys(plan))
     if (!["clients", "rounds", "strategy", "params"].includes(key)) problem(`${path}.${key}`, "未知联邦参数。")
   const strategy = strategyName(plan.strategy)
-  if (!strategy || !simulationStrategies.some((s) => s === strategy)) {
+  if (!strategy) {
     problem(`${path}.strategy`, `可选策略为 ${simulationStrategies.join("、")}。`)
     return
   }

@@ -1,6 +1,7 @@
 import type { QualityRule } from "../../../contracts/compute/signals"
-import type { CapacityBand, LifeBand, TemperatureBand } from "../../../contracts/http/catalog"
+import { type CapacityBand, lifeRanges, type TemperatureBand } from "../../../contracts/http/catalog"
 import { defaultQuery, type FileQuery } from "../../../contracts/http/data"
+import { count } from "../../ui/format"
 
 /** Paging and sort order never change the set of files to analyze. */
 export function hasFileFilters(query: FileQuery, base = defaultQuery) {
@@ -17,12 +18,9 @@ export const capacityLabels = {
   unknown: "容量未知",
 } satisfies Record<CapacityBand, string>
 
-export const lifeLabels = {
-  lt300: "1–299",
-  "300to999": "300–999",
-  "1000to1999": "1,000–1,999",
-  gte2000: "≥ 2,000",
-} satisfies Record<LifeBand, string>
+export const lifeLabels = Object.fromEntries(
+  lifeRanges.map(({ band, min, max }) => [band, max === null ? `≥ ${count(min)}` : `${count(min)}–${count(max)}`]),
+)
 
 export const temperatureLabels = {
   sub0: "< 0 °C",

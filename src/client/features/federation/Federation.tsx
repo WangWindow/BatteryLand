@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, App, Button, ConfigProvider, Segmented, Select, Spin } from "antd"
-import { ArrowLeft, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { useMemo, useState } from "react"
-import { type Experiment, models, numberFields } from "../../../contracts/http/experiments"
+import { type Experiment, numberFields } from "../../../contracts/http/experiments"
 import type { EditorTarget } from "../../editor/completions"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
 import { DraftToolbar } from "../experiments/DraftToolbar"
 import { ExperimentList } from "../experiments/ExperimentList"
+import { simulationModels } from "../experiments/examples"
 import { ImportYaml } from "../experiments/ImportYaml"
 import { type ExperimentRequest, experimentsQuery } from "../experiments/queries"
 import { useDraft } from "../experiments/useDraft"
@@ -64,7 +65,7 @@ export default function Federation({
   onEvaluate,
 }: Props) {
   const [archived, setArchived] = useState(false)
-  const [model, setModel] = useState<string>(models[0])
+  const [selectedModel, setModel] = useState<string>()
   const [editor, setEditor] = useState<{ session: number; target?: EditorTarget }>()
   const experiments = useQuery(experimentsQuery)
   const list = experiments.data?.filter((e) => e.kind === "federated") ?? []
@@ -76,6 +77,8 @@ export default function Federation({
     onSelect,
     true,
   )
+  const models = simulationModels(draft.registry.data)
+  const model = selectedModel && models.includes(selectedModel) ? selectedModel : models[0]
   const { message } = App.useApp()
   const { item, config, busy, switchTo, session } = draft
   const plan = useMemo(() => simulationPlan(item?.yaml ?? ""), [item?.yaml])
@@ -87,7 +90,7 @@ export default function Federation({
     cycles <= numberFields.early_cycles.max
       ? cycles
       : undefined
-  const inputs = useExperimentInputs(config, visible && !!item, cutoff)
+  const inputs = useExperimentInputs(config, visible && !!item, draft.registry.data, cutoff)
   const runtime = useFlower(visible && !draft.result)
   const yaml = editor?.session === session || !plan
   const locate = (target: EditorTarget) => setEditor({ session, target })
@@ -147,33 +150,28 @@ export default function Federation({
       )}
       {draft.pendingSwitch}
       <ConfigProvider componentDisabled={busy}>
-        <div className="experiment-row experiment-heading">
-          {item ? (
-            <Button type="link" icon={<ArrowLeft size={15} />} onClick={() => switchTo()}>
-              模拟列表
-            </Button>
-          ) : (
-            <h1>联邦学习</h1>
-          )}
-          <FlowerEnvironment status={runtime} />
-          <span className="spacer" />
-          <ImportYaml onOpen={switchTo} />
-          {!item && (
-            <>
+        {!item ? (
+          <>
+            <div className="experiment-row experiment-heading">
+              <h1>联邦学习</h1>
+              <FlowerEnvironment status={runtime} />
+              <span className="spacer" />
+              <ImportYaml onOpen={switchTo} />
               <Select
                 aria-label="本地模型模板"
                 value={model}
                 options={models.map((value) => ({ value, label: value }))}
                 onChange={setModel}
               />
-              <Button type="primary" icon={<Plus size={15} />} onClick={() => draft.create(newSimulation(model))}>
+              <Button
+                type="primary"
+                icon={<Plus size={15} />}
+                disabled={!model}
+                onClick={() => model && draft.create(newSimulation(model))}
+              >
                 新建模拟
               </Button>
-            </>
-          )}
-        </div>
-        {!item ? (
-          <>
+            </div>
             <div className="experiment-row simulation-tabs">
               <Segmented
                 aria-label="联邦方案范围"
@@ -195,6 +193,7 @@ export default function Federation({
         ) : (
           <>
             <DraftToolbar
+              backLabel="返回模拟列表"
               draft={draft}
               list={list}
               part={inputs.part}
@@ -209,6 +208,7 @@ export default function Federation({
                 onChange={(value) => setEditor(value === "配置 YAML" ? { session } : undefined)}
               />
               <span className="context">{plan?.model}</span>
+              <FlowerEnvironment status={runtime} />
               <span className="spacer" />
               {!yaml && <Validation draft={draft} inputs={inputs} locate={locate} />}
             </div>

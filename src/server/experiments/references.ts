@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite"
-import type { ResourceReference } from "../../contracts/compute/references"
+import { checkpointPath, type ResourceReference } from "../../contracts/compute/references"
 import { partitionLabel } from "../../contracts/http/datasets"
 
 /** 只读取名称，避免打开编辑器时扫描权重和模型文件。原始引用永远优先。 */
@@ -19,23 +19,26 @@ export function references(db: Database): ResourceReference[] {
      ORDER BY r.number`,
     )
     .all()
-  const models = db
-    .query<{ id: string; name: string }, []>(
-      `SELECT id,display_name AS name FROM model_catalog WHERE state='ready' ORDER BY created_at,id`,
-    )
-    .all()
   const results: ResourceReference[] = []
   const used = new Set(splits.map((s) => s.binding))
-  for (const row of weights) used.add(`runs/${row.id}/checkpoint`)
-  for (const row of models) used.add(`models/${row.id}`)
-  function add(key: string, name: string, prefix = "", suffix = "", transferSource?: boolean) {
-    let label = prefix + name + suffix
-    for (let n = 2; label !== key && used.has(label); n++) label = `${prefix}${name}（${n}）${suffix}`
+  for (const row of weights) used.add(checkpointPath(row.id))
+  function labelFor(key: string, name: string, format = (text: string) => text) {
+    let label = format(name)
+    for (let n = 2; label !== key && used.has(label); n++) label = format(`${name}（${n}）`)
     used.add(label)
-    results.push({ key, label, transferSource })
+    return label
   }
-  for (const s of splits) add(s.binding, partitionLabel(s))
-  for (const r of weights) add(`runs/${r.id}/checkpoint`, r.name, "runs/", "/checkpoint", !!r.baseline)
-  for (const m of models) add(`models/${m.id}`, m.name, "models/")
+  for (const s of splits) {
+    results.push({ kind: "dataset", key: s.binding, label: labelFor(s.binding, partitionLabel(s)) })
+  }
+  for (const r of weights) {
+    const key = checkpointPath(r.id)
+    results.push({
+      kind: "checkpoint",
+      key,
+      label: labelFor(key, r.name, checkpointPath),
+      transferSource: !!r.baseline,
+    })
+  }
   return results
 }

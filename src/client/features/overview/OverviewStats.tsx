@@ -42,7 +42,7 @@ export function OverviewStats({ data, sources, all, onBrowse, onCells, onAudit }
           <ChartNoAxesCombined />有 EOL 的文件
         </span>
         <strong>{count(summary.matched)}</strong>
-        <small>覆盖 {((summary.matched / summary.files) * 100).toFixed(1)}% 的文件</small>
+        <small>覆盖 {(summary.files ? (summary.matched / summary.files) * 100 : 0).toFixed(1)}% 的文件</small>
       </button>
       <button type="button" onClick={onAudit}>
         <span>
@@ -56,9 +56,19 @@ export function OverviewStats({ data, sources, all, onBrowse, onCells, onAudit }
   )
 }
 
+function lifetimeSummary(rows: Catalog["lifetimes"]) {
+  if (!rows.length) return "当前范围没有有效寿命标签"
+  const min = Math.min(...rows.map((row) => row.min))
+  const max = Math.max(...rows.map((row) => row.max))
+  if (min === max) return `寿命标签均为 ${count(min)} 圈`
+  const total = rows.reduce((sum, row) => sum + row.files, 0)
+  const mean = rows.reduce((sum, row) => sum + row.files * row.mean, 0) / total
+  return `范围 ${count(min)}–${count(max)} 圈 · 均值 ${count(Math.round(mean * 10) / 10)} 圈`
+}
+
 export function OverviewChecks({ data, all, onBrowse, onAudit }: Pick<Props, "data" | "all" | "onBrowse" | "onAudit">) {
   const total = totals(data)
-  const coverage = (100 * data.reviewed) / total.files
+  const coverage = total.files ? (100 * data.reviewed) / total.files : 0
   const pending = data.pending + data.outdated
   const names = all ? data.sharedNames : total.duplicates
   const bars = lifeBands.map((band) => ({ band, files: data.lifetimes.find((row) => row.band === band)?.files ?? 0 }))
@@ -103,23 +113,26 @@ export function OverviewChecks({ data, all, onBrowse, onAudit }: Pick<Props, "da
           <h2>EOL 分布</h2>
           <span className="context">圈 · 按文件计数</span>
         </div>
-        <div className="life-bars">
-          {bars.map(({ band, files }) => (
-            <button
-              key={band}
-              type="button"
-              disabled={!files}
-              title={`打开 ${lifeLabels[band]} 圈的电池文件`}
-              onClick={() => onBrowse({ life: band })}
-            >
-              <span>{lifeLabels[band]}</span>
-              <span className="bar-track">
-                <i style={{ width: `${(100 * files) / high}%` }} />
-              </span>
-              <strong>{count(files)}</strong>
-            </button>
-          ))}
-        </div>
+        {data.lifetimes.length > 0 && (
+          <div className="life-bars">
+            {bars.map(({ band, files }) => (
+              <button
+                key={band}
+                type="button"
+                disabled={!files}
+                title={`打开 ${lifeLabels[band]} 圈的电池文件`}
+                onClick={() => onBrowse({ life: band })}
+              >
+                <span>{lifeLabels[band]}</span>
+                <span className="bar-track">
+                  <i style={{ width: `${(100 * files) / high}%` }} />
+                </span>
+                <strong>{count(files)}</strong>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="context">{lifetimeSummary(data.lifetimes)}</p>
       </section>
       <section className="overview-panel">
         <div className="section-heading">

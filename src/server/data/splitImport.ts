@@ -1,6 +1,13 @@
 import type { Database } from "bun:sqlite"
 import type { DatasetMember, RoleCounts } from "../../contracts/http/datasets"
-import type { CreateImport, ImportIssue, ImportPreview, ImportRequest } from "../../contracts/http/splitImport"
+import {
+  ambiguousSource,
+  type CreateImport,
+  type ImportIssue,
+  type ImportPreview,
+  type ImportRequest,
+  matchSource,
+} from "../../contracts/http/splitImport"
 import { UserError } from "../errors"
 import { type AssignedMember, assignedParameters, createAssignedDataset } from "./assignedDataset"
 import { fingerprint } from "./catalog"
@@ -10,7 +17,6 @@ import { partition } from "./partitions"
 type Candidate = Omit<DatasetMember, "digest" | "unreadableSignal" | "state"> & {
   digest: string | null
   unreadableSignal: number | null
-  modifiedAt: number
   issue: string | null
 }
 
@@ -20,7 +26,7 @@ function candidates(db: Database, names: Set<string>) {
     .query<Candidate, [string]>(`WITH m AS (
    SELECT f.*,f.id AS file_id,r.digest,r.error FROM files f LEFT JOIN file_reviews r ON r.file_id=f.id
    WHERE f.name IN (SELECT value FROM json_each(?))
-  ) SELECT ${profileFields},m.modified_at AS modifiedAt,s.name AS sourceName,
+  ) SELECT ${profileFields},s.name AS sourceName,
   CASE WHEN s.issue IS NOT NULL THEN '来源不可用' WHEN m.error IS NOT NULL THEN '索引读取失败'
    WHEN m.digest IS NULL THEN '尚未建立索引' END AS issue
   FROM m JOIN sources s ON s.id=m.source_id LEFT JOIN cell_profiles p ON p.digest=m.digest
@@ -54,7 +60,6 @@ function plan(db: Database, input: ImportRequest) {
   const issues: ImportIssue[] = []
   const chosen: AssignedMember[] = []
   const skipped = new Map<string, string[]>()
-  const replaced: string[] = []
   const used = new Set<string>()
   const supervised = entries.some((e) => e.role === "train" || e.role === "validation")
   let choices = 0
@@ -67,25 +72,24 @@ function plan(db: Database, input: ImportRequest) {
       sourceId: m.sourceId,
       source: m.sourceName,
       path: `${m.group}/${m.name}`,
-      issue: m.issue ?? unusable(m, role, supervised),
+      cycles: m.cycles,
+      issue: m.issue ?? undefined,
     }))
     if (!matches.length) {
       issues.push({ index, file, reason: "未找到文件", options })
       continue
     }
-    // 同名文件视为同一块电芯。已建立索引的副本优先；内容不同时平台按文件名读取修改时间最新的一份，这里取同一份
-    const indexed = matches.filter((m) => !m.issue)
-    const ranked = [...(indexed.length ? indexed : matches)].sort(
-      (a, b) => b.modifiedAt - a.modifiedAt || (a.group < b.group ? -1 : a.group > b.group ? 1 : 0),
-    )
-    const pick = selected
-      ? (ranked.find((m) => m.id === selected) ?? matches.find((m) => m.id === selected))
-      : ranked[0]
+    const indexed = matches.filter((m) => !m.issue && m.digest)
+    const pick = matchSource(indexed, selected)
     if (!pick?.digest) {
       issues.push({
         index,
         file,
-        reason: selected ? "指定来源已变化" : (pick?.issue ?? "没有可用的索引记录"),
+        reason: selected
+          ? "指定来源已变化"
+          : indexed.length
+            ? ambiguousSource
+            : (matches[0]?.issue ?? "没有可用的索引记录"),
         options,
       })
       continue
@@ -108,8 +112,6 @@ function plan(db: Database, input: ImportRequest) {
       chosen.push({ member, role: "excluded" })
       continue
     }
-    if (indexed.length > 1 && new Set(indexed.map((m) => m.digest)).size > 1)
-      replaced.push(`${file}（取 ${pick.group}）`)
     chosen.push({ member, role })
   }
   const counts: RoleCounts = { train: 0, validation: 0, test: 0, excluded: 0 }
@@ -119,12 +121,6 @@ function plan(db: Database, input: ImportRequest) {
       ? `${listed(names, `共 ${names.length} 块电芯${why}`)}，已排除；平台训练时同样不使用它们。`
       : `电芯 ${listed(names, "")} ${why}，已排除；平台训练时同样不使用它们。`,
   )
-  if (replaced.length)
-    warnings.push(
-      replaced.length > 5
-        ? `${listed(replaced, `共 ${replaced.length} 个文件名在多个分组中内容不同`)}，已各取修改时间最新的一份，与平台按文件名读取时一致。`
-        : `文件名 ${listed(replaced, "")} 在多个分组中内容不同，已各取修改时间最新的一份，与平台按文件名读取时一致。`,
-    )
   const preview: ImportPreview = {
     counts,
     issues,

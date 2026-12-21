@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, InputNumber, Select } from "antd"
 import { ArrowLeftRight } from "lucide-react"
 import { useId } from "react"
-import { models } from "../../../contracts/http/experiments"
+import { embeddingModels, supportsEmbedding } from "../../../contracts/compute/components/catalog"
 import type { StudyGroup, StudySpec } from "../../../contracts/http/studies"
 import { count } from "../../ui/format"
+import { registryQuery } from "../components/queries"
 import { weightsQuery } from "../models/queries"
 
 interface Props {
@@ -78,10 +79,12 @@ export function Groups({ spec, onChange, groups }: { groups: StudyGroup[] } & Pr
   )
 }
 
-export function Network({ spec, onChange, onWeights }: Props & { onWeights: () => void }) {
+export function Network({ spec, onChange, onWeights }: Props & { onWeights: (id?: string) => void }) {
   const query = useQuery(weightsQuery)
+  const catalog = useQuery(registryQuery).data
+  const models = embeddingModels(catalog)
   const weights = (query.data ?? [])
-    .filter((r) => !r.config.extensions?.model)
+    .filter((r) => supportsEmbedding(r.config, catalog))
     .flatMap((run) =>
       run.weights.map((w) => ({
         value: `${run.id}/${w.name}`,
@@ -120,7 +123,7 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
             else onChange({ random: models.find((m) => m === value), weights: undefined })
           }}
         />
-        <Button onClick={onWeights}>模型库</Button>
+        <Button onClick={() => onWeights(current?.id)}>{current ? "查看权重" : "模型库"}</Button>
       </div>
       {query.error && <Alert type="error" title={query.error.message} />}
       {spec.random && <p className="caution">使用未训练的随机网络作参照。网络的输出不能用来衡量预测效果。</p>}
@@ -129,9 +132,7 @@ export function Network({ spec, onChange, onWeights }: Props & { onWeights: () =
           基于连续 {current.cycles} 条记录的完整窗口提取预测头之前的特征，使用「{current.label}」的权重。
         </p>
       )}
-      <p className="context">
-        模型特征提取需要 NVIDIA 显卡。可用来源为能够重建循环编码器的原生网络权重。ONNX 推理图不含通用的中间特征接口。
-      </p>
+      <p className="context">从循环编码器提取特征，需要 NVIDIA 显卡。</p>
     </>
   )
 }

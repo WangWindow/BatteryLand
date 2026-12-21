@@ -6,10 +6,9 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from batteryland_compute.analysis.physical import extract_cycle_features
-from batteryland_compute.data.batterylife import load_cell
-from batteryland_compute.data.features import MissingSegment, _cycle_features
-from batteryland_compute.data.signals import number
+from ..data.batterylife import load_cell
+from ..data.signals import number
+from .physical import extract_cycle_features
 
 
 def _selected(total: int, start: int, stride: int, limit: int) -> np.ndarray:
@@ -29,7 +28,7 @@ def _measure(records, positions, nominal, output: Path):
             continue
         try:
             row = extract_cycle_features(record, nominal)
-        except TypeError, ValueError, ArithmeticError:
+        except (TypeError, ValueError, ArithmeticError):
             continue
         rows.append(
             {
@@ -56,9 +55,17 @@ def _measure(records, positions, nominal, output: Path):
 
 
 def _windows(
-    records, positions, nominal, cycles: int, points: int, output: Path
+    name: str,
+    records,
+    positions,
+    nominal,
+    cycles: int,
+    points: int,
+    output: Path,
 ):
     """Keep each cycle once across overlapping observation windows."""
+    from components.datafactory import curves
+
     if not nominal or nominal <= 0 or not len(positions):
         return False
     if len(records) * 3 * points > 64 * 1024**2:
@@ -68,15 +75,14 @@ def _windows(
         used[end + 1 - cycles : end + 1] = True
     inputs = np.zeros((len(records), 3, points), dtype="<f4")
     valid = np.zeros(len(records), dtype=bool)
-    grid = np.linspace(0, 1, points // 2)
     for index in np.flatnonzero(used):
         if not isinstance(records[index], dict):
             continue
         try:
-            inputs[index] = _cycle_features(
-                records[index], int(index) + 1, nominal, grid
+            inputs[index] = curves.cycle_curve(
+                name, curves.cycle_records(records[index]), nominal, points
             )
-        except MissingSegment, TypeError, ValueError:
+        except (KeyError, TypeError, ValueError):
             continue
         valid[index] = np.isfinite(inputs[index]).all()
     ends = np.asarray(
@@ -95,14 +101,28 @@ def _windows(
 
 
 def extract(
-    digest: str, index: int, stride: int, limit: int, cycles: int, points: int
+    digest: str,
+    name: str,
+    index: int,
+    stride: int,
+    limit: int,
+    cycles: int,
+    points: int,
 ) -> bool:
     cell = load_cell(sys.stdin.buffer, digest)
     records = cell["cycle_data"]
     nominal = number(cell.get("nominal_capacity_in_Ah"))
     positions = _selected(len(records), max(0, cycles - 1), stride, limit)
     if cycles:
+        from components.datafactory.curves import nominal_capacity
+
         return _windows(
-            records, positions, nominal, cycles, points, Path(f"{index}.npz")
+            name,
+            records,
+            positions,
+            nominal_capacity(name, cell),
+            cycles,
+            points,
+            Path(f"{index}.npz"),
         )
     return _measure(records, positions, nominal, Path(f"{index}.parquet"))

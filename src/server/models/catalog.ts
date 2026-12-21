@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { join } from "node:path"
-import type { InferenceConfig } from "../../contracts/http/experiments"
-import type { ExportOptions, ModelAsset, ModelState } from "../../contracts/http/models"
+import type { CheckpointName, ModelAsset, ModelState, Precision } from "../../contracts/http/models"
 import { UserError } from "../errors"
 import { checkedFile } from "../storage/artifacts"
 
@@ -42,14 +41,14 @@ export function queueModel(
   id: string,
   name: string,
   signature: string,
-  run?: string,
-  checkpoint?: ExportOptions["checkpoint"],
-  precision?: ExportOptions["precision"],
+  run: string,
+  checkpoint: CheckpointName,
+  precision: Precision,
 ) {
   db.run(
     `INSERT INTO model_assets(id,name,signature,origin,source_id,checkpoint,precision,state,message,created_at)
     VALUES(?,?,?,?,?,?,?,'queued','等待 CPU 资源。',?)`,
-    [id, name, signature, run ? "export" : "upload", run ?? null, checkpoint ?? null, precision ?? null, Date.now()],
+    [id, name, signature, "export", run, checkpoint, precision, Date.now()],
   )
   return getModel(db, id)
 }
@@ -82,18 +81,7 @@ export function assetPath(dataDir: string, id: string) {
 
 export function assetFile(dataDir: string, asset: ModelAsset, name: string) {
   const item = asset.files.find((f) => f.name === name)
-  if (asset.state !== "ready" || !item) throw new UserError("指定的模型文件不可用。", 404)
+  const retained = asset.state === "failed" && asset.origin === "export" && asset.manifest
+  if ((!retained && asset.state !== "ready") || !item) throw new UserError("指定的模型文件不可用。", 404)
   return checkedFile(assetPath(dataDir, asset.id), item)
-}
-export function resolveAsset(db: Database, config: InferenceConfig) {
-  const asset = getModel(db, config.model_asset_id)
-  const info = asset.manifest
-  if (asset.state !== "ready" || !info || info.modelSha256 !== config.model_sha256)
-    throw new UserError("ONNX 模型不可用或与配置中的摘要不符，请重新选择。", 409)
-  if (config.early_cycles !== info.shape[1] || config.points_per_cycle !== info.shape[3])
-    throw new UserError(
-      `ONNX 模型需要 float32 [${info.shape.join(", ")}]，当前配置为 [1, ${config.early_cycles}, 3, ${config.points_per_cycle}]。请核对 early_cycles 和 points_per_cycle。`,
-      422,
-    )
-  return asset
 }

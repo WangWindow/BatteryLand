@@ -72,7 +72,7 @@ function parametersFor(input: SplitParameters, members: DatasetMember[]): SplitP
   if (ordered.length !== pins.size) throw new UserError("指定项中含有其他数据集版本的文件。", 409)
   return {
     mode: input.mode,
-    target_task_type: "eol",
+    target_task_type: input.target_task_type,
     seed: input.mode === "random" ? input.seed : 0,
     ratios: input.mode === "random" ? { train, validation, test } : { train: 0, validation: 0, test: 0 },
     pins: ordered,
@@ -163,10 +163,9 @@ export function partition(versionId: string, members: DatasetMember[], input: Sp
       }
     }
   }
-  if (conflicts)
-    blockers.push(`${conflicts} 个身份组的文件内容、标签或指定用途有冲突。每组请指定一份，或排除不采用的文件。`)
+  if (conflicts) blockers.push(`${conflicts} 组关联文件存在冲突。每组请选择一份并指定用途，或全部排除。`)
   if (unspecified) blockers.push(`仍有 ${unspecified} 组未指定用途。请手工分配或明确排除。`)
-  if (repeated) warnings.push(`有 ${repeated} 组文件内容、编号或名称重复。每组最多采用一份。`)
+  if (repeated > conflicts) warnings.push(`有 ${repeated - conflicts} 组文件内容、编号或名称重复，每组最多纳入一份。`)
 
   if (parameters.mode === "random") {
     const counts = roleCounts([...rows.values()].filter((row) => row.role !== "excluded"))

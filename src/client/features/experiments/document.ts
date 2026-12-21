@@ -1,6 +1,9 @@
 import { isMap, isScalar, isSeq, parseDocument } from "yaml"
+import { definition } from "../../../contracts/compute/components/catalog"
 import { parseConfig } from "../../../contracts/compute/config"
+import { checkpointPath, componentPath } from "../../../contracts/compute/references"
 import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
+import { checkpointName } from "../../../contracts/http/models"
 import type { ExperimentStart } from "./queries"
 import { type Change, experimentYaml, updateYaml, yamlFor } from "./yaml"
 
@@ -40,59 +43,59 @@ export function renameDocument(yaml: string, name: string) {
  * 划分改为 datafactory.params.dataset 中的名称，已有权重改为 mate.pretrain_path。
  * 联邦模拟和分阶段微调在平台配置里另有写法，保持原文并提示重新创建。
  */
-function upgrade(text: string, parts: Partition[]): string | undefined {
-  const doc = parseDocument(text)
+function upgrade(item: Local, parts: Partition[], rename: boolean): Local | undefined {
+  const doc = parseDocument(item.yaml)
   const old = doc.getIn(["batteryland"])
   if (doc.errors.length || !isMap(doc.contents) || !isMap(old) || doc.hasIn(["batteryland", "clients"])) return
-  const value = (key: string) => {
-    const node = old.get(key)
-    return isScalar(node) ? node.value : undefined
-  }
+  if (old.has("onnx")) return
   const split = old.get("split")
   const id = isMap(split) ? split.get("id") : undefined
   const part = parts.find((p) => p.id === id)
-  if (part) doc.setIn(["datafactory", "params", "dataset"], part.binding)
-  const name = value("name")
-  if (typeof name === "string" && !doc.hasIn(["mate", "experiment"])) doc.setIn(["mate", "experiment"], name)
-  const role = value("evaluation_role")
-  if (role === "validation") doc.setIn(["mate", "evaluation_role"], role)
-  const onnx = old.get("onnx")
+  if (old.has("split") && !part) return
+  if (part) doc.setIn([...componentPath(doc, "datafactory"), "params", "dataset"], part.binding)
+  const original = old.get("name") ?? doc.getIn(["mate", "experiment"])
+  const name = !rename && !item.saved && typeof original === "string" && original.trim() ? original : item.name
+  doc.setIn(["mate", "experiment"], name)
+  const role = old.get("evaluation_role")
+  if (role !== undefined) doc.setIn(["mate", "evaluation_role"], role)
   const weights = old.get("weights")
-  if (isMap(onnx)) doc.setIn(["mate", "pretrain_path"], `models/${onnx.get("id")}`)
-  else if (isMap(weights)) {
-    const run = value("checkpoint")
-    const file = weights.get("file")
-    if (typeof run === "string" && typeof file === "string") doc.setIn(["mate", "pretrain_path"], `runs/${run}/${file}`)
+  if (weights || old.has("checkpoint")) {
+    const run = old.get("checkpoint")
+    if (typeof run !== "string" || !isMap(weights) || weights.get("file") !== checkpointName) return
+    doc.setIn(["mate", "pretrain_path"], checkpointPath(run))
   }
+  const optimizer = componentPath(doc, "optimizers", "optimizer")
   const transfer = old.get("transfer")
   if (isMap(transfer)) {
     const strategies = transfer.get("strategies")
-    const list = isSeq(strategies)
-      ? strategies.items.flatMap((item) => (isScalar(item) && typeof item.value === "string" ? [item.value] : []))
-      : []
-    if (list.includes("staged")) return
+    if (!isSeq(strategies) || strategies.items.length !== 1) return
+    const strategy = strategies.get(0)
+    if (strategy !== "head" && strategy !== "full") return
     const options: Record<string, unknown> = {}
     for (const key of ["target_train_sizes", "seed_repeats"]) {
       const item = transfer.get(key)
       if (item !== undefined) options[key] = item
     }
     doc.setIn(["mate", "transfer"], doc.createNode(options))
-    doc.setIn(["optimizers", "params", "used_parameters"], list.includes("head") ? ["head_output"] : "ALL")
+    const selection =
+      strategy === "head"
+        ? definition("model", doc.getIn([...componentPath(doc, "model"), "type"]))?.headParameters
+        : "ALL"
+    if (!selection) return
+    doc.setIn([...optimizer, "params", "used_parameters"], selection)
   }
-  if (doc.getIn(["loss", "type"]) === "mae") doc.setIn(["loss", "type"], "l1")
-  if (doc.getIn(["optimizers", "type"]) === "adamWBuilder") {
-    doc.setIn(["optimizers", "type"], "adamBuilder")
-    if (!doc.hasIn(["optimizers", "params", "weight_decay"])) doc.setIn(["optimizers", "params", "weight_decay"], 0.01)
-  }
+  if (doc.getIn([...componentPath(doc, "loss"), "type"]) === "mae")
+    doc.setIn([...componentPath(doc, "loss"), "type"], "l1")
   doc.deleteIn(["batteryland"])
-  return doc.toString({ lineWidth: 0 })
+  const yaml = doc.toString({ lineWidth: 0 })
+  return { ...item, name, yaml, converted: item.saved?.yaml === item.yaml ? yaml : undefined }
 }
 
 /** Open an older snapshot as an editable document. History and on-disk YAML change only on explicit save. */
 export function documentFor(item: Local, parts: Partition[], rename = false): Local {
   const parsed = parseConfig(item.yaml)
   const c = parsed.config
-  if (c && parsed.legacy) {
+  if (c && parsed.legacy && !("model_asset_id" in c)) {
     const p = parts.find((part) => part.id === c.split_id) ?? {
       ...unbound,
       id: c.split_id,
@@ -103,9 +106,13 @@ export function documentFor(item: Local, parts: Partition[], rename = false): Lo
     const yaml = yamlFor(c, p, item.name)
     return { ...item, yaml, converted: item.saved?.yaml === item.yaml ? yaml : undefined }
   }
-  if (!parsed.legacy) {
-    const yaml = upgrade(item.yaml, parts)
-    if (yaml) return { ...item, yaml, converted: item.saved?.yaml === item.yaml ? yaml : undefined }
+  if (parsed.legacyEnvelope) {
+    try {
+      return upgrade(item, parts, rename) ?? item
+    } catch {
+      // A malformed legacy mapping must still open as editable text.
+      return item
+    }
   }
   if (parsed.legacy || item.saved) return item
   if (parsed.name && !rename) return { ...item, name: parsed.name }
@@ -123,7 +130,7 @@ export function bindSplit(yaml: string, part: Partition) {
           ["dataset_version_id", part.versionId],
           ["split_id", part.id],
         ]
-      : [["datafactory.params.dataset", part.binding]],
+      : [[`${componentPath(doc, "datafactory").join(".")}.params.dataset`, part.binding]],
   )
 }
 
@@ -149,14 +156,32 @@ export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>) {
     if ("source_run_id" in patch && patch.source_run_id && patch.source_checkpoint)
       changes.push(["mate.pretrain_path", `runs/${patch.source_run_id}/${patch.source_checkpoint}`])
     if (patch.early_cycles) {
+      const window = patch.early_cycles
+      const factory = componentPath(doc, "datafactory")
+      const threshold = "early_cycle_threshold"
       for (const scope of ["datafactory", "model"]) {
-        if (scope === "model" && "source_cycles" in patch) continue
-        const path = [scope, "params", "early_cycle_threshold"]
+        const section = componentPath(doc, scope)
+        const path = [...section, "params", threshold]
         const entry = doc.getIn(path)
+        if (entry === undefined) {
+          const type = doc.getIn([...section, "type"])
+          if (typeof type !== "string" || !definition(scope, type)?.parameters.some((p) => p.name === threshold))
+            continue
+        }
+        if (scope === "model" && "source_cycles" in patch) {
+          if (patch.source_cycles) changes.push([path.join("."), patch.source_cycles])
+          continue
+        }
         const key = typeof entry === "string" && entry.startsWith("@") ? `mate.${entry.slice(1)}` : path.join(".")
-        if (!changes.some(([field]) => field === key)) changes.push([key, patch.early_cycles])
+        if (!changes.some(([field]) => field === key)) changes.push([key, window])
       }
-      if ("source_cycles" in patch) changes.push(["model.params.early_cycle_threshold", patch.source_cycles])
+      // Keep the source network intact and narrow only the target factory's mask bounds.
+      for (const name of ["eval_cycle_min", "eval_cycle_max", "seq_len"]) {
+        const path = [...factory, "params", name]
+        const raw = doc.getIn(path)
+        const value = typeof raw === "string" && raw.startsWith("@") ? doc.getIn(["mate", raw.slice(1)]) : raw
+        if (typeof value === "number" && value > window) changes.push([path.join("."), window])
+      }
     }
     return changes
   })

@@ -149,15 +149,15 @@ export function Frame({
           {pages.map((key) => {
             const { label, title, icon: Icon } = sections[key]
             const current = !supplemental && page === key && !documentOpen
-            const disabled = key === "files" && !source
+            const addSource = key === "files" && !source
             return (
               <button
                 type="button"
                 key={key}
                 aria-pressed={current}
                 onClick={() => openActivity(key)}
-                disabled={disabled}
-                title={disabled ? "添加数据源后可浏览文件" : current ? `${title} · 切换资源栏` : title}
+                disabled={addSource && busy}
+                title={addSource ? `${title} · 添加数据源` : current ? `${title} · 切换资源栏` : title}
               >
                 <Icon />
                 {label}

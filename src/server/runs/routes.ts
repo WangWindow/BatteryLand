@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { Hono } from "hono"
-import { downloadPrefix } from "../../contracts/http/format"
+import { artifactDownload } from "../../contracts/http/format"
 import { active, type Running } from "../../contracts/http/runs"
 import type { Config } from "../config"
 import { savedFile } from "../data/files"
@@ -10,8 +10,8 @@ import { artifactResponse, checkedFile, runDirectory } from "../storage/artifact
 import { downloadRun } from "./archive"
 import { downloadEvents, eventSlice } from "./events"
 import { readLog } from "./experiment"
-import { files } from "./outcome"
-import { detail, listRuns, report, runSummary, seriesEntries } from "./records"
+import { estimates, files } from "./outcome"
+import { detail, listRuns, report, runHeader, runSummary, seriesEntries } from "./records"
 import type { Scheduler } from "./scheduler"
 
 export function runRoutes(
@@ -56,7 +56,7 @@ export function runRoutes(
   api.get("/runs/status", (c) =>
     c.json(
       db
-        .query<Running, []>(`SELECT id,number,state,epoch,coalesce(json_extract(config,'$.epochs'),0) AS epochs,
+        .query<Running, []>(`SELECT id,number,state,epoch,coalesce(planned_epochs,0) AS epochs,
     count(*) OVER () AS count FROM runs WHERE finished_at IS NULL ORDER BY number LIMIT 1`)
         .get(),
     ),
@@ -95,8 +95,9 @@ export function runRoutes(
   api.post("/runs/:id/cancel", (c) => c.json(scheduler.cancel(c.req.param("id"))))
   api.get("/runs/:id/cells/:file", async (c) => {
     const id = c.req.param("id")
-    const run = await report(db, id, runDirectory(config.dataDir, id))
-    const estimate = run.estimates.find((cell) => cell.id === c.req.param("file"))
+    const dir = runDirectory(config.dataDir, id)
+    const run = await runHeader(db, id, dir)
+    const estimate = (await estimates(db, run, dir)).find((cell) => cell.id === c.req.param("file"))
     if (!estimate) throw new UserError("未找到本次运行中的预测电芯。", 404)
     return c.json(savedFile(db, estimate.sourceId ?? run.sourceId, estimate))
   })
@@ -105,9 +106,9 @@ export function runRoutes(
     const id = c.req.param("id")
     const name = c.req.param("name")
     const dir = runDirectory(config.dataDir, id)
-    const run = await report(db, id, dir)
+    const run = runSummary(db, id)
     // 结束的运行都能下载产物，排查失败的运行需要 train.log
-    const item = run.artifacts.find((a) => a.name === name)
+    const item = (await files(dir)).find((a) => a.name === name)
     if (!item) throw new UserError("未找到该产物。", 404)
     let file: Awaited<ReturnType<typeof checkedFile>>
     try {
@@ -118,11 +119,7 @@ export function runRoutes(
       if (!latest) throw error
       file = await checkedFile(dir, latest)
     }
-    return artifactResponse(
-      file,
-      `${downloadPrefix(run)}-${item.name.replaceAll("/", "-")}`,
-      c.req.query("preview") === "1",
-    )
+    return artifactResponse(file, artifactDownload(run, item.name), c.req.query("preview") === "1")
   })
   return api
 }

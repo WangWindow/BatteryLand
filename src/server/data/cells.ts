@@ -14,18 +14,20 @@ interface FileRef {
   name: string
 }
 
-async function contentHash(file: FileHandle, bytes: number, signal?: AbortSignal) {
+async function contentHash(file: FileHandle, bytes: number, inlineLimit: number, signal?: AbortSignal) {
   const hash = new Bun.CryptoHasher("sha256")
-  const buffer = Buffer.allocUnsafe(Math.min(bytes, 1024 ** 2))
+  const inline = bytes <= inlineLimit ? Buffer.allocUnsafe(bytes) : undefined
+  const buffer = inline ?? Buffer.allocUnsafe(Math.min(bytes, 1024 ** 2))
   let offset = 0
   while (offset < bytes) {
     signal?.throwIfAborted()
-    const { bytesRead } = await file.read(buffer, 0, Math.min(bytes - offset, buffer.length), offset)
+    const start = inline ? offset : 0
+    const { bytesRead } = await file.read(buffer, start, Math.min(bytes - offset, buffer.length), offset)
     if (!bytesRead) throw new UserError("读取期间文件长度已变化，请刷新索引。", 409)
-    hash.update(buffer.subarray(0, bytesRead))
+    hash.update(buffer.subarray(start, start + bytesRead))
     offset += bytesRead
   }
-  return hash.digest("hex")
+  return { digest: hash.digest("hex"), inline }
 }
 
 async function openSource({ path, group, name }: FileRef) {
@@ -76,8 +78,9 @@ export async function readCell<T>(
   db: Database,
   sourceId: string,
   id: string,
-  consume: (fd: number, digest: string, bytes: number) => Promise<T>,
+  consume: (fd: number, digest: string, bytes: number, inline?: Buffer) => Promise<T>,
   signal?: AbortSignal,
+  inlineLimit = 0,
 ) {
   const file = lookup(db, sourceId, id)
   const fd = await openSource(file)
@@ -89,8 +92,8 @@ export async function readCell<T>(
     if (!info.size || info.size > BigInt(maxPklBytes)) {
       throw new UserError("仅支持非空且不超过 512 MiB 的单个 PKL 文件。", 413)
     }
-    const digest = await contentHash(fd, Number(info.size), signal)
-    const result = await consume(fd.fd, digest, Number(info.size))
+    const { digest, inline } = await contentHash(fd, Number(info.size), inlineLimit, signal)
+    const result = await consume(fd.fd, digest, Number(info.size), inline)
     const after = await fd.stat({ bigint: true })
     if (info.ctimeNs !== after.ctimeNs || fileId(sourceId, file.group, file.name, after) !== id) {
       throw new UserError("源文件在读取期间已变化，请刷新索引。", 409)

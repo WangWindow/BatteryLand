@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { clientSplits, isFederated } from "../../../contracts/compute/federation"
-import { isTransfer, sourceMismatch } from "../../../contracts/compute/transfer"
+import { defaultSeedRepeats, isTransfer, sourceMismatch, weightMismatch } from "../../../contracts/compute/transfer"
+import type { Registry } from "../../../contracts/http/components"
 import { missingGroups } from "../../../contracts/http/datasets"
 import type { Devices } from "../../../contracts/http/devices"
 import { deviceWarning } from "../../../contracts/http/devices"
@@ -8,26 +9,28 @@ import {
   type ExperimentConfig,
   evaluationRole,
   isEvaluation,
-  isOnnx,
   isWeightEvaluation,
   type SampleSummary,
 } from "../../../contracts/http/experiments"
 import { request } from "../../api/http"
-import { modelsQuery, weightsQuery } from "../models/queries"
+import { weightsQuery } from "../models/queries"
 import { sourcesQuery } from "../transfer/queries"
 import { configurationIssue, partitionIssue } from "./eligibility"
 import { partitionsQuery } from "./queries"
 
 /** Query only the sampled training union when a transfer experiment uses less than the full pool. */
-export function useExperimentInputs(config: ExperimentConfig | undefined, visible: boolean, draftCutoff?: number) {
-  const inference = isOnnx(config) ? config : undefined
+export function useExperimentInputs(
+  config: ExperimentConfig | undefined,
+  visible: boolean,
+  registry: Registry | undefined,
+  draftCutoff?: number,
+) {
   const weightConfig = isWeightEvaluation(config) ? config : undefined
   const evaluation = isEvaluation(config)
   const transfer = isTransfer(config) ? config : undefined
   const peers = isFederated(config) ? clientSplits(config) : undefined
   const parts = useQuery({
     ...partitionsQuery({
-      model: inference?.model_asset_id,
       peers,
       source: transfer?.source_run_id,
       role: evaluation ? evaluationRole(config) : undefined,
@@ -43,7 +46,7 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const selected = options.find((p) => p.id === config?.split_id && p.versionId === config.dataset_version_id)
   const size = transfer?.target_train_sizes && Math.max(...transfer.target_train_sizes)
   const seed = transfer?.seed
-  const repeats = transfer?.seed_repeats ?? 1
+  const repeats = transfer?.seed_repeats ?? defaultSeedRepeats
   const partial = !!(
     selected &&
     size &&
@@ -68,13 +71,11 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
   const part = selected && sampled ? { ...selected, ...sampled } : selected
   const devices = useQuery({
     queryKey: ["devices"],
-    enabled: visible && !!config && !inference,
+    enabled: visible && !!config,
     queryFn: ({ signal }) => request<Devices>("devices", { signal }),
     staleTime: 4000,
     refetchInterval: 5000,
   })
-  const assets = useQuery({ ...modelsQuery, enabled: visible && !!inference })
-  const asset = assets.data?.find((m) => m.id === inference?.model_asset_id)
   const checkpoints = useQuery({ ...weightsQuery, enabled: visible && !!weightConfig })
   const weightRun = checkpoints.data?.find((item) => item.id === weightConfig?.weight_run_id)
   const sources = useQuery({ ...sourcesQuery, enabled: visible && !!transfer })
@@ -85,7 +86,6 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     parts,
     ...(partial ? [sample] : []),
     ...(transfer ? [sources] : []),
-    ...(inference ? [assets] : []),
     ...(weightConfig ? [checkpoints] : []),
   ]
   const loading = queries.some((q) => q.isPending)
@@ -98,32 +98,18 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     if (!config || loading || error) return
     const warning = deviceWarning(config.device, devices.data)
     if (warning) return { message: warning }
-    if (inference && !asset?.manifest) return { message: "本机缺少配置引用的模型，请从模型库重新创建推理实验。" }
-    if (
-      inference &&
-      asset?.manifest &&
-      (asset.manifest.shape[1] !== inference.early_cycles || asset.manifest.shape[3] !== inference.points_per_cycle)
-    )
-      return { message: `模型固定输入为 [${asset.manifest.shape.join(", ")}]，请恢复与模型匹配的记录数和采样点。` }
     if (weightConfig) {
       if (!weightRun?.weights.some((item) => item.name === weightConfig.checkpoint))
         return { message: "未找到与摘要一致的归档权重。请从模型库重新选择。" }
-      const shape = weightRun.config
-      if (
-        shape.model !== weightConfig.model ||
-        shape.early_cycles !== weightConfig.early_cycles ||
-        shape.points_per_cycle !== weightConfig.points_per_cycle
-      )
-        return {
-          message: `原始网络是 ${shape.model}，需要 [1, ${shape.early_cycles}, 3, ${shape.points_per_cycle}] 输入。`,
-        }
+      const mismatch = weightMismatch(weightConfig, weightRun)
+      if (mismatch) return { message: mismatch }
     }
     if (transfer) {
       if (!source || !weights) return { message: "未找到与摘要一致的源权重，请重新选择源模型。" }
       const mismatch = sourceMismatch(transfer, source)
       if (mismatch) return { message: mismatch }
     }
-    return configurationIssue(config, peers ? peers.map((id) => options.find((p) => p.id === id)) : [part])
+    return configurationIssue(config, peers ? peers.map((id) => options.find((p) => p.id === id)) : [part], registry)
   }
   const found = resolveWarning()
   // 只提示的问题不挡住运行，例如记录少于观察窗口的电芯
@@ -133,14 +119,12 @@ export function useExperimentInputs(config: ExperimentConfig | undefined, visibl
     first,
     part,
     options,
-    asset,
     weightRun,
     source,
     sources: sources.data ?? [],
     weights,
     devices: devices.data,
     sampled,
-    inference,
     transfer,
     issue,
     caution,

@@ -1,6 +1,6 @@
 import { Empty, InputNumber, Segmented, Table, type TableProps } from "antd"
 import { useMemo, useState } from "react"
-import { metricLabel, metricUnit } from "../../../contracts/compute/metrics"
+import { metricBounds, metricLabel, metricUnit } from "../../../contracts/compute/metrics"
 import { methodName } from "../../../contracts/compute/transfer"
 import type { MetricSpec } from "../../../contracts/http/experiments"
 import { type Line, LinePlot } from "../../charts/curves/LinePlot"
@@ -119,8 +119,7 @@ export default function LearningCurves({ dark, curves, metric, higher, pool, tar
         </label>
         <InputNumber<number>
           id="validation-goal"
-          min={0}
-          max={metric.type === "accuracy" ? 100 : undefined}
+          {...metricBounds(metric)}
           precision={2}
           controls={false}
           value={target}

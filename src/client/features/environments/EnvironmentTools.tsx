@@ -205,7 +205,7 @@ export function Assignment({
       <p className="fine-print">
         {purpose === "reader"
           ? "用于读取电芯、建立分析索引和统计域分析。"
-          : "用于 deeplatform 的训练、评估、微调和 ONNX 任务。"}
+          : "用于 DeepPlatform 训练、评估、微调和 ONNX 导出。"}
       </p>
       {entry && (
         <div className="env-tools">

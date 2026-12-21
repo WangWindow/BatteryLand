@@ -63,14 +63,71 @@ function checkWindow(output: string, { start, end, budget }: WindowQuery) {
   return data
 }
 
-function startWorker(env: ComputeEnvironment, cwd: string) {
-  const process = Bun.spawn({ ...env.command("windows"), cwd, stdin: "pipe" })
-  return { process, output: process.stdout.getReader() }
+function startWorker(env: ComputeEnvironment, cwd: string, mode: "windows" | "inspect-stream") {
+  const child = Bun.spawn({ ...env.command(mode, String(process.pid)), cwd, stdin: "pipe" })
+  return { process: child, output: child.stdout.getReader(), uses: 0 }
+}
+
+type Worker = ReturnType<typeof startWorker>
+
+/** Exchange one message at a time. A broken pipe or a partial line retires the worker. */
+async function responseLine(worker: Worker, limit: number, failure: (code: number) => Error) {
+  const decoder = new TextDecoder()
+  let line = ""
+  while (!line.endsWith("\n")) {
+    const { done, value } = await worker.output.read()
+    if (done || !value) throw failure(await worker.process.exited)
+    line += decoder.decode(value, { stream: true })
+    if (line.length > limit) throw new Error("Worker response exceeded limit")
+  }
+  return line
+}
+
+/** The background scheduler grants one slot per file, including during pauses and cancellation. */
+export class InspectionReaders {
+  readonly inlineLimit = 16 * 1024 ** 2
+  private readonly idle: Worker[] = []
+  private active = 0
+
+  constructor(
+    private readonly env: ComputeEnvironment,
+    private readonly cwd: string,
+  ) {}
+
+  trim(workers: number) {
+    while (this.idle.length && this.active + this.idle.length > workers) this.idle.pop()?.process.kill()
+  }
+
+  async read(fd: number, digest: string, inline?: Buffer): Promise<unknown> {
+    // Large PKLs stay on the descriptor path to avoid allocating a second copy on the server.
+    if (!inline) return decode(this.env, this.cwd, fd, digest, "inspect")
+    await this.env.prepare()
+    const prior = this.idle.pop()
+    const worker = prior?.process.exitCode === null ? prior : startWorker(this.env, this.cwd, "inspect-stream")
+    const timeout = setTimeout(() => worker.process.kill(), 180_000)
+    this.active++
+    try {
+      worker.process.stdin.write(`${digest} ${inline.length}\n`)
+      worker.process.stdin.write(inline)
+      await worker.process.stdin.flush()
+      const result: unknown = JSON.parse(await responseLine(worker, 8 * 1024 ** 2, decodeError))
+      if (++worker.uses < 64) this.idle.push(worker)
+      else worker.process.kill()
+      return result
+    } catch (error) {
+      worker.process.kill()
+      if (error instanceof UserError) throw error
+      throw new UserError("分析索引进程中断，请检查读取环境和可用内存。", 503)
+    } finally {
+      clearTimeout(timeout)
+      this.active--
+    }
+  }
 }
 
 /** The worker never reads source files. Only one window may be in flight on its pipe. */
 export class WindowReader {
-  private worker?: ReturnType<typeof startWorker>
+  private worker?: Worker
   private idle?: ReturnType<typeof setTimeout>
   private queue = Promise.resolve()
   private readonly pending = new Map<
@@ -130,7 +187,7 @@ export class WindowReader {
 
   private async exchange(query: Query, part: number) {
     clearTimeout(this.idle)
-    if (!this.active) this.worker = startWorker(this.env, this.cwd)
+    if (!this.active) this.worker = startWorker(this.env, this.cwd, "windows")
     const worker = this.worker
     if (!worker) throw new UserError("无法启动信号读取进程。", 503)
     const timeout = setTimeout(() => worker.process.kill(), 30_000)
@@ -138,17 +195,9 @@ export class WindowReader {
       worker.process.stdin.write(`${JSON.stringify({ ...query, part })}\n`)
       await worker.process.stdin.flush()
       // Finish a started exchange even if the browser moved away. Never reuse a partial response.
-      const decoder = new TextDecoder()
-      let line = ""
-      while (!line.endsWith("\n")) {
-        const { done, value } = await worker.output.read()
-        if (done || !value) {
-          if ((await worker.process.exited) === 14) throw new InvalidCacheError()
-          throw new Error("Reader stopped")
-        }
-        line += decoder.decode(value, { stream: true })
-        if (line.length > 2 * 1024 ** 2) throw new Error("Window exceeded limit")
-      }
+      const line = await responseLine(worker, 2 * 1024 ** 2, (code) =>
+        code === 14 ? new InvalidCacheError() : new Error("Reader stopped"),
+      )
       const data = "phase" in query ? checkIncremental(line, query) : checkWindow(line, query)
       this.idle = setTimeout(() => this.close(), 60_000)
       return data

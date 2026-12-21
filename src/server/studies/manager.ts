@@ -116,19 +116,19 @@ export class Studies {
       async (fd, digest) => {
         if (file.digest && file.digest !== digest)
           throw new UserError("文件摘要与所选数据不一致，请重新核对电池。", 409)
-        const key = cacheKey(spec, digest)
+        const key = cacheKey(spec, digest, file.name)
         const values = await this.exclusive(() => this.cache.get(key))
         if (values) {
           await writeFile(join(dir, `${index}.parquet`), values, { flag: "wx", mode: 0o600 })
           return true
         }
-        await extract(this.reader, dir, fd, digest, index, spec, inputs.architecture, signal)
+        await extract(this.reader, dir, fd, digest, file.name, index, spec, inputs.architecture, signal)
         return false
       },
       signal,
     )
     this.db.run("INSERT OR REPLACE INTO study_digests(file_id,digest) VALUES(?,?)", [file.id, digest])
-    if (!cached && spec.space === "physical") await this.save(dir, index, cacheKey(spec, digest))
+    if (!cached && spec.space === "physical") await this.save(dir, index, cacheKey(spec, digest, file.name))
     return { ...file, index, digest, cached }
   }
 
@@ -201,7 +201,7 @@ export class Studies {
         await embed(this.training, dir, signal, card?.uuid)
         for (const f of files) {
           signal.throwIfAborted()
-          if (!f.cached) await this.save(dir, f.index, cacheKey(spec, f.digest))
+          if (!f.cached) await this.save(dir, f.index, cacheKey(spec, f.digest, f.name))
         }
       }
       progress("正在比较分布并计算投影。")

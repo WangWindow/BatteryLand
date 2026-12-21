@@ -1,5 +1,5 @@
 import { Alert, App, Button, Dropdown, Typography } from "antd"
-import { Archive, ArchiveRestore, Copy, Download, Ellipsis, History, Play, Save, Trash2 } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowLeft, Copy, Download, Ellipsis, History, Play, Save, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { isTransfer } from "../../../contracts/compute/transfer"
 import type { Experiment, Partition } from "../../../contracts/http/experiments"
@@ -16,9 +16,10 @@ interface Props {
   part?: Partition
   blocked: boolean
   dark: boolean
+  backLabel?: string
 }
 
-export function DraftToolbar({ draft, list, part, blocked, dark }: Props) {
+export function DraftToolbar({ draft, list, part, blocked, dark, backLabel = "返回实验列表" }: Props) {
   const [history, setHistory] = useState(false)
   const { modal } = App.useApp()
   const { item, saved, dirty, busy, canSave, archived, config, problems, saveDraft, converted, old, switchTo } = draft
@@ -33,6 +34,13 @@ export function DraftToolbar({ draft, list, part, blocked, dark }: Props) {
   return (
     <>
       <div className="experiment-row draft-heading">
+        <Button
+          type="text"
+          icon={<ArrowLeft size={16} />}
+          aria-label={backLabel}
+          title={backLabel}
+          onClick={() => switchTo()}
+        />
         <Typography.Text
           className="experiment-name"
           title={item.name}
@@ -65,106 +73,113 @@ export function DraftToolbar({ draft, list, part, blocked, dark }: Props) {
                     ? `已保存 · 修订 ${saved.revision}`
                     : ""}
         </span>
-        <span className="spacer" />
-        {saved && (
-          <Button
-            className="sub-action"
-            title="实验修订历史"
-            aria-label="实验修订历史"
-            icon={<History size={15} />}
-            onClick={() => setHistory(true)}
-          >
-            <span className="action-label">修订历史</span>
-          </Button>
-        )}
-        {saved && archived ? (
-          <Button icon={<ArchiveRestore size={15} />} onClick={() => draft.toggleArchive.mutate(saved)}>
-            还原
+        {draft.changed ? (
+          <Button type="primary" icon={<Download size={15} />} onClick={() => void draft.exportYaml()}>
+            导出 YAML
           </Button>
         ) : (
           <>
-            <Button
-              className="sub-action"
-              title="保存"
-              icon={<Save size={15} />}
-              disabled={!canSave || !draft.needsSave || busy}
-              onClick={() => saveDraft.mutate(false)}
-            >
-              <span className="action-label">保存</span>
-            </Button>
-            <Button
-              type="primary"
-              icon={<Play size={15} />}
-              disabled={!canSave || blocked || !part || busy}
-              onClick={() => part && draft.confirm(part)}
-            >
-              {draft.federation
-                ? draft.needsSave
-                  ? "保存并模拟"
-                  : "运行模拟"
-                : transfer
-                  ? draft.needsSave
-                    ? "保存并微调"
-                    : "开始微调"
-                  : inference
+            {saved && (
+              <Button
+                className="sub-action"
+                title="实验修订历史"
+                aria-label="实验修订历史"
+                icon={<History size={15} />}
+                onClick={() => setHistory(true)}
+              >
+                <span className="action-label">修订历史</span>
+              </Button>
+            )}
+            {saved && archived ? (
+              <Button icon={<ArchiveRestore size={15} />} onClick={() => draft.toggleArchive.mutate(saved)}>
+                还原
+              </Button>
+            ) : (
+              <>
+                <Button
+                  className="sub-action"
+                  title="保存"
+                  icon={<Save size={15} />}
+                  disabled={!canSave || !draft.needsSave || busy}
+                  onClick={() => saveDraft.mutate(false)}
+                >
+                  <span className="action-label">保存</span>
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<Play size={15} />}
+                  disabled={!canSave || blocked || !part || busy}
+                  onClick={() => part && draft.confirm(part)}
+                >
+                  {draft.federation
                     ? draft.needsSave
-                      ? "保存并评估"
-                      : "运行评估"
-                    : draft.needsSave
-                      ? "保存并运行"
-                      : "运行实验"}
-            </Button>
+                      ? "保存并模拟"
+                      : "运行模拟"
+                    : transfer
+                      ? draft.needsSave
+                        ? "保存并微调"
+                        : "开始微调"
+                      : inference
+                        ? draft.needsSave
+                          ? "保存并评估"
+                          : "运行评估"
+                        : draft.needsSave
+                          ? "保存并运行"
+                          : "运行实验"}
+                </Button>
+              </>
+            )}
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: [
+                  {
+                    key: "copy",
+                    icon: <Copy size={15} />,
+                    label: "另存为副本",
+                    disabled: !!problems.length || !item.name.trim(),
+                    onClick: () => saveDraft.mutate(true),
+                  },
+                  {
+                    key: "export",
+                    icon: <Download size={15} />,
+                    label: "导出 YAML",
+                    onClick: () => void draft.exportYaml(),
+                  },
+                  { key: "reload", label: "载入已保存的版本", disabled: !saved, onClick: restore },
+                  {
+                    key: "archive",
+                    icon: <Archive size={15} />,
+                    label: "归档实验",
+                    disabled: !saved || archived || dirty,
+                    onClick: () =>
+                      saved &&
+                      modal.confirm({
+                        title: "归档这份实验？",
+                        content: "草稿和修订历史会保留。可在归档列表还原。",
+                        okText: "归档",
+                        cancelText: "取消",
+                        onOk: () => draft.toggleArchive.mutateAsync(saved),
+                      }),
+                  },
+                  { type: "divider" },
+                  {
+                    key: "delete",
+                    label: "删除实验",
+                    danger: true,
+                    icon: <Trash2 size={15} />,
+                    disabled: !saved || dirty,
+                    onClick: () => {
+                      if (saved) void draft.removeDraft(saved)
+                    },
+                  },
+                ],
+              }}
+            >
+              <Button aria-label="更多实验操作" icon={<Ellipsis size={16} />} />
+            </Dropdown>
           </>
         )}
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [
-              {
-                key: "copy",
-                icon: <Copy size={15} />,
-                label: "另存为副本",
-                disabled: !!problems.length || !item.name.trim(),
-                onClick: () => saveDraft.mutate(true),
-              },
-              {
-                key: "export",
-                icon: <Download size={15} />,
-                label: "导出 YAML",
-                onClick: () => void draft.exportYaml(),
-              },
-              { key: "reload", label: "载入已保存的版本", disabled: !saved, onClick: restore },
-              {
-                key: "archive",
-                icon: <Archive size={15} />,
-                label: "归档实验",
-                disabled: !saved || archived || dirty,
-                onClick: () =>
-                  saved &&
-                  modal.confirm({
-                    title: "归档这份实验？",
-                    content: "草稿和修订历史会保留。可在归档列表还原。",
-                    okText: "归档",
-                    cancelText: "取消",
-                    onOk: () => draft.toggleArchive.mutateAsync(saved),
-                  }),
-              },
-              { type: "divider" },
-              {
-                key: "delete",
-                label: "删除实验",
-                danger: true,
-                icon: <Trash2 size={15} />,
-                disabled: !saved || dirty,
-                onClick: () => {
-                  if (saved) void draft.removeDraft(saved)
-                },
-              },
-            ],
-          }}
-        >
-          <Button aria-label="更多实验操作" icon={<Ellipsis size={16} />} />
-        </Dropdown>
       </div>
       {old && (
         <Alert

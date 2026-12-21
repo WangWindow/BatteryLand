@@ -47,7 +47,7 @@ def _finite(value: object) -> np.ndarray:
         return np.array([], dtype=float)
     try:
         array = np.asarray(value, dtype=float).reshape(-1)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return np.array([], dtype=float)
     return array[np.isfinite(array)]
 
@@ -57,7 +57,7 @@ def _select(raw: object, mask: np.ndarray) -> np.ndarray:
         return np.array([], dtype=float)
     try:
         array = np.asarray(raw, dtype=float).reshape(-1)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return np.array([], dtype=float)
     length = min(array.size, mask.size)
     return array[:length][mask[:length]]
@@ -113,7 +113,7 @@ def extract_cycle_features(
 ) -> dict[str, float]:
     try:
         capacity = float(nominal_capacity_ah)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         capacity = np.nan
     capacity = capacity if np.isfinite(capacity) and capacity > 0 else np.nan
 
@@ -125,7 +125,7 @@ def extract_cycle_features(
             if raw_current is not None
             else np.array([], dtype=float)
         )
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         current = np.array([], dtype=float)
 
     finite_abs = np.abs(current[np.isfinite(current)])

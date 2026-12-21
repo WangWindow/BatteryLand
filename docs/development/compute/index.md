@@ -4,12 +4,14 @@
 
 | 计算任务 | 实现入口 |
 | --- | --- |
-| 读取 BatteryLife 和 Parquet 信号 | `src/compute/batteryland_compute/data/` 下的 `batterylife.py`、`parquet.py` 和 `signals.py` |
-| 信号质量、采样与增量容量 | `src/compute/batteryland_compute/analysis/` 下的 `quality.py`、`sampling.py` 和 `incremental.py` |
-| 构造模型输入 | `data/features.py`，与 DeepPlatform 的充放电曲线构造保持一致 |
+| 读取 BatteryLife 和 Parquet 信号 | `src/compute/data/` 下的 `batterylife.py`、`parquet.py` 和 `signals.py` |
+| 信号质量、采样与增量容量 | `src/compute/analysis/` 下的 `quality.py`、`sampling.py` 和 `incremental.py` |
+| 构造模型输入 | `data/features.py` 复用 DeepPlatform 的 `components/datafactory/curves.py`。训练和推理包从同一模块读取预处理规则 |
 | 域诊断、特征提取与投影 | `analysis/domains.py`、`analysis/study_embeddings.py` 和 `analysis/model_features.py` |
-| 训练、评估、微调、ONNX 检查和导出 | 工作台准备实验目录，调用 `src/deeplatform/main.py` |
-| 单机联邦模拟 | `src/compute/batteryland_compute/federation.py` 在 DeepPlatform 任务中使用 Flower |
+| 训练、评估、微调、ONNX 导出 | 工作台准备实验目录，调用 `src/deeplatform/main.py` |
+| 单机联邦模拟 | `src/compute/federation.py` 在 DeepPlatform 任务中使用 Flower |
+
+数据工厂用 `preprocessing` 声明输入处理版本。运行记录与权重会保留这项声明。改变通道、采样或归一化规则时应更新版本，重新生成组件清单，并核对兼容性。
 
 ## 运行目录
 
@@ -24,17 +26,21 @@
 | `train.log`、`status.json`、`metrics.jsonl` | 进程输出、状态和轮次指标 |
 | `best_result.json`、`checkpoint/` | 任务实际生成的预测与权重。只做评估不会产生新训练权重 |
 
+声明了 `cache_dir` 的数据工厂使用计算目录中的 `jobs/<任务编号>/cache/`。调度器在任务结束时回收这些临时特征，归档只保留实验配置、结果和产物。
+
 ### 哪些字段会在执行前变化
 
 - **评估**。只把 `mate.evaluation_role` 指定的成员交给评估任务。DeepPlatform 从 `test` 读取输入，因此即使选择验证组，实际分组文件也会把选定成员放进 `test`。要确认原始用途，查看实验配置和报告中的评估组。
-- **迁移**。工作台根据 `mate.transfer` 确定单项训练名单和种子，再从执行配置中移除该段。直接预测使用 `BatteryLifeEvaluate`。从头训练使用 `BatteryLifeRun` 并移除 `mate.pretrain_path`。分阶段微调的从头训练对照使用全量微调阶段的组件。
+- **迁移**。`src/contracts/compute/transfer.schema.json` 定义 `mate.transfer` 的字段、样本量和种子数约束。工作台按这些设置为每组准备训练名单和种子，再从执行配置中移除该段。直接预测使用 `BatteryLifeEvaluate`。从头训练使用 `BatteryLifeRun` 并移除 `mate.pretrain_path`。分阶段微调的从头训练对照使用全量微调阶段的组件。
 - **联邦模拟**。工作台把客户端分配写入 `clients.json`，将执行任务设为 `BatteryLandFederation`。该任务继承 `BatteryLifeRun`，通过 Flower 的策略接口聚合。每轮全部客户端参与，按训练样本数加权。详见[联邦学习](../../usages/federation/index.md)。
+
+聚合参数的约束和默认值在 `src/contracts/compute/flower.schema.json`。工作台按所选策略校验 `mate.federation.params`，把补全后的参数交给 `src/compute/federation.py`。例如 `FedOpt` 的 `sgd` 使用学习率和动量，`adagrad` 使用学习率和 `server_tau`。增加策略时，同步实现 Python 中的 Flower 调用。
 
 ### 从文件到结果页
 
 SQLite 保存提交快照、配置、依赖、状态与事件。`src/server/runs/outcome.ts` 从运行目录读取指标、轮次、预测和文件列表，并利用文件修改时间和大小判断缓存是否可用。权重摘要来自 `checkpoint/model.safetensors`。
 
-进度曲线使用实际报告的指标。读取逐电芯结果时，先核对评估成员和真值，再计算误差。当前 DeepPlatform 的任务报告只提供点预测。需要新增预测区间时，须同时定义计算输出、读取和展示规则，保留仅含点预测的历史报告。
+进度曲线使用配置中选用并实际报告的指标。验证器按文件名归并同一电芯的多个观测窗口，再把有标签的电芯交给指标组件。`best_result.json` 中的 `metric_aggregation` 记录统计方式，旧版多窗口记录缺少此字段时保留原来逐窗口计算的指标。当前 DeepPlatform 的任务报告只提供点预测。需要新增预测区间时，须同时定义计算输出、读取和展示规则，保留仅含点预测的历史报告。
 
 ## 数据和运行时
 

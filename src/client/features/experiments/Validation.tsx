@@ -2,12 +2,12 @@ import { useMutation } from "@tanstack/react-query"
 import { Button, Popover, Spin } from "antd"
 import { ListChecks } from "lucide-react"
 import { useState } from "react"
-import { isEvaluation, type ValidationSummary } from "../../../contracts/http/experiments"
-import { request } from "../../api/http"
+import { isEvaluation } from "../../../contracts/http/experiments"
 import type { EditorTarget } from "../../editor/completions"
 import { count } from "../../ui/format"
 import { TechnicalValue } from "../../ui/TechnicalValue"
-import { fixedWindowHint } from "./eligibility"
+import { fixedWindowHint, participantCounts } from "./eligibility"
+import { validateExperiment } from "./queries"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 
@@ -20,9 +20,7 @@ interface Props {
 export function Validation({ draft, inputs, locate }: Props) {
   const [open, setOpen] = useState(false)
   const { problems, item, componentPins, notes, config } = draft
-  const check = useMutation({
-    mutationFn: (body: string) => request<ValidationSummary>("experiments/validate", { method: "POST", body }),
-  })
+  const check = useMutation({ mutationFn: validateExperiment })
   if (!item) return null
   const body = JSON.stringify({ name: item.name, yaml: item.yaml, componentPins })
   const current = !problems.length && body === check.variables
@@ -60,11 +58,7 @@ export function Validation({ draft, inputs, locate }: Props) {
                     ? `联邦模拟 · ${report.clients} 个客户端`
                     : "可用电芯"}
               </p>
-              <div className="experiment-row">
-                {report.counts.train > 0 && <span>训练 {count(report.counts.train)}</span>}
-                {report.counts.validation > 0 && <span>验证 {count(report.counts.validation)}</span>}
-                {report.counts.test > 0 && <span>测试 {count(report.counts.test)}</span>}
-              </div>
+              <div className="experiment-row">{participantCounts(report)}</div>
               {!!report.unlabelled && (
                 <p className="caution">{count(report.unlabelled)} 块电池没有有效标签，只提供预测。</p>
               )}

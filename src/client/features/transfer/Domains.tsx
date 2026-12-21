@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Segmented, Select, Spin } from "antd"
 import { useState } from "react"
+import { supportsEmbedding } from "../../../contracts/compute/components/catalog"
 import { transferSeeds, transferSizes } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import type { Partition } from "../../../contracts/http/experiments"
 import type { Domain, SourceModel, TransferConfig, Trial } from "../../../contracts/http/transfer"
+import { registryQuery } from "../components/queries"
 import { partitionsQuery } from "../experiments/queries"
 import { Differences } from "./Differences"
 import { ProjectionPanel } from "./ProjectionPanel"
@@ -61,6 +63,7 @@ export function Domains({
   target: Partition
   trial?: Trial | null
 }) {
+  const catalog = useQuery(registryQuery).data
   const [tab, setTab] = useState("工况与标签")
   const [size, setSize] = useState<number>(trial?.trainCount ?? 0)
   const seeds = transferSeeds(config)
@@ -129,8 +132,8 @@ export function Domains({
                 {config.early_cycles} 条循环记录。
               </p>
             </>
-          ) : config.extensions?.model ? (
-            <Alert type="info" title="该自定义模型没有内置的中间特征接口，请使用工况与标签对比。" />
+          ) : !supportsEmbedding(source.config, catalog) ? (
+            <Alert type="info" title="这组模型与数据工厂不支持特征诊断。" />
           ) : (
             <ProjectionPanel
               target={target}

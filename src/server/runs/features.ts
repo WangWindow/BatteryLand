@@ -43,12 +43,13 @@ export async function extract(
   dir: string,
   fd: number,
   digest: string,
+  name: string,
   config: ExperimentConfig,
   signal: AbortSignal,
 ) {
   const { early_cycles: cycles, points_per_cycle: points } = config
   const child = Bun.spawn({
-    ...env.command("features", digest, String(cycles), String(points)),
+    ...env.command("features", digest, name, String(cycles), String(points)),
     cwd: dir,
     signal,
     stdin: fd,
@@ -59,7 +60,7 @@ export async function extract(
   if (code === 15) {
     const { cycle, phase } = JSON.parse(new TextDecoder().decode(bytes))
     throw new UserError(
-      `第 ${cycle} 条循环记录缺少有效的${phase === "chargeAh" ? "充电" : "放电"}信号。请调整观察圈数或重新划分。`,
+      `第 ${cycle} 条循环记录缺少有效的${phase === "charge" ? "充电" : "放电"}信号。请调整观察圈数或重新划分。`,
       422,
     )
   }
@@ -100,13 +101,13 @@ export async function prepareInputs(
           async (fd, digest) => {
             if (digest !== cell.digest) throw new UserError("文件内容与保存的版本不一致，请重新检查数据。", 409)
             signal.throwIfAborted()
-            const key = fingerprint([featureVersion, "record-2", digest, cycles, points])
+            const key = fingerprint([featureVersion(config), "record-3", digest, cell.name, cycles, points])
             const saved = await cache.get(key, recordBytes(cycles, points))
             if (saved) {
               reused++
               return saved
             }
-            const values = await extract(env, dir, fd, digest, config, signal)
+            const values = await extract(env, dir, fd, digest, cell.name, config, signal)
             await cache.put(key, values, (cells.length - index) * perCell)
             return values
           },

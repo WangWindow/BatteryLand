@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Result, Spin } from "antd"
 import { FileCode2 } from "lucide-react"
-import { useRef, useState, useSyncExternalStore } from "react"
+import { useRef, useState } from "react"
 import { defaultQuery, type IndexedFile, type Library } from "../../contracts/http/data"
+import { baselineName } from "../../contracts/http/experiments"
 import { changedServiceMessage, type Task } from "../../contracts/http/system"
-import { serviceChanged, subscribeService } from "../api/http"
+import { useServiceChanged } from "../api/query"
 import { CloseDocument } from "../editor/CloseDocument"
 import { useDocuments } from "../editor/documents"
 import { type Browse, Overview, Welcome } from "../features/data/Overview"
@@ -13,6 +14,8 @@ import { RegistrationDialog, Resources } from "../features/data/Resources"
 import { totals } from "../features/data/summary"
 import { openGuide, useGuideLocation } from "../features/docs/location"
 import { type ExperimentGroup, type ExperimentRequest, experimentsQuery } from "../features/experiments/queries"
+import type { EvaluationSelection } from "../features/models/Evaluation"
+import { weightKey } from "../features/models/queries"
 import { runQuery } from "../features/runs/queries"
 import { AsyncView } from "../ui/AsyncView"
 import { returnToWorkbench } from "../ui/address"
@@ -47,17 +50,17 @@ const ExperimentNavigator = feature(async () => ({ default: (await ResearchNavig
 const FederationNavigator = feature(async () => ({ default: (await ResearchNavigator()).FederationNavigator }))
 const ModelNavigator = feature(async () => ({ default: (await ResearchNavigator()).ModelNavigator }))
 export function Workbench(appearance: Appearance) {
-  const changed = useSyncExternalStore(subscribeService, serviceChanged)
+  const changed = useServiceChanged()
   const { data, error, refetch } = useQuery({ ...libraryQuery, enabled: !changed })
   const reload = <Button onClick={() => location.reload()}>重新载入</Button>
   if (!data)
     return (
       <div className="center">
-        {error ? (
+        {error || changed ? (
           <Result
             status="warning"
             title="无法打开工作台"
-            subTitle={error.message}
+            subTitle={changed ? changedServiceMessage : error?.message}
             extra={changed ? reload : <Button onClick={() => void refetch()}>重新连接</Button>}
           />
         ) : (
@@ -97,6 +100,8 @@ function Session({
   function navigate(...args: Parameters<typeof changePage>) {
     navigation.current++
     returnToWorkbench()
+    const [next, , targetSource] = args
+    if (next === "files" && !source && !targetSource) return beginRegistration("files")
     changePage(...args)
   }
   function activate(id: string) {
@@ -110,7 +115,7 @@ function Session({
   const [diagnosis, setDiagnosis] = useState<Task>()
   const [allSources, setAllSources] = useState(library.sources.length > 1)
   const aggregated = allSources && library.sources.length > 1
-  const [adding, setAdding] = useState(false)
+  const [registrationTarget, setRegistrationTarget] = useState<"files" | "overview">()
   const [experimentId, setExperimentId] = useSelection(library.instance, "experiment")
   const [simulationId, setSimulationId] = useSelection(library.instance, "simulation")
   const [start, setStart] = useState<ExperimentRequest | undefined>(() =>
@@ -121,7 +126,7 @@ function Session({
   )
   const [selectedSplit, setSelectedSplit] = useSelection(library.instance, "split")
   const [evaluation, setEvaluation] = useState<{ split?: string; weights?: string }>()
-  const [predictionSplit, setPredictionSplit] = useState("")
+  const [modelEvaluation, setModelEvaluation] = useState<EvaluationSelection>({ split: "" })
   const [studyId, setStudyId] = useSelection(library.instance, "study")
   const [componentId, setComponentId] = useSelection(library.instance, "component")
   const [modelId, setModelId] = useSelection(library.instance, "model")
@@ -139,16 +144,18 @@ function Session({
       : page
   const busy = refresh.isPending || register.isPending || remove.isPending || select.isPending
   const openFile = () => fileInput.current?.click()
-  const startRegistration = () => {
+  const dataPage = page === "files" ? "files" : "overview"
+  function beginRegistration(target: typeof dataPage) {
     register.reset()
     setDrawer(false)
-    setAdding(true)
+    setRegistrationTarget(target)
   }
+  const startRegistration = () => beginRegistration(dataPage)
   const chooseSource = (id: string) => {
     setAllSources(false)
-    navigate(page === "files" ? "files" : "overview", defaultQuery, id)
+    navigate(registrationTarget ?? dataPage, defaultQuery, id)
     setDrawer(false)
-    setAdding(false)
+    setRegistrationTarget(undefined)
   }
   const browse: Browse = (options) => {
     navigate("files", { ...defaultQuery, ...options })
@@ -163,11 +170,11 @@ function Session({
     navigate("datasets", query, source?.id, version)
   }
   const createExperiment = (version: string, split: string, name: string, yaml?: string) => {
-    setStart({ version, split, name: yaml ? name : `${name} · EOL 基线`, yaml })
+    setStart({ version, split, name: yaml ? name : baselineName(name), yaml })
     navigate("experiments")
   }
   const showModel = (id: string) => {
-    setPredictionSplit("")
+    if (id !== modelId && id.startsWith(weightKey(""))) setModelEvaluation({ split: "" })
     setModelId(id)
     navigate("models")
   }
@@ -206,7 +213,7 @@ function Session({
     else if (task.kind === "study") {
       setStudyId(task.id)
       navigate("studies")
-    } else if (task.kind === "weight") showModel(`weights:${task.id}`)
+    } else if (task.kind === "weight") showModel(weightKey(task.id))
     else if (task.kind === "model") showModel(task.id)
     else setDiagnosis(task)
   }
@@ -341,7 +348,7 @@ function Session({
           onPredict={(split) => setEvaluation({ split })}
           onExperiment={createExperiment}
           onBrowse={(sourceId, options) => navigate("files", { ...defaultQuery, ...options }, sourceId)}
-          onStart={() => (source ? browse() : startRegistration())}
+          onStart={() => browse()}
         />
       </AsyncView>
     ),
@@ -385,7 +392,7 @@ function Session({
           id={studyId}
           onSelect={setStudyId}
           dark={dark}
-          onWeights={() => navigate("models")}
+          onWeights={(id) => showModel(weightKey(id ?? ""))}
           onPreview={(sourceId, file, cycle, digest) => preview([file], cycle, sourceId, digest)}
           onDatasets={() => navigate("datasets")}
         />
@@ -402,8 +409,8 @@ function Session({
           dark={dark}
           visible={!guide && !settings && active === "models"}
           id={modelId}
-          predictionSplit={predictionSplit}
-          onPredictionSplit={setPredictionSplit}
+          evaluation={modelEvaluation}
+          onEvaluationChange={setModelEvaluation}
           onSelect={setModelId}
           onTraining={showExperiments}
           onExperiment={createExperiment}
@@ -452,9 +459,9 @@ function Session({
           <StartEvaluation
             {...evaluation}
             onClose={() => setEvaluation(undefined)}
-            onModels={() => {
+            onTraining={() => {
               setEvaluation(undefined)
-              showModel("onnx")
+              showExperiments()
             }}
             onBrowse={(version, split) => {
               setEvaluation(undefined)
@@ -470,7 +477,7 @@ function Session({
       {closing && <CloseDocument {...closing} keepOpen={keepOpen} />}
       <OpenReference
         value={async (ref) => {
-          if (ref.kind === "weight") return showModel(`weights:${ref.id}`)
+          if (ref.kind === "weight") return showModel(weightKey(ref.id))
           if (ref.kind === "model") return showModel(ref.id)
           if (ref.kind === "run") return showRun(ref.id)
           if (ref.kind === "experiment") return openExperiment({ experimentId: ref.id })
@@ -529,12 +536,7 @@ function Session({
                 onMenu={() => setDrawer(true)}
                 onPick={() => setDrawer(false)}
                 onReturn={returnToWorkbench}
-                onPage={(next) => {
-                  if (next === "files" && !source) {
-                    returnToWorkbench()
-                    startRegistration()
-                  } else navigate(next)
-                }}
+                onPage={navigate}
               />
             </AsyncView>
           )}
@@ -560,14 +562,14 @@ function Session({
           <DiagnosisDrawer task={diagnosis} dark={dark} onClose={() => setDiagnosis(undefined)} />
         </AsyncView>
       )}
-      {adding && (
+      {registrationTarget && (
         <RegistrationDialog
           windows={library.windows}
           suggestedPath={library.suggestedPath}
           onAdded={chooseSource}
           busy={register.isPending}
           error={register.error}
-          onCancel={() => setAdding(false)}
+          onCancel={() => setRegistrationTarget(undefined)}
           onSubmit={(path) => register.mutate({ path }, { onSuccess: ({ id }) => chooseSource(id) })}
         />
       )}

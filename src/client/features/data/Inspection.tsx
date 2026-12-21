@@ -163,8 +163,6 @@ function IndexDialog({ id, context, onClose }: { id: string; context?: Inspectio
     <Modal
       open
       title="建立分析索引"
-      centered
-      styles={{ body: { maxHeight: "max(120px, calc(100dvh - 160px))", overflowY: "auto" } }}
       width={550}
       onCancel={onClose}
       okText={n ? `${!remaining ? "重新核对" : "开始建立"} · ${count(n)} 个文件` : "开始建立"}
@@ -334,7 +332,7 @@ export function InspectionProgress({ id, onFailed }: { id?: string; onFailed: (s
     <div className="inspection-row" role="status">
       <span className={job.error ? "negative" : "context"}>
         {job.error ??
-          `分析索引${job.state === "completed" ? "完成" : "已停止"} · 已处理 ${count(job.completed)} / ${count(job.total)} 个文件 · 峰值并行 ${job.peakWorkers} · 复用 ${count(job.reused)} 份报告`}
+          `分析索引${job.state === "completed" ? "完成" : "已停止"} · 本批处理 ${count(job.completed)} / ${count(job.total)} 个文件 · 峰值并行 ${job.peakWorkers} · 复用 ${count(job.reused)} 份报告`}
       </span>
       <span className="context desktop" title={job.id}>
         {dateTime(job.startedAt)}

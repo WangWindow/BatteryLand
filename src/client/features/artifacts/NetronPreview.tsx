@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Spin } from "antd"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react"
 import { requestResponse } from "../../api/http"
 import { openSettings } from "../../workbench/settingsLocation"
 import { netronQuery } from "../environments/netron"
@@ -11,7 +11,10 @@ interface Model {
   dark: boolean
 }
 
-function Viewer({ path, name, dark }: Model) {
+type Props = Model & { onClose: () => void }
+
+function Viewer({ path, name, dark, onClose }: Props) {
+  const close = useEffectEvent(onClose)
   const frame = useRef<HTMLIFrameElement>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
@@ -30,9 +33,9 @@ function Viewer({ path, name, dark }: Model) {
       if (!port) return
       connection = port
       port.onmessage = ({ data }) => {
-        if (typeof data === "string" && data && !controller.signal.aborted)
-          setError(`Netron 无法解析此模型。${data.slice(0, 450)}`)
-        port.close()
+        if (controller.signal.aborted) return
+        if (data?.type === "close") close()
+        if (typeof data === "string" && data) setError(`Netron 无法解析此模型。${data.slice(0, 450)}`)
       }
       window.clearTimeout(timeout)
       window.removeEventListener("message", receive)
@@ -76,7 +79,7 @@ function Viewer({ path, name, dark }: Model) {
   )
 }
 
-export function NetronPreview({ onClose, ...model }: Model & { onClose: () => void }) {
+export function NetronPreview({ onClose, ...model }: Props) {
   const tool = useQuery(netronQuery)
   if (tool.isError) return <Alert type="error" showIcon title={tool.error.message} />
   if (!tool.data) return <Spin />
@@ -98,5 +101,5 @@ export function NetronPreview({ onClose, ...model }: Model & { onClose: () => vo
         </Button>
       </Empty>
     )
-  return <Viewer {...model} />
+  return <Viewer key={model.path} {...model} onClose={onClose} />
 }

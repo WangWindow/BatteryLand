@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite"
+import { needsFullWindow } from "../../contracts/compute/components/catalog"
 import { sampleSizeMessage } from "../../contracts/compute/transfer"
 import type { IncludedRole, MemberState, RoleCounts } from "../../contracts/http/datasets"
 import type { ExperimentConfig } from "../../contracts/http/experiments"
@@ -78,6 +79,11 @@ export function inputCell(config: ExperimentConfig, member: FileRow): InputCell 
   if (eol === null && !isEvaluation(config))
     throw new UserError(`${cell.name} 没有有效寿命标签，不能参与训练或验证。`, 422)
   if (!nominalAh || nominalAh <= 0) throw new UserError(`${cell.name} 缺少有效额定容量，无法计算倍率。`, 422)
+  if (needsFullWindow(config) && records !== null && records < config.early_cycles)
+    throw new UserError(
+      `${cell.name} 只有 ${records} 条循环记录，${config.platform?.factory.type} 需要完整的 ${config.early_cycles} 条。`,
+      422,
+    )
   return { ...cell, liveId, eol, records }
 }
 

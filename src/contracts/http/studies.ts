@@ -1,5 +1,4 @@
 import type { FromSchema } from "json-schema-to-ts"
-import { models } from "./experiments"
 import type { ModelState } from "./models"
 
 const id = { type: "string", pattern: "^[a-f0-9-]{36}$" } as const
@@ -46,7 +45,7 @@ const spec = {
     pca: { type: "integer", minimum: 2, maximum: 256 },
     method: { enum: ["pca", "tsne"] },
     perplexity: { type: "number", minimum: 1, maximum: 100 },
-    random: { enum: models },
+    random: { type: "string", minLength: 1, maxLength: 128 },
     weights: {
       type: "object",
       additionalProperties: false,

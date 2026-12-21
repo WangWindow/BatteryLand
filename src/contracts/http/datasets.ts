@@ -3,6 +3,9 @@ import type { CellProfile } from "../compute/signals"
 import { type FileQuery, fileQuerySchema } from "./data"
 import type { MergeInput } from "./merge"
 
+/** The supervised label supplied by the current BatteryLife reader. */
+export const predictionTarget = { type: "eol", unit: "圈" } as const
+
 const token = { type: "string", pattern: "^[a-f0-9]{64}$" } as const
 const id = { type: "string", pattern: "^[a-f0-9-]{36}$" } as const
 const fileId = { type: "string", pattern: "^[a-f0-9]{32}$" } as const
@@ -131,7 +134,7 @@ export const splitSchema = {
   required: ["mode", "target_task_type", "seed", "ratios", "pins"],
   properties: {
     mode: { enum: ["random", "manual", "inference"] },
-    target_task_type: { const: "eol" },
+    target_task_type: { const: predictionTarget.type },
     seed: { type: "integer", minimum: 0, maximum: 2147483647 },
     ratios: {
       type: "object",
@@ -168,7 +171,7 @@ export type SplitParameters = FromSchema<typeof splitSchema>
 export type SaveSplit = FromSchema<typeof saveSplitSchema>
 export const defaultParameters: SplitParameters = {
   mode: "random",
-  target_task_type: "eol",
+  target_task_type: predictionTarget.type,
   seed: 42,
   ratios: { train: 70, validation: 15, test: 15 },
   pins: [],

@@ -1,5 +1,5 @@
 import type { FromSchema } from "json-schema-to-ts"
-import type { NetworkConfig } from "./experiments"
+import { experimentYamlSchema, type NetworkConfig } from "./experiments"
 import type { Participant } from "./federation"
 import type { CheckpointName } from "./models"
 
@@ -97,7 +97,7 @@ export const analysisSchema = {
   additionalProperties: false,
   required: ["yaml", "size", "trusted"],
   properties: {
-    yaml: { type: "string", minLength: 1, maxLength: 16384 },
+    yaml: experimentYamlSchema,
     size: { type: "integer", minimum: 1, maximum: 100000 },
     trusted: { const: true },
   },

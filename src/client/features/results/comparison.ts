@@ -1,5 +1,5 @@
 import { evaluateEstimates } from "../../../contracts/compute/metrics"
-import { evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
+import { evaluationRole, isEvaluation, samePredictionRange } from "../../../contracts/http/experiments"
 import type { Estimate, RunReport } from "../../../contracts/http/runs"
 
 export interface Alignment {
@@ -28,11 +28,14 @@ export function align(run: RunReport, peers: RunReport[]): Alignment[] {
     if (here) excluded.push(`仅当前运行有 ${here} 块`)
     if (there) excluded.push(`仅对照运行有 ${there} 块`)
     if (conflicts) excluded.push(`${conflicts} 块的 EOL 标签或缺失状态不同`)
+    if (run.metrics && report.metrics && run.metrics.aggregation !== report.metrics.aggregation)
+      excluded.push("原指标分别按观测次数和电芯计算")
     const sampleIssues = excluded.length
     const current = run.config
     const other = report.config
     if (current.early_cycles !== other.early_cycles)
       excluded.push(`观察窗口 ${current.early_cycles} 与 ${other.early_cycles} 圈`)
+    else if (!samePredictionRange(current, other)) excluded.push("参与预测的循环范围不同")
     if (evaluationRole(current) !== evaluationRole(other)) excluded.push("评估组用途不同")
     if (current.target_task_type !== other.target_task_type) excluded.push("预测目标不同")
     if (run.environment.features !== report.environment.features) excluded.push("输入处理版本不同")
@@ -65,7 +68,11 @@ export function intersectReports(base: RunReport, partners: Alignment[]) {
   if (!shared.length) return []
   return entries.map(({ rows, report: r }): RunReport => {
     const estimates = shared.map((e) => rows.get(e.digest)).filter((row) => row !== undefined)
-    return { ...r, estimates, metrics: evaluateEstimates(estimates, r.config.metrics ?? r.metrics?.requested) }
+    // If no labelled cell was excluded the provider's score is still exact,
+    // including metrics for which the workbench has no subset calculation.
+    const complete = r.metrics?.aggregation === "mean_by_battery" && r.metrics.evaluated === estimates.length
+    const metrics = complete ? r.metrics : evaluateEstimates(estimates, r.config.metrics ?? r.metrics?.requested)
+    return { ...r, estimates, metrics }
   })
 }
 

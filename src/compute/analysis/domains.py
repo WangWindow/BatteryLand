@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from batteryland_compute.analysis.model_features import embedding, network, pad
+from .model_features import embedding, network, pad
 
 
 def early_features(values: np.ndarray) -> dict[str, np.ndarray]:
@@ -51,14 +51,14 @@ def analyze() -> None:
     spec = json.loads(Path("diagnose.json").read_text(encoding="utf-8"))
     torch.set_num_threads(2)
     torch.use_deterministic_algorithms(True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "cuda"
     model = network(spec["model"], spec["checkpoint"], 0).to(device)
     array = np.fromfile("inputs.f32", dtype="<f4").reshape(
         spec["count"], *spec["shape"]
     )
     # 源模型的窗口可能比目标域的观察窗口长。
     # 与平台一样补零，并用掩码标出观测到的循环。
-    capacity = spec["model"]["params"]["early_cycle_threshold"]
+    capacity = model.early_cycle_threshold
     observed = spec["shape"][0]
     encoded = []
     for batch in torch.from_numpy(array).split(16):

@@ -28,7 +28,10 @@ export interface MetricScore extends MetricSpec {
   percent: boolean
 }
 
+export type MetricAggregation = "mean_by_battery" | "per_window"
+
 export interface Metrics {
+  aggregation: MetricAggregation
   evaluated: number
   requested: MetricScore[]
   coverage: number | null
@@ -174,6 +177,7 @@ export interface ExperimentResult {
   train?: MetricValues
   validation?: MetricValues
   test: MetricValues
+  metric_aggregation?: MetricAggregation
   test_predictions_aggregation: "mean_by_battery"
   test_predictions: { file_name: string; prediction: number; target: number | null }[]
 }

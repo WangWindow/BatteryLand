@@ -59,6 +59,17 @@ export class ComputeQueue {
     return Math.max(1, count)
   }
 
+  /** PyTorch loaders keep their processes for a full epoch. Reserve capacity for other configured slots. */
+  async loaderWorkers() {
+    if (this.interactive()) return 0
+    const jobs = Math.max(this.limit, this.active.size)
+    const cores = availableParallelism() - Math.ceil(systemLoad() ?? 0)
+    const cpu = Math.floor(cores / jobs) - 2
+    // A worker imports PyTorch and may receive its own copy of the dataset on Windows.
+    const memory = Math.floor((await memoryAvailable()) / (jobs * 1024 ** 3)) - 1
+    return Math.max(0, Math.min(4, cpu, memory))
+  }
+
   get parallelism() {
     return this.limit
   }
@@ -120,7 +131,7 @@ export class ComputeQueue {
     while (!this.stopped && this.active.size < this.limit) {
       const reserved = this.reserved()
       const available = this.devices.available(reserved)
-      // A busy GPU leaves automatic jobs queued. CPU-only ONNX jobs can still proceed.
+      // A busy GPU leaves automatic jobs queued. CPU jobs, including exports, can still proceed.
       if (!available.length) reserved.push("auto")
       const job = next.get(JSON.stringify(reserved))
       if (!job || this.active.has(job.id)) return

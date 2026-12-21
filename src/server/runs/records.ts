@@ -2,16 +2,17 @@ import type { Database } from "bun:sqlite"
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import {
   controlTrial,
+  defaultSeedRepeats,
   isControl,
   isTransfer,
   matchesControl,
   methodName,
   trials,
 } from "../../contracts/compute/transfer"
-import { extensionDigests } from "../../contracts/http/components"
+import { extensionDigests, samePins } from "../../contracts/http/components"
 import { type Devices, deviceName, deviceWarning } from "../../contracts/http/devices"
-import type { Submission } from "../../contracts/http/experiments"
-import { isOnnx } from "../../contracts/http/experiments"
+import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
+import { isOnnx, samePredictionRange } from "../../contracts/http/experiments"
 import type {
   EpochRecord,
   HistoryFilter,
@@ -51,9 +52,10 @@ export async function listRuns(
     conditions.push("x.id<>?")
     args.push(filter.compareTo)
   }
-  if (filter.compatibleWith) {
-    conditions.push("x.test_key=(SELECT test_key FROM runs WHERE id=?)")
-    args.push(filter.compatibleWith)
+  const reference = filter.compatibleWith ? runSummary(db, filter.compatibleWith) : undefined
+  if (reference) {
+    conditions.push("x.test_key=?")
+    args.push(reference.testKey)
   }
   const query = filter.search?.trim()
   if (query) {
@@ -68,10 +70,15 @@ export async function listRuns(
   const order = `ORDER BY ${filter.federated ? "(x.finished_at IS NULL) DESC," : ""}x.number DESC`
   const offset = (page - 1) * 50
   // 先筛出有预测的候选项。只为本页解析 YAML、统计可用电芯和读取训练曲线。
-  const candidates = db.query<{ id: string }, string[]>(`SELECT x.id FROM runs x${clause} ${order}`).all(...args)
+  // test_key identifies the cells and input width. Historical keys omit the masks used to score them.
+  const columns = reference ? "x.id,x.config" : "x.id"
+  const candidates = db
+    .query<{ id: string; config?: string }, string[]>(`SELECT ${columns} FROM runs x${clause} ${order}`)
+    .all(...args)
   const ids: string[] = []
   let total = 0
-  for (const { id } of candidates) {
+  for (const { id, config } of candidates) {
+    if (reference && config && !samePredictionRange(reference.config, JSON.parse(config))) continue
     if (
       (filter.compatibleWith || filter.compareTo) &&
       !(await outcome(runDirectory(dataDir, id)))?.test_predictions.length
@@ -113,19 +120,26 @@ function pick(run: Run): SeriesEntry {
   return { id, number, trial, metrics, bestEpoch, epoch, validation, validationMetrics, state, message, testKey }
 }
 
-/** 指标、预测、标签缩放和产物都从实验目录里读取。 */
-export async function report(db: Database, id: string, dir: string): Promise<RunReport> {
+export async function runHeader(db: Database, id: string, dir: string) {
   const row = db.query<Row, [string]>(`${runSelect} WHERE x.id=?`).get(id)
   if (!row) throw new UserError("未找到这条运行记录。", 404)
   const run = await summarize(decodeRun(row), dir)
-  const scalers = await labelScalers(dir)
   return {
     ...run,
     yaml: row.yaml,
     environment: JSON.parse(row.environment) as RunEnvironment,
     sourceId: row.sourceId,
-    estimates: await estimates(db, run, dir),
-    artifacts: await files(dir),
+  }
+}
+
+/** Only a full report needs the partition members and the recursive artifact listing. */
+export async function report(db: Database, id: string, dir: string): Promise<RunReport> {
+  const run = await runHeader(db, id, dir)
+  const [scalers, predictions, artifacts] = await Promise.all([labelScalers(dir), estimates(db, run, dir), files(dir)])
+  return {
+    ...run,
+    estimates: predictions,
+    artifacts,
     mean: scalers?.mean ?? null,
     scale: scalers?.scale ?? null,
   }
@@ -169,7 +183,7 @@ export async function enqueue(
   devices: Devices,
   experimentId: string,
   input: Submission,
-  selected: () => string,
+  preflight: (config: ExperimentConfig) => Promise<string>,
   dataDir: string,
 ) {
   const { key, revision } = input
@@ -189,19 +203,20 @@ export async function enqueue(
   if (previous) return previous
   const draft = editableExperiment(db, experimentId, revision)
   const config = await validated(db, dataDir, draft.yaml, draft.name)
-  if (draft.componentPins !== JSON.stringify(extensionDigests(config.extensions)))
+  if (!samePins(draft.componentPins, extensionDigests(config.extensions)))
     throw new UserError("组件源码有新版本，请重新核对并保存实验。", 409)
   const warning = deviceWarning(config.device, devices)
   if (warning) throw new UserError(warning, 409)
-  const pythonEnvironment = selected()
   const { testKey, sourceModel, clients, skipped, cells } = await planTraining(db, dataDir, config)
+  // Validate the environment before a one-shot experiment becomes immutable.
+  const pythonEnvironment = await preflight(config)
   // 排队记录里说明哪些电芯不参与，运行页的计数按实际参与的电芯显示
   const excluded = skipped.length ? `${skipped.length} 块 EOL 不超过观察窗口的电芯不参与本次运行。` : ""
   const environment: RunEnvironment = {
     pythonEnvironment,
     application: runtime.version,
     buildId: runtime.buildId,
-    features: featureVersion,
+    features: featureVersion(config),
     model: isOnnx(config) ? config.model_sha256 : modelVersion,
     threads: 2,
     versions: null,
@@ -223,7 +238,8 @@ export async function enqueue(
       test_key,created_at,state,message,trial,clients) VALUES((SELECT last_run FROM instance),?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)`)
       for (const [index, trial] of jobs.entries()) {
         const runId = index === 0 ? id : crypto.randomUUID()
-        const repeated = isTransfer(config) && (config.seed_repeats ?? 1) > 1 && trial?.method !== "direct"
+        const repeated =
+          isTransfer(config) && (config.seed_repeats ?? defaultSeedRepeats) > 1 && trial?.method !== "direct"
         const name = [draft.name]
         if (trial) {
           const strategy = methodName[trial.method]
@@ -266,7 +282,7 @@ export async function enqueueControl(
   devices: Devices,
   id: string,
   input: ControlRequest,
-  selected: () => string,
+  preflight: (config: ExperimentConfig) => Promise<string>,
 ) {
   const main = runSummary(db, id)
   if (!isTransfer(main.config) || !main.trial || isControl(main.trial) || main.state !== "succeeded")
@@ -293,6 +309,7 @@ export async function enqueueControl(
   if (warning) throw new UserError(warning, 409)
   const frozen = await report(db, id, runDirectory(runtime.dataDir, id))
   await restorePlan(db, runtime.dataDir, { ...frozen, trial })
+  const pythonEnvironment = await preflight(config)
   return db
     .transaction(() => {
       // 在输入核对期间，另一个页面也可能已经添加了同一项对照。
@@ -301,9 +318,9 @@ export async function enqueueControl(
       const environment: RunEnvironment = {
         application: runtime.version,
         buildId: runtime.buildId,
-        features: featureVersion,
+        features: featureVersion(config),
         model: modelVersion,
-        pythonEnvironment: selected(),
+        pythonEnvironment,
         threads: frozen.environment.threads,
         versions: null,
       }

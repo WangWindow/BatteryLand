@@ -1,13 +1,20 @@
 import { join } from "node:path"
 import { missingPackages, type Purpose, purposeNames, pythonVersions } from "../../contracts/http/environments"
+import type { Precision } from "../../contracts/http/models"
 import type { EnvironmentStatus } from "../../contracts/http/signals"
 import type { Config } from "../config"
 import { environmentBin } from "../environments/interpreters"
 import type { EnvironmentManager } from "../environments/manager"
 import { EnvironmentError, UserError } from "../errors"
 import type { SystemLog } from "../logs"
+import { diagnostic } from "./diagnostic"
 
 const windows = process.platform === "win32"
+
+export interface PlatformExport {
+  source: string
+  precision: Precision
+}
 
 export function workerStorage(temp: string) {
   return {
@@ -60,10 +67,10 @@ export class ComputeEnvironment {
   }
 
   /** Keep short operations outside the task queue on the same interpreter until they finish. */
-  async use<T>(signal: AbortSignal, run: () => Promise<T>) {
+  async use<T>(signal: AbortSignal, run: () => Promise<T>, dependencies: "compute" | "stdlib" = "compute") {
     this.inUse++
     try {
-      await this.prepare(signal)
+      if (dependencies === "compute") await this.prepare(signal)
       signal.throwIfAborted()
       return await run()
     } finally {
@@ -83,14 +90,23 @@ export class ComputeEnvironment {
   }
 
   /** 实验启动前确认 deeplatform 的直接依赖都已安装。 */
-  requirePackages() {
-    const missing = this.status().missing
-    if (missing?.length)
+  requirePackages(precision?: Precision) {
+    const { platform, onnx } = this.manager.recommendations
+    const required = precision ? [...platform, ...onnx] : platform
+    const packages = this.versions?.packages ?? {}
+    const missing = missingPackages(required, packages).filter((name) => {
+      if (name === "onnxruntime" && packages["onnxruntime-gpu"]) return false
+      if (name === "onnxconverter-common" && precision !== "fp16") return false
+      return true
+    })
+    if (missing.length) {
+      const action = precision ? "勾选 ONNX 导出依赖" : "安装推荐依赖"
       throw new EnvironmentError(
         "training",
-        `训练环境缺少 ${missing.join("、")}。请在“环境 → 模型训练”安装推荐依赖并重新检查。`,
+        `缺少 ${missing.join("、")}。请在“环境 → 模型训练”${action}并重新检查。`,
         422,
       )
+    }
   }
 
   requireFlower() {
@@ -168,21 +184,29 @@ export class ComputeEnvironment {
     action:
       | "decode"
       | "inspect"
+      | "inspect-stream"
       | "windows"
       | "info"
       | "features"
-      | "describe"
       | "study-cell"
       | "study-report"
       | "study-embed"
       | "diagnose",
     ...args: string[]
   ) {
+    const entry = join(this.config.computeDir, "__main__.py")
+    return this.python([entry, action, ...args])
+  }
+
+  catalogCommand(...args: string[]) {
+    return this.python(["-S", join(this.config.platformDir, "tools", "component_catalog.py"), ...args])
+  }
+
+  private python(args: string[]) {
     // Keep a managed interpreter independent of the unpacked application's absolute path.
     const { path } = this.requireSelected()
-    const entry = join(this.config.computeDir, "batteryland_compute", "__main__.py")
     return {
-      cmd: [path, "-I", "-B", "-u", "-X", "utf8", entry, action, ...args],
+      cmd: [path, "-I", "-B", "-u", "-X", "utf8", ...args],
       env: {
         ...workerEnv,
         BATTERYLAND_PLATFORM: this.config.platformDir,
@@ -197,7 +221,7 @@ export class ComputeEnvironment {
   }
 
   /** deeplatform 从它自己的目录启动，接收准备好的实验目录和包之外的组件目录。 */
-  platform(dir: string, components?: string) {
+  platform(dir: string, components?: string, conversion?: PlatformExport) {
     const { path } = this.requireSelected()
     const storage = workerStorage(join(this.config.workDir, "tmp"))
     return {
@@ -211,6 +235,7 @@ export class ComputeEnvironment {
         "--experiment-dir",
         dir,
         ...(components ? ["--components", components] : []),
+        ...(conversion ? ["--export-from", conversion.source, "--precision", conversion.precision] : []),
       ],
       cwd: this.config.platformDir,
       env: { ...workerEnv, ...environmentBin(path), ...storage, PYTHONUTF8: "1" },
@@ -237,27 +262,43 @@ export class ComputeEnvironment {
         "info",
         this.purpose,
         ...(training
-          ? missingPackages([...this.manager.recommendations.platform, ...this.manager.recommendations.federation])
+          ? [
+              ...missingPackages([
+                ...this.manager.recommendations.platform,
+                ...this.manager.recommendations.onnx,
+                ...this.manager.recommendations.federation,
+              ]),
+              "onnxruntime-gpu",
+            ]
           : []),
       )
       if (training) command.env.CUDA_VISIBLE_DEVICES = await this.manager.devices.requireGpu()
       signal.throwIfAborted()
-      const info = Bun.spawn({ ...command, signal, stdin: "ignore", timeout: 90_000 })
-      const [exit, output] = await Promise.all([info.exited, new Response(info.stdout).text()])
+      const timeout = 90_000
+      const started = Date.now()
+      let library = ""
+      const info = Bun.spawn({ ...command, signal, stdin: "ignore", stderr: "pipe", timeout })
+      const [exit, output] = await Promise.all([
+        info.exited,
+        new Response(info.stdout).text(),
+        diagnostic(info.stderr, (name) => {
+          library = name
+          this.detail = `正在载入 ${name}`
+        }),
+      ])
       signal.throwIfAborted()
       if (exit === 18) throw new UserError("该 PyTorch 未启用 CUDA，请选择 CUDA 构建后安装。", 422)
       if (exit === 19)
         throw new UserError("PyTorch 无法使用所选 NVIDIA 显卡。请核对显卡驱动和 PyTorch 的 CUDA 构建。", 422)
       if (exit === 21 && /^[A-Za-z0-9_.-]{1,80}$/.test(output.trim()))
         throw new UserError(`缺少 Python 包 ${output.trim()}。请在此环境中安装依赖后重新检查。`, 422)
-      if (exit === 21)
-        throw new UserError(
-          windows
-            ? `${this.title}运行库载入失败，请检查依赖版本和 Windows x64 的 Visual C++ 运行库。`
-            : `${this.title}运行库载入失败，请检查系统依赖和软件包版本。`,
-          503,
-        )
-      if (exit !== 0) throw new Error("Compute environment probe failed")
+      if (exit !== 0) {
+        const stage = library ? `载入 ${library} ` : `检查${this.title}环境`
+        if (Date.now() - started >= timeout) throw new UserError(`${stage}超时，请检查解释器和依赖。`, 503)
+        const reason = exit === 21 ? "失败" : `时进程退出（${info.signalCode ?? exit}）`
+        const hint = windows ? "请检查依赖版本和 Windows x64 的 Visual C++ 运行库。" : "请检查系统依赖和软件包版本。"
+        throw new UserError(`${stage}${reason}。${hint}`, 503)
+      }
       const versions = JSON.parse(output)
       if (
         !pythonVersions.some((v) => versions.python?.startsWith(`${v}.`)) ||

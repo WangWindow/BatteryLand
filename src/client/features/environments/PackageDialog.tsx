@@ -69,6 +69,7 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
   const [recipe, setRecipe] = useState<Purpose>(
     (edit.action === "recommend" && edit.purpose) || roles(catalog, entry.id)[0] || "reader",
   )
+  const [includeExport, setIncludeExport] = useState(true)
   const [align, setAlign] = useState(false)
   const [options, setOptions] = useState<TorchOptions>({})
   const current = new Map(data?.map((item) => [packageKey(item.name), item.version]))
@@ -80,7 +81,7 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
   const existing = current.get("torch")
   const cpu = existing?.includes("+cpu")
   const canKeep = recommend && !!existing && !cpu
-  const specs = recommended(catalog.recommendations, recipe)
+  const specs = recommended(catalog.recommendations, recipe, includeExport, current)
   const unchanged =
     recommend &&
     data &&
@@ -92,7 +93,8 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
     })
   const submit = () => {
     let input: ChangePackages
-    if (recommend) input = { action: "recommend", purpose: recipe, align, ...(torch ? options : {}) }
+    if (recommend)
+      input = { action: "recommend", purpose: recipe, align, ...(torch ? { ...options, includeExport } : {}) }
     else if (uninstall) input = { action: "uninstall", name: key }
     else
       input = {
@@ -108,8 +110,6 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
     <Modal
       open
       title={`${actionNames[edit.action]} · ${entry.name}`}
-      className="env-dialog"
-      centered
       width={580}
       okText={uninstall ? "确认卸载" : recommend ? "确认安装" : actionNames[edit.action]}
       okButtonProps={{ disabled: !ready, danger: uninstall }}
@@ -136,6 +136,11 @@ export function PackageDialog({ catalog, entry, edit, onClose }: Props) {
               onChange={setRecipe}
               options={purposes.map((p) => ({ value: p, label: purposeNames[p] }))}
             />
+            {recipe === "training" && (
+              <Checkbox checked={includeExport} onChange={(e) => setIncludeExport(e.target.checked)}>
+                同时安装 ONNX 导出依赖
+              </Checkbox>
+            )}
             {data && <Compare current={current} specs={specs} align={align} />}
             <Checkbox checked={align} onChange={(e) => setAlign(e.target.checked)}>
               将上表中版本不同的包调整至推荐版本

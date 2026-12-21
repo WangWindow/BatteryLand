@@ -1,3 +1,4 @@
+import { unzip } from "fflate"
 import { UserError } from "../errors"
 
 const directory = "/api/tools/netron/viewer/"
@@ -65,25 +66,63 @@ class EmbeddedHost extends Host {
       } catch (error) {
         channel.port1.postMessage(error.message || "读取模型时出错。")
       } finally {
-        channel.port1.close()
+        channel.port1.onmessage = null
       }
     }
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.repeat) {
+        channel.port1.postMessage({ type: "close" })
+      }
+    })
     window.parent.postMessage("batteryland:netron-ready", location.origin, [channel.port2])
   }
 }
+// Netron tries to focus the graph on every layout pass. Keep the workbench
+// dialog in control until the user enters this sandbox by pointer or keyboard.
+const target = document.getElementById("target")
+target.focus = () => {}
+const enableFocus = () => { delete target.focus }
+target.addEventListener("focus", enableFocus, { once: true })
+target.addEventListener("pointerdown", () => {
+  enableFocus()
+  target.focus({ preventScroll: true })
+}, true)
+document.addEventListener("keydown", enableFocus, { capture: true, once: true })
 document.addEventListener("click", (event) => {
   if (event.target.closest("a")) event.preventDefault()
 }, true)
 new View(new EmbeddedHost()).start()
 `
 
-export async function serveViewer(assets: Map<string, File>, name: string) {
-  const file = assets.get(`netron/${name}`)
-  if (!viewerAsset(directory + name) || (!file && name !== "embedded.js") || name === "index.js")
-    throw new UserError("未找到预览资源。", 404)
+/** The verified wheel is a ZIP. Expand only the files requested by this model's viewer. */
+export function viewerFiles(body: Uint8Array) {
+  const cache = new Map<string, Promise<Blob>>()
+  return (name: string) => {
+    const existing = cache.get(name)
+    if (existing) return existing
+    const path = `netron/${name}`
+    const asset = new Promise<Blob>((resolve, reject) => {
+      unzip(body, { filter: (file) => file.name === path }, (error, files) => {
+        if (error) return reject(new UserError("无法解压 Netron 预览资源，请重新安装。", 422))
+        const bytes = files[path]
+        if (!bytes) return reject(new UserError("未找到预览资源。", 404))
+        resolve(new Blob([bytes]))
+      })
+    })
+    cache.set(name, asset)
+    return asset.catch((error) => {
+      cache.delete(name)
+      throw error
+    })
+  }
+}
+
+export async function serveViewer(files: ReturnType<typeof viewerFiles>, name: string) {
+  if (!viewerAsset(directory + name) || name === "index.js") throw new UserError("未找到预览资源。", 404)
   const headers = { "Content-Type": types[name.slice(name.lastIndexOf(".") + 1)] }
   if (name === "embedded.js") return new Response(embedded, { headers })
-  if (name === "index.html" && file) {
+  const file = await files(name)
+  if (name === "index.html") {
     const html = (await file.text())
       .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, "")
       .replace(

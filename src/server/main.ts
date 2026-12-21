@@ -1,5 +1,6 @@
 import { join } from "node:path"
-import { maxModelBytes } from "../contracts/http/models"
+import { uploadChunkBytes } from "../contracts/http/uploads"
+import { loadPlatform } from "./components/builtins"
 import { loadConfig } from "./config"
 import { Inspections } from "./data/inspections"
 import { Signals } from "./data/signals"
@@ -40,13 +41,14 @@ async function start() {
   const config = loadConfig()
   // Reserve the endpoint before migrating state or interrupting previous jobs.
   let app: ReturnType<typeof createApp> | undefined
+  const requests = new Set<Promise<Response>>()
   const listen = (port: number) =>
     Bun.serve({
       hostname: "127.0.0.1",
       port,
       development: false,
       reusePort: false,
-      maxRequestBodySize: Math.max(maxInputBytes, maxModelBytes + 64 * 1024),
+      maxRequestBodySize: Math.max(maxInputBytes, uploadChunkBytes),
       idleTimeout: 120,
       fetch(request, server) {
         if (!app)
@@ -58,7 +60,9 @@ async function start() {
         if (request.method === "POST" && /\/(preview|prepare|verify)$/.test(new URL(request.url).pathname)) {
           server.timeout(request, 0)
         }
-        return app.fetch(request)
+        const response = Promise.resolve(app.fetch(request))
+        requests.add(response)
+        return response.finally(() => requests.delete(response))
       },
     })
   let server: ReturnType<typeof listen>
@@ -79,6 +83,7 @@ async function start() {
   try {
     const storage = openStorage(join(config.dataDir, "state"))
     opened = storage
+    loadPlatform(storage.db, config)
     const logs = new SystemLog(config.dataDir)
     await reconcileUploads(config.dataDir, storage.db, logs)
     const sources = new Sources(storage.db, config.dataDir, config.workDir, logs)
@@ -115,6 +120,17 @@ async function start() {
     if (config.workDir !== config.dataDir) console.log(`计算目录  ${config.workDir}`)
     console.log("按 Ctrl+C 停止服务。\n")
 
+    const stopHttp = async () => {
+      // A partial upload can otherwise hold the service open indefinitely. A closed
+      // socket does not imply the handler has finished its filesystem or DB work.
+      const force = setTimeout(() => void server.stop(true), 1000)
+      try {
+        await server.stop()
+      } finally {
+        clearTimeout(force)
+        await Promise.allSettled(requests)
+      }
+    }
     let closing = false
     const shutdown = async () => {
       if (closing) return
@@ -122,7 +138,7 @@ async function start() {
       app = undefined
       try {
         const drained = await Promise.allSettled([
-          server.stop(),
+          stopHttp(),
           environments.close(),
           inspections.close(),
           scheduler.close(),
@@ -153,7 +169,7 @@ async function start() {
     // Hardware discovery must not delay the workbench URL or initialize Python.
     void scheduler.devices.status().then(({ issue }) => {
       if (closing || !issue) return
-      const notice = `${issue} PyTorch 任务仅支持 CUDA，数据管理和 ONNX 推理可继续使用。`
+      const notice = `${issue} PyTorch 任务需要 CUDA，数据管理仍可使用。`
       console.warn(notice)
       logs.write("system", "warn", notice)
     })

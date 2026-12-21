@@ -32,7 +32,7 @@ interface Props {
   draft: Draft
   onEdit: (draft: Draft) => void
   onOpen: (id: string) => void
-  onWeights: () => void
+  onWeights: (id?: string) => void
   onDatasets: () => void
 }
 export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Props) {

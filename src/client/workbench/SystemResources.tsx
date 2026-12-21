@@ -101,7 +101,7 @@ export function SystemResources() {
               showIcon
               type="warning"
               title={data.issue}
-              description="训练、权重评估、特征诊断与模型转换需要 CUDA。电池数据、索引和 ONNX 推理仍可使用。"
+              description="训练环境需要可用的 CUDA 设备。电池浏览和索引可继续使用。"
             />
           )}
           <section className="hardware-summary">

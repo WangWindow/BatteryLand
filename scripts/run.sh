@@ -22,16 +22,20 @@ batteryland_configure_storage() {
   export RUFF_CACHE_DIR="${RUFF_CACHE_DIR:-$BATTERYLAND_WORK_DIR/ruff-cache}"
   if [[ "$TMPDIR" == "$BATTERYLAND_WORK_DIR/tmp" ]]; then mkdir -p -m700 -- "$TMPDIR"; fi
 }
-# A release includes the registry and never needs a source checkout.
-batteryland_registry=(src/deeplatform/core/register/{register,registryhub}.py)
+# The packaged app reads this manifest without requiring a Python installation.
+batteryland_component_index() {
+  if ! command -v python3 >/dev/null; then
+    echo '从源码生成组件目录需要 Python 3，请安装后重试，或直接使用发行包。' >&2
+    return 1
+  fi
+  python3 -I -B -S -X utf8 src/deeplatform/tools/component_catalog.py index --source > "$1"
+}
+
 batteryland_prepare_source() {
-  local module
-  for module in "${batteryland_registry[@]}"; do
-    if [[ ! -s "$module" ]]; then
-      echo "缺少 $module，请在项目根目录运行 git submodule update --init -- src/deeplatform。" >&2
-      return 1
-    fi
-  done
+  if [[ ! -s src/deeplatform/tools/component_catalog.py ]]; then
+    echo '缺少 DeepPlatform，请在项目根目录运行 git submodule update --init -- src/deeplatform。' >&2
+    return 1
+  fi
   # Respect the developer's uv configuration, including shared caches on a data volume.
   if [[ -n "${BATTERYLAND_WORK_DIR:-}" && ! -v UV_CACHE_DIR ]] && command -v uv >/dev/null; then
     if [[ "$(uv cache dir)" == "${XDG_CACHE_HOME:-${HOME:-}/.cache}/uv" ]]; then
@@ -43,22 +47,29 @@ batteryland_prepare_source() {
 # Both the source cache and the standalone releases carry the same dependency lock and worker code.
 batteryland_copy_compute() {
   mkdir -p -m700 -- "$1"
-  tar -C src/compute --exclude=__pycache__ --exclude='*.pyc' -cf - .python-version pyproject.toml uv.lock batteryland_compute \
+  tar -C src/compute --exclude=__pycache__ --exclude='*.pyc' -cf - .python-version pyproject.toml uv.lock __init__.py __main__.py process.py federation.py inference.py analysis data \
     | tar -C "$1" -xf -
 }
 
 # deeplatform travels with the release: its source and example splits, never experiment outputs.
 batteryland_copy_platform() {
   mkdir -p -m700 -- "$1"
-  tar -C src/deeplatform --exclude=.git --exclude=__pycache__ --exclude='*.pyc' --exclude=experiment -cf - . \
-    | tar -C "$1" -xf -
+  (
+    cd src/deeplatform
+    find main.py pyproject.toml README.md components configs core frame schemas tools utils \
+      'datasets/batteryLife/Life labels' datasets/batteryLife/{data_split,seen_unseen_labels} \
+      -type d \( -name __pycache__ -o -name .venv -o -name .git \) -prune -o \
+      -type f \( -name '*.py' -o -name '*.json' -o -name '*.yaml' -o -name '*.yml' \
+        -o -name pyproject.toml -o -name README.md \) -print0 \
+      | LC_ALL=C sort -z | tar -cf - --null -T -
+  ) | tar -C "$1" -xf -
 }
 
 # The same development version can have several distinct UI, API and compute builds.
 batteryland_source_id() {
-  find src scripts vite.config.ts tsconfig.json package.json bun.lock "${batteryland_registry[@]}" \
-    -path src/deeplatform -prune -o \
-    -type d \( -name '.git' -o -name '__pycache__' -o -name '.venv' -o -name 'node_modules' \) -prune -o \
+  find src scripts vite.config.ts tsconfig.json package.json bun.lock \
+    -type d \( -name '.git' -o -name '__pycache__' -o -name '.venv' -o -name 'node_modules' -o -name '.ruff_cache' -o -name '.pytest_cache' \
+      -o -path 'src/deeplatform/experiment' -o -path 'src/deeplatform/datasets/batteryLife/data' \) -prune -o \
     -type f ! -name '.git' ! -name '*.pyc' -print0 \
     | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
 }
@@ -86,7 +97,7 @@ cache="${BATTERYLAND_WORK_DIR:-$root}/build/workbench"
 app="$cache/$fingerprint"
 
 batteryland_build_ready() {
-  [[ -s "$app/client/index.html" && -s "$app/compute/uv.lock" &&
+  [[ -s "$app/components.json" && -s "$app/client/index.html" && -s "$app/compute/uv.lock" &&
      -f "$app/client/.fingerprint" && "$(<"$app/client/.fingerprint")" == "$fingerprint" ]]
 }
 
@@ -95,6 +106,7 @@ if ! batteryland_build_ready; then
   stage="$(mktemp -d -- "$cache/.building.XXXXXXXX")"
   trap 'rm -r --one-file-system -- "$stage"' EXIT
   echo "正在构建 BatteryLand 工作台 (${fingerprint:0:12})…"
+  batteryland_component_index "$stage/components.json"
   CI=1 bun --bun vite build --logLevel error --outDir "$stage/client"
   # Compute workers may be started on demand, well after the API loads.
   batteryland_copy_compute "$stage/compute"

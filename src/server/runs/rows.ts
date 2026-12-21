@@ -1,5 +1,6 @@
 import { parseConfig } from "../../contracts/compute/config"
 import { clientCounts } from "../../contracts/compute/federation"
+import { bindingKey, extensionDigests } from "../../contracts/http/components"
 import type { RoleCounts } from "../../contracts/http/datasets"
 import { evaluationRole, isEvaluation } from "../../contracts/http/experiments"
 import type { Run, RunState } from "../../contracts/http/runs"
@@ -44,7 +45,7 @@ export const runSelect = `SELECT x.id,x.number,x.experiment_id AS experimentId,x
 // Earlier snapshots saved declared component names. Recover the selected aliases
 // and monitor direction from that run's YAML without rewriting the saved trial.
 const projections = new Map<string, Run["config"] | undefined>()
-function runConfig(row: Row) {
+function restoreConfig(row: Pick<Row, "config" | "yaml">) {
   const config = JSON.parse(row.config) as Run["config"]
   if (!config.metrics?.some((m) => m.component === undefined) || !row.yaml) return config
   if (!projections.has(row.yaml)) {
@@ -61,6 +62,18 @@ function runConfig(row: Row) {
       if (old && next && next.monitor === old.monitor)
         config.components[stage] = { ...old, whichIsBetter: next.whichIsBetter, enabled: next.enabled }
     }
+  }
+  return config
+}
+
+export function runConfig(row: Pick<Row, "config" | "yaml">) {
+  const config = restoreConfig(row)
+  if (config.extensions && config.metrics) {
+    const pins = extensionDigests(config.extensions)
+    config.metrics = config.metrics.map((metric) => {
+      const sourceDigest = pins[bindingKey("metric", metric.type)]
+      return sourceDigest ? { ...metric, sourceDigest } : metric
+    })
   }
   return config
 }

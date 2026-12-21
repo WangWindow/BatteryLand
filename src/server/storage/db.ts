@@ -42,6 +42,8 @@ import experimentDirectorySchema from "./migrations/032_experiment_directory.sql
 import halfPrecisionSchema from "./migrations/033_half_precision.sql" with { type: "text" }
 import submissionSchema from "./migrations/034_experiment_submissions.sql" with { type: "text" }
 import namedPartitionsSchema from "./migrations/035_named_partitions.sql" with { type: "text" }
+import componentModulesSchema from "./migrations/036_component_modules.sql" with { type: "text" }
+import stagedEpochsSchema from "./migrations/037_staged_epochs.sql" with { type: "text" }
 import { separateSubmissions } from "./submissions"
 
 function indexCurrentExperiments(db: Database) {
@@ -129,6 +131,8 @@ const migrations = [
   halfPrecisionSchema,
   submissionSchema,
   namedPartitionsSchema,
+  componentModulesSchema,
+  stagedEpochsSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */

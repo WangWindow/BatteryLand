@@ -249,24 +249,6 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
       {!result.error && !preview && (saved || validRatios(parameters)) && <Spin />}
       {preview && (
         <>
-          {!pending && !!preview.blockers.length && (
-            <Alert
-              type="warning"
-              showIcon
-              title={preview.blockers.join(" ")}
-              description={
-                preview.missingCells && data.sourcePresent ? (
-                  <>
-                    <button type="button" className="link" onClick={onFindCells}>
-                      查找有 EOL 的电芯
-                    </button>
-                    ，选齐所需文件后点击“保存数据集 → 追加版本”。原版本保持不变。
-                  </>
-                ) : undefined
-              }
-            />
-          )}
-          {!pending && !!preview.warnings.length && <p className="fine-print">{preview.warnings.join(" ")}</p>}
           {pending && (
             <span className="context" role="status">
               {validRatios(parameters) ? "正在更新预览…" : "修正比例后更新预览"}
@@ -277,6 +259,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
             key={saved?.id ?? "draft"}
             preview={preview}
             busy={pending || save.isPending}
+            onFindCells={data.sourcePresent ? onFindCells : undefined}
             members={data.members}
             onLocate={onLocate}
             onAssign={saved ? undefined : (pins) => draft({ ...parameters, pins })}

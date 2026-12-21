@@ -6,7 +6,7 @@ import { metricLabel, primaryMetric } from "../../contracts/compute/metrics"
 import { methodName } from "../../contracts/compute/transfer"
 import { deviceName, gpuName } from "../../contracts/http/devices"
 import type { Purpose } from "../../contracts/http/environments"
-import type { Submission } from "../../contracts/http/experiments"
+import type { ExperimentConfig, Submission } from "../../contracts/http/experiments"
 import { evaluationLabel } from "../../contracts/http/experiments"
 import type { ExportOptions } from "../../contracts/http/models"
 import { onlyPredicts, type RunDetail, type RunEnvironment, type RunState } from "../../contracts/http/runs"
@@ -154,31 +154,23 @@ export class Scheduler {
     return getAnalysis(this.db, id)
   }
   async exportModel(source: string, options: ExportOptions) {
-    await this.devices.requireGpu()
-    this.requireOpen()
+    this.queue.requireOpen()
     // 模型库先读取实验目录再写入排队记录，等它写完再唤醒队列
-    const model = await this.models.export(source, options)
-    this.queue.wake()
-    return model
-  }
-  async uploadModel(name: string, data: ArrayBuffer) {
-    this.requireOpen()
-    const model = await this.models.upload(name, data)
+    const model = await this.models.export(source, options, async (precision) => {
+      await this.env.prepare()
+      this.env.requirePackages(precision)
+      this.requireOpen()
+    })
     this.queue.wake()
     return model
   }
   async cancelModel(id: string) {
     const asset = getModel(this.db, id)
     if (asset.finishedAt !== null) return asset
-    this.logs.write(
-      "compute",
-      "warn",
-      `已请求取消${asset.origin === "export" ? "模型导出" : "模型检查"} ${id.slice(0, 8)}。`,
-      {
-        action: "stop",
-        target: asset.name,
-      },
-    )
+    this.logs.write("compute", "warn", `已请求取消导出「${asset.displayName}」。`, {
+      action: "stop",
+      target: asset.name,
+    })
     if (this.queue.running(id)) {
       this.queue.cancel(id)
     } else if (asset.state === "queued") {
@@ -187,6 +179,14 @@ export class Scheduler {
     }
     return getModel(this.db, id)
   }
+  private async preflight(config: ExperimentConfig) {
+    await this.env.prepare()
+    this.env.requirePackages()
+    if (isFederated(config)) this.env.requireFlower()
+    this.queue.requireOpen()
+    return this.env.requireSelected().name
+  }
+
   async submit(experiment: string, request: Submission) {
     const devices = await this.devices.status()
     this.queue.requireOpen()
@@ -196,7 +196,7 @@ export class Scheduler {
       devices,
       experiment,
       request,
-      () => this.env.requireSelected().name,
+      (config) => this.preflight(config),
       this.config.dataDir,
     )
     if (newRun)
@@ -211,10 +211,9 @@ export class Scheduler {
   }
   async addControl(id: string, input: ControlRequest) {
     const devices = await this.devices.status()
-    const { run, newRun } = await enqueueControl(this.db, this.config, devices, id, input, () => {
-      this.queue.requireOpen()
-      return this.env.requireSelected().name
-    })
+    const { run, newRun } = await enqueueControl(this.db, this.config, devices, id, input, (config) =>
+      this.preflight(config),
+    )
     if (newRun) this.logs.write("compute", "info", `对照「${run.name}」已排队。`, { action: "start", target: run.name })
     this.queue.wake()
     return run
@@ -310,7 +309,7 @@ export class Scheduler {
     const run = await detail(this.db, id, { dir })
     const plan = await restorePlan(this.db, this.config.dataDir, run)
     const reference = weightReference(run.config, run.trial)
-    if (reference && !["checkpoint", "model.onnx"].includes(reference.file))
+    if (reference && reference.file !== "checkpoint")
       throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
     await this.experiment(id, run, plan, active, dir, reference)
   }
@@ -329,20 +328,21 @@ export class Scheduler {
     const { signal } = active.stop
     const { card } = active
     const predicting = onlyPredicts(run)
-    // 平台可以在 CPU 上运行；其余运行由调度器分配一张显卡，进程内固定是 cuda:0
-    const cpu = run.config.device === "cpu"
-    if (!card && !cpu) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
+    // 调度器为实验选择显卡，进程只看见这张卡。
+    if (!card) throw new UserError("指定的 NVIDIA 显卡当前不可见，请检查显卡和驱动。", 409)
     if (this.env.status().state !== "ready") await this.env.prepare(signal)
+    this.env.requirePackages()
     const federation = isFederated(run.config)
     if (federation) this.env.requireFlower()
     signal.throwIfAborted()
     await this.signals.verifyLabels(plan.cells, signal)
     transition(this.db, id, "preparing", `正在为 deeplatform 准备 ${plan.cells.length} 块电芯的划分和寿命标签。`)
     // 已有权重复制到本次运行目录，平台的任务从 pretrain/ 读取
-    const pretrain = reference && (await stagePretrain(this.db, this.config.dataDir, run, reference, dir, signal))
+    const pretrain = reference && (await stagePretrain(this.config.dataDir, reference, dir, signal))
     await prepareExperiment(dir, run, plan, dataRoots(this.db, plan.cells), {
-      device: cpu ? "cpu" : "cuda:0",
-      workers: 2,
+      device: "cuda:0",
+      workers: federation ? 0 : await this.queue.loaderWorkers(),
+      createWorkDir: () => this.jobs.create(id),
       ...(pretrain ? { pretrain } : {}),
     })
     // 上传的组件由平台在启动时注册
@@ -356,12 +356,11 @@ export class Scheduler {
     const environment: RunEnvironment = {
       ...run.environment,
       versions: this.env.status().versions,
-      gpu: card?.info ?? null,
+      gpu: card.info,
       engine: "deeplatform",
     }
     this.db.run("UPDATE runs SET environment=? WHERE id=?", [JSON.stringify(environment), id])
-    // CPU 运行时不占用显卡
-    const target = cpu || !card ? "CPU" : gpuName(card.info)
+    const target = gpuName(card.info)
     transition(this.db, id, "preparing", `输入准备完成，正在 ${target} 上启动 deeplatform。`)
     if (predicting)
       transition(

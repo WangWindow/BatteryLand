@@ -9,11 +9,11 @@ export const reasons = {
   random: "按比例",
   pinned: "手动指定",
   duplicate: "内容副本",
-  identity: "同一身份组",
+  identity: "已选关联文件",
   missingLabel: "标签未匹配",
   invalidLabel: "无效标签",
   missingSignal: "缺少可用信号",
-  conflict: "需确认身份",
+  conflict: "关联文件冲突",
   unassigned: "尚未分配",
 } satisfies Record<SplitReason, string>
 

@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite"
 import { realpath, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { supportsEmbedding } from "../../contracts/compute/components/catalog"
 import { isTransfer, shortenedWindow } from "../../contracts/compute/transfer"
 import type { Analysis, AnalyzeDomains, TransferConfig } from "../../contracts/http/transfer"
+import { registry } from "../components/catalog"
 import { fingerprint } from "../data/catalog"
 import type { Signals } from "../data/signals"
 import { UserError } from "../errors"
@@ -73,18 +75,18 @@ export class Diagnostics {
     if (!isTransfer(config) || (config.target_train_sizes && !config.target_train_sizes.includes(input.size)))
       throw new UserError("请选择迁移实验中的目标训练电芯数。", 422)
     const { source_run_id: source, source_checkpoint: weight, split_id: split, seed } = config
-    if (config.extensions?.model) throw new UserError("当前模型未提供中间特征接口，请改用数据分布诊断。", 422)
+    if (!supportsEmbedding(config, registry(this.db))) throw new UserError("这组模型与数据工厂不支持特征诊断。", 422)
     const cutoff = shortenedWindow(config)
     if (!this.db.query("SELECT 1 FROM runs WHERE id=?").get(source))
       throw new UserError("模型特征诊断需要可追溯的源运行。", 422)
-    const found = findAnalysis(this.db, source, weight, split, seed, input.size, cutoff)
     await projectionInputs(this.db, this.dataDir, config, input.size)
+    const found = findAnalysis(this.db, source, weight, split, seed, input.size, cutoff)
     if (found) return found
     const id = crypto.randomUUID()
     const spec: Spec = { config, size: input.size }
     this.db.run(
       `INSERT INTO domain_analyses(id,signature,created_at,source_id,split_id,spec,state,message)
-      VALUES (?,?,?,?,?,?,'queued','等待 CPU 资源。')`,
+      VALUES (?,?,?,?,?,?,'queued','等待可用的 NVIDIA 显卡。')`,
       [id, signature(source, weight, split, seed, input.size, cutoff), Date.now(), source, split, JSON.stringify(spec)],
     )
     this.logs.write("compute", "info", `已提交早期特征诊断 ${id.slice(0, 8)}。`)
@@ -129,20 +131,18 @@ export class Diagnostics {
       if (!row) throw new UserError("未找到诊断配置。", 404)
       const { config, size }: Spec = JSON.parse(row.spec)
       this.update(id, "preparing", "正在核对源域和目标域。")
-      const { cells, sourceCount } = await projectionInputs(this.db, this.dataDir, config, size)
+      const { cells, sourceCount, architecture } = await projectionInputs(this.db, this.dataDir, config, size)
       if (env.status().state !== "ready") {
-        await signals.verifyLabels(cells, signal)
-        this.update(id, "preparing", "正在准备 CPU 计算环境。")
+        this.update(id, "preparing", "正在检查模型分析环境。")
         await env.prepare(signal)
         signal.throwIfAborted()
       }
       const dir = await this.jobs.create(id)
-      // 源模型是那次运行实验目录里的模型结构和 deeplatform 保存的权重
       const source = runDirectory(this.dataDir, config.source_run_id)
       await writeFile(
         join(dir, "diagnose.json"),
         JSON.stringify({
-          model: await modelSection(source),
+          model: await modelSection(source, architecture),
           checkpoint: join(source, "checkpoint", "model.safetensors"),
           shape: [config.early_cycles, 3, config.points_per_cycle],
           width: config.width,

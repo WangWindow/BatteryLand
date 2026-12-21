@@ -19,10 +19,11 @@
   color: var(--muted);
 }
 .draft-heading {
-  margin: 16px 0;
+  margin-bottom: 12px;
 }
 .experiment-name {
-  width: clamp(220px, 32cqw, 450px);
+  flex: 1 1 200px;
+  min-width: 140px;
   font-weight: 600;
 }
 .partition-selection {
@@ -40,10 +41,18 @@
 .experiments-page .ant-segmented {
   border: 1px solid var(--line);
 }
+.experiments-page:has(> .yaml-editor:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+}
+.experiments-page:has(> .yaml-editor:not([hidden])) > * {
+  flex-shrink: 0;
+}
 .yaml-editor {
   display: flex;
+  flex: 1 0 auto;
   min-height: 340px;
-  height: clamp(380px, calc(100dvh - 327px), 1050px);
+  height: 340px;
 }
 .yaml-editor .config-editor {
   flex: 1;
@@ -100,7 +109,11 @@
   overflow-wrap: anywhere;
 }
 .yaml-index small {
-  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
 }
 .yaml-index {
   flex: 1;
@@ -109,11 +122,12 @@
 }
 .yaml-index button {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   width: 100%;
   justify-content: space-between;
-  gap: 4px;
-  padding: 5px 12px;
+  gap: 2px 6px;
+  padding: 5px 9px;
   font-size: 12px;
   text-align: left;
 }
@@ -151,9 +165,11 @@
   }
 }
 @container (max-width: 460px) {
-  .experiment-picker,
-  .experiment-name {
+  .experiment-picker {
     width: 100%;
+  }
+  .experiment-name {
+    flex-basis: calc(100% - 48px);
   }
   .experiment-row {
     gap: 8px;

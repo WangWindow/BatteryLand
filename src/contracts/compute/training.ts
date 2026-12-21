@@ -1,11 +1,21 @@
 import type { FromSchema } from "json-schema-to-ts"
+import type { ModelInput } from "../http/experiments"
 
-export const featureVersion = "batteryland.viq.v1"
+/** Keep the original evaluation keys for runs saved before factories declared preprocessing. */
+export const legacyFeatureVersion = "batteryland.viq.v1"
+export function featureVersion(config: Pick<ModelInput, "platform">) {
+  return config.platform?.factory.preprocessing ?? legacyFeatureVersion
+}
+
 export const modelVersion = "batteryland.cycle.v1"
+
+export function lastCycleBeforeEol(eol: number) {
+  return Math.max(0, Math.ceil(eol) - 1)
+}
 
 /** Observation must end before a known EOL and cannot use more records than were collected. */
 export function observationLimit(records: number | null, eol: number | null, rawLimit: number | null) {
-  return Math.max(0, Math.min(records ?? 0, rawLimit ?? Infinity, eol === null ? Infinity : Math.ceil(eol) - 1))
+  return Math.max(0, Math.min(records ?? 0, rawLimit ?? Infinity, eol === null ? Infinity : lastCycleBeforeEol(eol)))
 }
 
 const value = { type: "number" } as const

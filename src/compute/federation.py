@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from components.task.batteryLife_run import BatteryLifeRun
 from core.experiment.scalers import save_scalers
 from core.register.registryhub import R
 from flwr.app import (
@@ -26,7 +27,6 @@ from flwr.serverapp.strategy import (
     FedYogi,
 )
 from flwr.supercore.task_identity import TaskIdentity
-from task.batteryLife_run import BatteryLifeRun
 from torch.utils.data import DataLoader, Subset
 
 
@@ -154,16 +154,10 @@ class BatteryLandFederation(BatteryLifeRun):
         torch.manual_seed(local.seed + round_id * len(self.loaders) + node)
         model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
         optimizer = local.optimizer.build()
-        if (
-            getattr(local.scheduler, "pct_start", 0)
-            * (local.epochs * len(loader))
-            == 1
-        ):
-            raise ValueError(
-                f"客户端 C{node + 1} 的学习率升温阶段只有一步。"
-                "请调整 pct_start、批次大小或每轮本地训练次数。"
-            )
-        scheduler = local.scheduler.build(optimizer, len(loader))
+        try:
+            scheduler = local.scheduler.build(optimizer, len(loader))
+        except ValueError as exc:
+            raise ValueError(f"客户端 {node + 1} · {exc}") from exc
         mu = msg.content["config"].get("proximal-mu", 0.0)
         reference = (
             [
@@ -221,7 +215,7 @@ class BatteryLandFederation(BatteryLifeRun):
             )
             record[group] = metrics
             parts = [[] for _ in reports]
-            for item in predictions:
+            for item in self.average_battery_predictions(predictions):
                 if item["target"] is not None:
                     parts[self.owner[item["file_name"]] - 1].append(item)
             for client, part in zip(reports, parts, strict=True):

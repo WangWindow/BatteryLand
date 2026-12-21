@@ -58,6 +58,7 @@ fi
 
 shared="$stage/shared"
 mkdir -p "$shared"
+batteryland_component_index "$shared/components.json"
 echo '正在构建工作台和离线手册…'
 CI=1 bun --bun vite build --outDir "$shared/client" --logLevel warn
 # Some packages ship both LICENSE and a licenses/ directory. Include files only.

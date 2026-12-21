@@ -1,11 +1,11 @@
 import { Empty, Segmented } from "antd"
 import { useState } from "react"
 import { aggregation } from "../../../contracts/compute/federation"
-import { higherIsBetter, metricKey, metricLabel, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
+import { higherIsBetter, metricKey, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { evaluationLabel, isEvaluation } from "../../../contracts/http/experiments"
 import { count, signed } from "../../ui/format"
-import { scoreText } from "../../ui/metrics"
+import { comparisonMetric, scoreText } from "../../ui/metrics"
 import type { ModelSeries } from "./predictionPlots"
 
 export function ComparisonScores({ models }: { models: ModelSeries[] }) {
@@ -25,15 +25,20 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
     const score = metrics?.requested.find((item) => metricKey(item) === metricKey(metric))
     return metrics && score ? [{ ...m, score: score.value, total: metrics.evaluated }] : []
   })
-  const max = Math.max(0, ...scores.map((s) => s.score))
-  const best = higher ? max : Math.min(...scores.map((s) => s.score))
+  const values = scores.map((s) => s.score)
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const best = higher ? max : min
+  const low = Math.min(0, min)
+  const span = Math.max(0, max) - low || 1
+  const offset = (value: number) => `${((value - low) / span) * 100}%`
   const base = scores[0]
   return (
     <>
       <div className="run-row plot-description">
         <Segmented<string>
           className="metric-options"
-          options={Array.from(common, ([value, spec]) => ({ value, label: metricLabel(spec) }))}
+          options={Array.from(common, ([value, spec]) => ({ value, label: comparisonMetric(spec) }))}
           value={metricKey(metric)}
           onChange={setPicked}
           aria-label="对比指标"
@@ -54,7 +59,14 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
           </div>
           <div className="score-row">
             <div className="score-track">
-              <div style={{ backgroundColor: color, width: `${max ? (score * 100) / max : 0}%` }} />
+              <div
+                style={{
+                  backgroundColor: color,
+                  marginLeft: offset(Math.min(0, score)),
+                  width: `${(Math.abs(score) / span) * 100}%`,
+                }}
+              />
+              {min < 0 && max > 0 && <span style={{ left: offset(0) }} />}
             </div>
             <strong className={score === best ? "positive" : ""}>{scoreText(score, unit)}</strong>
             {base && scores.length > 1 && (

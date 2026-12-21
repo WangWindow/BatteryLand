@@ -7,13 +7,13 @@ export const mergeSchema = {
   type: "object",
   additionalProperties: false,
   required: ["ids"],
-  properties: { ids },
+  properties: { ids, resolution: { type: "string", enum: ["first", "omit"] } },
 } as const
 export const createMergeSchema = {
   ...mergeSchema,
   required: ["ids", "signature", "name"],
   properties: {
-    ids,
+    ...mergeSchema.properties,
     signature: { type: "string", pattern: "^[a-f0-9]{64}$" },
     name: { type: "string", minLength: 1, maxLength: 80 },
   },
@@ -33,6 +33,7 @@ export interface MergeInput {
 export interface MergeConflict {
   file: string
   origins: { id: string; role: IncludedRole }[]
+  result: IncludedRole | "excluded" | null
 }
 export interface MergePreview {
   signature: string

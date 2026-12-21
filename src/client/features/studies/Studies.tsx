@@ -22,7 +22,7 @@ interface Props {
   onSelect: (id: string) => void
   onPreview: OpenPoint
   onDatasets: () => void
-  onWeights: () => void
+  onWeights: (id?: string) => void
   dark: boolean
 }
 

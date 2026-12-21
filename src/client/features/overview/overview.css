@@ -166,16 +166,10 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: start;
   gap: 3px;
   background: var(--chrome);
   padding: 3px 0;
-}
-.axis-editors > div:first-child {
-  align-items: start;
-}
-.axis-editors > div:last-child {
-  align-items: end;
 }
 .axis-editors .ant-select {
   min-width: 98px;

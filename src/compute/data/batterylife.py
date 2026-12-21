@@ -8,7 +8,7 @@ import stat
 import struct
 from typing import BinaryIO
 
-from batteryland_compute.data.signals import number
+from .signals import number
 
 _MAX_BYTES = 512 * 1024**2
 _MAX_CYCLES = 100_000
@@ -76,7 +76,16 @@ def load_cell(stream: BinaryIO, expected_digest: str) -> dict:
     if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= _MAX_BYTES:
         raise ValueError("Invalid input size")
     stream.seek(0)
-    payload = stream.read(info.st_size)
+    return read_record(stream, info.st_size, expected_digest)
+
+
+def read_record(stream: BinaryIO, size: int, expected_digest: str) -> dict:
+    """Consume exactly one checked record from a file or a framed input pipe."""
+    if not 0 < size <= _MAX_BYTES:
+        raise ValueError("Invalid input size")
+    payload = stream.read(size)
+    if len(payload) != size:
+        raise SourceChanged
     if hashlib.sha256(payload).hexdigest() != expected_digest:
         raise SourceChanged
     data = _CellReader(io.BytesIO(payload)).load()

@@ -9,15 +9,15 @@ import {
   isEvaluation,
   isOnnx,
   isWeightEvaluation,
+  predictionRange,
 } from "../../contracts/http/experiments"
 import type { Participant } from "../../contracts/http/federation"
 import type { RunReport } from "../../contracts/http/runs"
 import type { Trial } from "../../contracts/http/transfer"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
-import { resolveAsset } from "../models/catalog"
 import { resolveWeight } from "../models/checkpoints"
-import { modelSources, overlaps, weightSources } from "./lineage"
+import { overlaps, weightSources } from "./lineage"
 import { type InputCell, inputCell, partitionRows, sampledRows, snapshot, usable } from "./members"
 import { resolveSource } from "./transfer"
 
@@ -39,21 +39,28 @@ export interface Plan {
 }
 
 function evaluationKey(config: ExperimentConfig, cells: InputCell[]) {
+  const { min, max } = predictionRange(config)
   const targets = cells
     .filter((c) => c.role === evaluationRole(config))
     .map((c) => [c.digest, c.eol])
     .sort()
   return fingerprint([
-    featureVersion,
+    featureVersion(config),
     config.target_task_type,
     config.early_cycles,
     targets,
+    // A single observation is equivalent across versions. Older multi-window runs scored each window.
+    ...(min === max ? [] : [{ min, max, aggregation: "mean_by_battery" }]),
     ...(evaluationRole(config) === "validation" ? ["validation"] : []),
   ])
 }
 
 function verifySize(total: number, config: ExperimentConfig) {
-  if (total * config.early_cycles * config.points_per_cycle * 3 * 4 > 512 * 1024 ** 2)
+  const channels = config.platform?.factory.channels?.length ?? 3
+  if (
+    total * config.early_cycles * config.points_per_cycle * channels * Float32Array.BYTES_PER_ELEMENT >
+    512 * 1024 ** 2
+  )
     throw new UserError("本次输入张量超过 512 MiB，请减少成员、观察圈数或采样点。", 413)
 }
 
@@ -74,10 +81,9 @@ async function planPartition(
     : isWeightEvaluation(config)
       ? await resolveWeight(db, dataDir, config)
       : undefined
-  if (isEvaluation(config)) {
-    const sources = isOnnx(config)
-      ? modelSources(db, resolveAsset(db, config))
-      : weightSources(db, config.weight_run_id)
+  if (isOnnx(config)) throw new UserError("ONNX 仅用于部署，评估请选择训练权重。", 422)
+  if (isWeightEvaluation(config)) {
+    const sources = weightSources(db, config.weight_run_id)
     const collisions = overlaps(db, sources, config.split_id, "inference", role).get(config.split_id)
     if (collisions)
       throw new UserError(`有 ${collisions} 块所选电芯曾参与该模型的训练或验证，请选择独立的评估组。`, 422)
@@ -110,17 +116,7 @@ async function planPartition(
       422,
     )
   if (!inference && !isEvaluation(config)) {
-    const cycle = config.components?.scheduler
     if (transfer && limit > available) throw new UserError(sampleSizeMessage(limit, available), 422)
-    if (
-      !isFederated(config) &&
-      cycle &&
-      sizes.some((size) => cycle.pctStart * (config.epochs * Math.ceil(size / config.batch_size)) === 1)
-    )
-      throw new UserError(
-        "oneCycleLRBuilder 的升温阶段只有一步，无法计算学习率。请调整 pct_start、批次或训练轮数。",
-        422,
-      )
     if (
       !isFederated(config) &&
       config.components?.earlyStop &&
@@ -221,8 +217,7 @@ export async function planTraining(
 /** Rebuild the submitted binding using the same rules for execution and retrospective checks. */
 export async function restorePlan(db: Database, dataDir: string, run: RunReport): Promise<Plan> {
   const { config, environment } = run
-  const model = isOnnx(config) ? config.model_sha256 : modelVersion
-  if (environment.features !== featureVersion || environment.model !== model)
+  if (environment.features !== featureVersion(config) || environment.model !== modelVersion)
     throw new UserError("当前模型或预处理版本与提交时不一致，请使用原版本。", 409)
   const plan = await planTraining(db, dataDir, config, run.trial, true)
   // A display-name edit changes neither the members nor their frozen identities.

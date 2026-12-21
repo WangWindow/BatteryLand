@@ -5,7 +5,7 @@ import { request } from "./http"
 
 export type { Purpose }
 
-export type Status = ReaderStatus | TrainingStatus | EnvironmentStatus
+export type Status = ReaderStatus | TrainingStatus
 
 function endpoint(purpose: Purpose) {
   return purpose === "reader" ? "compute" : purpose

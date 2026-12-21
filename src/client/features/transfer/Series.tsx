@@ -3,13 +3,20 @@ import { Alert, App, Button, Segmented, Table, type TableProps } from "antd"
 import { Download, Square } from "lucide-react"
 import { useMemo, useState } from "react"
 import { higherIsBetter, metricLabel, metricUnit, primaryMetric } from "../../../contracts/compute/metrics"
-import { isControl, isTransfer, methodName, transferRunCount, transferSeeds } from "../../../contracts/compute/transfer"
+import {
+  isControl,
+  isTransfer,
+  methodName,
+  trainingEpochs,
+  transferRunCount,
+  transferSeeds,
+} from "../../../contracts/compute/transfer"
 import { active, type RunDetail, type SeriesEntry } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { saveCopy } from "../../editor/documents"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { downloadPrefix, signed } from "../../ui/format"
+import { downloadPrefix, predictionLabel, signed } from "../../ui/format"
 import { metricTitle, scoreText } from "../../ui/metrics"
 import { stateNames } from "../runs/queries"
 import { baselineKey, curveSummary, improvement, learningCurves, testScore, validationScore } from "./learning"
@@ -96,7 +103,7 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
       width: 80,
       render: (_, r) => (
         <span title={r.message} className={r.state === "failed" ? "negative" : active(r.state) ? "link" : "context"}>
-          {r.state === "training" ? `${r.epoch}/${config.epochs} 轮` : stateNames[r.state]}
+          {r.state === "training" ? `${r.epoch}/${trainingEpochs(config, r.trial)} 轮` : stateNames[r.state]}
         </span>
       ),
     },
@@ -244,7 +251,8 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
           }}
         />
         <span className="context">
-          {higher ? "越高越好" : "越低越好"} · 收益为正表示改进（{metricUnit(metric, true)}）
+          {predictionLabel(run.config)} · {higher ? "越高越好" : "越低越好"} · 收益为正表示改进（
+          {metricUnit(metric, true)}）
         </span>
       </div>
       {repeated && (

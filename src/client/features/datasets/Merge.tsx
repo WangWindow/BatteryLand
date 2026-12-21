@@ -1,8 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Input, Modal, Table } from "antd"
+import { Alert, App, Button, Input, Modal, Radio, Table } from "antd"
 import { Merge, Search } from "lucide-react"
 import { useState } from "react"
-import { type CreatedMerge, inputName, type MergeInput, type MergePreview } from "../../../contracts/http/merge"
+import {
+  type CreatedMerge,
+  inputName,
+  type MergeInput,
+  type MergePreview,
+  type MergeRequest,
+} from "../../../contracts/http/merge"
 import { request } from "../../api/http"
 import { count } from "../../ui/format"
 import { roleLabels } from "./labels"
@@ -17,23 +23,24 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
   const cache = useQueryClient()
   const [name, setName] = useState("")
   const [search, setSearch] = useState("")
-  const [ids, setIds] = useState<string[]>([])
+  const [selection, setSelection] = useState<MergeRequest>({ ids: [] })
+  const { ids, resolution } = selection
   const options = useQuery({
     queryKey: ["datasets", "merge"],
     queryFn: ({ signal }) => request<MergeInput[]>("datasets/merge", { signal }),
   })
   const preview = useQuery({
-    queryKey: ["datasets", "merge", ids],
+    queryKey: ["datasets", "merge", selection],
     enabled: ids.length > 0,
     queryFn: ({ signal }) =>
-      request<MergePreview>("datasets/merge/preview", { signal, method: "POST", body: JSON.stringify({ ids }) }),
+      request<MergePreview>("datasets/merge/preview", { signal, method: "POST", body: JSON.stringify(selection) }),
     retry: false,
   })
   const create = useMutation({
     mutationFn: (signature: string) =>
       request<CreatedMerge>("datasets/merge", {
         method: "POST",
-        body: JSON.stringify({ ids, name: name.trim(), signature }),
+        body: JSON.stringify({ ...selection, name: name.trim(), signature }),
       }),
     onSuccess: async (result) => {
       await refreshVersions(cache, result.version)
@@ -44,6 +51,13 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
     onError: () => void preview.refetch(),
   })
   const data = preview.data
+  const ready =
+    data &&
+    !preview.error &&
+    !preview.isFetching &&
+    !data.blockers.length &&
+    (!data.conflicts.length || resolution) &&
+    name.trim()
   const error = options.error ?? preview.error ?? create.error
   const names = new Map(data?.inputs.map((s) => [s.id, inputName(s)]))
   const rows = options.data?.filter((s) => inputName(s).toLowerCase().includes(search.trim().toLowerCase()))
@@ -55,15 +69,11 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
       onCancel={close}
       okText="合并并创建"
       cancelText="取消"
-      okButtonProps={{
-        disabled: !data || !!preview.error || !!data.blockers.length || !name.trim() || preview.isFetching,
-      }}
+      okButtonProps={{ disabled: !ready }}
       confirmLoading={create.isPending}
-      onOk={() => data && create.mutate(data.signature)}
+      onOk={() => ready && create.mutate(data.signature)}
     >
-      <p className="context">
-        按选择顺序合并同用途成员。相同内容只保留一份，出现在不同用途的电池归入训练组。保留各来源及原始划分。
-      </p>
+      <p className="context">相同电芯只保留一份。合并后保留原始划分。</p>
       <div className="split-bar">
         <Input
           style={{ width: 260 }}
@@ -84,7 +94,7 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
         />
         <span className="context">已选 {ids.length} 项</span>
         {!!ids.length && (
-          <Button type="link" size="small" onClick={() => setIds([])}>
+          <Button type="link" size="small" onClick={() => setSelection({ ids: [] })}>
             清空
           </Button>
         )}
@@ -92,17 +102,18 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
       <Table<MergeInput>
         rowKey="id"
         size="small"
-        scroll={{ x: 505, y: 228 }}
+        scroll={{ x: 545, y: "clamp(106px, 100dvh - 570px, 228px)" }}
         loading={options.isLoading}
         pagination={false}
         dataSource={rows}
         rowSelection={{
           selectedRowKeys: ids,
           preserveSelectedRowKeys: true,
-          onChange: (keys) => setIds(keys.map(String)),
+          onChange: (keys) => setSelection({ ids: keys.map(String) }),
           getCheckboxProps: (r) => ({ "aria-label": `合并 ${inputName(r)}` }),
         }}
         columns={[
+          { title: "顺序", width: 60, render: (_, s) => ids.indexOf(s.id) + 1 || "" },
           { title: "数据集与划分", render: (_, s) => inputName(s) },
           ...(["train", "validation", "test"] as const).map((role) => ({
             title: roleLabels[role],
@@ -157,20 +168,39 @@ function MergeDialog({ close, onCreated }: Props & { close: () => void }) {
             </p>
           ))}
           {!!data.conflicts.length && (
-            <Table
-              size="small"
-              rowKey="file"
-              dataSource={data.conflicts}
-              pagination={{ pageSize: 5, hideOnSinglePage: true }}
-              columns={[
-                { title: "跨组电池", dataIndex: "file" },
-                {
-                  title: "原用途",
-                  render: (_, item) => item.origins.map((o) => `${names.get(o.id)} · ${roleLabels[o.role]}`).join("，"),
-                },
-                { title: "合并后", width: 86, render: () => "训练组" },
-              ]}
-            />
+            <>
+              <div className="split-bar">
+                <strong>{count(data.conflicts.length)} 块电芯用途冲突</strong>
+                <Radio.Group
+                  aria-label="用途冲突处理"
+                  value={resolution}
+                  onChange={(e) => setSelection({ ids, resolution: e.target.value })}
+                  options={[
+                    { value: "first", label: "沿用先选划分的用途" },
+                    { value: "omit", label: "排除冲突电芯" },
+                  ]}
+                />
+              </div>
+              <Table
+                size="small"
+                rowKey="file"
+                dataSource={data.conflicts}
+                pagination={{ pageSize: 5, hideOnSinglePage: true }}
+                columns={[
+                  { title: "跨组电池", dataIndex: "file" },
+                  {
+                    title: "原用途",
+                    render: (_, item) =>
+                      item.origins.map((o) => `${names.get(o.id)} · ${roleLabels[o.role]}`).join("，"),
+                  },
+                  {
+                    title: "合并后",
+                    width: 86,
+                    render: (_, item) => (item.result ? roleLabels[item.result] : "待选择"),
+                  },
+                ]}
+              />
+            </>
           )}
         </>
       )}

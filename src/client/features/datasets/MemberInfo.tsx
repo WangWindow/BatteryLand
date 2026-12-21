@@ -80,9 +80,7 @@ export function MemberInfo({
       {family.length > 1 && (
         <>
           <h2>关联文件 · {family.length}</h2>
-          <p className="fine-print">
-            内容、编号或文件名相同的文件归入同一身份组，包含间接关联。同组最多纳入一份，保留各自的标签。
-          </p>
+          <p className="fine-print">内容、编号或文件名相同的文件会归为一组，包括间接关联的文件。每组最多纳入一份。</p>
           {family.map((item) => (
             <div key={item.id} className="related-member">
               <strong>{relativePath(item)}</strong>

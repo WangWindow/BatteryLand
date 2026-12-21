@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Input, Modal, Select, Spin } from "antd"
+import { Alert, App, Button, Checkbox, Input, Modal, Select, Spin } from "antd"
 import { RefreshCw } from "lucide-react"
 import { useState } from "react"
 import { driverSummary } from "../../../contracts/http/devices"
@@ -15,6 +15,7 @@ import {
   purposeNames,
   purposes,
   pythonVersions,
+  recommended,
 } from "../../../contracts/http/environments"
 import { environmentQuery } from "../../api/environment"
 import { request } from "../../api/http"
@@ -83,10 +84,18 @@ export function TorchFields({
   )
 }
 
-export function Requirements({ catalog, purpose }: { catalog: EnvironmentCatalog; purpose: Purpose }) {
+export function Requirements({
+  catalog,
+  purpose,
+  includeExport,
+}: {
+  catalog: EnvironmentCatalog
+  purpose: Purpose
+  includeExport?: boolean
+}) {
   return (
     <div className="env-requirements">
-      {catalog.recommendations[purpose].map((spec) => (
+      {recommended(catalog.recommendations, purpose, includeExport).map((spec) => (
         <code key={spec}>{spec}</code>
       ))}
     </div>
@@ -98,6 +107,7 @@ export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProp
   const [name, setName] = useState(purpose ? purposeNames[purpose] : "")
   const [profile, setProfile] = useState<Purpose | "empty">(purpose ?? "empty")
   const [python, setPython] = useState<CreateEnvironment["python"]>("3.14")
+  const [includeExport, setIncludeExport] = useState(true)
   const [torch, setTorch] = useState<TorchOptions>({})
   const create = useMutation({
     mutationFn: (input: CreateEnvironment) => post<EnvironmentOperation>("", input),
@@ -107,13 +117,12 @@ export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProp
     },
   })
   const duplicate = catalog.entries.some((entry) => entry.name.toLowerCase() === name.trim().toLowerCase())
-  const options = profile === "empty" ? {} : { purpose: profile, ...(profile === "training" ? torch : {}) }
+  const options =
+    profile === "empty" ? {} : { purpose: profile, ...(profile === "training" ? { ...torch, includeExport } : {}) }
   return (
     <Modal
       open
       title={purpose ? "新建推荐环境" : "新建 Python 环境"}
-      className="env-dialog"
-      centered
       onCancel={onClose}
       okText={profile === "empty" ? "创建空白环境" : "创建并安装"}
       confirmLoading={create.isPending}
@@ -158,7 +167,12 @@ export function CreateDialog({ catalog, purpose, onClose, onAccept }: DialogProp
         {profile !== "empty" && (
           <>
             <span>推荐依赖</span>
-            <Requirements catalog={catalog} purpose={profile} />
+            {profile === "training" && (
+              <Checkbox checked={includeExport} onChange={(e) => setIncludeExport(e.target.checked)}>
+                同时安装 ONNX 导出依赖
+              </Checkbox>
+            )}
+            <Requirements catalog={catalog} purpose={profile} includeExport={includeExport} />
             {profile === "training" && <TorchFields options={torch} update={setTorch} />}
             <p>
               安装成功后会将“{purposeNames[profile]}”关联到新环境。{catalog.selected[profile] && "原环境仍会保留。"}
@@ -206,8 +220,6 @@ export function RegisterDialog({ catalog, purpose, onClose, onAccept }: DialogPr
     <Modal
       open
       title="添加已有解释器"
-      className="env-dialog"
-      centered
       onCancel={onClose}
       width={620}
       okText={purpose ? `信任并用于${purposeNames[purpose]}` : "信任并登记"}

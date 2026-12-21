@@ -13,6 +13,7 @@ import pickle
 import platform
 import struct
 import sys
+from importlib import import_module
 from pathlib import Path
 
 # A managed environment contains only dependencies. Load this release's code
@@ -35,33 +36,46 @@ def report_failure(error: Exception) -> None:
     site = "worker"
     for frame, _ in walk_tb(error.__traceback__):
         module = frame.f_globals.get("__name__", "")
-        if module.startswith("batteryland_compute."):
+        if module.startswith("compute."):
             site = f"{module.split('.')[-1]}.{frame.f_code.co_name}"
     print(f"batteryland.failure {site} {type(error).__name__}", file=sys.stderr)
 
 
+def load_library(name: str):
+    """Identify a failing native import even if it terminates Python."""
+    if sys.argv[1] == "info":
+        print(f"batteryland.loading {name}", file=sys.stderr, flush=True)
+    return import_module(name)
+
+
 def main() -> int:
     """Only operate on the file or cache directory supplied by the server."""
-    from batteryland_compute.process import guard_worker
+    from compute.process import guard_worker
 
     parent = None
-    if sys.argv[1] in ("study-cell", "study-embed", "study-report", "diagnose"):
+    if sys.argv[1] in (
+        "study-cell",
+        "study-embed",
+        "study-report",
+        "diagnose",
+        "inspect-stream",
+    ):
         parent = int(sys.argv[2])
     guard_worker(sys.argv[1], parent)
 
-    if sys.argv[1] == "describe":
-        from batteryland_compute.analysis.declarations import describe
+    np = load_library("numpy")
 
-        describe()
-        return 0
-
-    import numpy as np
-
-    from batteryland_compute.data.batterylife import SourceChanged, load_cell
-    from batteryland_compute.data.features import MissingSegment, feature_record
-    from batteryland_compute.data.parquet import analyze_cell, read_window
+    from compute.data.batterylife import SourceChanged, load_cell
+    from compute.data.parquet import analyze_cell, read_window
 
     action = sys.argv[1]
+    if action in ("study-embed", "diagnose"):
+        torch = load_library("torch")
+
+        if not torch.cuda.is_available():
+            return 18
+    if action in ("features", "study-cell", "study-embed", "diagnose"):
+        sys.path.insert(0, os.environ["BATTERYLAND_PLATFORM"])
     # Summary-only scans never use Parquet. Skip Polars for these files.
     table_errors = ()
     if action in (
@@ -72,7 +86,7 @@ def main() -> int:
         "study-cell",
         "study-embed",
     ):
-        import polars as pl
+        pl = load_library("polars")
 
         table_errors = (pl.exceptions.PolarsError,)
     try:
@@ -85,7 +99,7 @@ def main() -> int:
             if sys.argv[2] == "training":
                 from importlib.metadata import PackageNotFoundError, version
 
-                import torch
+                torch = load_library("torch")
 
                 result["torch"] = torch.__version__
                 if not torch.version.cuda:
@@ -107,30 +121,43 @@ def main() -> int:
                 if "flwr" in packages:
                     result["flower"] = packages["flwr"]
         elif action == "diagnose":
-            from batteryland_compute.analysis.domains import analyze
+            from compute.analysis.domains import analyze
 
             analyze()
             return 0
         elif action == "study-cell":
-            from batteryland_compute.analysis.study_cells import extract
+            from compute.analysis.study_cells import extract
 
-            return 0 if extract(sys.argv[3], *map(int, sys.argv[4:])) else 17
+            return (
+                0
+                if extract(sys.argv[3], sys.argv[4], *map(int, sys.argv[5:]))
+                else 17
+            )
         elif action == "study-embed":
-            from batteryland_compute.analysis.study_embeddings import encode
+            from compute.analysis.study_embeddings import encode
 
             encode()
             return 0
         elif action == "study-report":
-            from batteryland_compute.analysis.study_report import compare
+            from compute.analysis.study_report import compare
 
             compare()
             return 0
         elif action == "features":
-            record = feature_record(
-                load_cell(sys.stdin.buffer, sys.argv[2]),
-                int(sys.argv[3]),
-                int(sys.argv[4]),
-            )
+            from components.datafactory.curves import MissingSegment
+
+            from compute.data.features import feature_record
+
+            try:
+                record = feature_record(
+                    load_cell(sys.stdin.buffer, sys.argv[2]),
+                    sys.argv[3],
+                    int(sys.argv[4]),
+                    int(sys.argv[5]),
+                )
+            except MissingSegment as error:
+                print(json.dumps({"cycle": error.cycle, "phase": error.phase}))
+                return 15
             sys.stdout.buffer.write(record)
             return 0
         elif action in ("decode", "inspect"):
@@ -139,8 +166,22 @@ def main() -> int:
                 load_cell(sys.stdin.buffer, sys.argv[2]),
                 write_signals=action == "decode",
             )
+        elif action == "inspect-stream":
+            from compute.data.batterylife import read_record
+
+            stream = sys.stdin.buffer
+            while header := stream.readline(128):
+                digest, size = header.decode("ascii").split()
+                result = analyze_cell(
+                    read_record(stream, int(size), digest), write_signals=False
+                )
+                print(
+                    json.dumps(result, allow_nan=False, separators=(",", ":")),
+                    flush=True,
+                )
+            return 0
         elif action == "windows":
-            from batteryland_compute.analysis.incremental import incremental
+            from compute.analysis.incremental import incremental
 
             for line in sys.stdin.buffer:
                 query = json.loads(line)
@@ -155,9 +196,6 @@ def main() -> int:
             return 2
         print(json.dumps(result, allow_nan=False, separators=(",", ":")))
         return 0
-    except MissingSegment as error:
-        print(json.dumps({"cycle": error.cycle, "phase": error.phase}))
-        return 15
     except SourceChanged:
         return 11
     except MemoryError:

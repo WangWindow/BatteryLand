@@ -1,6 +1,13 @@
 import type { Database } from "bun:sqlite"
 import type { DatasetMember, IncludedRole, RoleCounts } from "../../contracts/http/datasets"
-import type { CreatedMerge, CreateMerge, MergeConflict, MergeInput, MergePreview } from "../../contracts/http/merge"
+import type {
+  CreatedMerge,
+  CreateMerge,
+  MergeConflict,
+  MergeInput,
+  MergePreview,
+  MergeRequest,
+} from "../../contracts/http/merge"
 import { UserError } from "../errors"
 import { createAssignedDataset } from "./assignedDataset"
 import { fingerprint } from "./catalog"
@@ -26,7 +33,7 @@ export function mergeOptions(db: Database): MergeInput[] {
 
 type Occurrence = { member: DatasetMember; input: MergeInput; role: IncludedRole }
 
-function plan(db: Database, ids: string[]) {
+function plan(db: Database, { ids, resolution }: MergeRequest) {
   const options = new Map(mergeOptions(db).map((row) => [row.id, row]))
   const inputs = ids.map((id) => {
     const input = options.get(id)
@@ -73,22 +80,24 @@ function plan(db: Database, ids: string[]) {
       continue
     }
     duplicates += hits.length - 1
-    const different = hits.some((h) => h.role !== first.role)
-    const role = different ? "train" : first.role
-    if (different)
+    if (hits.some((h) => h.role !== first.role)) {
+      // Files and identity families preserve the order of the selected splits.
       conflicts.push({
         file: `${file.group}/${file.name}`,
         origins: hits.map((h) => ({ id: h.input.id, role: h.role })),
+        result: resolution === "first" ? first.role : resolution === "omit" ? "excluded" : null,
       })
-    counts[role]++
-    chosen.push({ ...first, role })
+      if (resolution !== "first") continue
+    }
+    counts[first.role]++
+    chosen.push(first)
   }
-  if (!chosen.length) blockers.add("没有可纳入的电池。")
+  if (!chosen.length && (!conflicts.length || resolution)) blockers.add("没有可纳入的电池。")
   if (chosen.some((c) => c.member.cycles === null) && (counts.train || counts.validation))
     blockers.add("无标签推理分组需要单独合并，不能混入有监督划分。")
   const issues = chosen.filter((c) => c.member.problems > 0).length
   if (issues) warnings.push(`${issues} 块电池有信号核验标记。`)
-  const signature = fingerprint([inputs, chosen.map((c) => [c.member.id, c.member.digest, c.role])])
+  const signature = fingerprint([inputs, chosen.map((c) => [c.member.id, c.member.digest, c.role]), resolution])
   const preview: MergePreview = {
     inputs,
     signature,
@@ -101,14 +110,15 @@ function plan(db: Database, ids: string[]) {
   return { chosen, preview }
 }
 
-export function previewMerge(db: Database, ids: string[]) {
-  return plan(db, ids).preview
+export function previewMerge(db: Database, input: MergeRequest) {
+  return plan(db, input).preview
 }
 
 /** The new dataset and its manual partition are one transaction. No source cart is modified. */
 export function createMerge(db: Database, input: CreateMerge): CreatedMerge {
   return db.transaction(() => {
-    const { chosen, preview } = plan(db, input.ids)
+    const { chosen, preview } = plan(db, input)
+    if (preview.conflicts.length && !input.resolution) throw new UserError("请选择用途冲突的处理方式。", 409)
     if (preview.signature !== input.signature) throw new UserError("合并来源已更新，请重新预览。", 409)
     if (preview.blockers[0]) throw new UserError(preview.blockers[0], 409)
     return createAssignedDataset(db, input.name, chosen, preview.inputs)

@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, InputNumber, Modal, Select, Spin } from "antd"
 import { Workflow } from "lucide-react"
 import { useState } from "react"
+import { transferSupport } from "../../../contracts/compute/components/catalog"
 import { methodName } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { type Strategy, strategies, type WeightRef, weightLabel } from "../../../contracts/http/transfer"
 import { dateTime } from "../../ui/format"
+import { registryQuery } from "../components/queries"
 import { partitionIssue, skippedHint, transferOptionIssue, windowHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { transferYaml } from "../experiments/yaml"
@@ -40,11 +42,14 @@ function SelectDomains({
   const [id, setId] = useState(from)
   const [checkpoint, setCheckpoint] = useState<WeightRef["name"]>("checkpoint")
   const [split, setSplit] = useState("")
-  const [method, setMethod] = useState<Strategy>("full")
+  const [choice, setMethod] = useState<Strategy>("full")
+  const registry = useQuery(registryQuery)
   const [window, setWindow] = useState<number | null>()
   const sources = useQuery(sourcesQuery)
   const source = id ? sources.data?.find((s) => s.id === id) : sources.data?.[0]
-  const cutoff = window === undefined ? source?.config.early_cycles : window
+  const support = source && transferSupport(source.config, registry.data)
+  const method = support?.head ? choice : "full"
+  const cutoff = window === undefined || !support?.shortWindow ? source?.config.early_cycles : window
   const valid = !!source && !!cutoff && Number.isInteger(cutoff) && cutoff > 0 && cutoff <= source.config.early_cycles
   const parts = useQuery({
     ...partitionsQuery({ source: source?.id, cutoff: valid ? cutoff : undefined }),
@@ -139,10 +144,12 @@ function SelectDomains({
             id="transfer-method"
             value={method}
             onChange={setMethod}
-            options={strategies.map((value) => ({
-              value,
-              label: methodName[value],
-            }))}
+            options={strategies
+              .filter((value) => value === "full" || !!support?.head)
+              .map((value) => ({
+                value,
+                label: methodName[value],
+              }))}
           />
           <label htmlFor="transfer-window">目标域观察窗口</label>
           <div className="domain-selection">
@@ -153,10 +160,10 @@ function SelectDomains({
               precision={0}
               value={cutoff}
               onChange={setWindow}
-              disabled={!!source.config.extensions?.model}
+              disabled={!support?.shortWindow}
               suffix="圈"
             />
-            <span className="context">可用范围 1–{source.config.early_cycles} 圈</span>
+            {support?.shortWindow && <span className="context">可用范围 1–{source.config.early_cycles} 圈</span>}
           </div>
           <label htmlFor="transfer-target">目标域与数据划分</label>
           <Select

@@ -1,10 +1,11 @@
 import { Empty, Segmented } from "antd"
 import { useState } from "react"
 import { deviceName, gpuName } from "../../../contracts/http/devices"
+import { isOnnx } from "../../../contracts/http/experiments"
 import type { RunDetail, RunReport } from "../../../contracts/http/runs"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { decimal } from "../../ui/format"
+import { decimal, inputShape } from "../../ui/format"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactTree } from "./ArtifactTree"
 import { comparisonLabel, runTitle } from "./queries"
@@ -72,7 +73,7 @@ export function Artifacts({ run, dark }: { run: RunDetail; dark: boolean }) {
           {run.environment.pythonEnvironment && ` · 环境 ${run.environment.pythonEnvironment}`}
           {gpu && versions?.cuda && ` · CUDA ${versions.cuda}`}
           {versions &&
-            ` · Python ${versions.python} · ${run.config.model === "ONNX" ? `ONNX Runtime ${versions.onnxruntime}` : `PyTorch ${versions.torch}`} · NumPy ${versions.numpy}`}
+            ` · Python ${versions.python} · ${isOnnx(run.config) ? `ONNX Runtime ${versions.onnxruntime}` : `PyTorch ${versions.torch}`} · NumPy ${versions.numpy}`}
           {!!run.clients.length && versions?.flower && ` · Flower ${versions.flower}`}
         </dd>
         <dt>模型</dt>
@@ -81,9 +82,12 @@ export function Artifacts({ run, dark }: { run: RunDetail; dark: boolean }) {
         </dd>
         <dt>预处理</dt>
         <dd>
-          {features} · {run.config.early_cycles} × 3 × {run.config.points_per_cycle}
+          {run.config.platform?.factory.type ?? features} · {inputShape(run.config)}
+          {run.config.platform?.factory.channels?.length
+            ? ` · ${run.config.platform.factory.channels.join(" / ")}`
+            : null}
         </dd>
-        {run.config.model !== "ONNX" && (
+        {!isOnnx(run.config) && (
           <>
             <dt>标签变换</dt>
             <dd>

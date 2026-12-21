@@ -1,19 +1,30 @@
+import { definition, needsFullWindow, transferSupport } from "../../../contracts/compute/components/catalog"
 import { isFederated } from "../../../contracts/compute/federation"
-import { observationLimit } from "../../../contracts/compute/training"
+import { lastCycleBeforeEol, observationLimit } from "../../../contracts/compute/training"
 import { isTransfer, sampleSizeMessage } from "../../../contracts/compute/transfer"
+import type { Registry } from "../../../contracts/http/components"
 import { includedRoles, missingGroups } from "../../../contracts/http/datasets"
 import {
   type EvaluationRole,
   type ExperimentConfig,
   evaluationRole,
   isEvaluation,
+  type ModelInput,
   numberFields,
   type Partition,
+  type ValidationSummary,
 } from "../../../contracts/http/experiments"
 import { count } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
 
 type Purpose = "training" | "transfer" | "federation" | "inference"
+
+export function participantCounts({ counts }: ValidationSummary) {
+  return includedRoles
+    .filter((role) => counts[role] > 0)
+    .map((role) => `${roleLabels[role]} ${count(counts[role])}`)
+    .join(" · ")
+}
 
 export function windowLimit(part: Partition) {
   return Math.min(observationLimit(part.minRecords, part.minEol, part.rawLimit), numberFields.early_cycles.max)
@@ -21,7 +32,7 @@ export function windowLimit(part: Partition) {
 
 /** EOL 给出的硬上限：平台跳过 EOL 不超过观察窗口的电芯。 */
 function eolLimit(part: Partition) {
-  return part.minEol == null ? undefined : Math.max(0, Math.ceil(part.minEol) - 1)
+  return part.minEol == null ? undefined : lastCycleBeforeEol(part.minEol)
 }
 
 /** Show what the selected partition contains. Validation explains the effect of a longer window. */
@@ -71,9 +82,11 @@ export function partitionIssue(part: Partition, purpose: Purpose = "training", r
   if (part.invalid) return `${count(part.invalid)} 块电芯缺少有效额定容量或与当前索引不一致`
 }
 
-export function inferenceIssue(part: Partition, required: number, role: EvaluationRole = "test"): Issue | undefined {
+export function inferenceIssue(part: Partition, config: ModelInput, role: EvaluationRole = "test"): Issue | undefined {
   const problem = partitionIssue(part, "inference", role)
-  return problem ? { message: problem } : windowIssue(required, part, "inference")
+  if (problem && !part.overlap && !part.counts[role] && part.skipped[role])
+    return { message: `${problem}。${fixedWindowHint}` }
+  return problem ? { message: problem } : windowIssue(config, part, "inference")
 }
 
 export const fixedWindowHint = "模型的观察窗口固定。要评估被跳过的电芯，请选择观察窗口更短的模型。"
@@ -81,21 +94,20 @@ export const fixedWindowHint = "模型的观察窗口固定。要评估被跳过
 export interface Issue {
   message: string
   useAll?: number
-  example?: number
+  disableEarlyStop?: boolean
+  trainingWindow?: number
   /** false 表示只提示，不挡住运行：平台能处理，但结果值得留意。 */
   blocking?: boolean
 }
 
-/**
- * 窗口长于划分里最短的电芯时有两种情况，平台都能处理，因此都只是提示。
- * EOL 不超过窗口的电芯无法提供完整的观察窗口，平台不会使用它们，本次实验不包含它们；
- * 记录少于窗口、但 EOL 足够长的电芯由平台补零。实验里实际参与了哪些电芯由服务端校验给出。
- */
-function windowIssue(window: number, part: Partition, purpose: Purpose, prefix = ""): Issue | undefined {
+function windowIssue(config: ModelInput, part: Partition, purpose: Purpose, prefix = ""): Issue | undefined {
+  const window = config.early_cycles
+  if (needsFullWindow(config) && part.minRecords != null && part.minRecords < window)
+    return {
+      message: `${prefix}最短记录只有 ${part.minRecords} 条，${config.platform?.factory.type} 需要完整的 ${window} 条。`,
+    }
   const limit = windowLimit(part)
   if (window <= limit) return
-  // A fixed tutorial example, never a hyperparameter derived from the test labels.
-  const example = limit >= 10 ? 10 : undefined
   const eol = eolLimit(part)
   if (purpose === "inference" && eol !== undefined && window > eol)
     return { blocking: false, message: `EOL ≤ ${window} 圈的电芯将跳过。${fixedWindowHint}` }
@@ -105,10 +117,14 @@ function windowIssue(window: number, part: Partition, purpose: Purpose, prefix =
       : part.rawLimit === limit
         ? `按记录顺序取样时，部分电芯的第 ${limit + 1} 条已达到 EOL`
         : `少于 ${window} 条的记录将补零后参与计算`
-  return { blocking: false, example, message: `${prefix}${reason}。` }
+  return { blocking: false, message: `${prefix}${reason}。` }
 }
 
-export function configurationIssue(config: ExperimentConfig, parts: (Partition | undefined)[]): Issue | undefined {
+export function configurationIssue(
+  config: ExperimentConfig,
+  parts: (Partition | undefined)[],
+  registry?: Registry,
+): Issue | undefined {
   const federation = isFederated(config)
   const transfer = isTransfer(config)
   const purpose = federation ? "federation" : transfer ? "transfer" : "training"
@@ -116,9 +132,28 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   for (const [i, part] of parts.entries()) {
     const prefix = federation ? `客户端 ${i + 1} · ` : ""
     if (!part) return { message: `${prefix}找不到配置中的数据版本或划分，请重新选择。` }
-    if (isEvaluation(config)) return inferenceIssue(part, config.early_cycles, evaluationRole(config))
+    if (isEvaluation(config)) return inferenceIssue(part, config, evaluationRole(config))
     const problem = partitionIssue(part, purpose)
+    if (problem && !part.overlap && part.skippedTrainingWindow !== undefined) {
+      const reason = `${prefix}${problem}（${config.early_cycles} 条）。`
+      if (transfer && !transferSupport(config, registry).shortWindow) return { message: reason + fixedWindowHint }
+      const limit = part.skippedTrainingWindow
+      if (limit < numberFields.early_cycles.min) return { message: `${reason}请核对训练电芯的 EOL 和循环记录。` }
+      const factory = definition("datafactory", config.platform?.factory.type, registry)
+      const model = transfer ? undefined : definition("model", config.model, registry)
+      for (const component of [factory, model]) {
+        const rule = component?.parameters.find((p) => p.name === "early_cycle_threshold")?.constraint
+        if (component && rule?.minimum !== undefined && limit < rule.minimum)
+          return { message: `${reason}${component.type} 最少需要 ${rule.minimum} 条记录，请核对训练电芯或更换组件。` }
+      }
+      return {
+        message: `${reason}按训练组记录，可将观察窗口缩短至 ${limit} 条。`,
+        trainingWindow: limit,
+      }
+    }
     if (problem) return { message: `${prefix}${problem}，请核对成员或更换划分。` }
+    if (!federation && !transfer && !part.counts.validation && config.components?.earlyStop?.enabled)
+      return { message: "当前划分没有可用的验证电芯，无法提前停止。", disableEarlyStop: true }
     if (transfer && config.target_train_sizes) {
       const requested = Math.max(...config.target_train_sizes)
       if (requested > part.counts.train)
@@ -136,5 +171,5 @@ export function configurationIssue(config: ExperimentConfig, parts: (Partition |
   const limiting = participants[index]
   if (!limiting) return
   const prefix = federation ? `客户端 ${index + 1} 的限制最严。` : ""
-  return windowIssue(config.early_cycles, limiting, purpose, prefix)
+  return windowIssue(config, limiting, purpose, prefix)
 }

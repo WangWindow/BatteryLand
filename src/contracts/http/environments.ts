@@ -6,10 +6,20 @@ export type Purpose = (typeof purposes)[number]
 export const purposeNames = { reader: "电芯曲线", training: "模型训练" } as const
 
 /** platform 是 deeplatform 的直接依赖，随训练环境一起安装；实验启动前核对它们。 */
-export type Recommendations = Record<Purpose | "platform" | "federation", string[]>
+export type Recommendations = Record<Purpose | "platform" | "onnx" | "federation", string[]>
 
-export function recommended(recipes: Recommendations, purpose: Purpose) {
-  return recipes[purpose]
+/** The CPU and CUDA builds of ONNX Runtime share one Python module. Preserve a user-installed CUDA build. */
+export function recommended(
+  recipes: Recommendations,
+  purpose: Purpose,
+  includeExport = true,
+  installed?: ReadonlyMap<string, string>,
+) {
+  if (purpose !== "training") return recipes[purpose]
+  return recipes.training.filter((spec) => {
+    if (!includeExport && recipes.onnx.includes(spec)) return false
+    return !spec.startsWith("onnxruntime==") || !installed?.has("onnxruntime-gpu")
+  })
 }
 
 export function missingPackages(specs: string[], packages: Record<string, string> = {}) {
@@ -42,7 +52,14 @@ export const createEnvironment = {
   type: "object",
   additionalProperties: false,
   required: ["name", "python"],
-  properties: { name: environmentName, python: { enum: pythonVersions }, purpose, cuda, torch: version },
+  properties: {
+    name: environmentName,
+    python: { enum: pythonVersions },
+    purpose,
+    cuda,
+    torch: version,
+    includeExport: { type: "boolean" },
+  },
 } as const
 export type CreateEnvironment = FromSchema<typeof createEnvironment>
 
@@ -75,7 +92,14 @@ export const changePackages = {
       type: "object",
       additionalProperties: false,
       required: ["action", "purpose"],
-      properties: { action: { const: "recommend" }, purpose, cuda, torch: version, align: { type: "boolean" } },
+      properties: {
+        action: { const: "recommend" },
+        purpose,
+        cuda,
+        torch: version,
+        align: { type: "boolean" },
+        includeExport: { type: "boolean" },
+      },
     },
     {
       type: "object",

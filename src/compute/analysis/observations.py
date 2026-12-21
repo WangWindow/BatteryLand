@@ -4,7 +4,7 @@ from collections import Counter
 
 import numpy as np
 
-from batteryland_compute.data.signals import CHANNELS, number
+from ..data.signals import CHANNELS, number
 
 _WINDOW = 100
 _CORE = ("voltageV", "currentA", "dischargeAh")

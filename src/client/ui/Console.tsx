@@ -1,6 +1,6 @@
 import { Button } from "antd"
 import { ChevronDown } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { ConsoleChunk } from "../../contracts/http/runs"
 import { append, visible } from "./consoleText"
 
@@ -30,62 +30,56 @@ interface Props {
  */
 export function Console(props: Props) {
   // version 变化就是另一份输出：重新挂载，从头读取
-  return <ConsoleBody key={props.version} {...props} />
+  const [attempt, retry] = useState(0)
+  return <ConsoleBody key={`${props.version}:${attempt}`} {...props} onRetry={() => retry((n) => n + 1)} />
 }
 
-function ConsoleBody({ read, active, title, waiting, empty, action, compact }: Omit<Props, "version">) {
-  const [text, setText] = useState("")
+function ConsoleBody({
+  read,
+  active,
+  title,
+  waiting,
+  empty,
+  action,
+  compact,
+  onRetry,
+}: Omit<Props, "version"> & { onRetry: () => void }) {
+  const [{ text }, setBuffer] = useState({ text: "", overwrite: false })
+  const [failed, setFailed] = useState(false)
   const [live, setLive] = useState(active)
-  // 上一次读取以回车符结尾时，下一次读取覆盖当前一行
-  const overwrite = useRef(false)
-  const cursor = useRef(0)
-  const size = useRef(0)
   const [follow, setFollow] = useState(true)
   const pane = useRef<HTMLPreElement>(null)
   const source = useRef({ read, active })
   source.current = { read, active }
 
-  const push = useCallback((chunk: string) => {
-    setText((current) => {
-      const next = append(current, chunk, overwrite.current)
-      overwrite.current = next.overwrite
-      return next.text
-    })
-  }, [])
-
   useEffect(() => {
-    setText("")
-    setLive(source.current.active)
-    setFollow(true)
-    overwrite.current = false
-    cursor.current = 0
-    size.current = 0
+    let cursor = 0
     let growing = source.current.active
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
-      let more = growing
+      let catchUp = false
       try {
-        const chunk = await source.current.read(cursor.current)
+        const chunk = await source.current.read(cursor)
         if (stopped) return
-        cursor.current = chunk.cursor
-        size.current = chunk.size
+        // Drain existing output promptly. At an incomplete UTF-8 sequence wait for the writer.
+        catchUp = chunk.cursor > cursor && chunk.cursor < chunk.size
+        cursor = chunk.cursor
         growing = chunk.active
         setLive(growing)
-        if (chunk.text) push(chunk.text)
-        // 还在增长时读到末尾也继续；已经结束的输出读到末尾为止
-        more = growing || cursor.current < size.current
+        setFailed(false)
+        if (chunk.text) setBuffer((last) => append(last.text, chunk.text, last.overwrite))
       } catch {
-        // 输出暂时读不到：还在增长时下一次再试
+        if (!stopped) setFailed(true)
       }
-      if (!stopped && more) timer = setTimeout(poll, interval)
+      if (!stopped && (growing || catchUp)) timer = setTimeout(poll, catchUp ? 30 : interval)
     }
     void poll()
     return () => {
       stopped = true
       clearTimeout(timer)
     }
-  }, [push])
+  }, [])
 
   // 跟随时每次渲染后滚到底部
   useEffect(() => {
@@ -97,6 +91,11 @@ function ConsoleBody({ read, active, title, waiting, empty, action, compact }: O
       <div className="run-row report-heading">
         <h2>{title}</h2>
         <span className="spacer" />
+        {failed && (
+          <Button size="small" onClick={onRetry}>
+            日志读取失败，重试
+          </Button>
+        )}
         {action}
       </div>
       <div className="console-frame">

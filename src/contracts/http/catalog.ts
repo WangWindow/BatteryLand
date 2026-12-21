@@ -1,3 +1,4 @@
+import lifeClasses from "../../deeplatform/schemas/batterylife.classes.json" with { type: "json" }
 import { type CellProfile, type QualityRule, qualityRules } from "../compute/signals"
 
 import type { Group } from "./data"
@@ -15,9 +16,25 @@ export function capacityBand(n: number | null): CapacityBand {
   return "over100"
 }
 
-/** BatteryLife life_classes.json boundaries, counting only positive EOL labels. */
-export const lifeBands = ["lt300", "300to999", "1000to1999", "gte2000"] as const
-export type LifeBand = (typeof lifeBands)[number]
+/** The UI and SQL selector use the same half-open intervals as the two BatteryLife loaders. */
+export type LifeBand = `lt${number}` | `${number}to${number}` | `gte${number}`
+const ranges = Object.values(lifeClasses)
+if (!ranges.length) throw new Error("BatteryLife 寿命分组不能为空。")
+export const lifeRanges = ranges.map((bounds, index) => {
+  const [low, high] = bounds
+  if (
+    bounds.length !== 2 ||
+    typeof low !== "number" ||
+    !Number.isSafeInteger(low) ||
+    low !== (ranges[index - 1]?.[1] ?? 0) ||
+    (index === ranges.length - 1) !== (high === null) ||
+    (high !== null && (typeof high !== "number" || !Number.isSafeInteger(high) || high <= low))
+  )
+    throw new Error("BatteryLife 寿命分组应从 0 连续递增，末组上限留空。")
+  const band: LifeBand = high === null ? `gte${low}` : low ? `${low}to${high - 1}` : `lt${high}`
+  return { band, min: Math.max(1, low), max: high === null ? null : high - 1 }
+})
+export const lifeBands = lifeRanges.map(({ band }) => band)
 const decimal = { type: "string", maxLength: 24, pattern: "^(?:-?\\d+(?:\\.\\d+)?)?$" } as const
 const term = { type: "string", maxLength: 256 } as const
 export const reviewFilters = {
@@ -140,7 +157,7 @@ export interface SourceMatch {
 
 export interface Catalog {
   groups: Group[]
-  lifetimes: { band: LifeBand; files: number }[]
+  lifetimes: { band: LifeBand; files: number; min: number; max: number; mean: number }[]
   issuesByRule: { rule: QualityRule; files: number }[]
   knownCells: number
   missingIds: number

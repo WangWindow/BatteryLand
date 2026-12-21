@@ -18,6 +18,7 @@ export async function extract(
   dir: string,
   fd: number,
   digest: string,
+  name: string,
   index: number,
   spec: StudySpec,
   architecture: Inputs["architecture"],
@@ -32,7 +33,7 @@ export async function extract(
     architecture?.points_per_cycle ?? 0,
   ].map(String)
   const child = Bun.spawn({
-    ...env.command("study-cell", String(process.pid), digest, ...args),
+    ...env.command("study-cell", String(process.pid), digest, name, ...args),
     cwd: dir,
     stdin: fd,
     stdout: "ignore",
@@ -72,6 +73,7 @@ async function step(
   })
   const [exit, hint] = await Promise.all([child.exited, diagnostic(child.stderr)])
   signal.throwIfAborted()
+  if (exit === 18) throw new UserError("无法初始化 NVIDIA 显卡，请检查驱动与 CUDA 版本。", 503)
   if (exit === 12) throw new UserError("计算目录空间不足，请清理缓存。", 507)
   if (exit === 13) throw new UserError("样本超过可用内存，请增大循环步长或降低每块电池的采样上限。", 413)
   if (exit !== 0)

@@ -4,7 +4,7 @@ import { Hono } from "hono"
 import type { NetronStatus } from "../../contracts/http/netron"
 import { UserError } from "../errors"
 import type { SystemLog } from "../logs"
-import { serveViewer } from "./viewer"
+import { serveViewer, viewerFiles } from "./viewer"
 
 // Pin the browser resources and the adapter together. The wheel is only read as an archive.
 const version = "9.4.1"
@@ -32,7 +32,7 @@ export function netronRoutes(workDir: string, logs: SystemLog) {
   const path = join(workDir, "netron.whl")
   let busy = false
   let release: ReturnType<typeof setTimeout> | undefined
-  let cache: { stamp: string; body: Uint8Array | null; assets?: Promise<Map<string, File>> } | undefined
+  let cache: { stamp: string; body: Uint8Array | null; assets?: ReturnType<typeof viewerFiles> } | undefined
 
   async function current() {
     const stat = await lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -64,8 +64,8 @@ export function netronRoutes(workDir: string, logs: SystemLog) {
       cache = undefined
     }, 120_000)
     release.unref()
-    pack.assets ??= new Bun.Archive(pack.body).files("netron/*")
-    return serveViewer(await pack.assets, c.req.param("name"))
+    pack.assets ??= viewerFiles(pack.body)
+    return serveViewer(pack.assets, c.req.param("name"))
   })
   app.on(["PUT", "POST", "DELETE"], "/", async (c) => {
     if (busy) throw new UserError("正在更改 Netron，请稍后重试。", 409)

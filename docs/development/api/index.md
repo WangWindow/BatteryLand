@@ -37,9 +37,22 @@
 3. `PATCH /api/datasets/:id` 和 `PATCH /api/datasets/:id/splits/:split` 携带新名称 `name` 和原名称 `previous`。数据集改名会影响同一数据集下的版本。
 4. 从 JSON 新建和合并分别通过 `POST /api/datasets/import/preview`、`POST /api/datasets/merge/preview` 预览。核对来源和冲突后，使用对应的 `/import` 或 `/merge` 保存。
 
+## 同步和登记组件
+
+工作台从 DeepPlatform 读取组件清单。同步和解析源码使用数据读取环境的 Python 标准库。
+
+| 请求 | 作用 |
+| --- | --- |
+| `GET /api/components` | 按注册域、名称、来源和状态列出组件与版本摘要 |
+| `GET /api/components/:scope/:type` | 读取构造参数、源码和版本。用 `?digest=…` 查看历史版本 |
+| `POST /api/components/sync` | 同步已安装的注册项。`count` 为同步数量，`missing` 列出需要核对声明的上传项 |
+| `POST /api/components/inspect` | 传入 `filename` 和 `source`，只解析声明，供登记前预览 |
+| `POST /api/components` | 登记文件中的注册项。更新时附当前 `key` 并保留原注册名和注册域 |
+| `PUT /api/components/:scope/:type` | 传入当前 `key` 和目标 `state`，管理启用、停用或删除状态 |
+
 ## 校验、保存与提交实验
 
-`GET /api/experiments` 返回各实验的名称、任务类型 `kind`、修订、配置和执行状态。`GET /api/experiments/references` 提供 YAML 里可用的 `key` 与 `label`，`GET /api/components` 提供已登记组件及版本摘要。
+`GET /api/experiments` 返回各实验的名称、任务类型 `kind`、修订、配置和执行状态。`GET /api/experiments/references` 提供 YAML 里可用的 `key` 与 `label`。
 
 | 请求 | 作用 |
 | --- | --- |
@@ -52,7 +65,7 @@
 
 提交体包含 `revision`、`key` 和 `trusted`。`key` 由调用方为一次提交生成，例如 `crypto.randomUUID()`。用户确认输入文件和组件可信后才可传 `trusted: true`。网络中断后，用相同实验、修订和键重试可以取回原记录。若要重复一份已经提交的配置，请创建新草稿。
 
-**评估只读取一个组。** 查询 `GET /api/partitions` 时传 `role=validation` 或 `role=test`，再带 `model`（ONNX 标识）或 `weights`（训练任务标识），以及模型要求的 `cutoff`。按所选组读取 `counts`、`skipped`、`unlabelled` 和 `overlap`。保存时还要核对 YAML 对应的模型引用与输入形状。
+**评估只读取一个组。** 查询 `GET /api/partitions` 时传 `role=validation` 或 `role=test`，再带 `weights`（训练任务标识），以及模型要求的 `cutoff`。按所选组读取 `counts`、`skipped`、`unlabelled` 和 `overlap`。保存时还要核对 YAML 对应的模型引用与输入形状。
 
 ## 迁移实验和按需对照
 
@@ -76,9 +89,24 @@
 | `/api/logs/events?experiment=…` | 按实验标识查运行事件。`run` 参数使用数字编号。最多返回最近 5,000 条匹配事件 |
 | `/api/activity`、`/api/activity/status` | 存储、内存、设备、队列与最近的计算状态 |
 | `/api/weights`、`/api/models` | 可用训练权重与 ONNX 模型列表 |
+| `POST /api/runs/:id/export` | 从训练检查点导出 ONNX，返回导出记录和任务状态 |
 | `/api/models/:id/files/:file` | 可用的 ONNX 文件、清单或导出的推理包 |
 
 `POST /api/runs/:id/cancel` 停止一项任务，`POST /api/runs/:id/series/cancel` 停止同组未完成的任务。已完成的结果保留。只想比较结果时，使用已有报告和 `/api/runs` 的 `compareTo`、`compatibleWith` 查询参数，无需提交任务。
+
+### 从检查点导出
+
+向 `POST /api/runs/:id/export` 提交已完成训练的检查点，例如以下请求体。
+
+```json
+{
+  "checkpoint": "checkpoint",
+  "precision": "fp32",
+  "edge_device_type": "cuda"
+}
+```
+
+可选的 `edge_device_type` 校验目标设备是否受支持。FP32、FP16 各自提供同一模型的 `cpu.zip` 和 `gpu.zip`。动态 INT8 仅提供 CPU 包。导出上传的模型前，先核对并确认信任存档源码，再传入对应的 `trusted_model_sha256`。在 `GET /api/models` 中按导出记录的 `id` 查询状态，`ready` 后按 `files` 列表下载。使用方法见[推理包](../../usages/models/export/index.md)。
 
 ## 删除前检查引用
 

@@ -54,7 +54,9 @@ const diagnostics: [RegExp, string][] = [
 
 /** 依赖源地址里可能带着用户名和密码，写进日志之前去掉：从 :// 到主机名之前的最后一个 @ 之间都算。 */
 export function redact(line: string) {
-  return line.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]+@/gi, "$1***@")
+  return line
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]+@/gi, "$1***@")
+    .replace(/([?&](?:access_token|token|api[_-]?key|password|signature|x-amz-signature|sig)=)[^&\s#]+/gi, "$1***")
 }
 
 /** 按行读一个输出流。回车符开头的进度条刷新留在行内，由控制台显示时覆盖当前一行。 */
@@ -110,7 +112,7 @@ export function profiles(dir: string): Recommendations {
   const { project, tool } = Bun.TOML.parse(readFileSync(join(dir, "pyproject.toml"), "utf8")) as {
     project: {
       dependencies: string[]
-      "optional-dependencies": Record<"platform" | "federation", string[]>
+      "optional-dependencies": Record<"platform" | "onnx" | "federation", string[]>
     }
     tool: { batteryland: { torch: string } }
   }
@@ -128,8 +130,9 @@ export function profiles(dir: string): Recommendations {
     reader,
     // 实验由 deeplatform 在训练环境里执行，它的依赖随训练环境一起安装
     platform: pinned(extra.platform),
+    onnx: pinned(extra.onnx),
     federation: pinned(extra.federation),
-    training: [...reader, ...pinned(extra.platform), torch],
+    training: [...reader, ...pinned(extra.platform), ...pinned(extra.onnx), torch],
   }
 }
 
@@ -227,7 +230,7 @@ export class PackageInstaller {
     const specs: string[] = []
     const constraints: string[] = []
     if (request.action === "recommend") {
-      for (const spec of recommended(this.recommendations, request.purpose)) {
+      for (const spec of recommended(this.recommendations, request.purpose, request.includeExport, installed)) {
         if (spec.startsWith("torch>=")) continue
         const key = packageKey(spec.slice(0, spec.indexOf("==")))
         const version = installed.get(key)

@@ -74,7 +74,6 @@ export function ArtifactPreview({ name, title, bytes, path, download, dark, onCl
   return (
     <Modal
       open
-      centered
       className="artifact-preview"
       title={<span className="artifact-title">{title}</span>}
       width="min(1160px, 96vw)"

@@ -1,24 +1,8 @@
 import type { Database } from "bun:sqlite"
 import type { EvaluationRole } from "../../contracts/http/experiments"
 import type { Participant } from "../../contracts/http/federation"
-import type { ModelAsset } from "../../contracts/http/models"
 
 import { trainingSubset, usable } from "./members"
-
-// When an exported graph is re-imported, retain any known training provenance.
-export function modelSources(db: Database, asset: ModelAsset) {
-  if (!asset.manifest) return []
-  return db
-    .query<
-      { id: string },
-      [string]
-    >(`WITH related AS (SELECT r.id, r.config, r.trial FROM model_assets a JOIN runs r ON r.id=a.source_id
-      WHERE a.state='ready' AND json_extract(a.manifest,'$.modelSha256')=?)
-    SELECT id FROM related UNION SELECT json_extract(config,'$.source_run_id') FROM related
-      WHERE trial IS NOT NULL AND json_extract(trial,'$.method')<>'scratch'`)
-    .all(asset.manifest.modelSha256)
-    .flatMap((row) => weightSources(db, row.id))
-}
 
 /** Include the base run for fine-tuned weights, including partial target training. */
 export function weightSources(db: Database, id: string) {

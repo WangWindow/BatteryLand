@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite"
 import { join } from "node:path"
-import { baseline } from "../../contracts/compute/components/templates"
+import { embeddingModels, supportsEmbedding } from "../../contracts/compute/components/catalog"
+import { baseline, modelParameters } from "../../contracts/compute/components/templates"
 import type { StudyGroup, StudyPlan, StudySpec } from "../../contracts/http/studies"
 import type { SourceNetwork } from "../../contracts/http/transfer"
+import { registry } from "../components/catalog"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { trainedModels } from "../models/checkpoints"
@@ -30,7 +32,7 @@ export interface Inputs {
   groups: StudyGroup[]
   architecture?: SourceNetwork
   /** 模型特征的来源：deeplatform 的模型结构和实验目录里的权重。 */
-  embedding?: { model: { type: string; params: Record<string, unknown> }; checkpoint: string }
+  embedding?: { model: { type: string; params: Record<string, unknown> }; checkpoint: string | null }
 }
 
 export function options(db: Database): Option[] {
@@ -102,31 +104,39 @@ async function network(
   embedding?: Inputs["embedding"]
 }> {
   if (spec.space === "physical") return {}
+  const catalog = registry(db)
   const ref = spec.weights
   if (spec.random && ref) throw new UserError("请选择一份已登记的权重或一种随机初始化网络。", 422)
   if (spec.random) {
+    if (!embeddingModels(catalog).includes(spec.random)) throw new UserError("请选择已启用且支持循环表示的网络。", 422)
     const config = baseline(spec.random)
-    return { architecture: config, network: `${spec.random} · 随机初始化 · 种子 ${spec.seed}` }
+    return {
+      architecture: config,
+      network: `${spec.random} · 随机初始化 · 种子 ${spec.seed}`,
+      embedding: { model: { type: spec.random, params: modelParameters(config, catalog) }, checkpoint: null },
+    }
   }
   if (!ref) throw new UserError("请选择权重或随机初始化网络。", 422)
   const origin = (await trainedModels(db, dataDir, ref.id))[0]
   if (!origin?.weights.some((w) => w.name === ref.checkpoint && w.digest === ref.digest))
     throw new UserError("未找到对应权重及版本，请重新选择。", 422)
-  if (origin.config.extensions?.model)
-    throw new UserError("请选择具有循环表示接口的 CPMLP 或 CPTransformer 权重。", 422)
+  if (!supportsEmbedding(origin.config, catalog)) throw new UserError("请选择已启用且支持循环表示的模型权重。", 422)
   const dir = runDirectory(dataDir, origin.id)
   return {
     architecture: origin.config,
     network: `${origin.config.model} · ${origin.name} · ${ref.checkpoint}`,
-    embedding: { model: await modelSection(dir), checkpoint: join(dir, "checkpoint", "model.safetensors") },
+    embedding: {
+      model: await modelSection(dir, origin.config),
+      checkpoint: join(dir, "checkpoint", "model.safetensors"),
+    },
   }
 }
 
 /** A new seed matters only to random model parameters and display sampling. */
-export function cacheKey(spec: StudySpec, digest: string) {
-  const model =
-    spec.space === "physical" ? "physical.v4" : spec.random ? [spec.random, spec.seed] : spec.weights?.digest
-  return fingerprint(["study.v1", digest, model, spec.stride, spec.limit])
+export function cacheKey(spec: StudySpec, digest: string, name: string) {
+  if (spec.space === "physical") return fingerprint(["study.v1", digest, "physical.v4", spec.stride, spec.limit])
+  const model = spec.random ? [spec.random, spec.seed] : spec.weights?.digest
+  return fingerprint(["study.viq.v3", digest, name, model, spec.stride, spec.limit])
 }
 
 export async function plan(
@@ -169,7 +179,7 @@ export async function plan(
       }
       seen.set(identity, source)
       inputs.files.push({ ...file, key, source })
-      if (file.digest && cache.has(cacheKey(spec, file.digest))) cached++
+      if (file.digest && cache.has(cacheKey(spec, file.digest, file.name))) cached++
       summary.bytes += file.bytes
     }
     const group = { ...describe(item), count: inputs.files.length - start }

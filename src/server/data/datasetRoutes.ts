@@ -105,7 +105,7 @@ export function datasetRoutes(db: Database, logs: SystemLog) {
     return c.json(created, 201)
   })
   api.get("/merge", (c) => c.json(mergeOptions(db)))
-  api.post("/merge/preview", async (c) => c.json(previewMerge(db, (await body(c, validMerge)).ids)))
+  api.post("/merge/preview", async (c) => c.json(previewMerge(db, await body(c, validMerge))))
   api.post("/merge", async (c) => {
     const input = await body(c, validCreate)
     const created = createMerge(db, input)

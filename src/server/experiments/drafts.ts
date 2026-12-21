@@ -1,16 +1,15 @@
 import type { Database } from "bun:sqlite"
-import { parseReference } from "../../contracts/compute/components/compile"
 import { parseConfig } from "../../contracts/compute/config"
 import { isFederated } from "../../contracts/compute/federation"
-import { translateReferences } from "../../contracts/compute/references"
-import { isTransfer, maxSeedRepeats, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
-import { extensionDigests } from "../../contracts/http/components"
+import { parseReference, translateReferences } from "../../contracts/compute/references"
+import { lastCycleBeforeEol, observationLimit } from "../../contracts/compute/training"
+import { isTransfer, transferFields, transferRunCount, transferSeeds } from "../../contracts/compute/transfer"
+import { extensionDigests, samePins } from "../../contracts/http/components"
 import { includedRoles } from "../../contracts/http/datasets"
 import {
   type ArchiveExperiment,
   type Experiment,
   type ExperimentConfig,
-  isOnnx,
   isWeightEvaluation,
   numberFields,
   type Partition,
@@ -24,11 +23,10 @@ import { registry } from "../components/catalog"
 import { bindingLookup } from "../data/binding"
 import { cycleNumberLimit, memberState } from "../data/datasets"
 import { UserError } from "../errors"
-import { getModel, resolveAsset } from "../models/catalog"
 import { resolveWeight, trainedModels } from "../models/checkpoints"
 import { binding, bindingColumns, bindingJoin, type CountsRow } from "../runs/rows"
 import { indexInputs } from "./inputs"
-import { modelSources, overlaps, weightSources } from "./lineage"
+import { overlaps, weightSources } from "./lineage"
 import { partitionRows, sampledRows, snapshot, usable } from "./members"
 import { planTraining } from "./plan"
 import { references } from "./references"
@@ -56,10 +54,6 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
   const { pretrain_path, ...rest } = config as ExperimentConfig & { pretrain_path?: string }
   if (!pretrain_path) return rest as ExperimentConfig
   const reference = parseReference(pretrain_path)
-  if (reference?.kind === "asset") {
-    const asset = getModel(db, reference.id)
-    return { ...rest, model_sha256: asset.manifest?.modelSha256 ?? "" } as ExperimentConfig
-  }
   const weight = reference
     ? (await trainedModels(db, dataDir, reference.id))[0]?.weights.find((item) => item.name === reference.file)
     : undefined
@@ -81,8 +75,8 @@ const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.cre
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND ${control}) AS controls,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND ${control} AND finished_at IS NULL) AS controlsRunning,
   CASE WHEN i.kind='transfer' THEN r.config END AS transferConfig,
-  (SELECT id FROM runs WHERE experiment_id=x.id ORDER BY ${control},number LIMIT 1) AS runId,
-  r.created_at AS submittedAt,r.state,r.epoch,json_extract(r.config,'$.epochs') AS epochs,
+  r.id AS runId,
+  r.created_at AS submittedAt,r.state,r.epoch,r.planned_epochs AS epochs,
   ${bindingColumns} FROM experiments x ${bindingJoin}
   JOIN experiment_inputs i ON i.experiment_id=x.id
   LEFT JOIN runs r ON r.number=(SELECT number FROM runs WHERE experiment_id=x.id
@@ -102,7 +96,6 @@ function draft({ transferConfig, ...row }: Row): Experiment {
 export function partitions(
   db: Database,
   scope: {
-    model?: string
     source?: string
     peers?: string
     role?: string
@@ -110,26 +103,28 @@ export function partitions(
     cutoff?: number
   } = {},
 ): Partition[] {
-  const { model, source: sourceRun, peers, role: group, weights, cutoff = 0 } = scope
+  const { source: sourceRun, peers, role: group, weights, cutoff = 0 } = scope
   const selected = peers?.split(",") ?? []
   if (selected.length > clientLimit || selected.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
     throw new UserError("请提供有效的客户端划分。")
   if (group !== undefined && group !== "validation" && group !== "test") throw new UserError("请选择验证组或测试组。")
-  const evaluation = !!model || !!weights
+  const evaluation = !!weights
   const role = group === "validation" ? "validation" : "test"
-  const known = model
-    ? overlaps(db, modelSources(db, getModel(db, model)), undefined, "inference", role)
-    : weights
-      ? overlaps(db, weightSources(db, weights), undefined, "inference", role)
-      : sourceRun
-        ? overlaps(db, weightSources(db, sourceRun), undefined, "transfer")
-        : selected.length
-          ? overlaps(db, selected, undefined, "clients")
-          : null
+  const known = weights
+    ? overlaps(db, weightSources(db, weights), undefined, "inference", role)
+    : sourceRun
+      ? overlaps(db, weightSources(db, sourceRun), undefined, "transfer")
+      : selected.length
+        ? overlaps(db, selected, undefined, "clients")
+        : null
   // Keep the independence check above on the original split, even for a smaller window or sample.
   const used = `${evaluation ? `a.role='${role}'` : "a.role<>'excluded'"} AND (m.cycles IS NULL OR m.cycles>?1)`
-  type Summary = Omit<Partition, "counts" | "skipped"> &
+  const skippedTraining = "a.role='train' AND m.cycles<=?1"
+  type Summary = Omit<Partition, "counts" | "skipped" | "skippedTrainingWindow"> &
     CountsRow & {
+      skippedEol: number | null
+      skippedRecords: number | null
+      skippedRawLimit: number | null
       skippedTrain: number
       skippedValidation: number
       skippedTest: number
@@ -142,7 +137,10 @@ export function partitions(
     d.name AS dataset,v.version,
     sum(a.role='train') AS train,sum(a.role='validation') AS validationCount,
     sum(a.role='test') AS test,sum(a.role='excluded') AS excluded,
-    count(*) FILTER (WHERE a.role='train' AND m.cycles<=?1) AS skippedTrain,
+    count(*) FILTER (WHERE ${skippedTraining}) AS skippedTrain,
+    min(m.cycles) FILTER (WHERE ${skippedTraining}) AS skippedEol,
+    min(json_extract(p.quality,'$.cycles')) FILTER (WHERE ${skippedTraining}) AS skippedRecords,
+    min(${cycleNumberLimit}) FILTER (WHERE ${skippedTraining}) AS skippedRawLimit,
     count(*) FILTER (WHERE a.role='validation' AND m.cycles<=?1) AS skippedValidation,
     count(*) FILTER (WHERE a.role='test' AND m.cycles<=?1) AS skippedTest,
     sum(a.role='${role}' AND m.cycles IS NULL) AS unlabelled,
@@ -156,14 +154,18 @@ export function partitions(
     LEFT JOIN files f ON f.source_id=m.source_id AND f.group_name=m.group_name AND f.name=m.name
     LEFT JOIN file_reviews r ON r.file_id=f.id WHERE s.removed=0 GROUP BY s.id ORDER BY s.created_at DESC`)
     .all(cutoff)
-    .map(({ skippedTrain, skippedValidation, skippedTest, ...row }) => {
+    .map(({ skippedTrain, skippedValidation, skippedTest, skippedEol, skippedRecords, skippedRawLimit, ...row }) => {
       const part = binding(row)
       const skipped = { train: skippedTrain, validation: skippedValidation, test: skippedTest }
       for (const group of includedRoles) {
         part.counts[group] -= skipped[group]
         part.counts.excluded += skipped[group]
       }
-      return { ...part, skipped, overlap: known?.get(row.id) }
+      const skippedTrainingWindow =
+        skippedTrain && !part.counts.train && !evaluation
+          ? observationLimit(skippedRecords, skippedEol, skippedRawLimit)
+          : undefined
+      return { ...part, skipped, skippedTrainingWindow, overlap: known?.get(row.id) }
     })
 }
 
@@ -171,12 +173,13 @@ export function partitions(
 export function sampleSummary(db: Database, split: string, size: number, seed: number, repeats: number, cutoff = 0) {
   if (
     !Number.isInteger(size) ||
-    size < 1 ||
+    size < transferFields.target_train_sizes.items.minimum ||
+    size > transferFields.target_train_sizes.items.maximum ||
     !Number.isInteger(repeats) ||
-    repeats < 1 ||
-    repeats > maxSeedRepeats ||
+    repeats < transferFields.seed_repeats.minimum ||
+    repeats > transferFields.seed_repeats.maximum ||
     !Number.isInteger(seed) ||
-    seed < 0 ||
+    seed < numberFields.seed.min ||
     seed + repeats - 1 > numberFields.seed.max
   )
     throw new UserError("请核对目标样本量、起始种子与重复数。")
@@ -228,8 +231,8 @@ async function checkedDraft(db: Database, dataDir: string, input: SaveExperiment
   const names = new Map(references(db).map((r) => [r.label, r.key]))
   const yaml = translateReferences(input.yaml, names)
   const config = await validated(db, dataDir, yaml, name)
-  const pins = JSON.stringify(extensionDigests(config.extensions))
-  if (pins !== (input.componentPins ?? "{}"))
+  const pins = extensionDigests(config.extensions)
+  if (!samePins(input.componentPins ?? "{}", pins))
     throw new UserError("组件源码已更新，请刷新组件库并核对新版本后保存。", 409)
   return { name, config, pins, yaml }
 }
@@ -263,7 +266,9 @@ export async function validateExperiment(
           `${cell.name}（EOL ${cell.eol} 圈，${{ train: "训练", validation: "验证", test: "测试" }[cell.role] ?? cell.role}）`,
       ),
     // 把观察窗口缩短到这个值以内，被排除的电芯就都能参与
-    skippedWindow: plan.skipped.length ? Math.floor(Math.min(...plan.skipped.map((cell) => cell.eol))) - 1 : null,
+    skippedWindow: plan.skipped.length
+      ? lastCycleBeforeEol(plan.skipped.reduce((limit, cell) => Math.min(limit, cell.eol), Infinity))
+      : null,
     signature: plan.testKey,
     clients: plan.clients?.length ?? 0,
     runs: isTransfer(config) ? transferRunCount(config) : 1,
@@ -274,7 +279,6 @@ export async function saveExperiment(db: Database, dataDir: string, input: SaveE
   if ((existing !== undefined) !== (input.revision !== undefined)) throw new UserError("更新实验时请提供当前修订号。")
   if (existing) editableExperiment(db, existing, input.revision)
   const { name, config, pins, yaml } = await checkedDraft(db, dataDir, input)
-  if (isOnnx(config)) resolveAsset(db, config)
   if (isWeightEvaluation(config)) await resolveWeight(db, dataDir, config)
   if (isTransfer(config)) await resolveSource(db, dataDir, config)
   if (isFederated(config)) await planTraining(db, dataDir, config)
@@ -289,7 +293,7 @@ export async function saveExperiment(db: Database, dataDir: string, input: SaveE
     const values = [name, Date.now(), config.split_id, yaml, config.model, id]
     if (existing) {
       const current = editableExperiment(db, id, input.revision)
-      if (current.yaml === yaml && current.name === name && current.componentPins === pins) return current
+      if (current.yaml === yaml && current.name === name && samePins(current.componentPins, pins)) return current
       db.run(
         "UPDATE experiments SET revision=revision+1, name=?, updated_at=?, split_id=?, yaml=?, model=? WHERE id=?",
         values,

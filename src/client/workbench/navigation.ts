@@ -86,8 +86,14 @@ export function useSelection(
   const key = `focus.${instance}.${kind}`
   const [id, setId] = useState(() => {
     const value = getPreference(key)
-    const valid = kind === "component" ? /^[a-z]+\/[a-z][a-z\d_]{0,63}$/ : /^[a-f0-9-]{36}$/
-    return value && valid.test(value) ? value : ""
+    if (!value) return ""
+    const identifier = /^[a-f0-9-]{36}$/
+    if (kind === "component") return /^[^/\p{Cc}]{1,128}\/[^/\p{Cc}]{1,128}$/u.test(value) ? value : ""
+    if (kind === "model") {
+      if (value === "onnx" || value === "weights:") return value
+      if (value.startsWith("weights:") && identifier.test(value.slice("weights:".length))) return value
+    }
+    return identifier.test(value) ? value : ""
   })
   useEffect(() => {
     setPreference(key, id)

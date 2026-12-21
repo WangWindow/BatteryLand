@@ -62,3 +62,22 @@
     gap: 8px;
   }
 }
+.component-preview {
+  max-height: min(32dvh, 320px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.component-preview > div {
+  padding: 10px 12px;
+}
+.component-preview > div + div {
+  border-top: 1px solid var(--line);
+}
+.component-preview code {
+  display: block;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  user-select: text;
+}

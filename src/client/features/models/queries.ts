@@ -34,13 +34,6 @@ export const modelsQuery = queryOptions({
 export function convert(id: string, options: ExportOptions) {
   return request<ModelAsset>(`runs/${id}/export`, { method: "POST", body: JSON.stringify(options) })
 }
-export function upload({ name, file }: { name: string; file: File }) {
-  return request<ModelAsset>(`models?name=${encodeURIComponent(name)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/octet-stream", "X-BatteryLand-Trusted": "yes" },
-    body: file,
-  })
-}
 export function cancel(id: string) {
   return request<ModelAsset>(`models/${id}/cancel`, { method: "POST" })
 }

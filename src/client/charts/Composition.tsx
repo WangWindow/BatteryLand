@@ -22,7 +22,6 @@ type Node = {
   name: string
   depth: number
   itemStyle: { color: string }
-  label?: { position: "left" }
 }
 
 interface Edge {
@@ -63,7 +62,6 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
           nodes.push({
             name: id,
             depth,
-            label: depth === path.length - 1 ? { position: "left" } : undefined,
             itemStyle: {
               color: category.color
                 ? color[category.color]
@@ -94,7 +92,10 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
 
     const chartLabel = (id: string) => names.get(id) ?? ""
     function draw() {
-      const narrow = chart.getWidth() < 570
+      const columns = Math.max(1, rows[0]?.path.length ?? 0)
+      const column = Math.floor((chart.getWidth() - 8) / columns)
+      const narrow = column < 124
+      const nodeWidth = narrow ? 7 : 12
       chart.setOption({
         animation: false,
         tooltip: {
@@ -116,18 +117,16 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
             top: 10,
             bottom: 10,
             left: 8,
-            right: 8,
+            // Match the column headers and leave the last label its own space.
+            right: Math.max(0, column - nodeWidth),
             nodeGap: 16,
-            nodeWidth: narrow ? 7 : 12,
+            nodeWidth,
             draggable: false,
             layoutIterations: 24,
             label: {
               color: color.text,
               fontSize: 12,
-              width: Math.min(
-                narrow ? 85 : 176,
-                Math.max(44, chart.getWidth() / Math.max(4, rows[0]?.path.length ?? 0) - 24),
-              ),
+              width: Math.max(44, column - nodeWidth - 12),
               overflow: "truncate",
               textBorderColor: color.surface,
               textBorderWidth: 3,
@@ -165,5 +164,5 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
       chart.dispose()
     }
   }, [rows, dark, unit])
-  return <div className="composition" ref={element} style={{ height }} />
+  return <div className="composition" ref={element} style={{ height, minWidth: (rows[0]?.path.length ?? 0) * 112 }} />
 }

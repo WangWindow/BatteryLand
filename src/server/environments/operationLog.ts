@@ -2,39 +2,56 @@ import { closeSync, mkdirSync, openSync, readdirSync, rmSync, writeSync } from "
 import { join } from "node:path"
 
 const limit = 1024 * 1024
+const lineLimit = 8192
+// Reserve space for the last output and final status, including multibyte characters.
+const reserve = 96 * 1024
 
-/**
- * 一次环境操作的输出：uv 的每一行和各步骤的说明，保存在计算目录里。
- * 只保留最近一次操作的日志，服务重启后不再保留。
- */
+export function clearOperationLogs(directory: string) {
+  try {
+    for (const item of readdirSync(directory, { withFileTypes: true })) {
+      if (item.isFile() && /^[a-f0-9]{32}\.log$/.test(item.name)) rmSync(join(directory, item.name), { force: true })
+    }
+  } catch {
+    // A missing or locked previous log should not block a new operation.
+  }
+}
+
+/** Only the latest operation is available in the environment console. */
 export class OperationLog {
   private handle: number | undefined
   private bytes = 0
+  private tail = ""
 
   constructor(
     readonly directory: string,
     readonly id: string,
   ) {}
 
-  private get file() {
-    return join(this.directory, `${this.id}.log`)
-  }
-
   open() {
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-    for (const name of readdirSync(this.directory))
-      if (name !== `${this.id}.log`) rmSync(join(this.directory, name), { force: true })
-    this.handle = openSync(this.file, "a", 0o600)
+    clearOperationLogs(this.directory)
+    this.handle = openSync(join(this.directory, `${this.id}.log`), "wx", 0o600)
   }
 
   write(line: string) {
-    if (this.handle === undefined || this.bytes > limit) return
-    const text = `${line.slice(0, 8192)}\n`
+    if (this.handle === undefined) return
+    const text = `${line.slice(0, lineLimit)}\n`
+    if (this.tail || this.bytes + Buffer.byteLength(text) > limit - reserve) {
+      this.tail = (this.tail + text).slice(-2 * lineLimit)
+    } else this.append(text)
+  }
+
+  finish(status: string) {
+    if (this.tail) this.append(`… 已省略中间输出 …\n${this.tail}`)
+    this.append(`${status.slice(0, lineLimit)}\n`)
+    this.close()
+  }
+
+  private append(text: string) {
+    if (this.handle === undefined) return
     try {
-      writeSync(this.handle, text)
-      this.bytes += text.length
+      this.bytes += writeSync(this.handle, text)
     } catch {
-      // 日志写不进去不影响操作本身
       this.close()
     }
   }
@@ -44,7 +61,7 @@ export class OperationLog {
     try {
       closeSync(this.handle)
     } catch {
-      // 已经关闭
+      // The operation can finish even when logging fails.
     }
     this.handle = undefined
   }

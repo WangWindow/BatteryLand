@@ -1,4 +1,3 @@
-import { rmSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { join, relative } from "node:path"
 import {
@@ -20,7 +19,7 @@ import { readLog } from "../runs/experiment"
 import { DeviceInventory } from "../runtime/devices"
 import { ComputeEnvironment } from "../runtime/environments"
 import { describePython, discover, installedPackages } from "./interpreters"
-import { OperationLog } from "./operationLog"
+import { clearOperationLogs, OperationLog } from "./operationLog"
 import { newId, type RegisteredPython, RegistryStore } from "./registry"
 import { checkTorchOptions, type InstallContext, PackageInstaller } from "./uv"
 
@@ -45,12 +44,7 @@ export class EnvironmentManager {
     this.store = new RegistryStore(config.workDir)
     this.installer = new PackageInstaller(config)
     this.logDirectory = join(config.workDir, "environments", "operations")
-    // 操作记录只在内存里，上一次运行留下的输出已经没有对应的操作
-    try {
-      rmSync(this.logDirectory, { recursive: true, force: true })
-    } catch {
-      // 计算目录不可写时操作日志也写不进去，不影响其他功能
-    }
+    clearOperationLogs(this.logDirectory)
     this.reader = new ComputeEnvironment(config, logs, this, "reader")
     this.training = new ComputeEnvironment(config, logs, this, "training")
     if (this.store.issue) logs.write("compute", "warn", this.store.issue)
@@ -214,7 +208,7 @@ export class EnvironmentManager {
         await this.installer.change(
           entry.path,
           [],
-          { action: "recommend", purpose, cuda: input.cuda, torch: input.torch },
+          { action: "recommend", purpose, cuda: input.cuda, torch: input.torch, includeExport: input.includeExport },
           context,
         )
         context.signal.throwIfAborted()
@@ -290,8 +284,7 @@ export class EnvironmentManager {
       .then(() => run(context))
       .then(
         (message) => {
-          log.write(message)
-          log.close()
+          log.finish(message)
           operation.state = "succeeded"
           operation.detail = message
         },
@@ -301,8 +294,7 @@ export class EnvironmentManager {
             : error instanceof UserError
               ? error.message
               : "环境操作失败，请检查磁盘、解释器与目录权限。"
-          log.write(operation.detail)
-          log.close()
+          log.finish(operation.detail)
           operation.state = stop.signal.aborted ? "cancelled" : "failed"
         },
       )

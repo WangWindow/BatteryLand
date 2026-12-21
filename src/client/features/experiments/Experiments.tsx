@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, ConfigProvider, Select, Spin } from "antd"
-import { Archive, ArrowLeft, Plus } from "lucide-react"
+import { Archive, Plus } from "lucide-react"
 import { useState } from "react"
 import { methodName, sourceMismatch, transferRunCount } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
+import { baselineName, isWeightEvaluation } from "../../../contracts/http/experiments"
 import { weightLabel } from "../../../contracts/http/transfer"
 import type { EditorTarget } from "../../editor/completions"
 import { AsyncView } from "../../ui/AsyncView"
@@ -61,14 +61,14 @@ export default function Experiments({
   const locate = (target: EditorTarget) => setFocus({ session: draft.session, target })
   const target = focus?.session === draft.session ? focus.target : undefined
   const { item, config, busy, switchTo } = draft
-  const inputs = useExperimentInputs(config, visible && !draft.result)
-  const { first, part, asset, weightRun, source, weights, transfer, loading, issue } = inputs
+  const inputs = useExperimentInputs(config, visible && !draft.result, draft.registry.data)
+  const { first, part, weightRun, source, weights, transfer, loading, issue } = inputs
   const error = experiments.error ?? inputs.error
   const fresh = () => {
     draft.create({
       version: first?.versionId ?? "",
       split: first?.id ?? "",
-      name: first ? `${partitionLabel(first)} · EOL 基线` : "EOL 基线",
+      name: baselineName(first && partitionLabel(first)),
     })
   }
   if (draft.result)
@@ -114,38 +114,34 @@ export default function Experiments({
       )}
       {draft.pendingSwitch}
       <ConfigProvider componentDisabled={busy}>
-        <div className="experiment-row experiment-heading">
-          {item ? (
-            <Button type="link" icon={<ArrowLeft size={15} />} onClick={() => switchTo()}>
-              实验列表
-            </Button>
-          ) : (
+        {!item && (
+          <div className="experiment-row experiment-heading">
             <h1>{experimentGroups[group]}</h1>
-          )}
-          <span className="spacer" />
-          {!item && (group === "archived" || list.some((e) => e.kind !== "federated" && e.archived)) && (
-            <Button
-              type="text"
-              icon={<Archive size={15} />}
-              onClick={() => switchTo(undefined, group === "archived" ? "all" : "archived")}
-            >
-              {group === "archived" ? "查看全部实验" : "已归档"}
-            </Button>
-          )}
-          {!item && group !== "archived" && <ImportYaml onOpen={switchTo} />}
-          {!item && group !== "archived" && <Button onClick={() => onEvaluate()}>新建评估实验</Button>}
-          {!item && group !== "archived" && (
-            <StartTransfer
-              onBrowse={() => onBrowse()}
-              onStart={(version, split, name, yaml) => draft.create({ version, split, name, yaml })}
-            />
-          )}
-          {!item && group !== "archived" && (
-            <Button icon={<Plus size={15} />} type="primary" onClick={fresh} loading={loading}>
-              新建训练实验
-            </Button>
-          )}
-        </div>
+            <span className="spacer" />
+            {(group === "archived" || list.some((e) => e.kind !== "federated" && e.archived)) && (
+              <Button
+                type="text"
+                icon={<Archive size={15} />}
+                onClick={() => switchTo(undefined, group === "archived" ? "all" : "archived")}
+              >
+                {group === "archived" ? "查看全部实验" : "已归档"}
+              </Button>
+            )}
+            {group !== "archived" && <ImportYaml onOpen={switchTo} />}
+            {group !== "archived" && <Button onClick={() => onEvaluate()}>新建评估实验</Button>}
+            {group !== "archived" && (
+              <StartTransfer
+                onBrowse={() => onBrowse()}
+                onStart={(version, split, name, yaml) => draft.create({ version, split, name, yaml })}
+              />
+            )}
+            {group !== "archived" && (
+              <Button icon={<Plus size={15} />} type="primary" onClick={fresh} loading={loading}>
+                新建训练实验
+              </Button>
+            )}
+          </div>
+        )}
         {!item ? (
           <ExperimentList key={group} list={list} group={group} draft={draft} onBrowse={onBrowse} />
         ) : (
@@ -195,22 +191,12 @@ export default function Experiments({
               </div>
             )}
             <PartitionPicker draft={draft} inputs={inputs} onBrowse={onBrowse} />
-            {isOnnx(config) && (
-              <div className="experiment-row partition-selection">
-                <button type="button" className="link" onClick={() => onModel(config.model_asset_id)}>
-                  {asset ? asset.displayName : "ONNX 模型"}
-                </button>
-                <span className="context">
-                  CPU 点预测{asset?.origin === "upload" && " · 请核对外部模型的训练数据与评估组是否独立"}
-                </span>
-              </div>
-            )}
             {isWeightEvaluation(config) && (
               <div className="experiment-row partition-selection">
                 <button type="button" className="link" onClick={() => onModel(weightKey(config.weight_run_id))}>
-                  训练权重 {weightRun?.name} · {config.checkpoint}
+                  训练权重 · {weightRun?.name}
                 </button>
-                <span className="context">{config.model} · 沿用原网络和标签缩放</span>
+                <span className="context">{config.model}</span>
               </div>
             )}
             <YamlEditor

@@ -2,8 +2,9 @@ import { Alert, App, Checkbox, Empty, Input, Segmented, Select, Table, type Tabl
 import { Search } from "lucide-react"
 import { useMemo, useState } from "react"
 import { clientLabel, isFederated } from "../../../contracts/compute/federation"
+import { metricLabel, relativeTolerance } from "../../../contracts/compute/metrics"
 import type { IndexedFile } from "../../../contracts/http/data"
-import { isEvaluation } from "../../../contracts/http/experiments"
+import { isEvaluation, predictionRange } from "../../../contracts/http/experiments"
 import type { Estimate, RunDetail, RunReport } from "../../../contracts/http/runs"
 import { request } from "../../api/http"
 import { comparisonLabel } from "../runs/queries"
@@ -14,7 +15,7 @@ import { modelSeries } from "./predictionPlots"
 import "./results.css"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { count, decimal, signed } from "../../ui/format"
+import { count, decimal, predictionLabel, signed } from "../../ui/format"
 import { absoluteError, align, errorReduction, intersectReports, pairPredictions, relativeError } from "./comparison"
 import { ExportPredictions } from "./ExportPredictions"
 import { Measures } from "./Measures"
@@ -46,7 +47,16 @@ export function Results({ run, peers, dark, onPreview }: Props) {
   const runs = intersection ? subset : matching
   const base = runs[0] ?? run
   const group = [run, ...peers]
-  const original = new Map(group.map((r) => [r.id, r.estimates.length]))
+  const original = new Map(group.map((r) => [r.id, r]))
+  const omitted = new Set<string>()
+  if (intersection) {
+    for (const item of runs) {
+      const scores = new Set(item.metrics?.requested.map((m) => m.name))
+      for (const metric of original.get(item.id)?.metrics?.requested ?? []) {
+        if (!scores.has(metric.name)) omitted.add(metricLabel(metric))
+      }
+    }
+  }
   return (
     <>
       {comparison.some((item) => item.compatible && item.excluded.length > 0) && (
@@ -74,9 +84,9 @@ export function Results({ run, peers, dark, onPreview }: Props) {
       {runs.length > 1 && (
         <p className="fine-print">
           {intersection
-            ? `仅使用 ${count(base.estimates.length)} 块共同电池重新计算指标。排除非共同、缺失或标签不一致的记录 · ${runs.map((r) => `${comparisonLabel(r, group)} ${count((original.get(r.id) ?? r.estimates.length) - r.estimates.length)} 条`).join("，")}。`
+            ? `按 ${count(base.estimates.length)} 块共同电芯比较。已排除 · ${runs.map((r) => `${comparisonLabel(r, group)} ${count((original.get(r.id)?.estimates.length ?? r.estimates.length) - r.estimates.length)} 条`).join("，")}。`
             : `已按内容和标签对齐 ${count(run.estimates.length)} 块评估电芯。`}
-          均观察前 {run.config.early_cycles} 条循环记录。
+          {!!omitted.size && `部分指标仅提供整组结果 · ${[...omitted].join("、")}。`}
           {comparison
             .filter((c) => (intersection ? c.compatible : !c.excluded.length) && c.differences.length)
             .map((c) => `「${comparisonLabel(c.report, group)}」 的${c.differences.join("、")}不同。`)
@@ -103,6 +113,7 @@ function Report({
   intersection,
 }: Pick<Props, "dark" | "onPreview"> & { run: RunReport; runs: RunReport[]; intersection: boolean }) {
   const { message } = App.useApp()
+  const { max: lastRecord } = predictionRange(run.config)
   const [text, setText] = useState("")
   const [selected, setSelected] = useState("")
   const [loading, setLoading] = useState("")
@@ -112,7 +123,7 @@ function Report({
   const clients = federation
     ? run.clients.map((p, i) => ({ value: p.client, label: clientLabel(federation, i, p.dataset) }))
     : []
-  const limits = [...new Set(run.config.metrics?.flatMap((m) => (m.type === "accuracy" && m.k ? [m.k] : [])))]
+  const limits = [...new Set(run.config.metrics?.map(relativeTolerance).filter((value) => value !== undefined))]
   const [limitChoice, setLimitChoice] = useState<number>()
   const limit = limits.find((k) => k === limitChoice) ?? limits[0]
   const threshold = limit == null ? undefined : Number((100 * limit).toPrecision(10))
@@ -171,7 +182,7 @@ function Report({
     setSelected(digest)
     setText(row.name)
   }
-  const inspect = async (row: Estimate, record = run.config.early_cycles - 1) => {
+  const inspect = async (row: Estimate, record = lastRecord - 1) => {
     setLoading(row.id)
     try {
       const file = await request<IndexedFile>(`runs/${run.id}/cells/${row.id}`)
@@ -192,7 +203,7 @@ function Report({
         <button
           type="button"
           disabled={!!loading}
-          title={`查看 ${name} 第 ${run.config.early_cycles} 条循环记录的信号`}
+          title={`查看 ${name} 第 ${lastRecord} 条循环记录的信号`}
           className="link truncate"
           onClick={() => void inspect(item)}
         >
@@ -210,7 +221,8 @@ function Report({
       render: (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })),
     },
   ]
-  if (!run.estimates.some((row) => row.window?.last != null)) columns.splice(1, 1)
+  const hasCycleNumber = run.estimates.some((row) => row.window?.last != null)
+  if (!hasCycleNumber) columns.splice(1, 1)
   if (clients.length)
     columns.splice(1, 0, {
       title: "客户端",
@@ -307,6 +319,9 @@ function Report({
             </span>
           ))}
         </div>
+      )}
+      {run.metrics?.aggregation === "per_window" && (
+        <p className="fine-print">历史指标按每次观测计算，表格显示各电芯的平均预测。</p>
       )}
       {missing > 0 && (
         <p className="fine-print">
@@ -467,7 +482,7 @@ function Report({
           逐电芯预测 · {rows.length !== run.estimates.length && `${count(rows.length)} / `}
           {count(run.estimates.length)} 块
         </h2>
-        <span className="context">点击文件名查看第 {run.config.early_cycles} 条记录</span>
+        <span className="context">{predictionLabel(run.config)}</span>
         {(needle || scope !== "全部记录") && (
           <button
             className="link"
@@ -495,7 +510,7 @@ function Report({
         pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }}
       />
       <p className="fine-print">
-        截止循环号沿用原始编号，误差单位为圈。
+        {hasCycleNumber && "截止循环号沿用原始编号。"}
         {hasIntervals &&
           runs.some((r) => !isEvaluation(r.config) && (r.config.mc_samples ?? 0) > 0) &&
           "区间取 MC Dropout 输出的第 5 和 95 百分位，未经覆盖率校准。"}

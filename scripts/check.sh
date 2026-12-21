@@ -5,6 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source ./scripts/run.sh
 batteryland_configure_storage
 batteryland_prepare_source
+batteryland_component_index /dev/null
 for script in scripts/run.sh scripts/release.sh scripts/check.sh; do
   bash -n "$script"
 done

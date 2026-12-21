@@ -133,14 +133,14 @@ export function PartitionSettings({ value, preview, onChange }: Props) {
                 icon={<Dices size={16} />}
               />
             </div>
-            <Tooltip title="比例按可用身份组数计算。优先保留手动指定项，其他成员依种子分配。样本量允许时每个非零分组至少保留一块。">
+            <Tooltip title="按可用的独立电芯分配。手动指定的用途优先，其余电芯按种子随机分组。">
               <Info className="context" size={15} />
             </Tooltip>
           </>
         ) : mode === "inference" ? (
-          <span className="context">可使用训练权重或 ONNX，允许无 EOL 标签的电芯。</span>
+          <span className="context">无 EOL 标签的电芯仅输出预测。</span>
         ) : (
-          <span className="context">为每个可用身份组指定用途。内容相同的副本只需指定一份。</span>
+          <span className="context">逐一指定用途。关联文件中只需选用一份。</span>
         )}
       </div>
       <div className="split-bar">

@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from batteryland_compute.data.parquet import read_samples
+from ..data.parquet import read_samples
 
 _MIN_POINTS = 8
 _TOLERANCE = 0.05
@@ -79,7 +79,7 @@ def incremental(
         ["timeS", "currentA", "voltageV", channel],
     )
     if method == "binned" and stepMV == 5:
-        from batteryland_compute.analysis.incremental_bins import binned
+        from .incremental_bins import binned
 
         return binned(frame, channel, sign)
     if method != "measured":

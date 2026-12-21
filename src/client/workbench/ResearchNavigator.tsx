@@ -19,12 +19,13 @@ import {
 } from "lucide-react"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
 import { type Experiment, experimentKinds } from "../../contracts/http/experiments"
+import { pointsPerCycle } from "../../contracts/http/models"
 import { componentId, registryQuery } from "../features/components/queries"
 import { datasetsQuery, partitionItems, selectedPartition } from "../features/datasets/queries"
 import { experimentColor, experimentState, experimentStatus, experimentsQuery } from "../features/experiments/queries"
 import { modelStates, modelsQuery, weightKey, weightsQuery } from "../features/models/queries"
 import { studiesQuery, status as studyStatus } from "../features/studies/queries"
-import { count, dateTime } from "../ui/format"
+import { count, dateTime, inputShape } from "../ui/format"
 import "./research.css"
 
 interface Item {
@@ -56,7 +57,12 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
   const selectedButton = useRef<HTMLButtonElement>(null)
   const present = items.some((item) => item.id === selected)
   useEffect(() => {
-    if (present && !query && selected) selectedButton.current?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    if (present && !query && selected) {
+      const button = selectedButton.current
+      const group = button?.closest("details")
+      if (group) group.open = true
+      button?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }
   }, [query, selected, present])
   const groups = new Map<string, Item[]>()
   let found = 0
@@ -323,9 +329,10 @@ export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item:
 export function ModelNavigator({ id, onOpen }: Picker) {
   const { data = [], error, isFetching, refetch } = useQuery(modelsQuery)
   const weights = useQuery(weightsQuery)
-  if (id.startsWith(weightKey("")) || (!id && !data.length && weights.data?.length)) {
+  if (!id || id.startsWith(weightKey(""))) {
     return (
       <Navigator
+        key="weights"
         title="训练权重"
         selected={id === weightKey("") || !id ? weightKey(weights.data?.[0]?.id ?? "") : id}
         error={weights.error}
@@ -336,28 +343,41 @@ export function ModelNavigator({ id, onOpen }: Picker) {
           label: w.name,
           icon: Box,
           section: w.config.model,
-          detail: `${w.config.early_cycles} 圈 × ${w.config.points_per_cycle} 点 · ${dateTime(w.createdAt).slice(5)}`,
+          detail: `${inputShape(w.config)} · ${dateTime(w.createdAt).slice(5)}`,
           open: () => onOpen(weightKey(w.id)),
         }))}
       />
     )
   }
+  const names = new Map<string, number>()
+  for (const model of data) names.set(model.displayName, (names.get(model.displayName) ?? 0) + 1)
   return (
     <Navigator
-      title="ONNX 模型"
+      key="onnx"
+      title="ONNX 导出"
       selected={id && id !== "onnx" ? id : (data[0]?.id ?? "")}
       error={error}
       loading={isFetching && !data.length}
       refresh={() => void refetch()}
-      items={data.map((m) => ({
-        id: m.id,
-        label: m.displayName,
-        icon: Box,
-        tone: m.state === "failed" ? "negative" : m.state === "ready" ? undefined : "context",
-        section: m.origin === "export" ? "训练导出" : "自定义模型",
-        detail: `${m.precision ? `${m.precision.toUpperCase()} · ` : ""}${modelStates[m.state]} · ${m.manifest ? `${m.manifest.shape[1]} 圈 × ${m.manifest.shape[3]} 点` : dateTime(m.createdAt)}`,
-        open: () => onOpen(m.id),
-      }))}
+      items={data.map((m) => {
+        const prefix = m.sourceName && `${m.sourceName} · `
+        const label = prefix && m.displayName.startsWith(prefix) ? m.displayName.slice(prefix.length) : m.displayName
+        const precision = m.precision?.toUpperCase()
+        const hint =
+          m.manifest && names.get(m.displayName) === 1
+            ? `${m.manifest.shape[1]} 圈 × ${pointsPerCycle(m.manifest.shape)} 点`
+            : dateTime(m.createdAt)
+        return {
+          id: m.id,
+          label,
+          fullName: label !== m.displayName ? m.displayName : undefined,
+          icon: Box,
+          tone: m.state === "failed" ? "negative" : m.state === "ready" ? undefined : "context",
+          section: m.origin === "export" ? m.sourceName || "训练导出" : "历史导入",
+          detail: `${precision && !label.endsWith(precision) ? `${precision} · ` : ""}${modelStates[m.state]} · ${hint}`,
+          open: () => onOpen(m.id),
+        }
+      })}
     />
   )
 }

@@ -8,6 +8,7 @@ import { valuesFor } from "../../editor/suggestions"
 import { definitionOf, fieldsIn } from "../../editor/yamlFields"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
+import { inputShape } from "../../ui/format"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 import { Validation } from "./Validation"
@@ -37,7 +38,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
       edit && edit.canonical === canonical && edit.names === draft.names ? edit.text : draft.names.display(canonical),
     [canonical, edit, draft.names],
   )
-  const { entries, sections } = useMemo(() => fieldsIn(yaml.slice(0, 16384)), [yaml])
+  const { entries, sections } = useMemo(() => fieldsIn(yaml), [yaml])
   if (!item) return null
   const key = entries.has(selected) ? selected : (sections[0] ?? "mate")
   const definition = definitionOf(entries.get(key)?.value, entries)
@@ -74,7 +75,7 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
         <span className="spacer" />
         {config && (
           <span className="context">
-            {deviceName(config.device)} · {config.early_cycles} 圈 × 3 通道 × {config.points_per_cycle} 点
+            {deviceName(config.device)} · {inputShape(config)}
           </span>
         )}
         <Validation
@@ -155,7 +156,8 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
                   }
             }
             onSave={() => {
-              if (!busy && canSave && needsSave) saveDraft.mutate(false)
+              if (draft.changed) void draft.exportYaml()
+              else if (!busy && canSave && needsSave) saveDraft.mutate(false)
             }}
           />
         </AsyncView>

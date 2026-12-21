@@ -3,7 +3,7 @@ import Ajv from "ajv"
 import { Hono } from "hono"
 import { type Rename, type RestoreSelection, renameSchema, restoreSelectionSchema } from "../../contracts/http/datasets"
 import { downloadPrefix } from "../../contracts/http/format"
-import { type ExportOptions, exportSchema, maxModelBytes } from "../../contracts/http/models"
+import { type ExportOptions, exportSchema } from "../../contracts/http/models"
 import { resourceName } from "../data/datasets"
 import { UserError } from "../errors"
 import { modelRemoval } from "../experiments/removal"
@@ -47,19 +47,6 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
   api.post("/runs/:id/export", async (c) => {
     const result = await scheduler.exportModel(c.req.param("id"), await body(c, validExport))
     logs.write("operation", "info", "请求导出 ONNX 推理包。", { action: "export", target: result.displayName })
-    return c.json(result, 202)
-  })
-  api.post("/models", async (c) => {
-    const name = c.req.query("name")
-    if (
-      !name ||
-      c.req.header("content-type") !== "application/octet-stream" ||
-      c.req.header("x-batteryland-trusted") !== "yes"
-    )
-      throw new UserError("请核对模型来源并选择单个 ONNX 文件。")
-    if (Number(c.req.header("content-length")) > maxModelBytes) throw new UserError("ONNX 文件上限为 1 GiB。", 413)
-    const result = await scheduler.uploadModel(name, await c.req.arrayBuffer())
-    logs.write("operation", "info", "上传 ONNX 模型并提交结构校验。", { action: "import", target: name })
     return c.json(result, 202)
   })
   api.post("/models/:id/cancel", async (c) => c.json(await scheduler.cancelModel(c.req.param("id"))))

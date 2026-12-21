@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Empty, Select, Spin, Table, Tabs } from "antd"
-import { Copy, Download, FileUp, RotateCcw, Trash2, Upload } from "lucide-react"
+import { Alert, App, Button, Checkbox, Empty, Select, Spin, Table, Tabs, Tooltip } from "antd"
+import { Copy, Download, FileUp, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react"
 import { useContext, useState } from "react"
+import { taskSpec } from "../../../contracts/compute/components/catalog"
+import { constraintText } from "../../../contracts/compute/components/schema"
 import type {
   ComponentDetails,
   ComponentState,
@@ -15,7 +17,7 @@ import { dateTime } from "../../ui/format"
 import { OpenReference } from "../../ui/ResourceActions"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { useResourceSidebar } from "../../workbench/navigation"
-import { changeState, componentId, entryQuery, registryQuery, upload } from "./queries"
+import { changeState, componentId, entryQuery, registryQuery, syncPlatform, upload } from "./queries"
 import { example } from "./samples"
 import { UploadComponent } from "./UploadComponent"
 import "./library.css"
@@ -31,7 +33,8 @@ interface Props {
 }
 
 function Details({ item, onModels }: { item: ComponentDetails; onModels: () => void }) {
-  const snippet = example(item)
+  const [defaults, setDefaults] = useState(false)
+  const snippet = example(item, defaults)
   const { message } = App.useApp()
   async function copy(text: string) {
     try {
@@ -50,6 +53,11 @@ function Details({ item, onModels }: { item: ComponentDetails; onModels: () => v
             复制片段
           </Button>
         </div>
+        {item.parameters.some((parameter) => !parameter.required && parameter.default !== undefined) && (
+          <Checkbox checked={defaults} onChange={(event) => setDefaults(event.target.checked)}>
+            包含可选参数默认值
+          </Checkbox>
+        )}
         <pre>{snippet}</pre>
         {snippet.includes(": null") && <p className="context">请将 null 替换为构造参数的实际值。</p>}
         {item.scope === "model" && (
@@ -71,13 +79,29 @@ function Details({ item, onModels }: { item: ComponentDetails; onModels: () => v
             rowKey="name"
             columns={[
               { title: "参数", dataIndex: "name", render: (name: string) => <code>{name}</code> },
-              { title: "类型", dataIndex: "annotation", render: (v?: string) => v || "—" },
+              {
+                title: "类型与范围",
+                render: (_, parameter) => constraintText(parameter.constraint) || parameter.annotation || "—",
+              },
               { title: "要求", dataIndex: "required", render: (v: boolean) => (v ? "必填" : "可选") },
               { title: "默认值", dataIndex: "default", render: (v?: string) => v ?? "—" },
             ]}
           />
         ) : (
-          <p className="context">没有公开构造参数。</p>
+          !item.acceptsExtraParams && <p className="context">没有公开构造参数。</p>
+        )}
+        {item.inherited ? (
+          <p className="context">构造函数来自父类，请根据父类签名填写参数。</p>
+        ) : (
+          item.acceptsExtraParams && (
+            <p className="context">可在 params 中传入额外的关键字参数。实际支持的名称以构造函数为准。</p>
+          )
+        )}
+        {!!item.methods?.length && (
+          <>
+            <h2>调用方法</h2>
+            <pre>{item.methods.join("\n")}</pre>
+          </>
         )}
       </section>
     </div>
@@ -96,7 +120,7 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
     entries.find((c) => componentId(c) === id) ??
     entries.find((c) => c.scope === "model" && c.state === "enabled") ??
     entries[0]
-  const [dialog, setDialog] = useState<{ current?: Registration }>()
+  const [dialog, setDialog] = useState<{ current?: ComponentDetails }>()
   const [revision, setRevision] = useState<{ key: string; digest: string }>()
   const digest = revision && revision.key === selected?.key ? revision.digest : undefined
   const details = useQuery({
@@ -107,13 +131,24 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
   const older =
     !details.isPlaceholderData && item?.versions.find((v) => digest && digest !== item.digest && v.digest === digest)
   const filename = (older || undefined)?.filename ?? item?.filename ?? ""
+  const refresh = () =>
+    Promise.all([["components"], ["logs"]].map((queryKey) => client.invalidateQueries({ queryKey })))
+  const sync = useMutation({
+    mutationFn: syncPlatform,
+    onSuccess: async ({ count, missing }) => {
+      await refresh()
+      if (missing.length) message.warning(`请更新以下组件的注册声明：${missing.join("、")}`)
+      else message.success(`已同步 ${count} 个 DeepPlatform 组件`)
+    },
+    onError: (err) => message.error(err.message),
+  })
   const mutation = useMutation({
     mutationFn: (op: Change) => ("input" in op ? upload(op.input) : changeState(op.item, op.state)),
     onSuccess: async (result) => {
       setRevision(undefined)
       setDialog(undefined)
       onSelect(componentId(result))
-      await Promise.all([["components"], ["logs"]].map((queryKey) => client.invalidateQueries({ queryKey })))
+      await refresh()
       message.success(`${result.type} · ${stateNames[result.state]}`)
     },
     onError: (err) => {
@@ -138,11 +173,11 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
       onOk: apply,
     })
   }
-  function showDialog(current?: Registration) {
+  function showDialog(current?: ComponentDetails) {
     mutation.reset()
     setDialog({ current })
   }
-  const busy = mutation.isPending
+  const busy = mutation.isPending || sync.isPending
   return (
     <div className="page component-library">
       <div className="page-heading">
@@ -152,6 +187,11 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
           {entries.filter((entry) => entry.origin === "uploaded" && entry.state !== "deleted").length} 个上传
         </span>
         <span className="spacer" />
+        <Tooltip title="扫描 DeepPlatform 已安装的源码和注册声明，保留工作台上传的版本。">
+          <Button icon={<RefreshCw size={14} />} disabled={busy} loading={sync.isPending} onClick={() => sync.mutate()}>
+            同步 DeepPlatform
+          </Button>
+        </Tooltip>
         <Button icon={<Upload size={15} />} type="primary" onClick={() => showDialog()} disabled={busy}>
           上传组件
         </Button>
@@ -215,8 +255,12 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
             )}
           </div>
           {item.summary && <p className="component-summary">{item.summary}</p>}
+          {item.scope === "task" && !taskSpec(item.type, entries) && (
+            <Alert type="info" title="该任务已在 DeepPlatform 注册，当前工作台实验没有对应的运行流程。" />
+          )}
           <div className="component-row context">
             <code>{item.filename}</code>
+            {item.members.length > 1 && <span>同文件注册项 · {item.members.join("、")}</span>}
             <TechnicalValue value={item.digest} label="查看源码 SHA-256" />
             {item.updatedAt && <span>更新于 {dateTime(item.updatedAt)}</span>}
           </div>
@@ -255,11 +299,10 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
                           onClick={() =>
                             modal.confirm({
                               title: "将所选源码恢复为当前版本？",
-                              content: "其他版本会保留，已有实验需重新确认版本。",
+                              content: `将同时恢复 ${item.members.join("、")}。其他版本会保留，已有草稿需重新确认版本。`,
                               onOk: () =>
                                 mutation.mutate({
                                   input: {
-                                    scope: item.scope as UploadInput["scope"],
                                     filename,
                                     key: item.key,
                                     source: item.source,
@@ -316,6 +359,8 @@ export default function ComponentLibrary({ id, dark, onSelect, onModels }: Props
       {dialog && (
         <UploadComponent
           current={dialog.current}
+          registry={entries}
+          example={older ? undefined : item}
           saving={busy}
           error={mutation.error}
           onSubmit={(input) => mutation.mutate({ input })}

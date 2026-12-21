@@ -72,7 +72,7 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
   const reader = "workerActive" in data
   const training = "accelerator" in data
   const noGpu = training && !data.gpus.length
-  const label = reader ? "读取" : training ? "训练" : "推理"
+  const label = reader ? "读取" : "训练"
   const failure = data.failure ?? (state === "idle" ? prepare.error?.message : null)
   return (
     <div className="settings-columns">
@@ -111,9 +111,7 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
                 Python {versions.python} ·{" "}
                 {reader
                   ? `Polars ${versions.polars} · NumPy ${versions.numpy}`
-                  : training
-                    ? `PyTorch ${versions.torch}${versions.flower ? ` · Flower ${versions.flower}` : ""}`
-                    : `ONNX ${versions.onnx} · ONNX Runtime ${versions.onnxruntime}`}
+                  : `PyTorch ${versions.torch}${versions.flower ? ` · Flower ${versions.flower}` : ""}`}
               </dd>
             </>
           )}
@@ -122,10 +120,10 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
               <dt>读取进程</dt>
               <dd>{data.workerActive ? "运行中" : "未驻留"}</dd>
             </>
-          ) : training ? (
+          ) : (
             <>
               <dt>计算资源</dt>
-              <dd>每个任务 2 个 CPU 线程 · CUDA {versions?.cuda ?? "版 PyTorch"}</dd>
+              <dd>{versions?.cuda ? `CUDA ${versions.cuda}` : "CUDA 版 PyTorch"}</dd>
               <dt>可用显卡</dt>
               <dd>
                 {count(data.gpus.length)} 张 NVIDIA 显卡 ·{" "}
@@ -140,17 +138,13 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
                 </>
               )}
             </>
-          ) : null}
-          {"cacheBytes" in data && (
-            <>
-              <dt>{reader ? "信号" : "特征"}缓存</dt>
-              <dd>
-                {size(data.cacheBytes)} / {size(data.cacheLimit)} · {count(data.cacheEntries)}
-                {"cacheEntryLimit" in data && ` / ${count(data.cacheEntryLimit)}`} 份
-                {data.cacheEntries > 0 && <ClearCache reader={reader} bytes={data.cacheBytes} />}
-              </dd>
-            </>
           )}
+          <dt>{reader ? "信号" : "特征"}缓存</dt>
+          <dd>
+            {size(data.cacheBytes)} / {size(data.cacheLimit)} · {count(data.cacheEntries)}
+            {"cacheEntryLimit" in data && ` / ${count(data.cacheEntryLimit)}`} 份
+            {data.cacheEntries > 0 && <ClearCache reader={reader} bytes={data.cacheBytes} />}
+          </dd>
         </dl>
         {data.installed && (
           <Button
@@ -184,22 +178,7 @@ export function EnvironmentSettings({ purpose }: { purpose: Purpose }) {
             。
           </p>
         )}
-        {noGpu ? (
-          <p className="fine-print">
-            当前无法使用 NVIDIA 显卡。实验仍可在配置中用 cpu 运行，电芯曲线和分析索引不受影响。
-          </p>
-        ) : (
-          <p className="fine-print">
-            {state === "ready" && "环境已通过检查，可在本机离线复用。"}
-            {training && "指定的显卡被占用时，任务会排队等待。"}
-            {reader
-              ? "信号读取进程空闲一分钟后释放。"
-              : training
-                ? "相同电芯和特征配置可复用计算结果。"
-                : "使用 ONNX Runtime 的 CPU 执行提供程序。"}
-            {(reader || training) && "缓存到达上限时优先回收最久未用的内容。"}
-          </p>
-        )}
+        {noGpu && <p className="fine-print">训练需要可用的 NVIDIA 显卡。电芯曲线和分析索引仍可使用。</p>}
       </section>
     </div>
   )

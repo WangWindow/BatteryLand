@@ -1,24 +1,21 @@
 import type { Database } from "bun:sqlite"
 import { copyFile, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { stripVTControlCharacters } from "node:util"
 import { isMap, isSeq, parseDocument } from "yaml"
+import { defaultTask, taskSpec } from "../../contracts/compute/components/catalog"
 import { isFederated } from "../../contracts/compute/federation"
 import { metricLabel, metricScores, metricUnit } from "../../contracts/compute/metrics"
+import { componentPath } from "../../contracts/compute/references"
 import { isTransfer } from "../../contracts/compute/transfer"
 import type { Extensions } from "../../contracts/http/components"
-import {
-  type ExperimentConfig,
-  type InferenceConfig,
-  isOnnx,
-  isWeightEvaluation,
-} from "../../contracts/http/experiments"
+import { type ExperimentConfig, isWeightEvaluation } from "../../contracts/http/experiments"
 import { type EpochRecord, onlyPredicts, type RunDetail } from "../../contracts/http/runs"
 import type { Trial } from "../../contracts/http/transfer"
 import { sourceText } from "../components/catalog"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
-import { assetFile, resolveAsset } from "../models/catalog"
-import type { ComputeEnvironment } from "../runtime/environments"
+import type { ComputeEnvironment, PlatformExport } from "../runtime/environments"
 import { runDirectory } from "../storage/artifacts"
 import { parsePlatformJson, readLog, readResult, readStatus } from "./experiment"
 import { fileDigest } from "./outcome"
@@ -26,7 +23,6 @@ import { transition } from "./records"
 
 /** 本次运行读取的已有权重：评估取被评估的模型，微调取源模型，从头训练的对照组不读取权重。 */
 export function weightReference(config: ExperimentConfig, trial: Trial | null) {
-  if (isOnnx(config)) return { id: config.model_asset_id, file: "model.onnx", digest: config.model_sha256 }
   if (isWeightEvaluation(config))
     return { id: config.weight_run_id, file: config.checkpoint, digest: config.model_sha256 }
   if (isTransfer(config) && trial?.method !== "scratch")
@@ -34,23 +30,13 @@ export function weightReference(config: ExperimentConfig, trial: Trial | null) {
   return undefined
 }
 
-/** 把已有的权重或 ONNX 模型复制到本次运行目录，核对摘要后交给平台任务读取。 */
+/** 把已有的权重复制到本次运行目录，核对摘要后交给平台任务读取。 */
 export async function stagePretrain(
-  db: Database,
   dataDir: string,
-  run: RunDetail,
   reference: NonNullable<ReturnType<typeof weightReference>>,
   dir: string,
   signal: AbortSignal,
 ) {
-  if (reference.file === "model.onnx") {
-    await mkdir(join(dir, "pretrain"), { mode: 0o700 })
-    await Bun.write(
-      join(dir, "pretrain", "model.onnx"),
-      await assetFile(dataDir, resolveAsset(db, run.config as InferenceConfig), "model.onnx"),
-    )
-    return join(dir, "pretrain")
-  }
   if (reference.file !== "checkpoint") throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
   // 配置里记着权重的摘要：复制之前核对源运行目录里的文件仍是这一份
   const checkpoint = join(runDirectory(dataDir, reference.id), "checkpoint")
@@ -65,22 +51,24 @@ export async function stagePretrain(
   return join(dir, "pretrain")
 }
 
-/** 平台按文件名区分电芯。Tongji 的寿命标签把文件名里的 -- 记作 -#。 */
-export function labelKey(name: string) {
-  return name.startsWith("Tongji") ? name.replaceAll("--", "-#") : name
-}
-
-/** 电芯所在的各个数据源目录。平台的 data_root 在这些目录的子目录里按文件名查找电芯。 */
+/** Bind each selected filename to its exact directory and digest, even if another folder has a newer copy. */
 export function dataRoots(db: Database, cells: Plan["cells"]) {
   const rows = db
-    .query<{ path: string }, [string]>(
-      `SELECT DISTINCT s.path FROM files f JOIN sources s ON s.id=f.source_id
-       WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY s.path`,
+    .query<{ id: string; path: string }, [string]>(
+      `SELECT DISTINCT s.id,s.path FROM files f JOIN sources s ON s.id=f.source_id
+       WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY s.id`,
     )
     .all(JSON.stringify(cells.map((cell) => cell.liveId)))
-  if (rows.length !== new Set(cells.map((cell) => cell.sourceId)).size)
-    throw new UserError("电芯所在的目录已变化，请刷新目录索引并核对划分。", 409)
-  return rows.map((row) => row.path)
+  const indexes = new Map(rows.map((row, i) => [row.id, i]))
+  const files = Object.fromEntries(
+    cells.map((cell) => {
+      const root = indexes.get(cell.sourceId)
+      if (root === undefined) throw new UserError("电芯所在的目录已变化，请刷新索引。", 409)
+      return [cell.name, { root, group: cell.group, sha256: cell.digest }]
+    }),
+  )
+  if (Object.keys(files).length !== cells.length) throw new UserError("所选电芯存在重名文件，请核对数据划分。", 422)
+  return { roots: rows.map((row) => row.path), files }
 }
 
 /**
@@ -91,14 +79,12 @@ export async function stageComponents(db: Database, dir: string, extensions?: Ex
   if (!extensions && !federationDir) return undefined
   const folder = join(dir, "components")
   await mkdir(folder, { mode: 0o700 })
-  if (federationDir)
-    await copyFile(join(federationDir, "batteryland_compute", "federation.py"), join(folder, "federation.py"))
-  for (const [scope, entry] of Object.entries(extensions ?? {}))
-    if (entry)
-      await writeFile(join(folder, `${scope}_${entry.digest.slice(0, 16)}.py`), sourceText(db, entry.digest), {
-        flag: "wx",
-        mode: 0o600,
-      })
+  if (federationDir) await copyFile(join(federationDir, "federation.py"), join(folder, "federation.py"))
+  const digests = new Set(Object.values(extensions ?? {}).flatMap((entry) => (entry ? [entry.digest] : [])))
+  for (const digest of digests) {
+    const source = sourceText(db, digest)
+    await writeFile(join(folder, `component_${digest}.py`), source, { flag: "wx", mode: 0o600 })
+  }
   return folder
 }
 
@@ -109,27 +95,30 @@ function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
   if (trial) doc.deleteIn(["mate", "transfer"])
   if (trial?.seed != null) doc.setIn(["mate", "seed"], trial.seed)
   if (trial?.method === "scratch") {
-    const staged = doc.getIn(["task", "type"]) === "LPFT"
+    const staged =
+      taskSpec(doc.getIn(["task", "type"]))?.staged ??
+      (isTransfer(run.config) && run.config.transfer_strategies.includes("staged"))
     doc.deleteIn(["mate", "pretrain_path"])
-    doc.setIn(["task"], { type: "BatteryLifeRun" })
+    doc.setIn(["task"], { type: defaultTask("train") })
     // 分阶段微调给两个阶段各配一组组件，对照组取 FT 阶段的那组；普通实验的组件不按阶段命名
     if (staged)
       for (const [scope, name] of [
         ["optimizers", "optimizer"],
         ["schedulers", "scheduler"],
         ["others", "early_stop"],
-      ]) {
-        const node = doc.getIn([scope], true)
+      ] as const) {
+        const [root] = componentPath(doc, scope)
+        const node = doc.getIn([root], true)
         if (!isSeq(node)) continue
-        const item = node.items.find((entry) => isMap(entry) && String(entry.get("name") ?? "").endsWith("_FT"))
+        const item = node.items.find((entry) => isMap(entry) && entry.get("name") === `${name}_FT`)
         if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
         const copy = item.clone()
         copy.set("name", name)
-        doc.set(scope, copy)
+        doc.set(root, copy)
       }
     // 对照组训练全部参数
-    doc.setIn(["optimizers", "params", "used_parameters"], "ALL")
-  } else if (trial?.method === "direct") doc.setIn(["task"], { type: "BatteryLifeEvaluate" })
+    doc.setIn([...componentPath(doc, "optimizers", "optimizer"), "params", "used_parameters"], "ALL")
+  } else if (trial?.method === "direct") doc.setIn(["task"], { type: defaultTask("evaluate") })
 }
 
 /**
@@ -140,18 +129,24 @@ export async function prepareExperiment(
   dir: string,
   run: RunDetail,
   plan: Plan,
-  roots: string[],
-  binding: { device: string; workers: number; pretrain?: string },
+  { roots, files }: ReturnType<typeof dataRoots>,
+  binding: { device: string; workers: number; pretrain?: string; createWorkDir: () => Promise<string> },
 ) {
   const doc = parseDocument(run.yaml)
+  const params = [...componentPath(doc, "datafactory"), "params"]
   if (isFederated(run.config)) {
     if (!plan.clients?.length || plan.cells.some((cell) => cell.client == null))
       throw new UserError("缺少联邦客户端划分。", 422)
     doc.setIn(["task"], { type: "BatteryLandFederation" })
-    doc.setIn(["datafactory", "params", "dataset"], run.id)
+    doc.setIn([...params, "dataset"], run.id)
     // The factory requires both arguments. Use the same window for every client.
-    doc.setIn(["datafactory", "params", "eval_cycle_min"], 1)
-    doc.setIn(["datafactory", "params", "eval_cycle_max"], run.config.early_cycles)
+    for (const [name, fallback] of [
+      ["eval_cycle_min", 1],
+      ["eval_cycle_max", run.config.early_cycles],
+    ] as const) {
+      const key = [...params, name]
+      if (!doc.hasIn(key) && (run.config.platform?.factory.inputs?.includes(name) ?? true)) doc.setIn(key, fallback)
+    }
     doc.setIn(["mate", "federation"], {
       strategy: run.config.federated_strategy,
       params: run.config.strategy_parameters ?? {},
@@ -162,7 +157,7 @@ export async function prepareExperiment(
     const assignment = Object.fromEntries(plan.cells.map((cell) => [cell.name, cell.client]))
     await writeFile(join(dir, "clients.json"), JSON.stringify(assignment, null, 2), { flag: "wx", mode: 0o600 })
   }
-  const dataset = doc.getIn(["datafactory", "params", "dataset"])
+  const dataset = doc.getIn([...params, "dataset"])
   if (doc.errors.length || typeof dataset !== "string" || !dataset.trim())
     throw new UserError("实验配置缺少 datafactory.params.dataset。", 422)
   const split = { dataset, train: [] as string[], val: [] as string[], test: [] as string[] }
@@ -173,7 +168,7 @@ export async function prepareExperiment(
     // 评估运行只带一组电芯，平台的评估任务从 test 组读取
     const role = onlyPredicts(run) && cell.role === "validation" ? "test" : cell.role
     split[slot[role]].push(cell.name)
-    if (cell.eol !== null) labels[labelKey(cell.name)] = cell.eol
+    if (cell.eol !== null) labels[cell.name] = cell.eol
     if (role === "test") seen[cell.name] = "seen"
   }
   for (const folder of ["data_split", "Life labels", "seen_unseen_labels"])
@@ -186,27 +181,32 @@ export async function prepareExperiment(
     json(`seen_unseen_labels/${run.id}.json`, seen),
   ])
 
-  const params = ["datafactory", "params"]
   const mate = ["mate"]
-  doc.setIn([...params, "root_path"], dir)
-  doc.setIn([...params, "split_dir"], join(dir, "data_split"))
-  doc.setIn([...params, "data_root"], roots)
-  doc.setIn([...params, "num_workers"], isFederated(run.config) ? 0 : binding.workers)
+  const inputs = run.config.platform?.factory.inputs
+  const inject = (key: string, value: unknown) => {
+    if (!inputs || inputs.includes(key)) doc.setIn([...params, key], doc.createNode(value))
+  }
+  inject("root_path", dir)
+  inject("split_dir", join(dir, "data_split"))
+  inject("data_root", roots)
+  inject("num_workers", binding.workers)
+  if (inputs?.includes("cell_manifest")) {
+    const name = "cells.json"
+    await json(name, files)
+    inject("cell_manifest", join(dir, name))
+  }
+  if (inputs?.includes("raw_root")) inject("raw_root", roots)
+  if (inputs?.includes("cache_dir")) inject("cache_dir", join(await binding.createWorkDir(), "cache"))
   doc.setIn([...mate, "device"], binding.device)
   // 运行组件写死设备时与 mate.device 一致；@device 引用随 mate.device 变化
-  const device = doc.getIn(["runtime", "params", "device"])
-  if (typeof device === "string" && !device.startsWith("@")) doc.setIn(["runtime", "params", "device"], binding.device)
+  const devicePath = [...componentPath(doc, "runtime", "accelerator"), "params", "device"]
+  const device = doc.getIn(devicePath)
+  if (typeof device === "string" && device !== "@device") doc.setIn(devicePath, binding.device)
   // 没有寿命标签的电芯只参与预测
-  if (plan.cells.some((cell) => cell.eol === null)) doc.setIn([...params, "require_labels"], false)
+  if (plan.cells.some((cell) => cell.eol === null)) inject("require_labels", false)
   // 平台按验证指标保存最佳模型；没有验证组时保留末轮权重
   if (!run.counts.validation && !onlyPredicts(run)) doc.setIn([...mate, "save_stopping_checkpoint"], true)
   if (binding.pretrain) doc.setIn([...mate, "pretrain_path"], binding.pretrain)
-  if (isOnnx(run.config)) {
-    // 计算图的输入形状在导出时固定为 [1, N, 3, P]：只取完整窗口，每块电池推理一次
-    doc.setIn(["model"], { type: "ONNX", name: "model", params: { directory: binding.pretrain } })
-    doc.setIn([...params, "eval_cycle_min"], run.config.early_cycles)
-    doc.setIn([...params, "eval_cycle_max"], run.config.early_cycles)
-  }
   applyTrial(doc, run)
   await writeFile(join(dir, "config.yaml"), doc.toString({ lineWidth: 0 }), { flag: "wx", mode: 0o600 })
 }
@@ -234,8 +234,9 @@ export async function runExperiment(
   record: (metrics: EpochRecord) => void,
   started: () => Promise<void>,
   components?: string,
+  conversion?: PlatformExport,
 ) {
-  const command = env.platform(dir, components)
+  const command = env.platform(dir, components, conversion)
   // POSIX 上平台进程自成一个进程组，它启动的子进程都在这个组里
   const group = process.platform !== "win32"
   const child = Bun.spawn({
@@ -334,12 +335,12 @@ export async function runExperiment(
     if (status?.status === "completed") return
     if (status)
       throw new UserError(
-        `deeplatform ${status.status === "failed" ? "运行失败" : "被中断"}：${(status.error ?? "详见 train.log").slice(0, 300)}`,
+        `DeepPlatform ${status.status === "failed" ? "运行失败" : "被中断"} · ${stripVTControlCharacters(status.error ?? "详见 train.log").slice(0, 300)}`,
         422,
       )
     await writeFile(join(dir, "console.log"), output, { flag: "wx" }).catch(() => {})
     const last = output.trim().split("\n").filter(Boolean).at(-1) ?? `退出码 ${code}`
-    throw new UserError(`deeplatform 未能启动：${last.slice(0, 300)}`, 503)
+    throw new UserError(`DeepPlatform 未能启动 · ${stripVTControlCharacters(last).slice(0, 300)}`, 503)
   } finally {
     signal.removeEventListener("abort", stop)
     stop()

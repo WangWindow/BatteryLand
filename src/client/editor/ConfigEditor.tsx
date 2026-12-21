@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react"
 import type { Problem } from "../../contracts/compute/config"
+import { yamlLimit } from "../../contracts/http/experiments"
 import { type EditorTarget, type Hints, locate, registerHints } from "./completions"
 import { bindSave, monaco } from "./monaco"
 import { fieldsIn } from "./yamlFields"
@@ -74,7 +75,7 @@ export default function ConfigEditor({
     let previous = 0
     let fields: ReturnType<typeof fieldsIn> | undefined
     const cursor = editor.onDidChangeCursorPosition(({ position }) => {
-      if (model.getValueLength() > 16384) return
+      if (model.getValueLength() > yamlLimit) return
       if (previous !== model.getVersionId()) {
         fields = fieldsIn(model.getValue())
         previous = model.getVersionId()

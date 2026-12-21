@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
 import Ajv from "ajv"
 import { Hono } from "hono"
+import { defaultSeedRepeats } from "../../contracts/compute/transfer"
 import { type RestoreSelection, restoreSelectionSchema } from "../../contracts/http/datasets"
 import {
   type ArchiveExperiment,
@@ -78,7 +79,7 @@ export function experimentRoutes(
         c.req.param("split"),
         Number(c.req.query("size")),
         Number(c.req.query("seed")),
-        Number(c.req.query("repeats") ?? 1),
+        Number(c.req.query("repeats") ?? defaultSeedRepeats),
         observationCutoff(c.req.query("cutoff")),
       ),
     ),
