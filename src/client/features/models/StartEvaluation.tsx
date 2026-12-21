@@ -1,53 +1,50 @@
-import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, Empty, Modal, Select, Spin } from "antd"
 import { useState } from "react"
 import { evaluableAsset } from "../../../contracts/compute/onnx"
-import { compareNames, dateTime } from "../../ui/format"
+import { dateTime } from "../../ui/format"
 import { Evaluation, type EvaluationActions, type EvaluationSelection } from "./Evaluation"
-import { modelsQuery, weightsQuery } from "./queries"
+import { assetLabel, useModelLibrary } from "./library"
 import "./models.css"
 
 interface Props extends Pick<EvaluationActions, "onBrowse" | "onExperiment"> {
   split?: string
-  weights?: string
+  model?: string
   onClose: () => void
   onTraining: () => void
 }
 
 /** 从划分、实验或训练结果进入时沿用所选资源，输入校验和模板与模型库共用。 */
-export default function StartEvaluation({ split, weights, onClose, onBrowse, onExperiment, onTraining }: Props) {
+export default function StartEvaluation({ split, model, onClose, onBrowse, onExperiment, onTraining }: Props) {
   const [evaluation, setEvaluation] = useState<EvaluationSelection>({ split: split ?? "" })
-  const [id, setId] = useState(weights)
-  const trained = useQuery(weightsQuery)
-  const models = useQuery(modelsQuery)
-  const sources = (trained.data ?? []).filter((run) => run.weights.length)
-  const graphs = (models.data ?? []).filter(evaluableAsset)
-  const groups = [
-    {
-      label: "训练权重",
-      options: sources.map((run) => ({
-        value: run.id,
-        label: `${run.name} · ${run.config.model} · ${dateTime(run.createdAt)}`,
-      })),
-    },
-    {
-      label: "ONNX 模型",
-      options: graphs.map((asset) => ({
-        value: asset.id,
-        label: `ONNX · ${asset.displayName} · ${dateTime(asset.createdAt)}`,
-      })),
-    },
-  ].filter((group) => group.options.length)
-  for (const group of groups) group.options.sort((a, b) => compareNames(a.label, b.label))
-  const loading = trained.isLoading || models.isLoading
-  const selected = id ?? (!loading && sources.length + graphs.length === 1 ? groups[0]?.options[0]?.value : undefined)
-  const source = sources.find((run) => run.id === selected)
+  const [id, setId] = useState(model)
+  const { groups, weights, models, loading } = useModelLibrary()
+  const options = groups.flatMap((group) => {
+    const variants = group.assets.filter(evaluableAsset).map((asset) => ({
+      value: asset.id,
+      title: `${group.name} · ONNX · ${assetLabel(asset)}`,
+      label: `ONNX · ${assetLabel(asset)} · ${dateTime(asset.createdAt)}`,
+    }))
+    if (group.run?.weights.length) {
+      variants.unshift({
+        value: group.id,
+        title: `${group.name} · 训练权重 · ${group.run.config.model}`,
+        label: `训练权重 · ${group.run.config.model}`,
+      })
+    }
+    return variants.length
+      ? [{ key: group.id, label: `${group.name} · ${dateTime(group.createdAt)}`, options: variants }]
+      : []
+  })
+  const only = options.length === 1 && options[0]?.options.length === 1
+  const selected = id ?? (!loading && only ? options[0]?.options[0]?.value : undefined)
+  const source = groups.find((group) => group.id === selected)?.run
   const weight = source?.weights[0]
-  const asset = graphs.find((item) => item.id === selected)
+  const graph = models.data?.find((item) => item.id === selected)
+  const asset = graph && evaluableAsset(graph) ? graph : undefined
   const actions = { visible: true, evaluation, onEvaluationChange: setEvaluation, onBrowse, onExperiment }
   return (
     <Modal open title="新建评估实验" width={670} onCancel={onClose} footer={null}>
-      {[trained, models].map(
+      {[weights, models].map(
         (query, index) =>
           query.error && (
             <Alert
@@ -58,11 +55,11 @@ export default function StartEvaluation({ split, weights, onClose, onBrowse, onE
             />
           ),
       )}
-      {!groups.length ? (
+      {!options.length ? (
         loading ? (
           <Spin />
         ) : (
-          !trained.error &&
+          !weights.error &&
           !models.error && (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可评估的训练权重或 ONNX 模型">
               <Button onClick={onTraining}>前往实验</Button>
@@ -77,11 +74,12 @@ export default function StartEvaluation({ split, weights, onClose, onBrowse, onE
               id="evaluation-model"
               style={{ flex: 1, minWidth: 180 }}
               placeholder="选择训练权重或 ONNX 模型"
-              showSearch={{ optionFilterProp: "label" }}
+              showSearch={{ optionFilterProp: ["label", "title"] }}
               loading={loading}
-              value={selected}
+              value={weight || asset ? selected : undefined}
               onChange={setId}
-              options={groups}
+              options={options}
+              optionLabelProp="title"
             />
           </div>
           {!loading && id && !source && !asset && <Alert type="warning" title="所选模型已不可用，请重新选择。" />}

@@ -50,8 +50,8 @@ export interface WeightRef {
   epoch: number
 }
 /** 平台保存的 checkpoint：有验证组时是验证最佳轮次，否则是末轮。 */
-export function weightLabel(epoch: number | null) {
-  return `平台权重 · 第 ${epoch ?? "—"} 轮`
+export function weightLabel(epoch: number | null, federated = false) {
+  return `${federated ? "Round" : "Epoch"} ${epoch ?? "—"}`
 }
 
 export interface SourceModel {

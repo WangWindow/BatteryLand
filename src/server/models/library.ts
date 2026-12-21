@@ -13,6 +13,7 @@ import {
   type Precision,
   pointsPerCycle,
 } from "../../contracts/http/models"
+import { weightLabel } from "../../contracts/http/transfer"
 import { registry } from "../components/catalog"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
@@ -184,7 +185,7 @@ export class ModelLibrary {
     await preflight(precision)
     const concurrent = previous(this.db, key)
     if (concurrent) return getModel(this.db, concurrent)
-    const suffix = ` · ${run.config.model} · 第 ${epoch} 轮 · ${precision.toUpperCase()}`
+    const suffix = ` · ${run.config.model} · ${weightLabel(epoch, !!run.clients.length)} · ${precision.toUpperCase()}`
     const title =
       run.name
         .slice(0, Math.max(1, 80 - suffix.length))

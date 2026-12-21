@@ -14,7 +14,6 @@ import { RegistrationDialog, Resources } from "../features/data/Resources"
 import { totals } from "../features/data/summary"
 import { openGuide, useGuideLocation } from "../features/docs/location"
 import { type ExperimentGroup, type ExperimentRequest, experimentsQuery } from "../features/experiments/queries"
-import type { EvaluationSelection } from "../features/models/Evaluation"
 import { weightKey } from "../features/models/queries"
 import { runQuery } from "../features/runs/queries"
 import { AsyncView } from "../ui/AsyncView"
@@ -125,8 +124,8 @@ function Session({
     simulationId ? { resume: simulationId } : undefined,
   )
   const [selectedSplit, setSelectedSplit] = useSelection(library.instance, "split")
-  const [evaluation, setEvaluation] = useState<{ split?: string; weights?: string }>()
-  const [modelEvaluation, setModelEvaluation] = useState<EvaluationSelection>({ split: "" })
+  const [evaluation, setEvaluation] = useState<{ split?: string; model?: string }>()
+  const evaluateModel = (model?: string) => setEvaluation({ model })
   const [studyId, setStudyId] = useSelection(library.instance, "study")
   const [componentId, setComponentId] = useSelection(library.instance, "component")
   const [modelId, setModelId] = useSelection(library.instance, "model")
@@ -174,7 +173,6 @@ function Session({
     navigate("experiments")
   }
   const showModel = (id: string) => {
-    if (id !== modelId && id.startsWith(weightKey(""))) setModelEvaluation({ split: "" })
     setModelId(id)
     navigate("models")
   }
@@ -365,7 +363,7 @@ function Session({
           onConsume={() => setStart(undefined)}
           onRun={showRun}
           onModel={showModel}
-          onEvaluate={(weights) => setEvaluation({ weights })}
+          onEvaluate={evaluateModel}
           onBrowse={inspectSplit}
         />
       </AsyncView>
@@ -379,7 +377,7 @@ function Session({
           onConsume={() => setSimulation(undefined)}
           onSelect={setSimulationId}
           onModel={showModel}
-          onEvaluate={(weights) => setEvaluation({ weights })}
+          onEvaluate={evaluateModel}
           onPreview={(sourceId, file, cycle, digest) => preview([file], cycle, sourceId, digest)}
           onRun={showRun}
           onBrowse={inspectSplit}
@@ -409,8 +407,7 @@ function Session({
           dark={dark}
           visible={!guide && !settings && active === "models"}
           id={modelId}
-          evaluation={modelEvaluation}
-          onEvaluationChange={setModelEvaluation}
+          onEvaluate={evaluateModel}
           onSelect={setModelId}
           onTraining={showExperiments}
           onExperiment={createExperiment}

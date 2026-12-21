@@ -19,13 +19,12 @@ import {
 } from "lucide-react"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
 import { type Experiment, experimentKinds } from "../../contracts/http/experiments"
-import { pointsPerCycle } from "../../contracts/http/models"
 import { componentId, registryQuery } from "../features/components/queries"
 import { datasetsQuery, partitionItems, selectedPartition } from "../features/datasets/queries"
 import { experimentColor, experimentState, experimentStatus, experimentsQuery } from "../features/experiments/queries"
-import { modelStates, modelsQuery, weightKey, weightsQuery } from "../features/models/queries"
+import { groupDetail, groupSearch, selectedGroup, useModelLibrary } from "../features/models/library"
 import { studiesQuery, status as studyStatus } from "../features/studies/queries"
-import { compareNames, count, dateTime, inputShape } from "../ui/format"
+import { compareNames, count, dateTime } from "../ui/format"
 import "./research.css"
 
 interface Item {
@@ -272,7 +271,7 @@ function experimentDetail(e: Experiment) {
     : e.running && e.planned > 1
       ? `微调 ${e.completed}/${e.planned} 项`
       : e.running && e.epochs && e.epoch
-        ? `${e.epoch}/${e.epochs} 轮`
+        ? `${e.kind === "federated" ? "Round" : "Epoch"} ${e.epoch}/${e.epochs}`
         : e.model
   return `${experimentStatus(e)} · ${progress}`
 }
@@ -350,58 +349,27 @@ export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item:
 }
 
 export function ModelNavigator({ id, onOpen }: Picker) {
-  const { data = [], error, isFetching, refetch } = useQuery(modelsQuery)
-  const weights = useQuery(weightsQuery)
-  if (!id || id.startsWith(weightKey(""))) {
-    return (
-      <Navigator
-        key="weights"
-        title="训练权重"
-        selected={id === weightKey("") || !id ? weightKey(weights.data?.[0]?.id ?? "") : id}
-        error={weights.error}
-        loading={weights.isLoading}
-        refresh={() => void weights.refetch()}
-        items={(weights.data ?? []).map((w) => ({
-          id: weightKey(w.id),
-          label: w.name,
-          icon: Box,
-          section: w.config.model,
-          detail: `${inputShape(w.config)} · ${dateTime(w.createdAt).slice(5)}`,
-          open: () => onOpen(weightKey(w.id)),
-        }))}
-      />
-    )
-  }
-  const names = new Map<string, number>()
-  for (const model of data) names.set(model.displayName, (names.get(model.displayName) ?? 0) + 1)
+  const { groups, weights, models, loading } = useModelLibrary()
   return (
     <Navigator
-      key="onnx"
-      title="ONNX 导出"
-      selected={id && id !== "onnx" ? id : (data[0]?.id ?? "")}
-      error={error}
-      loading={isFetching && !data.length}
-      refresh={() => void refetch()}
-      items={data.map((m) => {
-        const prefix = m.sourceName && `${m.sourceName} · `
-        const label = prefix && m.displayName.startsWith(prefix) ? m.displayName.slice(prefix.length) : m.displayName
-        const precision = m.precision?.toUpperCase()
-        const hint =
-          m.manifest && names.get(m.displayName) === 1
-            ? `${m.manifest.shape[1]} 圈 × ${pointsPerCycle(m.manifest.shape)} 点`
-            : dateTime(m.createdAt)
-        return {
-          id: m.id,
-          label,
-          fullName: label !== m.displayName ? m.displayName : undefined,
-          icon: Box,
-          tone: m.state === "failed" ? "negative" : m.state === "ready" ? undefined : "context",
-          section: m.origin === "export" ? m.sourceName || "训练导出" : "历史导入",
-          sectionLast: m.origin === "upload",
-          detail: `${precision && !label.endsWith(precision) ? `${precision} · ` : ""}${modelStates[m.state]} · ${hint}`,
-          open: () => onOpen(m.id),
-        }
-      })}
+      title="模型库"
+      selected={selectedGroup(groups, id)?.id ?? ""}
+      error={weights.error ?? models.error}
+      loading={loading}
+      refresh={() => {
+        void weights.refetch()
+        void models.refetch()
+      }}
+      items={groups.map((group) => ({
+        id: group.id,
+        label: group.name,
+        fullName: groupSearch(group),
+        detail: groupDetail(group),
+        icon: Box,
+        section: group.run?.config.model ?? (group.assets[0]?.origin === "upload" ? "历史导入" : "其他导出"),
+        sectionLast: !group.run,
+        open: () => onOpen(group.id),
+      }))}
     />
   )
 }

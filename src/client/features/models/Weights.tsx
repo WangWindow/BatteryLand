@@ -3,14 +3,16 @@ import { useState } from "react"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { type SourceModel, weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { decimal, downloadPrefix, inputShape, size } from "../../ui/format"
+import { dateTime, decimal, downloadPrefix, inputShape, size } from "../../ui/format"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
 import { StartTransfer } from "../transfer/StartTransfer"
-import { Evaluation, type EvaluationActions } from "./Evaluation"
+import type { EvaluationActions } from "./Evaluation"
 import { Export } from "./Export"
+import { weightKey } from "./queries"
 
-interface Props extends EvaluationActions {
+interface Props extends Pick<EvaluationActions, "onExperiment" | "onBrowse"> {
+  onEvaluate: (model: string) => void
   dark: boolean
   run: SourceModel
   onRun: (id: string) => void
@@ -25,7 +27,7 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
   const path = `runs/${run.id}/artifacts/${encodeURIComponent(`checkpoint/${filename}`)}`
   const download = `${downloadPrefix(run)}-${filename}`
   return (
-    <article className="model-detail">
+    <>
       <div className="model-line">
         <h2>{run.name}</h2>
         <span className="spacer" />
@@ -35,7 +37,6 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
         {!("source_run_id" in config) && !("federated_strategy" in config) && (
           <StartTransfer from={run.id} onStart={props.onExperiment} onBrowse={props.onBrowse} />
         )}
-        <Export run={run} onOpen={onSelect} />
       </div>
       <div className="model-line context">
         {run.clients?.length ? (
@@ -48,8 +49,9 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
             ))}
           </>
         ) : (
-          `${partitionLabel(run)} · 原生训练权重`
+          partitionLabel(run)
         )}
+        <time>{dateTime(run.createdAt)}</time>
       </div>
       <dl className="metadata">
         <dt>网络</dt>
@@ -61,13 +63,15 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
         <dd>{inputShape(config)}</dd>
         <dt>{config.platform?.factory.params.log_eol === true ? "log(EOL)" : "标签缩放"}</dt>
         <dd>{run.labels ? `均值 ${decimal(run.labels.mean)} · 尺度 ${decimal(run.labels.scale)}` : "—"}</dd>
-        <dt>检查点</dt>
+        <dt>训练权重</dt>
         <dd>
           <div className="model-line">
-            <span>{weightLabel(weight.epoch)}</span>
+            <span>{weightLabel(weight.epoch, !!run.clients?.length)}</span>
             <span>{size(weight.bytes)}</span>
             <Button onClick={() => setPreview(true)}>预览权重</Button>
             <DownloadFile path={path} name={download} />
+            <Button onClick={() => props.onEvaluate(weightKey(run.id))}>评估权重</Button>
+            <Export run={run} onOpen={onSelect} />
             {preview && (
               <ArtifactPreview
                 path={path}
@@ -86,7 +90,6 @@ export function Weights({ run, onRun, onSelect, ...props }: Props) {
           <TechnicalValue value={weight.digest} />
         </dd>
       </dl>
-      <Evaluation {...props} run={run} weight={weight} />
-    </article>
+    </>
   )
 }

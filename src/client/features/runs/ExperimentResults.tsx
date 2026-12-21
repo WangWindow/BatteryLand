@@ -40,7 +40,8 @@ import { experimentColor, experimentStatus } from "../experiments/queries"
 import type { useDraft } from "../experiments/useDraft"
 import { Participants } from "../federation/Participants"
 import { Export } from "../models/Export"
-import { weightKey } from "../models/queries"
+import { ExportList } from "../models/ExportList"
+import { modelsQuery, weightKey } from "../models/queries"
 import { type PreviewEstimate, Results } from "../results/Results"
 import { Controls } from "../transfer/Controls"
 import { RunDomains } from "../transfer/Domains"
@@ -64,7 +65,7 @@ interface Props {
   draft: ReturnType<typeof useDraft>
   experiment: Experiment
   onModel: (id: string) => void
-  onEvaluate: (weights?: string) => void
+  onEvaluate: (model?: string) => void
   onRun: (id: string) => void
   onBrowse: (version: string, split: string) => void
   onPreview: PreviewEstimate
@@ -125,6 +126,10 @@ function Details({
       : undefined
   const prediction = inference || run.trial?.method === "direct"
   const succeeded = run.state === "succeeded"
+  const trained = succeeded && !prediction
+  const [selectedExport, setSelectedExport] = useState("")
+  const models = useQuery({ ...modelsQuery, enabled: visible && trained })
+  const exports = trained ? models.data?.filter((asset) => asset.sourceId === run.id) : undefined
   const hasResult = succeeded && run.estimates.length > 0
   const running = active(run.state)
   const activeId = experiment.running > 0 ? experiment.runId : null
@@ -180,9 +185,9 @@ function Details({
         )}
         <span className="spacer" />
         {running && <Cancel run={run} />}
-        {succeeded && !prediction && <Button onClick={() => onEvaluate(run.id)}>用此权重评估</Button>}
-        {succeeded && !prediction && <Export run={run} onOpen={onModel} />}
-        {succeeded && !prediction && !run.trial && !federated && (
+        {trained && <Button onClick={() => onEvaluate(weightKey(run.id))}>用此权重评估</Button>}
+        {trained && <Export run={run} onOpen={setSelectedExport} />}
+        {trained && !run.trial && !federated && (
           <StartTransfer
             from={run.id}
             onStart={(version, split, name, yaml) => draft.create({ version, split, name, yaml })}
@@ -193,13 +198,13 @@ function Details({
         {isWeightEvaluation(config) && (
           <Button onClick={() => onModel(weightKey(config.weight_run_id))}>查看来源权重</Button>
         )}
-        {succeeded && !prediction && <Button onClick={() => onModel(weightKey(run.id))}>查看训练权重</Button>}
+        {trained && <Button onClick={() => onModel(weightKey(run.id))}>查看训练权重</Button>}
       </div>
       <div className="run-row context run-info">
         {isFederated(config) ? (
           <span>
-            {aggregation(config)} · {run.clients.length} 个客户端 · 全局 {config.epochs} 轮 · 每轮本地{" "}
-            {config.local_epochs} 轮
+            {aggregation(config)} · {run.clients.length} 个客户端 · Rounds {config.epochs} · Local Epochs{" "}
+            {config.local_epochs}
           </span>
         ) : (
           <button type="button" className="link" onClick={() => onBrowse(config.dataset_version_id, config.split_id)}>
@@ -225,9 +230,31 @@ function Details({
               ? "CPU"
               : deviceName(config.device)}
         </span>
-        {!inference && !run.trial && <span>种子 {config.seed}</span>}
-        {succeeded && !inference && run.bestEpoch !== null && <span>权重来自第 {run.bestEpoch} 轮</span>}
+        {!inference && !run.trial && <span>Seed {config.seed}</span>}
+        {succeeded && !inference && run.bestEpoch !== null && (
+          <span>
+            Checkpoint · {federated ? "Round" : "Epoch"} {run.bestEpoch}
+          </span>
+        )}
       </div>
+      {trained && models.error && (
+        <Alert
+          type="warning"
+          title={models.error.message}
+          action={<Button onClick={() => void models.refetch()}>重试加载 ONNX</Button>}
+        />
+      )}
+      {exports && exports.length > 0 && (
+        <ExportList
+          assets={exports}
+          federated={federated}
+          dark={dark}
+          selected={selectedExport}
+          onSelect={setSelectedExport}
+          onEvaluate={onEvaluate}
+          onRemoved={(id) => setSelectedExport((current) => (current === id ? "" : current))}
+        />
+      )}
       {running ? (
         <div className="run-progress">
           <div className="run-row">
@@ -235,7 +262,7 @@ function Details({
             <span className="spacer" />
             {total > 0 && (
               <span>
-                {run.epoch} / {total} 轮
+                {federated ? "Round" : "Epoch"} {run.epoch} / {total}
               </span>
             )}
           </div>
@@ -259,7 +286,7 @@ function Details({
           aria-label="实验详情"
           options={[
             ...(hasResult ? ["结果"] : []),
-            ...(!prediction ? [{ label: federated ? "联邦轮次" : "训练过程", value: "训练过程" }] : []),
+            ...(!prediction ? [{ label: federated ? "联邦训练" : "训练过程", value: "训练过程" }] : []),
             ...(federated ? ["客户端"] : []),
             ...(transfer ? ["对照", "域分析"] : []),
             "配置",

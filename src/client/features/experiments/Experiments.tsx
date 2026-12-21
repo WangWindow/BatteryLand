@@ -36,7 +36,7 @@ interface Props {
   onRun: (id: string) => void
   onSelect: (id: string) => void
   onModel: (id: string) => void
-  onEvaluate: (weights?: string) => void
+  onEvaluate: (model?: string) => void
   onBrowse: (versionId?: string, splitId?: string) => void
 }
 
