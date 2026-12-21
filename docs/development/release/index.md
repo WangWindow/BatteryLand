@@ -14,6 +14,14 @@
 | Windows x64 | `BatteryLand-0.1.0-windows-x64.zip` | `BatteryLand.exe` |
 | Linux x86-64 | `BatteryLand-0.1.0-linux-x64.tar.gz` | `./scripts/run.sh` |
 
+## 在 GitHub 上构建
+
+推送主仓库前，先确认 `src/deeplatform` 锁定的提交已推送到子模块远端。GitHub Actions 会检出这一提交，在合并请求和 `main` 分支更新时运行 **Check**。
+
+在 **Actions → Build → Run workflow** 中选择分支和平台。选择 `all` 可在一次构建中生成两个平台的包。检查通过后，进入该次运行的 **Artifacts** 下载软件包和校验文件，保留期为 14 天。同一开发版本可以反复构建，无需新建标签。
+
+准备正式交付时，确认 `package.json` 和 `src/compute/pyproject.toml` 中的版本一致，再推送对应的 `v主版本.次版本.修订号` 标签，例如 `v0.1.0`。**Release** 会核对版本、构建两个平台并创建发布草稿。在 **Releases** 中检查说明和四个附件，然后手动发布。
+
 ## 交付内容
 
 交付压缩包和同名 `.sha256` 文件。版本保持 `0.1.0`，脚本根据代码、文档、脚本和锁文件计算构建标识。产物默认在 `dist/构建标识/`，也可用 `BATTERYLAND_DIST_DIR` 指定目录。同一目录下的同名文件会被替换。
