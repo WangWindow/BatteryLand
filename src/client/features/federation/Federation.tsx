@@ -35,7 +35,7 @@ interface Props {
   onSelect: (id: string) => void
   onRun: (id: string) => void
   onModel: (id: string) => void
-  onEvaluate: (weights?: string) => void
+  onEvaluate: (model?: string) => void
   onBrowse: (version?: string, split?: string) => void
 }
 
@@ -46,7 +46,7 @@ function Summary({ item }: { item: Experiment }) {
     <>
       {plan.strategy} · {plan.clients.length} 个客户端
       <small>
-        全局 {plan.rounds} 轮 · 每轮本地 {plan.epochs} 轮
+        Rounds {plan.rounds} · Local Epochs {plan.epochs}
       </small>
     </>
   )
@@ -290,10 +290,7 @@ export default function Federation({
                     onBrowse={onBrowse}
                   />
                 </div>
-                {inputs.caution &&
-                  !inputs.options.some(
-                    (p) => plan.clients.some((c) => c.dataset === p.binding) && Object.values(p.skipped).some(Boolean),
-                  ) && <p className="caution">{inputs.caution}</p>}
+                {inputs.caution && <p className="caution">{inputs.caution}</p>}
               </>
             )}
           </>

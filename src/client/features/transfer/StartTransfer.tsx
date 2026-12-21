@@ -8,7 +8,7 @@ import { partitionLabel } from "../../../contracts/http/datasets"
 import { type Strategy, strategies, type WeightRef, weightLabel } from "../../../contracts/http/transfer"
 import { dateTime } from "../../ui/format"
 import { registryQuery } from "../components/queries"
-import { partitionIssue, skippedHint, transferOptionIssue, windowHint } from "../experiments/eligibility"
+import { partitionIssue, skippedHint, transferOptionIssue } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { transferYaml } from "../experiments/yaml"
 import { sourcesQuery } from "./queries"
@@ -60,6 +60,7 @@ function SelectDomains({
     : (parts.data?.find((p) => !partitionIssue(p, "transfer")) ?? parts.data?.find((p) => !transferOptionIssue(p)))
   const issue = target && transferOptionIssue(target)
   const fullPoolIssue = target && partitionIssue(target, "transfer")
+  const skipped = valid && target && !fullPoolIssue && skippedHint(target, cutoff)
   const weight = source?.weights.find((w) => w.name === checkpoint) ?? source?.weights[0]
   const error = sources.error ?? parts.error
   const create = () => {
@@ -188,9 +189,7 @@ function SelectDomains({
               title={`使用全部训练电芯时，${fullPoolIssue}。下一步可设置样本量，系统会重新检查实际参与的电芯。`}
             />
           )}
-          {valid && target && !fullPoolIssue && (
-            <span className="context">{skippedHint(target, cutoff) ?? windowHint(target)}</span>
-          )}
+          {skipped && <span className="context">{skipped}</span>}
           {parts.isSuccess && (!target || issue) ? (
             <Alert
               type="info"

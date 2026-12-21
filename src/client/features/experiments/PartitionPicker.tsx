@@ -2,7 +2,7 @@ import { Alert, Button, Select } from "antd"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { evaluationLabel, evaluationRole, isEvaluation } from "../../../contracts/http/experiments"
 import { count } from "../../ui/format"
-import { skippedHint, windowHint } from "./eligibility"
+import { skippedHint } from "./eligibility"
 import type { useDraft } from "./useDraft"
 import type { useExperimentInputs } from "./useExperimentInputs"
 
@@ -16,6 +16,8 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
   const { config, archived, busy, edit, problems } = draft
   const { transfer, part, issue, sampled } = inputs
   const inference = isEvaluation(config)
+  const skipped =
+    part && config && skippedHint(part, config.early_cycles, inference ? evaluationRole(config) : undefined)
   const window = issue?.trainingWindow
   return (
     <>
@@ -45,8 +47,7 @@ export function PartitionPicker({ draft, inputs, onBrowse }: Props) {
             {inference
               ? `${evaluationLabel(config)}组 ${count(part.counts[evaluationRole(config)])} 块 · 有真值 ${count(part.counts[evaluationRole(config)] - part.unlabelled)} 块`
               : `${sampled ? `训练池 ${count(part.counts.train)} · 实际取样 ${count(sampled.training)}` : `训练 ${count(part.counts.train)}`} · 验证 ${count(part.counts.validation)} · 测试 ${count(part.counts.test)}`}
-            {" · "}
-            {skippedHint(part, config.early_cycles, inference ? evaluationRole(config) : undefined) ?? windowHint(part)}
+            {skipped && ` · ${skipped}`}
           </span>
         )}
         <button type="button" className="link" onClick={() => onBrowse(part?.versionId, part?.id)}>

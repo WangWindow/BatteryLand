@@ -62,11 +62,6 @@ export function Validation({ draft, inputs, locate }: Props) {
               {!!report.unlabelled && (
                 <p className="caution">{count(report.unlabelled)} 块电池没有有效标签，只提供预测。</p>
               )}
-              {!!report.short && (
-                <p className="caution">
-                  {count(report.short)} 块电芯的记录少于观察窗口 {config?.early_cycles} 条，平台会为缺失的循环补零。
-                </p>
-              )}
               {!!report.skipped && (
                 <p className="caution">
                   {count(report.skipped)} 块电芯的 EOL 不超过观察窗口 {config?.early_cycles} 条，已跳过
@@ -94,8 +89,7 @@ export function Validation({ draft, inputs, locate }: Props) {
           )}
           {!current && !problems.length && <p>配置已变化，请重新校验。</p>}
           {issue && issue !== check.error?.message && <p className="caution">{issue}</p>}
-          {/* 服务端的校验结果列出了实际参与的电芯时，不再重复编辑器的同类提示 */}
-          {inputs.caution && !(report?.skipped || report?.short) && <p className="caution">{inputs.caution}</p>}
+          {inputs.caution && <p className="caution">{inputs.caution}</p>}
           {[...problems, ...notes].map(({ line, column, message }, i) => (
             <button
               key={`${line}:${column}${message}`}

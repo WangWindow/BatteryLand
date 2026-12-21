@@ -10,7 +10,7 @@ import { type DeploymentTarget, deployment } from "../../../contracts/http/model
 import type { SourceModel, WeightRef } from "../../../contracts/http/transfer"
 import { count, predictionLabel } from "../../ui/format"
 import { roleLabels } from "../datasets/labels"
-import { inferenceIssue, skippedHint, windowHint } from "../experiments/eligibility"
+import { inferenceIssue, skippedHint } from "../experiments/eligibility"
 import { partitionsQuery } from "../experiments/queries"
 import { onnxYaml, weightYaml } from "../experiments/yaml"
 
@@ -65,6 +65,7 @@ export function Evaluation({
   const found = part && inferenceIssue(part, config, role)
   const problem = found && found.blocking === false ? undefined : found?.message
   const caution = found?.blocking === false ? found.message : undefined
+  const skipped = part && skippedHint(part, cycles, role)
   const error = splits.error ?? match.error
   const pending = splits.isPending || (!!selected && match.isPending)
   const label = part?.counts[role] && part.unlabelled === part.counts[role] ? "推理" : "评估"
@@ -153,7 +154,7 @@ export function Evaluation({
               {roleLabels[role]}组 {count(part.counts[role])} 块 · 有真值 {count(part.counts[role] - part.unlabelled)}{" "}
               块
             </span>
-            <span>{skippedHint(part, cycles, role) ?? windowHint(part)}</span>
+            {skipped && <span>{skipped}</span>}
             <span>{single ? `前 ${cycles} 圈 · 单次预测` : predictionLabel(config)}</span>
           </p>
           {problem && <Alert type="warning" showIcon title={problem} />}

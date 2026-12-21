@@ -9,13 +9,11 @@ import { type Row, statistics } from "./members"
 export function RoleSummary({
   counts,
   value,
-  limit,
   onPick,
 }: {
   counts: RoleCounts
   value: string
-  limit: number
-  onPick: (role: Role | "all" | "limiting") => void
+  onPick: (role: Role | "all") => void
 }) {
   const included = counts.train + counts.validation + counts.test
   return (
@@ -40,17 +38,6 @@ export function RoleSummary({
             )}
           </button>
         ))}
-        {Number.isFinite(limit) && (
-          <button
-            type="button"
-            className="link"
-            title="根据全部纳入电芯的记录数、已知 EOL 与已检查的原始编号估算。点击筛出限制窗口的电芯。"
-            aria-pressed={value === "limiting"}
-            onClick={() => onPick(value === "limiting" ? "all" : "limiting")}
-          >
-            数据窗口上限 {count(limit)} 条
-          </button>
-        )}
         <div className="spacer" />
         <span className="context">共纳入 {count(included)} 块 · 占比按纳入项计算</span>
       </div>

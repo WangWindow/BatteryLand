@@ -1,6 +1,5 @@
 import { definition, needsFullWindow, transferSupport } from "../../../contracts/compute/components/catalog"
 import { isFederated } from "../../../contracts/compute/federation"
-import { lastCycleBeforeEol, observationLimit } from "../../../contracts/compute/training"
 import { isTransfer, sampleSizeMessage } from "../../../contracts/compute/transfer"
 import type { Registry } from "../../../contracts/http/components"
 import { includedRoles, missingGroups } from "../../../contracts/http/datasets"
@@ -24,24 +23,6 @@ export function participantCounts({ counts }: ValidationSummary) {
     .filter((role) => counts[role] > 0)
     .map((role) => `${roleLabels[role]} ${count(counts[role])}`)
     .join(" · ")
-}
-
-export function windowLimit(part: Partition) {
-  return Math.min(observationLimit(part.minRecords, part.minEol, part.rawLimit), numberFields.early_cycles.max)
-}
-
-/** EOL 给出的硬上限：平台跳过 EOL 不超过观察窗口的电芯。 */
-function eolLimit(part: Partition) {
-  return part.minEol == null ? undefined : lastCycleBeforeEol(part.minEol)
-}
-
-/** Show what the selected partition contains. Validation explains the effect of a longer window. */
-export function windowHint(part: Partition) {
-  const summary = []
-  if (part.minEol != null) summary.push(`最早 EOL ${part.minEol} 圈`)
-  if (part.minRecords != null) summary.push(`最短记录 ${part.minRecords} 条`)
-  if (part.rawLimit != null && part.rawLimit === windowLimit(part)) summary.push(`EOL 前最少 ${part.rawLimit} 条`)
-  return summary.join(" · ") || "无窗口统计"
 }
 
 export function skippedHint(part: Partition, cutoff: number, role?: EvaluationRole) {
@@ -86,7 +67,7 @@ export function inferenceIssue(part: Partition, config: ModelInput, role: Evalua
   const problem = partitionIssue(part, "inference", role)
   if (problem && !part.overlap && !part.counts[role] && part.skipped[role])
     return { message: `${problem}。${fixedWindowHint}` }
-  return problem ? { message: problem } : windowIssue(config, part, "inference")
+  return problem ? { message: problem } : windowIssue(config, part)
 }
 
 export const fixedWindowHint = "模型的观察窗口固定。要评估被跳过的电芯，请选择观察窗口更短的模型。"
@@ -100,24 +81,14 @@ export interface Issue {
   blocking?: boolean
 }
 
-function windowIssue(config: ModelInput, part: Partition, purpose: Purpose, prefix = ""): Issue | undefined {
+function windowIssue(config: ModelInput, part: Partition, prefix = ""): Issue | undefined {
   const window = config.early_cycles
   if (needsFullWindow(config) && part.minRecords != null && part.minRecords < window)
     return {
       message: `${prefix}最短记录只有 ${part.minRecords} 条，${config.platform?.factory.type} 需要完整的 ${window} 条。`,
     }
-  const limit = windowLimit(part)
-  if (window <= limit) return
-  const eol = eolLimit(part)
-  if (purpose === "inference" && eol !== undefined && window > eol)
-    return { blocking: false, message: `EOL ≤ ${window} 圈的电芯将跳过。${fixedWindowHint}` }
-  const reason =
-    eol !== undefined && window > eol
-      ? `EOL ≤ ${window} 圈的电芯将跳过${eol > 0 ? `。窗口缩至 ${eol} 条以内可保留全部电芯` : ""}`
-      : part.rawLimit === limit
-        ? `按记录顺序取样时，部分电芯的第 ${limit + 1} 条已达到 EOL`
-        : `少于 ${window} 条的记录将补零后参与计算`
-  return { blocking: false, message: `${prefix}${reason}。` }
+  if (part.rawLimit != null && window > part.rawLimit)
+    return { blocking: false, message: `${prefix}按记录顺序取样时，部分电芯的第 ${part.rawLimit + 1} 条已达到 EOL。` }
 }
 
 export function configurationIssue(
@@ -128,7 +99,7 @@ export function configurationIssue(
   const federation = isFederated(config)
   const transfer = isTransfer(config)
   const purpose = federation ? "federation" : transfer ? "transfer" : "training"
-  const participants: Partition[] = []
+  let caution: Issue | undefined
   for (const [i, part] of parts.entries()) {
     const prefix = federation ? `客户端 ${i + 1} · ` : ""
     if (!part) return { message: `${prefix}找不到配置中的数据版本或划分，请重新选择。` }
@@ -162,14 +133,9 @@ export function configurationIssue(
           useAll: config.target_train_sizes.length === 1 ? part.counts.train : undefined,
         }
     }
-    participants.push(part)
+    const issue = windowIssue(config, part, prefix)
+    if (issue && issue.blocking !== false) return issue
+    caution ??= issue
   }
-  // All clients run the same input shape. Report the tightest bound, even when the first client also exceeds it.
-  const limit = Math.min(...participants.map(windowLimit))
-  if (config.early_cycles <= limit) return
-  const index = participants.findIndex((p) => windowLimit(p) === limit)
-  const limiting = participants[index]
-  if (!limiting) return
-  const prefix = federation ? `客户端 ${index + 1} 的限制最严。` : ""
-  return windowIssue(config, limiting, purpose, prefix)
+  return caution
 }

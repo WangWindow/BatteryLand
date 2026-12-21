@@ -1,7 +1,6 @@
 import { Alert, App, Button, Checkbox, Dropdown, Input, Select, Table, type TableColumnsType, Tooltip } from "antd"
 import { BarChart3, ChevronDown, Copy, Pin, Search, TriangleAlert } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
-import { observationLimit } from "../../../contracts/compute/training"
 import type {
   DatasetMember,
   DatasetVersion,
@@ -22,7 +21,6 @@ const filters = {
   included: "全部纳入",
   ...roleLabels,
   excluded: "未纳入",
-  limiting: "限制观察窗口",
   related: "同组文件",
   pending: "待确认或分配",
   pinned: "手动指定",
@@ -34,17 +32,12 @@ type Choice = Role | "auto"
 const inferenceOptions = choices({ auto: "取消指定", test: "测试", excluded: "排除" })
 const trainingOptions = choices({ auto: "取消指定", ...roleLabels })
 
-function rowLimit(row: Row) {
-  return row.assignment.role === "excluded" ? Infinity : observationLimit(row.records, row.cycles, row.rawLimit)
-}
-function matches(row: Row, filter: Filter, limit: number) {
+function matches(row: Row, filter: Filter) {
   switch (filter) {
     case "all":
       return true
     case "included":
       return row.assignment.role !== "excluded"
-    case "limiting":
-      return Number.isFinite(limit) && rowLimit(row) === limit
     case "related":
       return row.related > 1
     case "pinned":
@@ -82,17 +75,16 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
   const rows = useMemo(() => memberRows(members, preview, preview.parameters.pins), [members, preview])
-  const limit = useMemo(() => rows.reduce((max, row) => Math.min(max, rowLimit(row)), Infinity), [rows])
-  const pending = useMemo(() => rows.some((row) => matches(row, "pending", limit)), [rows, limit])
+  const pending = useMemo(() => rows.some((row) => matches(row, "pending")), [rows])
   const filter = selectedFilter === "pending" && !pending ? "all" : selectedFilter
   const filtered = useMemo(
     () =>
       rows.filter(
         (row) =>
-          matches(row, filter, limit) &&
+          matches(row, filter) &&
           (!text || `${relativePath(row)} ${row.cellId ?? ""} ${row.material}`.toLowerCase().includes(text)),
       ),
-    [rows, text, filter, limit],
+    [rows, text, filter],
   )
   const inspect = detail ? rows.find((row) => row.id === detail) : undefined
   function pick(next: Filter) {
@@ -181,13 +173,14 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
     { title: "分组", hidden: grouped, dataIndex: "group", width: 105, ellipsis: true },
     {
       title: "循环记录",
-      hidden: filter !== "limiting" || narrow,
+      hidden: box.width < (onAssign ? 965 : 810),
       dataIndex: "records",
       width: 94,
       align: "right",
       render: count,
+      sorter: (a, b) => a.records - b.records,
     },
-    { title: "正极", hidden: compact || filter === "limiting", dataIndex: "material", width: 88, ellipsis: true },
+    { title: "正极", hidden: compact, dataIndex: "material", width: 88, ellipsis: true },
     {
       title: "EOL (圈)",
       hidden: narrow,
@@ -284,7 +277,7 @@ export function MemberTable({ version, members, preview, busy, onLocate, onAssig
         />
       )}
       {!busy && !!preview.warnings.length && <p className="fine-print">{preview.warnings.join(" ")}</p>}
-      <RoleSummary counts={preview.counts} value={filter} onPick={pick} limit={limit} />
+      <RoleSummary counts={preview.counts} value={filter} onPick={pick} />
       <div ref={box.ref} className="split-bar member-tools">
         <Input
           allowClear

@@ -30,11 +30,10 @@ interface Props {
 
 function workload(config: ExperimentConfig, summary: ValidationSummary) {
   if (isFederated(config))
-    return `${aggregation(config)} · ${summary.clients} 个客户端 · 全局 ${config.epochs} 轮 · 每轮本地 ${config.local_epochs} 轮`
+    return `${aggregation(config)} · ${summary.clients} 个客户端 · Rounds ${config.epochs} · Local Epochs ${config.local_epochs}`
   if (isEvaluation(config)) return predictionLabel(config)
-  if (isTransfer(config) && config.head_epochs)
-    return `预测头训练 ${config.head_epochs} 轮 · 全量微调 ${config.epochs} 轮`
-  return `训练 ${config.epochs} 轮`
+  if (isTransfer(config) && config.head_epochs) return `LP Epochs ${config.head_epochs} · FT Epochs ${config.epochs}`
+  return `Epochs ${config.epochs}`
 }
 
 /** The same server plan drives the YAML validation view and the final confirmation. */
@@ -42,7 +41,6 @@ export function RunConfirmation({ config, name, environment, partition, summary,
   const transfer = isTransfer(config) ? config : undefined
   const warnings = [
     summary.skipped && `${count(summary.skipped)} 块 EOL 不超过观察窗口，已跳过`,
-    summary.short && `${count(summary.short)} 块记录不足，缺失循环将补零`,
     summary.unlabelled && `${count(summary.unlabelled)} 块无标签，仅预测`,
   ].filter(Boolean)
   return (
@@ -79,7 +77,7 @@ export function RunConfirmation({ config, name, environment, partition, summary,
           {transfer.target_train_sizes
             ? `每组训练 ${transfer.target_train_sizes.join("、")} 块`
             : "使用全部可用训练电芯"}
-          {" · "}种子 {transferSeeds(transfer).join("、")}
+          {" · "}Seed {transferSeeds(transfer).join("、")}
           <br />
           {transfer.transfer_strategies.map((s) => methodName[s]).join("、")} · 共 {summary.runs}{" "}
           项微调，对照按需另行启动。
