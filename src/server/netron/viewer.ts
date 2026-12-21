@@ -16,8 +16,8 @@ export function viewerAsset(path: string) {
 }
 
 // The frame gets no origin, storage, pop-ups or network access beyond the local viewer assets.
-export function viewerPolicy(host: string) {
-  const root = `http://${host}${directory}`
+export function viewerPolicy(origin: string) {
+  const root = `${origin}${directory}`
   return [
     "default-src 'none'",
     "frame-ancestors 'self'",

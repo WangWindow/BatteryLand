@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { Hono } from "hono"
 import { accepts } from "hono/accepts"
 import { compress } from "hono/compress"
+import { HTTPException } from "hono/http-exception"
 import { type ApiError, changedServiceMessage, type Operation } from "../contracts/http/system"
 import { componentRoutes } from "./components/routes"
 import type { Config } from "./config"
@@ -48,34 +49,34 @@ export function createApp(
   const app = new Hono()
   const activity = activityReader(db, config.dataDir, config.workDir)
   app.use("*", async (c, next) => {
-    const host = c.req.header("host")
+    const host = c.req.header("host")?.toLowerCase() ?? ""
+    const local = /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host)
+    const authority = local ? host.replace(/:80$/, "") : host.replace(/^([^:]+):443$/, "$1")
+    const expected = local ? `http://${authority}` : `https://${authority}`
     const origin = c.req.header("origin")
     const viewer = c.req.method === "GET" && viewerAsset(c.req.path)
     const sandbox = viewer && origin === "null"
-    if (
-      !host ||
-      !/^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host) ||
-      (origin && !sandbox && origin !== `http://${host}`)
-    ) {
-      throw new UserError("请从启动时显示的本机地址访问。", 403)
+    if (!local && !config.proxy?.accepts(authority)) {
+      throw new UserError(config.proxy ? "访问域名或端口未获允许。" : "请从启动时显示的本机地址访问。", 403)
     }
-    const client = c.req.header("X-BatteryLand")
-    if (client?.startsWith("workbench/") && client !== binding) {
-      c.header("Cache-Control", "no-store")
-      return c.json({ message: changedServiceMessage, code: "instance_changed" } satisfies ApiError, 409)
+    const protocol = c.req.header("X-Forwarded-Proto")
+    if (!local && protocol !== undefined && protocol.toLowerCase() !== "https") {
+      throw new UserError("请通过 HTTPS 访问工作台。", 403)
     }
-    if (c.req.path === "/api/library") c.header("X-BatteryLand", binding)
-    if (!["GET", "HEAD"].includes(c.req.method) && !isWorkbench(client)) {
-      throw new UserError("请通过工作台提交操作。", 403)
+    if (origin !== undefined && !sandbox && origin !== expected) {
+      throw new UserError("访问来源与工作台地址不一致，请检查代理是否保留了原始 Host。", 403)
     }
-    await next()
+    // The sandbox loads the verified viewer's static modules without credentials.
+    // A proxy can rewrite Host to localhost, so both entry points require a login.
+    if (config.proxy && (!sandbox || c.req.path.endsWith(".html"))) await config.proxy.authenticate(c, next)
+    else await next()
     if (sandbox) c.header("Access-Control-Allow-Origin", "null")
     c.header("X-Content-Type-Options", "nosniff")
     c.header("Referrer-Policy", "no-referrer")
     c.header(
       "Content-Security-Policy",
       viewer
-        ? viewerPolicy(host)
+        ? viewerPolicy(expected)
         : c.req.path === "/api/guide/image"
           ? "default-src 'none'; sandbox; style-src 'unsafe-inline'"
           : [
@@ -96,6 +97,18 @@ export function createApp(
     )
   })
 
+  app.use("*", async (c, next) => {
+    const client = c.req.header("X-BatteryLand")
+    if (client?.startsWith("workbench/") && client !== binding) {
+      c.header("Cache-Control", "no-store")
+      return c.json({ message: changedServiceMessage, code: "instance_changed" } satisfies ApiError, 409)
+    }
+    if (c.req.path === "/api/library") c.header("X-BatteryLand", binding)
+    if (!["GET", "HEAD"].includes(c.req.method) && !isWorkbench(client)) {
+      throw new UserError("请通过工作台提交操作。", 403)
+    }
+    await next()
+  })
   app.use("*", compress())
   app.route("/api/tools/netron", netronRoutes(config.workDir, logs))
   app.route("/api/guide", guideRoutes(config.docsDir))
@@ -167,6 +180,11 @@ export function createApp(
   })
   app.onError((error, c) => {
     const { method, path } = c.req
+    if (error instanceof HTTPException && error.status === 401) {
+      const response = error.getResponse()
+      response.headers.set("Cache-Control", "no-store")
+      return response
+    }
     if (error.name === "AbortError" && c.req.raw.signal.aborted) return new Response(null, { status: 499 })
     if (error instanceof UserError) {
       // 被拒绝的写操作记一条：排查“为什么没成功”时先看这里。读取失败和预览过期是正常现象，不记

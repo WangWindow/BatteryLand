@@ -80,7 +80,7 @@ set -euo pipefail
 batteryland_configure_storage
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 if [[ -x "$root/batteryland" && ! -d "$root/src" ]]; then
-  exec "$root/batteryland"
+  exec "$root/batteryland" "$@"
 fi
 
 cd "$root"
@@ -124,4 +124,4 @@ if ! batteryland_build_ready; then
   trap - EXIT
   if [[ -d "$stage" ]]; then rm -r --one-file-system -- "$stage"; fi
 fi
-exec bun src/server/main.ts "$app/client" "$app/compute" "$root/docs"
+exec bun src/server/main.ts "$app/client" "$app/compute" "$root/docs" "$@"

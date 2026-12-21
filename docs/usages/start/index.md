@@ -23,7 +23,23 @@ ssh -N -L 8000:127.0.0.1:8000 user@server
 
 保持 SSH 连接，在自己的浏览器打开 `http://127.0.0.1:8000/`。第一个 `8000` 是本机端口，第二个是服务器启动窗口显示的端口。
 
-工作台面向单用户使用，只监听本机地址，没有独立的账号登录。请在可信环境中访问。
+## 通过 HTTPS 反向代理访问
+
+在服务器上让 frp 或其他受信任的代理转发到 `127.0.0.1:8000`，保留浏览器的原始 `Host`、`Origin` 和 `Authorization`。公网入口必须使用 HTTPS。若代理设置 `X-Forwarded-Proto`，值应为 `https`。
+
+启动时指定自己的访问域名。以下示例允许 `https://demo.example.com`。
+
+```bash
+./scripts/run.sh --allow demo.example.com
+```
+
+Windows 在 PowerShell 中执行 `.\BatteryLand.exe --allow demo.example.com`。浏览器提示登录时，输入启动终端显示的用户名和临时密码。本机访问也需要登录。密码每次启动都会改变，请勿公开终端截图或启动输出。
+
+- 非标准端口要写完整，例如 `--allow demo.example.com:8443`。
+- 优先填写实际域名。域名变化时，可用 `--allow 'frp*.com'` 匹配 `frp01.com`、`frp-demo.com` 等。星号仅匹配最左一段，无法跨过点号。
+- 可以重复使用 `--allow`。未传参数时，工作台读取环境变量 `BATTERYLAND_ALLOWED_ORIGINS`，多个入口用逗号分隔。两者都未设置时仅允许本机访问。
+
+工作台面向单用户使用。登录后可以访问数据、修改环境和启动计算，只向可信人员提供凭据。
 
 ## 准备计算环境
 

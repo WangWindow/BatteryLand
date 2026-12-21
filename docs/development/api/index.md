@@ -8,7 +8,9 @@
 - `GET /api/library` 返回实例、数据源和运行平台。`windows` 表示服务主机是否为 Windows。`distribution` 的值为 `source` 或 `standalone`。
 - 工作台从 `/api/library` **响应头**读取 `X-BatteryLand`，后续请求由 `src/client/api/http.ts` 携带该值。写请求需要此标头。JSON 请求使用 `Content-Type: application/json`。
 
-绑定值用于判断是否仍连接原来的实例。收到 `409 instance_changed` 时，先保留未保存的内容并让用户核对当前服务，再重新获取实例和资源。不要自动重放写请求。工作台只支持本机单用户访问，实例绑定没有账号认证能力。
+绑定值用于判断是否仍连接原来的实例。收到 `409 instance_changed` 时，先保留未保存的内容并让用户核对当前服务，再重新获取实例和资源。不要自动重放写请求。
+
+启用 [HTTPS 代理访问](../../usages/start/index.md#通过-https-反向代理访问) 后，本机和代理入口均需使用本次启动的 HTTP Basic 凭据。实例绑定和身份认证各自独立。收到 `401` 时核对凭据，收到 `403` 时检查域名、端口、来源和写请求标头。
 
 ## 从数据源到划分
 

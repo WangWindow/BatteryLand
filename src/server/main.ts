@@ -116,6 +116,7 @@ async function start() {
     logs.write("system", "info", `BatteryLand ${config.version} (${config.buildId}) 已启动，端口 ${server.port}。`)
     const url = `http://127.0.0.1:${server.port}/`
     console.log(`\nBatteryLand ${config.version} (${config.buildId})   ${url}`)
+    config.proxy?.announce()
     console.log(`持久目录  ${config.dataDir}`)
     if (config.workDir !== config.dataDir) console.log(`计算目录  ${config.workDir}`)
     console.log("按 Ctrl+C 停止服务。\n")

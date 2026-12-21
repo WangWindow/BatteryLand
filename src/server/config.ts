@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
+import { parseArgs } from "node:util"
 import { version } from "../../package.json"
 import type { Distribution } from "../contracts/http/data"
+import { proxyAccess } from "./access"
 import { overlaps } from "./storage/paths"
 
 // Inlined only in standalone executables by scripts/release.sh.
@@ -10,6 +12,7 @@ declare const BATTERYLAND_BUILD_ID: string
 
 export interface Config {
   port: number
+  proxy: ReturnType<typeof proxyAccess>
   distribution: Distribution
   clientDir: string
   docsDir: string
@@ -70,16 +73,23 @@ export function loadConfig(): Config {
   const windows = process.platform === "win32"
   const home = dirname(process.execPath)
   const packaged = typeof BATTERYLAND_BUILD_ID !== "undefined"
+  const { values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: !packaged,
+    options: { allow: { type: "string", multiple: true } },
+  })
+  const proxy = proxyAccess(values.allow ?? env.BATTERYLAND_ALLOWED_ORIGINS?.split(",") ?? [])
   const portText = env.BATTERYLAND_PORT ?? env.BATTERYLAND_BACKEND_PORT ?? "8000"
   if (!/^\d{1,5}$/.test(portText) || Number(portText) > 65535) {
     throw new Error("BATTERYLAND_PORT 应为 1 到 65535 的端口号，或设为 0 自动选择。")
   }
 
   // Explorer and shortcuts can start the executable in a completely different working directory.
-  const clientDir = packaged ? join(home, "client") : resolve(process.argv[2] ?? "build/client")
-  const computeDir = packaged ? join(home, "compute") : resolve(process.argv[3] ?? "src/compute")
-  const platformDir = packaged ? join(home, "deeplatform") : resolve(process.argv[5] ?? "src/deeplatform")
-  const docsDir = packaged ? join(home, "docs") : resolve(process.argv[4] ?? "docs")
+  const [client, compute, docs, platform] = positionals
+  const clientDir = packaged ? join(home, "client") : resolve(client ?? "build/client")
+  const computeDir = packaged ? join(home, "compute") : resolve(compute ?? "src/compute")
+  const platformDir = packaged ? join(home, "deeplatform") : resolve(platform ?? "src/deeplatform")
+  const docsDir = packaged ? join(home, "docs") : resolve(docs ?? "docs")
   if (!existsSync(join(platformDir, "main.py")))
     throw new Error(
       `找不到 deeplatform：${join(platformDir, "main.py")}。实验由 deeplatform 执行，请核对发行包或子模块。`,
@@ -130,6 +140,7 @@ export function loadConfig(): Config {
 
   return {
     port: Number(portText),
+    proxy,
     clientDir,
     docsDir,
     distribution,
