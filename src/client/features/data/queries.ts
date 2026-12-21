@@ -12,12 +12,20 @@ import type {
 } from "../../../contracts/http/data"
 import type { CellPreview } from "../../../contracts/http/signals"
 import { request } from "../../api/http"
+import { compareNames } from "../../ui/format"
 
 export type SelectionChange = Selection | BulkSelection | null
 
 export const libraryQuery = queryOptions({
   queryKey: ["library"],
   queryFn: ({ signal }) => request<Library>("library", { signal }),
+  select: (library) => ({
+    ...library,
+    sources: library.sources.map((source) => ({
+      ...source,
+      groups: source.groups.toSorted((a, b) => compareNames(a.name, b.name)),
+    })),
+  }),
   refetchInterval: (query) => (query.state.status === "error" ? 4000 : 30_000),
 })
 

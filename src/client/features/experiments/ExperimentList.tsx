@@ -170,10 +170,14 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
             ),
           },
           {
-            title: "更新时间",
+            title: "创建时间",
             width: 150,
-            sorter: (a, b) => a.updatedAt - b.updatedAt,
-            render: (_, e) => <span className="context">{dateTime(e.updatedAt)}</span>,
+            sorter: (a, b) => a.createdAt - b.createdAt,
+            render: (_, e) => (
+              <span className="context" title={`更新于 ${dateTime(e.updatedAt)}`}>
+                {dateTime(e.createdAt)}
+              </span>
+            ),
           },
           {
             title: "操作",

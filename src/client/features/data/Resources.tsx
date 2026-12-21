@@ -4,7 +4,7 @@ import { useState } from "react"
 import type { Source } from "../../../contracts/http/data"
 import { AsyncView } from "../../ui/AsyncView"
 import { feature } from "../../ui/feature"
-import { count, sourceLabel } from "../../ui/format"
+import { compareNames, count, sourceLabel } from "../../ui/format"
 import type { Browse } from "./Overview"
 import { totals } from "./summary"
 
@@ -95,10 +95,12 @@ export function Resources({
             aria-label="数据源"
             onChange={onSource}
             prefix={source.origin === "upload" ? <Upload size={15} /> : <HardDrive size={15} />}
-            options={sources.map((item) => ({
-              value: item.id,
-              label: sourceLabel(item, sources),
-            }))}
+            options={sources
+              .map((item) => ({
+                value: item.id,
+                label: sourceLabel(item, sources),
+              }))
+              .sort((a, b) => compareNames(a.label, b.label))}
           />
           <div className="tree-scroll">
             <Tree

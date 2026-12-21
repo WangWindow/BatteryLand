@@ -67,7 +67,9 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
 
 // 旧记录可能先保存了对照，甚至仅保留对照。优先打开微调，保留历史结果的入口。
 const control = `coalesce(json_extract(trial,'$.method') IN ('${controlMethods.join("','")}'),0)`
-const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.created_at,0)) AS updatedAt, x.model, x.yaml, x.archived,
+const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.created_at,0)) AS updatedAt,
+  coalesce((SELECT recorded_at FROM experiment_revisions WHERE experiment_id=x.id ORDER BY revision LIMIT 1),x.updated_at) AS createdAt,
+  x.model, x.yaml, x.archived,
   s.id AS splitId,s.name AS splitName,v.id AS versionId,i.kind,i.component_pins AS componentPins,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control}) AS runs,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control} AND state='succeeded') AS completed,
@@ -207,7 +209,7 @@ export function sampleSummary(db: Database, split: string, size: number, seed: n
 }
 
 export function listExperiments(db: Database) {
-  return db.query<Row, []>(`${select} ORDER BY updatedAt DESC,x.id`).all().map(draft)
+  return db.query<Row, []>(`${select} ORDER BY createdAt,x.rowid`).all().map(draft)
 }
 
 export function getExperiment(db: Database, id: string, revision?: number) {

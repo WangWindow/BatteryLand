@@ -201,6 +201,7 @@ export interface Experiment extends Binding {
   yaml: string
   model: ExperimentConfig["model"]
   archived: boolean
+  createdAt: number
   updatedAt: number
 }
 

@@ -25,7 +25,7 @@ import { datasetsQuery, partitionItems, selectedPartition } from "../features/da
 import { experimentColor, experimentState, experimentStatus, experimentsQuery } from "../features/experiments/queries"
 import { modelStates, modelsQuery, weightKey, weightsQuery } from "../features/models/queries"
 import { studiesQuery, status as studyStatus } from "../features/studies/queries"
-import { count, dateTime, inputShape } from "../ui/format"
+import { compareNames, count, dateTime, inputShape } from "../ui/format"
 import "./research.css"
 
 interface Item {
@@ -34,6 +34,7 @@ interface Item {
   fullName?: string
   detail: string
   section: string
+  sectionLast?: boolean
   standalone?: boolean
   icon: LucideIcon
   tone?: string
@@ -44,6 +45,7 @@ interface Props {
   title: string
   selected: string
   items: Item[]
+  order?: "name" | "created"
   total?: number
   loading: boolean
   error: Error | null
@@ -51,7 +53,17 @@ interface Props {
   showList?: () => void
 }
 
-function Navigator({ title, selected, items, total = items.length, loading, error, refresh, showList }: Props) {
+function Navigator({
+  title,
+  selected,
+  items,
+  order = "name",
+  total = items.length,
+  loading,
+  error,
+  refresh,
+  showList,
+}: Props) {
   const [filter, setFilter] = useState("")
   const query = useDeferredValue(filter).trim().toLowerCase()
   const selectedButton = useRef<HTMLButtonElement>(null)
@@ -74,6 +86,12 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
     else groups.set(item.section, [item])
     found++
   }
+  // 普通实验与联邦模拟由服务端按创建时间返回。只排序本地分组，保留查询缓存和当前选中项。
+  const sections = Array.from(groups).sort(
+    ([a, left], [b, right]) =>
+      Number(!!left[0]?.sectionLast) - Number(!!right[0]?.sectionLast) || (order === "name" ? compareNames(a, b) : 0),
+  )
+  if (order === "name") for (const [, rows] of sections) rows.sort((a, b) => compareNames(a.label, b.label))
   return (
     <aside className="resources research" aria-label={title}>
       <header>
@@ -114,7 +132,7 @@ function Navigator({ title, selected, items, total = items.length, loading, erro
         {!found && !error && (
           <div className="empty-tree">{loading ? <Spin size="small" /> : query ? "没有匹配项" : `暂无${title}`}</div>
         )}
-        {Array.from(groups, ([section, rows]) => {
+        {sections.map(([section, rows]) => {
           const buttons = rows.map(({ id, label, fullName, detail, icon: Icon, tone, open }) => (
             <button
               key={id}
@@ -184,25 +202,24 @@ export function ComponentNavigator({ id, onOpen }: Picker) {
       error={error}
       loading={isFetching}
       refresh={() => void refetch()}
-      items={data
-        .map((c) => ({
-          id: componentId(c),
-          label: c.type,
-          fullName: `${c.filename} ${c.scope} ${c.summary}`,
-          section: c.state === "deleted" ? "已删除" : c.scope,
-          icon: c.state === "deleted" ? Trash2 : c.origin === "uploaded" ? FileCode2 : Blocks,
-          tone: c.state === "enabled" ? undefined : "context",
-          detail:
-            c.state === "deleted"
-              ? "可恢复"
-              : c.state === "disabled"
-                ? "已停用"
-                : c.origin === "uploaded"
-                  ? "上传"
-                  : "内置",
-          open: () => onOpen(componentId(c)),
-        }))
-        .sort((a, b) => Number(a.section === "已删除") - Number(b.section === "已删除"))}
+      items={data.map((c) => ({
+        id: componentId(c),
+        label: c.type,
+        fullName: `${c.filename} ${c.scope} ${c.summary}`,
+        section: c.state === "deleted" ? "已删除" : c.scope,
+        sectionLast: c.state === "deleted",
+        icon: c.state === "deleted" ? Trash2 : c.origin === "uploaded" ? FileCode2 : Blocks,
+        tone: c.state === "enabled" ? undefined : "context",
+        detail:
+          c.state === "deleted"
+            ? "可恢复"
+            : c.state === "disabled"
+              ? "已停用"
+              : c.origin === "uploaded"
+                ? "上传"
+                : "内置",
+        open: () => onOpen(componentId(c)),
+      }))}
     />
   )
 }
@@ -273,6 +290,7 @@ export function ExperimentNavigator({
   return (
     <Navigator
       title="实验"
+      order="created"
       selected={id}
       error={error}
       loading={isFetching}
@@ -284,7 +302,8 @@ export function ExperimentNavigator({
           id: e.id,
           label: e.name,
           detail: experimentDetail(e),
-          fullName: `${experimentKinds[e.kind]} · ${e.dataset} · ${dateTime(e.updatedAt)}`,
+          fullName: `${experimentKinds[e.kind]} · ${e.dataset} · 创建于 ${dateTime(e.createdAt)}`,
+          sectionLast: e.archived,
           section: e.archived ? "已归档" : "实验",
           standalone: !e.archived,
           icon: e.archived
@@ -308,6 +327,7 @@ export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item:
   return (
     <Navigator
       title="联邦模拟"
+      order="created"
       selected={id}
       error={error}
       loading={isFetching}
@@ -318,7 +338,10 @@ export function FederationNavigator({ id, onOpen }: { id: string; onOpen: (item:
           id: e.id,
           label: e.name,
           detail: experimentDetail(e),
-          section: e.archived ? "已归档" : e.running ? "正在运行" : "模拟方案",
+          sectionLast: e.archived,
+          section: e.archived ? "已归档" : "模拟方案",
+          fullName: `创建于 ${dateTime(e.createdAt)}`,
+          tone: experimentColor(e),
           icon: Network,
           open: () => onOpen(e),
         }))}
@@ -374,6 +397,7 @@ export function ModelNavigator({ id, onOpen }: Picker) {
           icon: Box,
           tone: m.state === "failed" ? "negative" : m.state === "ready" ? undefined : "context",
           section: m.origin === "export" ? m.sourceName || "训练导出" : "历史导入",
+          sectionLast: m.origin === "upload",
           detail: `${precision && !label.endsWith(precision) ? `${precision} · ` : ""}${modelStates[m.state]} · ${hint}`,
           open: () => onOpen(m.id),
         }

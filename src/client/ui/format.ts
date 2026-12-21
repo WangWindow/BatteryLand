@@ -3,6 +3,8 @@ import type { Gpu } from "../../contracts/http/devices"
 import { type ModelInput, predictionRange } from "../../contracts/http/experiments"
 import { dateTime } from "../../contracts/http/format"
 
+export const compareNames = new Intl.Collator("zh-CN-u-co-pinyin", { numeric: true, sensitivity: "base" }).compare
+
 const integer = new Intl.NumberFormat("zh-CN")
 export function count(value: number) {
   return integer.format(value)
