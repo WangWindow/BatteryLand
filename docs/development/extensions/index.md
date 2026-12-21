@@ -37,6 +37,14 @@ python -m tools.component_catalog snapshot --check
 
 `snapshot` 从同一份注册表生成组件目录和 JSON Schema。提交这两个文件后重新构建工作台。工作台首次载入随包清单。更改已安装的组件后，点击**同步 DeepPlatform**，重新读取注册声明并检查已上传组件。
 
+## 让模型参与联邦模拟
+
+在[组件库](../../usages/components/index.mdx)上传并启用 `@R.model.register` 登记的模型即可参与选择，无需为它打包训练示例。已有模型若缺少最新声明，可点击**同步 DeepPlatform**。
+
+- 用类属性 `channels` 按输入顺序声明通道，例如 `channels = ("V", "I", "Q")`。顺序需要和数据工厂一致。
+- 模型要能接受 `model(curves, mask)`，为每条样本返回一个寿命预测值。DeepPlatform 静态检查可见的 `forward` 签名。工厂函数返回的模型、继承的方法和实际张量形状仍需运行时确认。
+- 若同时提供自定义数据工厂或验证组件，在支持联邦接口后再声明 `capabilities = ("federated",)`。训练集的 `total_filenames` 要与样本逐行对应，同一电芯的多个窗口重复使用同一个文件名。验证组件需支持 `return_predictions=True`，并通过 `used_metric_dict` 提供逐客户端统计所用的指标。
+
 ## 接入已有模型
 
 从[训练权重](../../usages/models/evaluation/index.md)创建评估实验。要微调模型，请先完成兼容的基线实验，再从[来源实验](../../usages/experiments/transfer/index.md#从源模型开始)选择权重。独立部署时使用[ONNX 推理包](../../usages/models/export/index.md)。

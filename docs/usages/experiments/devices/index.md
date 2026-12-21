@@ -2,7 +2,7 @@
 
 打开“环境 → 系统资源”，先核对服务器可见的 NVIDIA 显卡和可用显存。在“环境 → 模型训练”检查 CUDA 版 PyTorch。没有可用显卡时，工作台提示检查驱动和 `CUDA_VISIBLE_DEVICES`，请求 CUDA 的实验无法启动。
 
-请在运行服务的电脑上[配置模型训练环境](../../environments/index.mdx#配置模型训练)。工作台检查训练环境时会验证 NVIDIA 显卡和 CUDA 版 PyTorch。手动指定 `cpu` 只决定本次实验在哪里计算，仍需通过训练环境检查。请求 CUDA 的实验不会自动切到 CPU。
+请在运行服务的电脑上[配置模型训练环境](../../environments/index.mdx#配置模型训练)。训练、微调和训练权重评估使用 CUDA 版 PyTorch。ONNX 评估可以显式选择 CPU，仍需配置 DeepPlatform 的 Python 环境。请求 CUDA 的实验不会自动切到 CPU。
 
 ## 选择设备
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | `auto` | 从本实例没有占用的可见显卡中分配一张。优先选择可用显存至少 1 GiB 的卡，然后比较利用率和可用显存。所有卡都被本实例占用时排队等待 |
 | `cuda:0` 等 | 指定工作台的可见编号，同一张卡的任务依次执行。缺少设备、初始化失败或显存不足会报告错误 |
-| `cpu` | 由 DeepPlatform 在 CPU 上执行实验，适合小规模实验 |
+| `cpu` | 用 ONNX Runtime 在 CPU 上评估已导出的模型，无需分配显卡 |
 
 联邦模拟需要 NVIDIA 显卡。服务器上导出 ONNX 需要通过训练环境检查。在目标电脑上使用[独立推理包](../../models/export/index.md)时，按设备选择 CPU 或 NVIDIA CUDA 包，无需安装工作台或 PyTorch。
 
