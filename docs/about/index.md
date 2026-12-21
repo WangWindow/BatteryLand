@@ -9,8 +9,8 @@ BatteryLand 0.1.0 用于浏览电芯退化信号、预测寿命、比较迁移�
 - 寿命预测目标为 EOL。计算和展示均以圈为单位。请核实各数据集的 EOL 定义和标签来源。
 - 新实验提供寿命点预测。[结果页](../usages/runs/index.md#预测值与预测区间)可读取含有分位区间的历史结果。
 - [联邦学习](../usages/federation/index.md)采用单机 Flower 模拟，服务端可读取各客户端数据。
-- 外部推理模型使用[固定形状的 ONNX 接口](../usages/models/import/index.md#输入和输出要求)。轻量化导出面向 CPU，包含 Python 推理代码。
-- 数据源和上传模型必须是可信文件。工作台没有多用户权限隔离。
+- 使用训练权重评估模型。[ONNX 推理包](../usages/models/export/index.md)提供 CPU 和 NVIDIA CUDA 两套 Python 运行示例。
+- 数据源和上传组件必须是可信文件。工作台没有多用户权限隔离。
 
 ## 数据与方法
 

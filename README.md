@@ -23,12 +23,12 @@ BatteryLand 是面向电池寿命预测的单用户研究工作台。
 | 训练和比较多个模型 | [编辑实验 YAML](docs/usages/experiments/index.md) · [对比结果](docs/usages/runs/index.md#比较两个模型) |
 | 验证已有模型能否迁移 | [微调与可选对照](docs/usages/experiments/transfer/index.md) |
 | 在不同客户端之间聚合模型 | [单机联邦模拟](docs/usages/federation/index.md) |
-| 用已有模型预测或交付推理代码 | [权重和 ONNX 评估](docs/usages/models/import/index.md) · [导出 CPU 推理包](docs/usages/models/export/index.md) |
+| 用已有模型预测或交付推理代码 | [评估训练权重](docs/usages/models/evaluation/index.md) · [导出 ONNX 推理包](docs/usages/models/export/index.md) |
 | 查找失败原因或迁移用户库 | [任务与日志](docs/usages/runs/logs/index.md) · [设置与备份](docs/usages/settings/index.md) |
 
 ## 从源码启动
 
-在 Linux x86-64 上准备 Git 和 `package.json` 指定的 Bun，首次运行需要取得锁定的依赖。
+在 Linux x86-64 上准备 Git、`package.json` 指定的 Bun 和 Python 3（建议 3.12 至 3.14）。构建工作台时，Python 标准库负责读取 DeepPlatform 组件声明。使用完整源码包可直接进入项目目录运行 `./scripts/run.sh`。从 Git 获取源码时执行以下命令。
 
 ```bash
 git clone --recurse-submodules https://github.com/WangWindow/BatteryLand.git

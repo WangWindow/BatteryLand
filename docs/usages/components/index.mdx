@@ -1,6 +1,6 @@
 # 查看和使用组件
 
-想换网络、损失函数或优化器时，从**组件**查配置和构造参数。已经有模型权重、想直接预测时，从[模型库](../models/index.md)选择权重或 ONNX。
+想换网络、损失函数或优化器时，从**组件**查配置和构造参数。已经有模型权重、想直接预测时，从[模型库](../models/index.md)选择来源实验。
 
 <OpenPage page="components">打开组件库</OpenPage>
 
@@ -15,11 +15,26 @@
 
 ## 上传一个损失函数
 
-如果要使用自己的组件，先准备[电芯曲线和模型训练环境](../environments/index.mdx)。下面使用工作台提供的 `SquaredLoss` 示例。
+在[环境](../environments/index.mdx)中先为数据读取选择 Python 解释器。将下面的代码保存为 UTF-8 文件 `squared_loss.py`。它为每个样本返回平方误差，训练任务负责加权和求均值。
 
-1. 点击**上传组件**，类别选 `loss`，点击**下载示例**。打开 `loss_example.py`，核对注册名、构造参数和损失计算。
-2. 选择这个文件，点击**解析并登记**。上传阶段解析声明。后续运行或导出时，代码会以服务器账户的权限执行。只使用可信源码，并事先在训练环境安装所需依赖。
-3. 在组件列表找到 `SquaredLoss`。点击**复制片段**，将实验草稿的 `loss` 段替换为新组件。示例里的 `factor` 默认为 1，想显式设置时可以这样写。
+```python
+from core.register.registryhub import R
+
+
+@R.loss.register("SquaredLoss")
+class Squared:
+    def __init__(self, factor: float = 1.0):
+        self.factor = factor
+
+    def __call__(self, y_pred, y_true):
+        return self.factor * (y_pred - y_true).square()
+```
+
+1. 在**组件**中点击**上传组件 → 选择源码**，打开 `squared_loss.py`。工作台会从 `@R.loss.register` 识别注册域和名称。
+2. 确认预览列出 `loss / SquaredLoss` 和参数 `factor`，点击**登记组件**。如果注册名已存在，从原组件的**更新源码**进入。
+3. 选择 `SquaredLoss`，点击**复制片段**。在实验草稿里替换原来的 `loss` 段，按需要调整系数。
+
+![登记前核对损失函数名称、参数和调用签名](./loss-component@3x.png "参数 factor 默认为 1。")
 
 ```yaml
 loss:
@@ -28,9 +43,7 @@ loss:
     factor: 1.0
 ```
 
-![上传 Python 组件时已选择 loss 类别，右侧可以下载该类别的示例](./loss-component@3x.png "先选类别再下载，示例会随类别改变。")
-
-保存草稿前核对注册名称和参数。**校验配置**能检查配置和已登记的组件，实际张量形状、依赖和返回值还要在运行时匹配。其他可上传的类别包括 `model`、`optimizers`、`schedulers` 和 `hook`。编写规则见[扩展计算能力](../../development/extensions/index.md)。
+点击**校验配置**，核对输入和组件引用。登记时只解析声明。运行或导出时，源码会以服务器账户的权限执行。只使用可信源码，提前在训练环境安装所需依赖。更多细节见[扩展计算能力](../../development/extensions/index.md)。
 
 ## 更新或停用组件
 

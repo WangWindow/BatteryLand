@@ -5,7 +5,7 @@
 | 功能 | 什么时候用 | 主要依赖 |
 | --- | --- | --- |
 | 电芯曲线 | 读取信号、建立分析索引、分析物理特征、解析组件 | NumPy、Polars |
-| 模型训练 | 训练、评估、微调、提取模型特征、检查与导出 ONNX | 读取依赖、deeplatform 依赖、CUDA 版 PyTorch |
+| 模型训练 | 训练、评估、微调、提取模型特征、导出 ONNX | 读取依赖、deeplatform 依赖、CUDA 版 PyTorch |
 
 ## 创建第一个环境
 
@@ -36,7 +36,7 @@
 
 训练环境还包含 `accelerate`、`peft`、`evaluate`、`safetensors`、`scikit-learn`、`onnx`、`onnxruntime` 和 `onnxscript` 等依赖。需要特定构建时，可对照 [NVIDIA 驱动信息](https://docs.nvidia.com/deploy/nvidia-smi/index.html)和 [PyTorch 构建列表](https://pytorch.org/get-started/previous-versions/)自行安装后登记解释器。
 
-若工作台看不到 NVIDIA 显卡，请先检查驱动与[可见设备设置](../experiments/devices/index.md)。训练环境检查会验证 CUDA。选择 CPU 执行实验、在工作台检查或评估 ONNX 时仍需通过这项检查。只有目标电脑需要做预测时，可由服务器先[导出 CPU 推理包](../models/export/index.md)。
+若工作台看不到 NVIDIA 显卡，请先检查驱动与[可见设备设置](../experiments/devices/index.md)。即使为实验指定 CPU，训练环境仍会检查 CUDA。只在目标电脑上做预测时，可直接使用[独立推理包](../models/export/index.md)。
 
 ## 查找与修改软件包
 
