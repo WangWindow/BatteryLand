@@ -24,6 +24,24 @@ type Node = {
   itemStyle: { color: string }
 }
 
+const nodeGap = 16
+const verticalInset = 10
+
+/** 每列承载相同总量。最密的一列决定流带比例，稀疏列多出的空间平分到上下两端。 */
+function packColumns(columns: Node[][], counts: Map<string, number>, height: number) {
+  const largest = Math.max(1, ...columns.map((column) => column.length))
+  const flowHeight = height - (largest - 1) * nodeGap
+  return columns.flatMap((column) => {
+    const total = column.reduce((sum, node) => sum + (counts.get(node.name) ?? 0), 0)
+    let y = ((largest - column.length) * nodeGap) / 2
+    return column.map((node) => {
+      const localY = y / height
+      y += nodeGap + (flowHeight * (counts.get(node.name) ?? 0)) / Math.max(1, total)
+      return { ...node, localY }
+    })
+  })
+}
+
 interface Edge {
   source: string
   target: string
@@ -43,7 +61,7 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
     const labels = new Map<string, [number, string]>()
     const names = new Map<string, string>()
     const actions = new Map<string, Partial<FileQuery>>()
-    const nodes: Node[] = []
+    const levels: Node[][] = []
     const links: Edge[] = []
     const categories = new Map<string, string>()
     const edges = new Map<string, Edge>()
@@ -59,7 +77,8 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
           names.set(id, category.text)
           labels.set(id, [depth, category.text])
           actions.set(id, category.query)
-          nodes.push({
+          levels[depth] ??= []
+          levels[depth].push({
             name: id,
             depth,
             itemStyle: {
@@ -90,6 +109,7 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
       }
     }
 
+    const packed = packColumns(levels, counts, height - 2 * verticalInset)
     const chartLabel = (id: string) => names.get(id) ?? ""
     function draw() {
       const columns = Math.max(1, rows[0]?.path.length ?? 0)
@@ -112,17 +132,18 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
         series: [
           {
             type: "sankey",
-            data: nodes,
+            data: packed,
             links,
-            top: 10,
-            bottom: 10,
+            top: verticalInset,
+            bottom: verticalInset,
             left: 8,
             // Match the column headers and leave the last label its own space.
             right: Math.max(0, column - nodeWidth),
-            nodeGap: 16,
+            nodeGap,
             nodeWidth,
             draggable: false,
-            layoutIterations: 24,
+            // Keep the edge stacking order consistent with the packed node order.
+            layoutIterations: 0,
             label: {
               color: color.text,
               fontSize: 12,
@@ -163,6 +184,6 @@ export default function Composition({ rows, height, dark, onBrowse, onChoose }: 
       observer.disconnect()
       chart.dispose()
     }
-  }, [rows, dark, unit])
+  }, [rows, height, dark, unit])
   return <div className="composition" ref={element} style={{ height, minWidth: (rows[0]?.path.length ?? 0) * 112 }} />
 }
