@@ -5,7 +5,12 @@ import { parseConfig } from "../../../contracts/compute/config"
 import { isFederated } from "../../../contracts/compute/federation"
 import { isTransfer, transferRunCount } from "../../../contracts/compute/transfer"
 import { extensionDigests, samePins } from "../../../contracts/http/components"
-import type { Experiment, ExperimentConfig, Partition } from "../../../contracts/http/experiments"
+import {
+  type Experiment,
+  type ExperimentConfig,
+  experimentTask,
+  type Partition,
+} from "../../../contracts/http/experiments"
 import { useServiceChanged } from "../../api/query"
 import { saveCopy } from "../../editor/documents"
 import { useEnvironmentCheck } from "../../ui/EnvironmentNotice"
@@ -36,7 +41,7 @@ import { RunConfirmation, submissionTitle } from "./RunConfirmation"
 import { emptyReferences, referencesQuery } from "./references"
 import { disableEarlyStop } from "./yaml"
 
-const defaultList = { kind: "", filter: "all", search: "", page: 1 }
+const defaultList = { task: "", filter: "all", search: "", page: 1 }
 
 export function useDraft(
   list: Experiment[],
@@ -174,6 +179,8 @@ export function useDraft(
       copy ? undefined : saved?.id,
     )
     setLocal({ saved: latest, name: latest.name, yaml: latest.yaml })
+    if (saved && experimentTask(saved) !== experimentTask(latest))
+      setListView((view) => (view.task ? { ...view, task: experimentTask(latest), page: 1 } : view))
     if (mode === "差异") setMode("YAML")
     await invalidate()
     return latest

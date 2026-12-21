@@ -48,6 +48,7 @@ export function RunConfirmation({ config, name, environment, partition, summary,
       <p>
         <strong>{name}</strong>
         <br />
+        {!isFederated(config) && config.platform?.task && `${config.platform.task} · `}
         {summary.modelLabel} · {deviceName(config.device)}
         {environment && ` · ${environment}`}
       </p>

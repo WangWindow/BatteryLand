@@ -54,7 +54,9 @@
 
 ## 校验、保存与提交实验
 
-`GET /api/experiments` 返回各实验的名称、任务类型 `kind`、修订、配置和执行状态。`GET /api/experiments/references` 提供 YAML 里可用的 `key` 与 `label`。
+`GET /api/experiments` 按创建时间返回各实验的名称、修订、配置和执行状态。`taskType` 是 YAML 中 `task.type` 对应的 DeepPlatform 注册名，用于实验分组。缺少该字段的旧配置返回 `null`。`kind` 表示执行流程，同一流程可以对应多个任务。联邦模拟的 `kind` 为 `federated`，`taskType` 指客户端的本地任务。
+
+`GET /api/experiments/references` 提供 YAML 里可用的 `key` 与 `label`。
 
 | 请求 | 作用 |
 | --- | --- |

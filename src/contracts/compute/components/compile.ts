@@ -94,6 +94,7 @@ export function compile(
       Object.entries(factory.params).filter(([key]) => key !== "dataset" && !factoryBindings.includes(key)),
     )
     output.platform = {
+      task: task?.type,
       factory: {
         type: factory.type,
         params: resolveParam(params),

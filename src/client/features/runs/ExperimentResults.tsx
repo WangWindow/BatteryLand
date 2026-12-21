@@ -25,7 +25,7 @@ import { deviceName } from "../../../contracts/http/devices"
 import {
   type Experiment,
   evaluationRole,
-  experimentKinds,
+  experimentTask,
   isEvaluation,
   isOnnx,
   isWeightEvaluation,
@@ -433,8 +433,7 @@ export default function ExperimentResults(props: Props) {
         {!!experiment.controlsRunning && <span className="link">{experiment.controlsRunning} 项对照进行中</span>}
         {experiment.archived && <span className="context">已归档</span>}
         <span className="context">
-          {experimentKinds[experiment.kind]} · {experiment.model} ·{" "}
-          {dateTime(experiment.submittedAt ?? experiment.updatedAt)}
+          {experimentTask(experiment)} · {experiment.model} · {dateTime(experiment.submittedAt ?? experiment.updatedAt)}
         </span>
       </div>
       {error && (

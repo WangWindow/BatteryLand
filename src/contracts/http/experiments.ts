@@ -38,6 +38,7 @@ type BaseConfig = {
   extensions?: Extensions
   /** Provider arguments needed to reopen a model with the same input layout. */
   platform?: {
+    task?: string
     factory: {
       type: string
       params: Record<string, unknown>
@@ -186,9 +187,16 @@ export interface Partition extends Binding, ObservationSummary {
 export const experimentKinds = { train: "模型训练", evaluate: "模型评估", transfer: "迁移学习", federated: "联邦模拟" }
 export type ExperimentKind = keyof typeof experimentKinds
 
+/** Flower runs the configured task locally on each client, not as the experiment itself. */
+export function experimentTask(item: Experiment) {
+  return item.kind === "federated" ? experimentKinds.federated : (item.taskType ?? experimentKinds[item.kind])
+}
+
 export interface Experiment extends Binding {
   componentPins: string
   kind: ExperimentKind
+  /** Registered DeepPlatform task.type. Older flat configurations have no task component. */
+  taskType: string | null
   versionId: string
   splitId: string
   splitName: string

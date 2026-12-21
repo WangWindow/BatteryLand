@@ -40,6 +40,8 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
   )
   const { entries, sections } = useMemo(() => fieldsIn(yaml), [yaml])
   if (!item) return null
+  const taskScope = sections.find((scope) => scope.toLowerCase() === "task")
+  const task = taskScope ? entries.get(`${taskScope}.type`) : undefined
   const key = entries.has(selected) ? selected : (sections[0] ?? "mate")
   const definition = definitionOf(entries.get(key)?.value, entries)
   const registry = draft.registry.data
@@ -62,6 +64,20 @@ export function YamlEditor({ draft, inputs, dark, target, locate, domains }: Pro
           />
         ) : (
           <strong>YAML</strong>
+        )}
+        {!diagnosing && mode === "YAML" && task?.value && (
+          <button
+            type="button"
+            className="link truncate"
+            title="定位到 task.type"
+            onClick={() => {
+              setShow(true)
+              setSelected(task.path)
+              locate({ field: task.path })
+            }}
+          >
+            {config?.platform?.task ?? task.value}
+          </button>
         )}
         <span className="context">
           {diagnosing

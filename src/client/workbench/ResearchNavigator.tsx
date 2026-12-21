@@ -17,8 +17,8 @@ import {
   Search,
   Trash2,
 } from "lucide-react"
-import { useDeferredValue, useEffect, useRef, useState } from "react"
-import { type Experiment, experimentKinds } from "../../contracts/http/experiments"
+import { type ReactNode, useDeferredValue, useState } from "react"
+import { type Experiment, experimentKinds, experimentTask } from "../../contracts/http/experiments"
 import { componentId, registryQuery } from "../features/components/queries"
 import { datasetsQuery, partitionItems, selectedPartition } from "../features/datasets/queries"
 import { experimentColor, experimentState, experimentStatus, experimentsQuery } from "../features/experiments/queries"
@@ -33,6 +33,7 @@ interface Item {
   fullName?: string
   detail: string
   section: string
+  subsection?: string
   sectionLast?: boolean
   standalone?: boolean
   icon: LucideIcon
@@ -52,6 +53,24 @@ interface Props {
   showList?: () => void
 }
 
+function groupItems(items: Item[], field: "section" | "subsection") {
+  const groups = new Map<string, Item[]>()
+  for (const item of items) {
+    const key = item[field] ?? ""
+    const rows = groups.get(key)
+    if (rows) rows.push(item)
+    else groups.set(key, [item])
+  }
+  return Array.from(groups)
+}
+
+function revealSelection(button: HTMLButtonElement | null) {
+  if (!button) return
+  for (let group = button.closest("details"); group; group = group.parentElement?.closest("details") ?? null)
+    group.open = true
+  button.scrollIntoView({ block: "nearest", inline: "nearest" })
+}
+
 function Navigator({
   title,
   selected,
@@ -65,32 +84,47 @@ function Navigator({
 }: Props) {
   const [filter, setFilter] = useState("")
   const query = useDeferredValue(filter).trim().toLowerCase()
-  const selectedButton = useRef<HTMLButtonElement>(null)
-  const present = items.some((item) => item.id === selected)
-  useEffect(() => {
-    if (present && !query && selected) {
-      const button = selectedButton.current
-      const group = button?.closest("details")
-      if (group) group.open = true
-      button?.scrollIntoView({ block: "nearest", inline: "nearest" })
-    }
-  }, [query, selected, present])
-  const groups = new Map<string, Item[]>()
-  let found = 0
-  for (const item of items) {
-    if (query && !`${item.label} ${item.detail} ${item.section} ${item.fullName ?? ""}`.toLowerCase().includes(query))
-      continue
-    const list = groups.get(item.section)
-    if (list) list.push(item)
-    else groups.set(item.section, [item])
-    found++
-  }
+  const matches = query
+    ? items.filter((item) =>
+        [item.label, item.detail, item.section, item.subsection, item.fullName].join(" ").toLowerCase().includes(query),
+      )
+    : items
+  const found = matches.length
   // 普通实验与联邦模拟由服务端按创建时间返回。只排序本地分组，保留查询缓存和当前选中项。
-  const sections = Array.from(groups).sort(
+  const sections = groupItems(matches, "section").sort(
     ([a, left], [b, right]) =>
       Number(!!left[0]?.sectionLast) - Number(!!right[0]?.sectionLast) || (order === "name" ? compareNames(a, b) : 0),
   )
   if (order === "name") for (const [, rows] of sections) rows.sort((a, b) => compareNames(a.label, b.label))
+  function section(label: string, rows: Item[], nested = false): ReactNode {
+    const grouped = !nested && !!rows[0]?.subsection
+    const content = grouped
+      ? groupItems(rows, "subsection").map(([key, items]) => section(key, items, true))
+      : rows.map(({ id, label, fullName, detail, icon: Icon, tone, open }) => (
+          <button
+            key={id}
+            ref={!query && id === selected ? revealSelection : undefined}
+            className="research-item"
+            type="button"
+            title={[label, fullName, detail].filter(Boolean).join("\n")}
+            aria-current={id === selected}
+            onClick={open}
+          >
+            <Icon size={15} className={tone} />
+            <span className="truncate">{label}</span>
+            <small className="truncate">{detail}</small>
+          </button>
+        ))
+    if (rows[0]?.standalone) return content
+    return (
+      <details key={`${!!query}:${label}`} open={!grouped || !!query}>
+        <summary>
+          {label} <span>{count(rows.length)}</span>
+        </summary>
+        <div className="tree-branch">{content}</div>
+      </details>
+    )
+  }
   return (
     <aside className="resources research" aria-label={title}>
       <header>
@@ -131,32 +165,7 @@ function Navigator({
         {!found && !error && (
           <div className="empty-tree">{loading ? <Spin size="small" /> : query ? "没有匹配项" : `暂无${title}`}</div>
         )}
-        {sections.map(([section, rows]) => {
-          const buttons = rows.map(({ id, label, fullName, detail, icon: Icon, tone, open }) => (
-            <button
-              key={id}
-              ref={id === selected ? selectedButton : undefined}
-              className="research-item"
-              type="button"
-              title={[label, fullName, detail].filter(Boolean).join("\n")}
-              aria-current={id === selected}
-              onClick={open}
-            >
-              <Icon size={15} className={tone} />
-              <span className="truncate">{label}</span>
-              <small className="truncate">{detail}</small>
-            </button>
-          ))
-          if (rows[0]?.standalone) return buttons
-          return (
-            <details key={section} open>
-              <summary>
-                {section} <span>{count(rows.length)}</span>
-              </summary>
-              <div className="tree-branch">{buttons}</div>
-            </details>
-          )
-        })}
+        {sections.map(([label, rows]) => section(label, rows))}
       </div>
       <footer className="context">
         <span>共 {count(total)} 项</span>
@@ -303,8 +312,8 @@ export function ExperimentNavigator({
           detail: experimentDetail(e),
           fullName: `${experimentKinds[e.kind]} · ${e.dataset} · 创建于 ${dateTime(e.createdAt)}`,
           sectionLast: e.archived,
-          section: e.archived ? "已归档" : "实验",
-          standalone: !e.archived,
+          section: e.archived ? "已归档" : experimentTask(e),
+          subsection: e.archived ? experimentTask(e) : undefined,
           icon: e.archived
             ? Archive
             : e.running || e.controlsRunning

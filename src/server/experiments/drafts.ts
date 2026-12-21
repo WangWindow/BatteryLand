@@ -28,7 +28,7 @@ import { UserError } from "../errors"
 import { resolveWeight, trainedModels } from "../models/checkpoints"
 import { bindGraph, resolveGraph } from "../models/evaluation"
 import { binding, bindingColumns, bindingJoin, type CountsRow } from "../runs/rows"
-import { indexInputs } from "./inputs"
+import { indexComponents, indexInputs } from "./inputs"
 import { overlaps, weightSources } from "./lineage"
 import { partitionRows, sampledRows, snapshot, usable } from "./members"
 import { planTraining } from "./plan"
@@ -75,7 +75,7 @@ async function bindReference(db: Database, dataDir: string, config: ExperimentCo
 const control = `coalesce(json_extract(trial,'$.method') IN ('${controlMethods.join("','")}'),0)`
 const select = `SELECT x.id, x.name, x.revision, max(x.updated_at,coalesce(r.created_at,0)) AS updatedAt,
   coalesce((SELECT recorded_at FROM experiment_revisions WHERE experiment_id=x.id ORDER BY revision LIMIT 1),x.updated_at) AS createdAt,
-  x.model, x.yaml, x.archived,
+  x.model, x.yaml, x.archived, i.task_type AS taskType,
   s.id AS splitId,s.name AS splitName,v.id AS versionId,i.kind,i.component_pins AS componentPins,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control}) AS runs,
   (SELECT count(*) FROM runs WHERE experiment_id=x.id AND NOT ${control} AND state='succeeded') AS completed,
@@ -315,6 +315,7 @@ export async function saveExperiment(db: Database, dataDir: string, input: SaveE
       )
     }
     indexInputs(db, id, config)
+    indexComponents(db, id, yaml)
     return getExperiment(db, id)
   })()
 }

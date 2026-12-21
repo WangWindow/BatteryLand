@@ -213,6 +213,9 @@
 .experiment-filters .ant-select {
   width: 120px;
 }
+.experiment-filters .experiment-task-filter {
+  width: min(100%, 210px);
+}
 .yaml-editor[hidden] {
   display: none;
 }

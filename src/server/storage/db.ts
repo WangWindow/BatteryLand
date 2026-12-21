@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
 import { isSeq, parseDocument } from "yaml"
+import { definition } from "../../contracts/compute/components/catalog"
 import { parseConfig } from "../../contracts/compute/config"
 import { bindingLookup, nextBinding } from "../data/binding"
 import { normalizedId } from "../data/identity"
-import { indexInputs } from "../experiments/inputs"
+import { indexComponents, indexInputs } from "../experiments/inputs"
 import initialSchema from "./migrations/001_library.sql" with { type: "text" }
 import catalogSchema from "./migrations/002_catalog.sql" with { type: "text" }
 import selectionViewSchema from "./migrations/003_selection_view.sql" with { type: "text" }
@@ -45,6 +46,7 @@ import namedPartitionsSchema from "./migrations/035_named_partitions.sql" with {
 import componentModulesSchema from "./migrations/036_component_modules.sql" with { type: "text" }
 import stagedEpochsSchema from "./migrations/037_staged_epochs.sql" with { type: "text" }
 import modelImportsSchema from "./migrations/038_model_imports.sql" with { type: "text" }
+import experimentTaskSchema from "./migrations/039_experiment_task.sql" with { type: "text" }
 import { separateSubmissions } from "./submissions"
 
 function indexCurrentExperiments(db: Database) {
@@ -58,6 +60,15 @@ function indexCurrentExperiments(db: Database) {
       continue
     }
     indexInputs(db, id, config)
+  }
+}
+
+function populateExperimentComponents(db: Database) {
+  const rows = db.query<{ id: string; yaml: string }, []>("SELECT id,yaml FROM experiments")
+  const update = db.query("UPDATE experiment_inputs SET task_type=? WHERE experiment_id=?")
+  for (const { id, yaml } of rows.iterate()) {
+    const type = indexComponents(db, id, yaml)
+    if (type) update.run(definition("task", type)?.type ?? type, id)
   }
 }
 
@@ -135,6 +146,7 @@ const migrations = [
   componentModulesSchema,
   stagedEpochsSchema,
   modelImportsSchema,
+  experimentTaskSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */
@@ -193,6 +205,7 @@ export function openStorage(stateDir: string) {
         }
         if (version <= migrations.indexOf(resourcesSchema)) indexCurrentExperiments(db)
         if (version <= migrations.indexOf(submissionSchema)) separateSubmissions(db)
+        if (version <= migrations.indexOf(experimentTaskSchema)) populateExperimentComponents(db)
         db.run(`PRAGMA user_version = ${migrations.length}`)
       })()
     }

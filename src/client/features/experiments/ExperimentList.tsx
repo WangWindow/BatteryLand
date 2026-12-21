@@ -2,7 +2,7 @@ import { Button, Empty, Input, Select, Table } from "antd"
 import { Archive, ArchiveRestore, Copy, Search, Trash2 } from "lucide-react"
 import { type ReactNode, useDeferredValue } from "react"
 import { partitionLabel } from "../../../contracts/http/datasets"
-import { type Experiment, experimentKinds } from "../../../contracts/http/experiments"
+import { type Experiment, experimentKinds, experimentTask } from "../../../contracts/http/experiments"
 import { count, dateTime } from "../../ui/format"
 import { type ExperimentGroup, experimentColor, experimentState, experimentStatus } from "./queries"
 import type { useDraft } from "./useDraft"
@@ -37,12 +37,12 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
   const { filter, search, page } = listView
   const query = useDeferredValue(search).trim().toLowerCase()
   const scope = list.filter((e) => (e.kind === "federated") === !!simulation && e.archived === (group === "archived"))
-  const kinds = Array.from(new Set(scope.map((e) => e.kind)))
-  const kind = kinds.find((k) => k === listView.kind)
+  const tasks = new Set(scope.map(experimentTask))
+  const task = tasks.has(listView.task) ? listView.task : ""
   const rows = scope.filter((e) => {
-    if (kind && kind !== e.kind) return false
+    if (task && task !== experimentTask(e)) return false
     if (filter !== "all" && filter !== experimentState(e) && !(filter === "active" && e.controlsRunning)) return false
-    return [e.name, e.model, simulation ? e.yaml : partitionLabel(e), experimentKinds[e.kind]]
+    return [e.name, e.model, simulation ? e.yaml : partitionLabel(e), experimentKinds[e.kind], e.taskType]
       .join(" ")
       .toLowerCase()
       .includes(query)
@@ -50,21 +50,19 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
   return (
     <>
       <div className="experiment-row experiment-filters">
-        {kinds.length > 1 && (
+        {tasks.size > 1 && (
           <Select
+            className="experiment-task-filter"
             aria-label="任务类型"
-            value={kind ?? ""}
-            onChange={(kind) => setListView({ ...listView, page: 1, kind })}
-            options={[
-              { value: "", label: "全部类型" },
-              ...kinds.map((value) => ({ value, label: experimentKinds[value] })),
-            ]}
+            value={task}
+            onChange={(task) => setListView({ ...listView, page: 1, task })}
+            options={[{ value: "", label: "全部任务类型" }, ...Array.from(tasks, (value) => ({ value, label: value }))]}
           />
         )}
         <Input
           className="resource-search"
           aria-label="搜索实验"
-          placeholder={simulation ? "搜索方案、策略或客户端" : "搜索实验、模型或数据集"}
+          placeholder={simulation ? "搜索方案、策略或客户端" : "搜索实验、任务、模型或数据集"}
           prefix={<Search size={14} />}
           value={search}
           onChange={(e) => setListView({ ...listView, page: 1, search: e.target.value })}
@@ -132,7 +130,7 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
                   {e.name}
                 </button>
                 <small>
-                  {experimentKinds[e.kind]} · {e.model}
+                  {experimentTask(e)} · {e.model}
                 </small>
               </>
             ),
