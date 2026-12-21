@@ -1,5 +1,5 @@
 import { Progress } from "antd"
-import { BatteryMedium, ChartNoAxesCombined, Files, FolderOpen, HardDrive } from "lucide-react"
+import { BatteryMedium, Files, FolderOpen } from "lucide-react"
 import { type Catalog, lifeBands } from "../../../contracts/http/catalog"
 import { count, size } from "../../ui/format"
 import { issueLabels, lifeLabels } from "../data/catalog"
@@ -9,12 +9,15 @@ import { totals } from "../data/summary"
 interface Props {
   data: Catalog
   all: boolean
-  sources: number
   onBrowse: Browse
-  onCells: () => void
-  onAudit: () => void
 }
-export function OverviewStats({ data, sources, all, onBrowse, onCells, onAudit }: Props) {
+
+interface StatsProps extends Props {
+  sources: number
+  onCells: () => void
+}
+
+export function OverviewStats({ data, sources, all, onBrowse, onCells }: StatsProps) {
   const summary = totals(data)
   return (
     <section aria-label="数据规模" className="metrics">
@@ -35,22 +38,7 @@ export function OverviewStats({ data, sources, all, onBrowse, onCells, onAudit }
           已索引去重电池
         </span>
         <strong>{data.reviewed ? count(data.contents) : "—"}</strong>
-        <small>{data.reviewed ? `有 EOL · ${count(data.labelledCells)} 块` : "建立分析索引后统计"}</small>
-      </button>
-      <button type="button" onClick={() => onBrowse({ filter: "matched" })}>
-        <span>
-          <ChartNoAxesCombined />有 EOL 的文件
-        </span>
-        <strong>{count(summary.matched)}</strong>
-        <small>覆盖 {(summary.files ? (summary.matched / summary.files) * 100 : 0).toFixed(1)}% 的文件</small>
-      </button>
-      <button type="button" onClick={onAudit}>
-        <span>
-          <HardDrive />
-          已记录循环
-        </span>
-        <strong>{data.reviewed ? count(data.cycles) : "—"}</strong>
-        <small>{data.reviewed ? `${count(data.points)} 个采样点 · 已去重` : "等待分析索引"}</small>
+        <small>{data.reviewed ? `其中 ${count(data.labelledCells)} 块有 EOL` : "建立分析索引后统计"}</small>
       </button>
     </section>
   )
@@ -66,7 +54,7 @@ function lifetimeSummary(rows: Catalog["lifetimes"]) {
   return `范围 ${count(min)}–${count(max)} 圈 · 均值 ${count(Math.round(mean * 10) / 10)} 圈`
 }
 
-export function OverviewChecks({ data, all, onBrowse, onAudit }: Pick<Props, "data" | "all" | "onBrowse" | "onAudit">) {
+export function OverviewChecks({ data, all, onBrowse, onAudit }: Props & { onAudit: () => void }) {
   const total = totals(data)
   const coverage = total.files ? (100 * data.reviewed) / total.files : 0
   const pending = data.pending + data.outdated

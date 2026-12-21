@@ -211,7 +211,6 @@ function OverviewBody({ source, sources, visible, dark, all, onScope, onBrowse, 
               sources={sources.length}
               onBrowse={browse}
               onCells={() => setTab("batteries")}
-              onAudit={() => setTab("audit")}
             />
           )}
           {cells.error && (
