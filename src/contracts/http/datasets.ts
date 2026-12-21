@@ -124,6 +124,10 @@ export interface DatasetDetail {
 
 export const roles = ["train", "validation", "test", "excluded"] as const
 export type Role = (typeof roles)[number]
+export const roleLabels = { train: "训练", validation: "验证", test: "测试", excluded: "排除" } satisfies Record<
+  Role,
+  string
+>
 export type IncludedRole = Exclude<Role, "excluded">
 export const includedRoles: IncludedRole[] = ["train", "validation", "test"]
 export const splitAlgorithm = "batteryland.eol.v1"

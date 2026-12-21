@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, App, Button, Input, Progress, Segmented, Spin } from "antd"
+import { Alert, App, Button, Input, Modal, Progress, Segmented, Spin } from "antd"
 import { Play, RefreshCw } from "lucide-react"
-import { useEffect, useState } from "react"
-import type { StudySpec } from "../../../contracts/http/studies"
+import { useEffect, useId, useState } from "react"
+import { createStudySchema, type StudyPlan, type StudySpec } from "../../../contracts/http/studies"
 import { useEnvironmentNotice } from "../../ui/EnvironmentNotice"
 import { count, size } from "../../ui/format"
 import { Groups, Network, Parameters } from "./Inputs"
@@ -28,6 +28,26 @@ export interface Draft {
   name: string
   spec: StudySpec
 }
+const nameLimit = createStudySchema.properties.name.maxLength
+
+function suggestedName(spec: StudySpec, plan: StudyPlan) {
+  const feature = spec.space === "model" ? "模型特征" : "物理特征"
+  const method = spec.method === "tsne" ? "t-SNE" : "PCA"
+  const suffix = ` · ${feature} · ${method}`
+  const separator = " → "
+  const width = Math.floor((nameLimit - suffix.length - separator.length) / 2)
+  function domain(keys: string[]) {
+    const label = plan.groups.find((group) => group.key === keys[0])?.name ?? ""
+    const more = keys.length > 1 ? ` 等 ${keys.length} 组` : ""
+    const chars = Array.from(label)
+    if (chars.length + more.length <= width) return label + more
+    // 保留长名称开头的数据集名和末尾的文件夹或分组名。
+    const half = Math.floor((width - more.length - 1) / 2)
+    return `${chars.slice(0, half).join("")}…${chars.slice(-half).join("")}${more}`
+  }
+  return domain(spec.sources) + separator + domain(spec.targets) + suffix
+}
+
 interface Props {
   draft: Draft
   onEdit: (draft: Draft) => void
@@ -37,7 +57,9 @@ interface Props {
 }
 export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Props) {
   const { spec, name } = draft
-  const { message, modal } = App.useApp()
+  const { message } = App.useApp()
+  const nameId = useId()
+  const [review, setReview] = useState<StudyPlan>()
   const client = useQueryClient()
   const groups = useQuery(studyOptions)
   const model = spec.space === "model"
@@ -60,6 +82,7 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
       onOpen(job.id)
     },
     onError: (error) => {
+      setReview(undefined)
       message.error(error.message)
       void plan.refetch()
     },
@@ -67,25 +90,23 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
   function change(patch: Partial<StudySpec>) {
     onEdit({ name, spec: { ...spec, ...patch } })
   }
-  function start() {
-    if (!data || save.isPending) return
-    const title = name.trim() || `${model ? "模型" : "物理"}特征 · ${count(data.count)} 块电池`
-    modal.confirm({
-      title: "确认数据来源并开始域分析？",
-      okText: "确认分析",
-      cancelText: "返回",
-      content: (
-        <>
-          <p>
-            源域 {data.sources} 块 · 目标域 {data.targets} 块 · 文件共 {size(data.bytes)}。预计复用 {data.cached}{" "}
-            份缓存。
-          </p>
-          {data.network && <p>{data.network} · CUDA</p>}
-          <p>将只读核对 PKL 文件和内容摘要，请确认数据来源可信。任务在服务器执行，关闭页面后继续。</p>
-        </>
-      ),
-      onOk: () => save.mutateAsync({ name: title, key: data.key, trusted: true, spec }),
-    })
+  const preview = review ?? data
+  const automatic = preview ? suggestedName(spec, preview) : "留空按所选分组和分析方法自动命名"
+  function nameInput(id: string) {
+    return (
+      <div className="study-name">
+        <label htmlFor={id}>分析名称</label>
+        <Input
+          id={id}
+          allowClear
+          disabled={save.isPending}
+          placeholder={automatic}
+          maxLength={nameLimit}
+          value={name}
+          onChange={(e) => onEdit({ name: e.target.value, spec })}
+        />
+      </div>
+    )
   }
   return (
     <div className="study-setup">
@@ -109,14 +130,7 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
             })
           }
         />
-        <Input
-          className="study-name"
-          aria-label="分析名称"
-          placeholder="分析名称（留空自动命名）"
-          maxLength={100}
-          value={name}
-          onChange={(e) => onEdit({ name: e.target.value, spec })}
-        />
+        {nameInput(nameId)}
       </div>
       <p className="context">
         {model
@@ -167,7 +181,7 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
             disabled={!data || reader.blocked || training.blocked || !!plan.error || plan.isFetching}
             loading={save.isPending}
             icon={<Play size={14} />}
-            onClick={start}
+            onClick={() => setReview(data)}
           >
             开始分析
           </Button>
@@ -197,6 +211,26 @@ export function StudySetup({ draft, onEdit, onOpen, onWeights, onDatasets }: Pro
           </>
         )}
       </section>
+      {review && (
+        <Modal
+          open
+          title="创建域分析"
+          okText="确认分析"
+          cancelText="返回"
+          confirmLoading={save.isPending}
+          cancelButtonProps={{ disabled: save.isPending }}
+          onCancel={() => !save.isPending && setReview(undefined)}
+          onOk={() => save.mutate({ name: name.trim() || automatic, key: review.key, trusted: true, spec })}
+        >
+          {nameInput(`${nameId}-review`)}
+          <p>
+            源域 {count(review.sources)} 块 · 目标域 {count(review.targets)} 块 · 共 {size(review.bytes)}。预计复用{" "}
+            {count(review.cached)} 份缓存。
+          </p>
+          {review.network && <p>{review.network} · CUDA</p>}
+          <p>将只读核对 PKL 文件和内容摘要，请确认数据来源可信。关闭页面后任务继续执行。</p>
+        </Modal>
+      )}
     </div>
   )
 }

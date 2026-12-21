@@ -8,7 +8,7 @@ import { request } from "../../api/http"
 import { AsyncView } from "../../ui/AsyncView"
 import { download } from "../../ui/download"
 import { feature } from "../../ui/feature"
-import { count, dateTime, downloadPrefix, size } from "../../ui/format"
+import { compareNames, count, dateTime, downloadPrefix, size } from "../../ui/format"
 import { useResourceSidebar } from "../../workbench/navigation"
 import { openSettings } from "../../workbench/settingsLocation"
 import type { OpenPoint } from "./Projection"
@@ -211,9 +211,12 @@ export default function Studies({ id, onSelect, onDatasets, onWeights, onPreview
           <Select
             placeholder="历史分析"
             aria-label="历史分析"
+            showSearch={{ optionFilterProp: "label" }}
             value={id || undefined}
             className="study-history"
-            options={(list.data ?? []).map((s) => ({ value: s.id, label: `${s.name} · ${dateTime(s.createdAt)}` }))}
+            options={(list.data ?? [])
+              .toSorted((a, b) => compareNames(a.name, b.name))
+              .map((s) => ({ value: s.id, label: `${s.name} · ${dateTime(s.createdAt)}` }))}
             onChange={onSelect}
           />
         )}

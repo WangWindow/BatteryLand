@@ -74,9 +74,9 @@ export class Studies {
         summary.count,
       ],
     )
-    this.logs.write("compute", "info", `提交域分析 ${id.slice(0, 8)}，共 ${summary.count} 块电池。`, {
+    this.logs.write("compute", "info", `提交域分析“${name.trim()}”，共 ${summary.count} 块电池。`, {
       action: "start",
-      target: name,
+      target: name.trim(),
     })
     this.queue.wake()
     return study(this.db, id)
@@ -135,10 +135,13 @@ export class Studies {
   async process(id: string, { stop, card }: Active) {
     const { signal } = stop
     const device = card ? `cuda:${card.info.index}` : "cpu"
-    this.db.run("UPDATE study_jobs SET device=?,state='preparing',message='准备特征读取环境。' WHERE id=?", [
-      device,
-      id,
-    ])
+    const job = this.db
+      .query<{ name: string }, [string, string]>(
+        `UPDATE study_jobs SET device=?,state='preparing',message='准备特征读取环境。'
+         WHERE id=? AND finished_at IS NULL RETURNING name`,
+      )
+      .get(device, id)
+    if (!job) return
     const issues: StudyIssue[] = []
     try {
       const { inputs, spec } = loadStudy(this.db, id)
@@ -215,12 +218,12 @@ export class Studies {
         issues.slice(0, 200),
         data,
       )
-      this.logs.write("compute", "info", `域分析 ${id.slice(0, 8)} 完成，未纳入 ${issues.length} 个文件。`)
+      this.logs.write("compute", "info", `域分析“${job.name}”完成，未纳入 ${issues.length} 个文件。`)
     } catch (error) {
       const state = signal.aborted ? (signal.reason?.message === "cancelled" ? "cancelled" : "interrupted") : "failed"
       const message = state === "failed" ? readableError(error).message : "分析已停止，已提取的特征可复用。"
       finish(this.db, id, state, message, issues.slice(0, 200))
-      this.logs.write("compute", state === "failed" ? "error" : "warn", `域分析 ${id.slice(0, 8)} · ${message}`)
+      this.logs.write("compute", state === "failed" ? "error" : "warn", `域分析“${job.name}” · ${message}`)
     }
   }
 }

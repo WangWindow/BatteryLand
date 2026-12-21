@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import { join } from "node:path"
 import { embeddingModels, supportsEmbedding } from "../../contracts/compute/components/catalog"
 import { baseline, modelParameters } from "../../contracts/compute/components/templates"
+import { partitionLabel, type Role, roleLabels } from "../../contracts/http/datasets"
 import type { StudyGroup, StudyPlan, StudySpec } from "../../contracts/http/studies"
 import type { SourceNetwork } from "../../contracts/http/transfer"
 import { registry } from "../components/catalog"
@@ -15,7 +16,7 @@ import type { FeatureCache } from "../storage/features"
 interface Option extends StudyGroup {
   id: string
   group?: string
-  role?: string
+  role?: Role
 }
 type Row = Omit<Option, "category" | "key">
 export interface StudyFile {
@@ -51,15 +52,20 @@ export function options(db: Database): Option[] {
     .all()
   const splits = db
     .query<
-      Row,
+      { id: string; dataset: string; version: number; split: number; splitName: string; role: Role; count: number },
       []
-    >(`SELECT s.id,d.name||' · '||CASE WHEN s.name<>'' AND s.name<>d.name THEN s.name ELSE '划分 '||s.version END||' · 数据版本 '||v.version||' · '||
-   CASE sm.role WHEN 'train' THEN '训练' WHEN 'validation' THEN '验证' ELSE '测试' END AS name,sm.role,count(*) AS count
+    >(`SELECT s.id,d.name AS dataset,v.version,s.version AS split,s.name AS splitName,sm.role,count(*) AS count
    FROM split_versions s JOIN dataset_versions v ON s.version_id=v.id JOIN datasets d ON d.id=v.dataset_id
    JOIN split_members sm ON s.id=sm.split_id
    WHERE s.removed=0 AND v.removed=0 AND d.original_name IS NULL AND sm.role<>'excluded'
    GROUP BY s.id,sm.role ORDER BY s.created_at DESC,sm.role DESC`)
     .all()
+    .map((row) => ({
+      id: row.id,
+      name: `${partitionLabel(row)} · ${roleLabels[row.role]}`,
+      role: row.role,
+      count: row.count,
+    }))
   function group(category: Option["category"], rows: Row[]): Option[] {
     return rows.map((row) => ({ ...row, category, key: fingerprint([category, row.id, row.group ?? row.role]) }))
   }

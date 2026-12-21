@@ -25,6 +25,12 @@
   flex: 1;
   min-width: min(100%, 240px);
 }
+.study-name {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
 .study-history {
   min-width: min(100%, 260px);
 }

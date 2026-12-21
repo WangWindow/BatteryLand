@@ -1,9 +1,6 @@
-import type { DatasetMember, MemberState, Role, SplitReason } from "../../../contracts/http/datasets"
+import type { DatasetMember, MemberState, SplitReason } from "../../../contracts/http/datasets"
 
-export const roleLabels = { train: "训练", validation: "验证", test: "测试", excluded: "排除" } satisfies Record<
-  Role,
-  string
->
+export { roleLabels } from "../../../contracts/http/datasets"
 export const reasons = {
   inference: "仅推理",
   random: "按比例",
