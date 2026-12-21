@@ -2,6 +2,7 @@ import { ChevronRight, File, FileArchive, FileText, Folder } from "lucide-react"
 import { useMemo, useState } from "react"
 import { artifactDownload, artifactLabel } from "../../../contracts/http/format"
 import type { Artifact, RunDetail } from "../../../contracts/http/runs"
+import { weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
 import { size } from "../../ui/format"
 import { ArtifactPreview, artifactType } from "../artifacts/ArtifactPreview"
@@ -33,9 +34,9 @@ const descriptions: [RegExp, string][] = [
   [/^components\//, "上传的组件，平台启动时注册"],
 ]
 
-const describe = (node: Node, run: Pick<RunDetail, "bestEpoch" | "epoch">) => {
+const describe = (node: Node, run: Pick<RunDetail, "bestEpoch" | "clients">) => {
   if (node.kind === "file" && node.path === "checkpoint/model.safetensors")
-    return run.bestEpoch ? `权重 · 第 ${run.bestEpoch} 轮` : "模型权重"
+    return run.bestEpoch ? `Checkpoint · ${weightLabel(run.bestEpoch, !!run.clients.length)}` : "模型权重"
   return descriptions.find(([pattern]) => pattern.test(node.path))?.[1]
 }
 
@@ -99,7 +100,7 @@ export function ArtifactTree({
   dark,
 }: {
   dark: boolean
-  run: Pick<RunDetail, "id" | "name" | "createdAt" | "artifacts" | "bestEpoch" | "epoch">
+  run: Pick<RunDetail, "id" | "name" | "createdAt" | "artifacts" | "bestEpoch" | "clients">
 }) {
   const tree = useMemo(() => build(run.artifacts), [run.artifacts])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
@@ -140,7 +141,7 @@ function Nodes({
   preview,
 }: {
   tree: Node[]
-  run: Pick<RunDetail, "id" | "name" | "createdAt" | "bestEpoch" | "epoch">
+  run: Pick<RunDetail, "id" | "name" | "createdAt" | "bestEpoch" | "clients">
   collapsed: Set<string>
   toggle: (path: string) => void
   preview: (node: FileNode) => void

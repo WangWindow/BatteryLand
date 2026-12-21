@@ -55,7 +55,8 @@ export function ComparisonScores({ models }: { models: ModelSeries[] }) {
             <span className="context">
               {r.clients.length ? `${aggregation(r.config)} · ${r.clients.length} 个客户端` : partitionLabel(r)} ·{" "}
               {evaluationLabel(r.config)} {count(total)} 块
-              {!isEvaluation(r.config) && ` · 训练 ${count(r.counts.train)} 块 · 第 ${r.bestEpoch ?? r.epoch} 轮权重`}
+              {!isEvaluation(r.config) &&
+                ` · 训练 ${count(r.counts.train)} 块 · Checkpoint ${r.clients.length ? "Round" : "Epoch"} ${r.bestEpoch ?? r.epoch}`}
             </span>
             {r.inference && <span className="context">推理中位数 / P95 · {timing(r)}</span>}
           </div>

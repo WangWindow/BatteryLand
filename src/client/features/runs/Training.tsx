@@ -13,9 +13,9 @@ import { Events } from "./Events"
 
 const Plot = feature(async () => ({ default: (await import("../../charts/curves/LinePlot")).LinePlot }))
 const groups = [
-  ["train", "训练"],
-  ["validation", "验证"],
-  ["test", "测试"],
+  ["train", "Train"],
+  ["validation", "Val"],
+  ["test", "Test"],
 ] as const
 type Group = (typeof groups)[number][0]
 
@@ -62,24 +62,25 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
     return metricValue(metric, record[group][metric.name])
   }
   const reported = groups.filter(([group]) => history.some((record) => value(record, group) !== null))
-  const title = metric ? metricTitle(metric) : "损失"
+  const step = federation ? "Round" : "Epoch"
+  const title = metric ? metricTitle(metric) : "Loss"
   const unit = metric ? metricUnit(metric) : ""
   const selected = history.find((item) => item.epoch === run.bestEpoch)
   const saved = primaryMetric(run.config, selected?.stage)
   const lines: Line[] = reported.map(([group, label]) => ({
     id: group,
-    label: `${label}${metric ? `集 ${metricLabel(metric)}` : "损失"}`,
+    label: `${label} ${metric ? metricLabel(metric) : "Loss"}`,
     unit,
     color: shades[group],
     points: history.map((record) => [record.epoch, value(record, group)]),
   }))
   const columns: TableProps<EpochRecord>["columns"] = [
-    { title: "轮次", dataIndex: "epoch", render: (n: number) => (n === run.bestEpoch ? `${n} · 已选` : n) },
+    { title: step, dataIndex: "epoch", render: (n: number) => (n === run.bestEpoch ? `${n} · 已选` : n) },
     ...(history.some((item) => item.stage !== undefined) ? [{ title: "阶段", dataIndex: "stage" }] : []),
     ...(hasLoss && metric
       ? [
           {
-            title: "训练损失",
+            title: "Train Loss",
             align: "right" as const,
             render: (_: unknown, r: EpochRecord) => scoreText(r.train.loss, ""),
           },
@@ -92,7 +93,7 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
     })),
   ]
   const options = available.map((spec) => ({ value: spec.name, label: metricLabel(spec) }))
-  if (hasLoss) options.push({ value: "", label: "训练损失" })
+  if (hasLoss) options.push({ value: "", label: "Train Loss" })
   return (
     <>
       <div className="run-row report-heading">
@@ -122,15 +123,17 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
         <span className="spacer" />
         {run.bestEpoch != null && !client && (
           <span className="context">
-            第 {run.bestEpoch} 轮权重
+            Checkpoint · {step} {run.bestEpoch}
             {saved &&
               run.validation != null &&
-              ` · 验证 ${metricLabel(saved)} ${scoreText(run.validation, metricUnit(saved))}`}
+              ` · Val ${metricLabel(saved)} ${scoreText(run.validation, metricUnit(saved))}`}
           </span>
         )}
       </div>
       <div className="run-row">
-        <span className="context">第 {epoch.epoch} 轮</span>
+        <span className="context">
+          {step} {epoch.epoch}
+        </span>
         {reported.map(([group, label]) => (
           <span key={group} style={{ color: shades[group] }}>
             ● {label} {scoreText(value(epoch, group), unit)}
@@ -142,7 +145,7 @@ export function Training({ run, dark }: { run: RunDetail; dark: boolean }) {
           dark={dark}
           active
           lines={lines}
-          axis={federation ? "全局轮次" : "轮次"}
+          axis={step}
           min={1}
           max={last.epoch}
           cursor={epoch.epoch}

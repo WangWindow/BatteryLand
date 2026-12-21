@@ -31,7 +31,7 @@ export function trialTitle({ trial }: Pick<Run, "trial">, seed: number) {
   if (!trial) return "主实验"
   const label = methodName[trial.method]
   if (trial.method === "direct") return label
-  return `${label} · ${trial.trainCount} 块 · 种子 ${trial.seed ?? seed}`
+  return `${label} · ${trial.trainCount} 块 · Seed ${trial.seed ?? seed}`
 }
 
 export function runTitle(run: Run) {

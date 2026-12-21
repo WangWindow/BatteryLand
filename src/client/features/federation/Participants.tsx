@@ -49,7 +49,7 @@ export function Participants({ run, onBrowse }: Props) {
     value: (metrics: MetricValues) => metricValue(spec, metrics[spec.name]),
   }))
   if (group === "train" && current?.train.loss != null)
-    measures.push({ title: "本地训练损失", key: "loss", value: (values) => values.loss ?? null })
+    measures.push({ title: "Local Loss", key: "loss", value: (values) => values.loss ?? null })
   if (current)
     for (const measure of measures)
       columns.push({
@@ -65,12 +65,12 @@ export function Participants({ run, onBrowse }: Props) {
         <h2>客户端对比</h2>
         {current && (
           <Select
-            aria-label="选择全局轮次"
+            aria-label="选择 Round"
             value={current.epoch}
             style={{ width: 174 }}
             options={records.map((r) => ({
               value: r.epoch,
-              label: `第 ${r.epoch} 轮${r.epoch === run.bestEpoch ? " · 保存权重" : ""}`,
+              label: `Round ${r.epoch}${r.epoch === run.bestEpoch ? " · 保存权重" : ""}`,
             }))}
             onChange={setRound}
           />

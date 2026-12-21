@@ -159,7 +159,10 @@ export function ExperimentList({ group, draft, list, onBrowse, simulation }: Pro
                     微调完成 {e.completed} / {e.planned} 项
                   </small>
                 ) : e.epoch && e.epochs ? (
-                  <small>{e.running ? `第 ${e.epoch} / ${e.epochs} 轮` : `共 ${e.epoch} 轮`}</small>
+                  <small>
+                    {e.kind === "federated" ? "Round" : "Epoch"} {e.epoch}
+                    {e.running && ` / ${e.epochs}`}
+                  </small>
                 ) : null}
                 {e.controlsRunning > 0 ? (
                   <small>{e.controlsRunning} 项对照进行中</small>

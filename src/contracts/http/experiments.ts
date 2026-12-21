@@ -25,10 +25,10 @@ export const numberFields = {
   sequence_layers: { label: "跨圈层数", min: 1, max: 6, step: 1, initial: 2 },
   attention_heads: { label: "注意力头数", min: 1, max: 8, step: 1, initial: 4 },
   dropout: { label: "Dropout", min: 0, max: 0.8, step: 0.05, initial: 0.15 },
-  epochs: { label: "训练轮数", min: 1, max: 500, step: 1, initial: 20 },
-  batch_size: { label: "批次大小", min: 1, max: 64, step: 1, initial: 8 },
+  epochs: { label: "Epochs", min: 1, max: 500, step: 1, initial: 20 },
+  batch_size: { label: "Batch Size", min: 1, max: 64, step: 1, initial: 8 },
   learning_rate: { label: "学习率", min: 0.000001, max: 0.1, step: 0.0001, initial: 0.001 },
-  seed: { label: "随机种子", min: 0, max: 4294967295, step: 1, initial: 42 },
+  seed: { label: "Seed", min: 0, max: 4294967295, step: 1, initial: 42 },
 } as const
 
 export type NumericKey = keyof typeof numberFields

@@ -52,10 +52,10 @@ export function Settings({ plan, devices, patch, onWindow }: Props) {
             />
           </label>
           <label htmlFor="simulation-epochs">
-            每轮本地训练次数
+            Local Epochs
             <InputNumber
               id="simulation-epochs"
-              aria-label="每轮本地训练次数"
+              aria-label="Local Epochs"
               precision={0}
               min={min}
               max={max}
@@ -112,10 +112,10 @@ export function Settings({ plan, devices, patch, onWindow }: Props) {
             />
           </label>
           <label htmlFor="simulation-rounds">
-            全局轮数
+            Rounds
             <InputNumber
               id="simulation-rounds"
-              aria-label="全局轮数"
+              aria-label="Rounds"
               precision={0}
               min={min}
               max={max}

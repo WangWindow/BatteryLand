@@ -50,7 +50,7 @@ export function align(run: RunReport, peers: RunReport[]): Alignment[] {
     if (run.environment.gpu?.name !== report.environment.gpu?.name) differences.push("计算设备")
     if (!isEvaluation(current) && !isEvaluation(other)) {
       if ((run.trial?.seed ?? current.seed) !== (report.trial?.seed ?? other.seed)) differences.push("种子")
-      if (current.epochs !== other.epochs) differences.push("训练轮数")
+      if (current.epochs !== other.epochs) differences.push("Epochs")
       if (run.counts.train !== report.counts.train) differences.push("训练样本量")
     }
     return { report, common, excluded, differences, compatible: common > 0 && sampleIssues === excluded.length }

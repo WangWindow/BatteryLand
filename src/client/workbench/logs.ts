@@ -1,6 +1,6 @@
 import type { LogEntry } from "../../contracts/http/system"
 
-export const levels = { info: "信息", warn: "警告", error: "错误" } satisfies Record<LogEntry["level"], string>
+export const levels = { info: "Info", warn: "Warn", error: "Error" } satisfies Record<LogEntry["level"], string>
 export const scopes = { system: "服务", library: "数据", compute: "计算", operation: "操作" } satisfies Record<
   LogEntry["scope"],
   string

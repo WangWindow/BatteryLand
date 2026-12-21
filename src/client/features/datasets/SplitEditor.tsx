@@ -236,7 +236,7 @@ export function SplitEditor({ data, state, onChange, onLocate, onFindCells, onEx
         preview && (
           <p className="fine-print">
             {preview.parameters.mode === "random"
-              ? `按比例随机 · 种子 ${preview.parameters.seed} · 训练 / 验证 / 测试目标比例 ${preview.parameters.ratios.train}% / ${preview.parameters.ratios.validation}% / ${preview.parameters.ratios.test}%`
+              ? `按比例随机 · Seed ${preview.parameters.seed} · 训练 / 验证 / 测试目标比例 ${preview.parameters.ratios.train}% / ${preview.parameters.ratios.validation}% / ${preview.parameters.ratios.test}%`
               : inference
                 ? "仅推理 · 无标签成员只保留预测"
                 : "手动分配"}{" "}

@@ -91,7 +91,7 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
     ...(repeated
       ? [
           {
-            title: "种子",
+            title: "Seed",
             width: 88,
             render: (_: unknown, r: SeriesEntry) => (r.trial?.method === "direct" ? "—" : r.trial?.seed),
           },
@@ -103,7 +103,7 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
       width: 80,
       render: (_, r) => (
         <span title={r.message} className={r.state === "failed" ? "negative" : active(r.state) ? "link" : "context"}>
-          {r.state === "training" ? `${r.epoch}/${trainingEpochs(config, r.trial)} 轮` : stateNames[r.state]}
+          {r.state === "training" ? `Epoch ${r.epoch}/${trainingEpochs(config, r.trial)}` : stateNames[r.state]}
         </span>
       ),
     },
@@ -257,7 +257,7 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
       </div>
       {repeated && (
         <div className="run-row report-heading">
-          <span>训练种子</span>
+          <span>Seed</span>
           <Segmented<string>
             aria-label="按训练种子查看"
             value={String(seed ?? "all")}

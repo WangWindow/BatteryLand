@@ -113,13 +113,13 @@ export function PartitionSettings({ value, preview, onChange }: Props) {
             </div>
             <div className="split-seed">
               <label htmlFor="split-seed">
-                种子
+                Seed
                 <InputNumber
                   id="split-seed"
                   value={seed}
                   min={0}
                   max={2147483647}
-                  aria-label="随机种子"
+                  aria-label="Seed"
                   controls={false}
                   precision={0}
                   onChange={(n) => onChange({ ...value, seed: n ?? 0 })}

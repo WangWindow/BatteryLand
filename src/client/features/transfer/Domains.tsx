@@ -88,7 +88,7 @@ export function Domains({
         />
         {seeds.length > 1 ? (
           <>
-            <label htmlFor="domain-seed">训练种子</label>
+            <label htmlFor="domain-seed">Seed</label>
             <Select
               id="domain-seed"
               value={seed}
@@ -97,7 +97,7 @@ export function Domains({
             />
           </>
         ) : (
-          <span className="context">训练种子 {seed}</span>
+          <span className="context">Seed {seed}</span>
         )}
         <span className="context">仅训练成员</span>
       </div>

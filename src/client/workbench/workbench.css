@@ -346,7 +346,7 @@
 }
 .log-row {
   display: grid;
-  grid-template-columns: 146px 36px 36px minmax(280px, 1fr);
+  grid-template-columns: 20ch 7ch 3em minmax(280px, 1fr);
   color: var(--muted);
 }
 .log-row span:last-child {

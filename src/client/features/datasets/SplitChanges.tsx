@@ -28,7 +28,7 @@ interface Change {
 function summary({ parameters: p }: SplitPreview) {
   if (p.mode === "inference") return "仅推理"
   if (p.mode === "manual") return "手动分配"
-  return `按比例随机 · ${p.ratios.train}% / ${p.ratios.validation}% / ${p.ratios.test}% · 种子 ${p.seed} · 指定 ${count(p.pins.length)} 项`
+  return `按比例随机 · ${p.ratios.train}% / ${p.ratios.validation}% / ${p.ratios.test}% · Seed ${p.seed} · 指定 ${count(p.pins.length)} 项`
 }
 
 function Changes({

@@ -258,7 +258,7 @@ export default function LogHistory({ initial, onClose, onRun, inline = false }: 
           },
           {
             title: "级别",
-            width: 62,
+            width: 76,
             render: (_, row) => (
               <span className={row.level === "error" ? "negative" : row.level === "warn" ? "caution" : "context"}>
                 {levels[row.level]}
