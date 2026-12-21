@@ -2,8 +2,7 @@ import type { Database } from "bun:sqlite"
 import Ajv from "ajv"
 import { Hono } from "hono"
 import { type Rename, type RestoreSelection, renameSchema, restoreSelectionSchema } from "../../contracts/http/datasets"
-import { downloadPrefix } from "../../contracts/http/format"
-import { type ExportOptions, exportSchema } from "../../contracts/http/models"
+import { type ExportOptions, exportSchema, modelDownloadName } from "../../contracts/http/models"
 import { resourceName } from "../data/datasets"
 import { UserError } from "../errors"
 import { modelRemoval } from "../experiments/removal"
@@ -54,8 +53,7 @@ export function modelRoutes(db: Database, dataDir: string, scheduler: Scheduler,
     const asset = getModel(db, c.req.param("id"))
     const name = c.req.param("file")
     const file = await assetFile(dataDir, asset, name)
-    const prefix = downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })
-    return artifactResponse(file, `${prefix}-${name}`, c.req.query("preview") === "1")
+    return artifactResponse(file, modelDownloadName(asset, name), c.req.query("preview") === "1")
   })
   return api
 }

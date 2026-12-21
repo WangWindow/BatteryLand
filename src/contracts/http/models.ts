@@ -1,11 +1,13 @@
 import type { FromSchema } from "json-schema-to-ts"
 import type { predictionTarget } from "./datasets"
 import type { MetricSpec } from "./experiments"
+import { downloadPrefix } from "./format"
 
-/** The same graph is packaged with a separate runtime for each supported execution provider. */
+/** One inference bundle per graph. Previous releases stored a ZIP per device. */
+export const inferenceBundle = "onnx-export.zip"
 export const deployment = {
-  cpu: { file: "cpu.zip", label: "CPU", runtime: "onnxruntime" },
-  cuda: { file: "gpu.zip", label: "NVIDIA CUDA", runtime: "onnxruntime-gpu[cuda,cudnn]" },
+  cpu: { legacyFile: "cpu.zip", label: "CPU", runtime: "onnxruntime" },
+  cuda: { legacyFile: "gpu.zip", label: "NVIDIA CUDA", runtime: "onnxruntime-gpu[cuda,cudnn]" },
 } as const
 export type DeploymentTarget = keyof typeof deployment
 export const deploymentTargets = Object.keys(deployment) as DeploymentTarget[]
@@ -26,12 +28,11 @@ export const checkpointName = exportSchema.properties.checkpoint.const
 export type CheckpointName = typeof checkpointName
 export type Precision = NonNullable<ExportOptions["precision"]>
 export type ModelState = "queued" | "preparing" | "ready" | "failed" | "cancelled" | "interrupted"
-export const modelFiles = [
-  "model.onnx",
-  "manifest.json",
-  ...deploymentTargets.map((key) => deployment[key].file),
-] as const
-export type ModelFile = (typeof modelFiles)[number]
+export const modelFiles = ["model.onnx", "manifest.json", inferenceBundle] as const
+export type ModelFile =
+  | (typeof modelFiles)[number]
+  | (typeof deployment)[DeploymentTarget]["legacyFile"]
+  | "inference.zip"
 
 export interface Benchmark {
   architecture: string
@@ -101,4 +102,9 @@ export interface ModelAsset {
   finishedAt: number | null
   manifest: ModelManifest | null
   files: { name: ModelFile; digest: string; bytes: number }[]
+}
+
+export function modelDownloadName(asset: ModelAsset, name: string) {
+  if (name === inferenceBundle) return name
+  return `${downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })}-${name}`
 }

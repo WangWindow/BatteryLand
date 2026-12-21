@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import platform
+import re
 import sys
 import time
 from contextlib import redirect_stdout
@@ -12,6 +13,24 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+
+
+def select_device(info: dict, requested: str | None) -> tuple[str, int]:
+    """Default to the first target or the device of a legacy bundle."""
+    legacy = info.get("edge_device_type")
+    targets = info.get("targets") or [legacy or "cpu"]
+    device = requested if requested is not None else legacy or targets[0]
+    if device == "cpu":
+        target, index = "cpu", 0
+    elif match := re.fullmatch(r"cuda(?::([0-9]+))?", device):
+        target, index = "cuda", int(match[1] or 0)
+    else:
+        raise ValueError("Choose --device cpu or --device cuda:N (N >= 0)")
+    if target not in targets:
+        raise ValueError(
+            f"This model supports {', '.join(targets)}. Cannot use {device}"
+        )
+    return target, index
 
 
 def session(
@@ -27,7 +46,8 @@ def session(
         provider = "CUDAExecutionProvider"
         if provider not in ort.get_available_providers():
             raise RuntimeError(
-                "Install the GPU kit requirements in a separate environment"
+                "CUDA unavailable. Install requirements-cuda.txt "
+                "in a separate environment"
             )
         options = {"device_id": device_id, "use_tf32": 0}
     else:
@@ -131,9 +151,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", nargs="?", type=Path)
     parser.add_argument("--cell-name", help="Original BatteryLife filename")
-    parser.add_argument(
-        "--device-id", type=int, help="CUDA device index (default 0)"
+    devices = parser.add_mutually_exclusive_group()
+    devices.add_argument(
+        "--device",
+        help="cpu or cuda:N (default: first target in manifest.json)",
     )
+    devices.add_argument("--device-id", type=int, help=argparse.SUPPRESS)
     parser.add_argument(
         "--benchmark",
         action="store_true",
@@ -142,9 +165,13 @@ def main() -> None:
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     info = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    target = info["edge_device_type"]
-    if args.device_id is not None and (target != "cuda" or args.device_id < 0):
-        parser.error("--device-id requires a CUDA kit and a non-negative index")
+    requested = (
+        args.device if args.device_id is None else f"cuda:{args.device_id}"
+    )
+    try:
+        target, device_id = select_device(info, requested)
+    except ValueError as exc:
+        parser.error(str(exc))
     model = (root / "model.onnx").read_bytes()
     if hashlib.sha256(model).hexdigest() != info["modelSha256"]:
         raise ValueError("Unexpected model digest")
@@ -156,7 +183,7 @@ def main() -> None:
         parser.error("--cell-name is for a BatteryLife JSON input")
     data = read_input(args.input or root / "example.npy", info, args.cell_name)
     start = time.perf_counter_ns()
-    runtime = session(model, target, args.device_id or 0)
+    runtime = session(model, target, device_id)
     setup = (time.perf_counter_ns() - start) / 1e6
     value = predict(runtime, data)
     result = {
@@ -165,7 +192,7 @@ def main() -> None:
         "example": args.input is None,
     }
     if target == "cuda":
-        result["device_id"] = args.device_id or 0
+        result["device_id"] = device_id
     if args.input is None:
         reference = info["reference"]
         result["absoluteError"] = abs(value - reference)

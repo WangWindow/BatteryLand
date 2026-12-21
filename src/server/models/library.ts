@@ -5,11 +5,11 @@ import { exportProfiles, hasExportInputs } from "../../contracts/compute/compone
 import { featureVersion, modelVersion } from "../../contracts/compute/training"
 import { isEvaluation } from "../../contracts/http/experiments"
 import {
-  type DeploymentTarget,
   deployment,
   type ExportOptions,
   type ModelAsset,
   type ModelManifest,
+  modelFiles,
   type Precision,
   pointsPerCycle,
 } from "../../contracts/http/models"
@@ -58,7 +58,8 @@ async function source(
   if (!weights || !scaling || !config) throw new UserError("来源实验缺少权重、标签缩放或配置文件。", 409)
   if (!example) throw new UserError("推理示例文件缺失，请检查软件安装目录。", 409)
   const key = fingerprint([
-    "export.v5",
+    "export.v6",
+    modelFiles,
     profile.exporterDigest,
     example,
     precision,
@@ -136,7 +137,7 @@ export class ModelLibrary {
   }
 
   /** Missing or changed files must not keep a completed export in the deduplication index. */
-  private async reusable(key: string, targets: DeploymentTarget[]) {
+  private async reusable(key: string) {
     const id = previous(this.db, key)
     if (!id) return
     const asset = getModel(this.db, id)
@@ -144,7 +145,7 @@ export class ModelLibrary {
     const dir = assetPath(this.dataDir, id)
     const valid: ModelAsset["files"] = []
     const missing = []
-    for (const name of ["model.onnx", "manifest.json", ...targets.map((target) => deployment[target].file)]) {
+    for (const name of modelFiles) {
       const item = asset.files.find((f) => f.name === name)
       try {
         if (
@@ -171,7 +172,7 @@ export class ModelLibrary {
   }
 
   async export(id: string, options: ExportOptions, preflight: (precision: Precision) => Promise<void>) {
-    const { run, key, epoch, precision, targets } = await source(
+    const { run, key, epoch, precision } = await source(
       this.db,
       id,
       runDirectory(this.dataDir, id),
@@ -180,7 +181,7 @@ export class ModelLibrary {
     )
     if (run.config.extensions?.model?.digest !== options.trusted_model_sha256)
       throw new UserError("请先确认信任该模型的归档源码。", 409)
-    const found = await this.reusable(key, targets)
+    const found = await this.reusable(key)
     if (found) return found
     await preflight(precision)
     const concurrent = previous(this.db, key)
@@ -225,24 +226,22 @@ export class ModelLibrary {
     validate(metadata, spec, graph.digest)
     const preprocessing = await inspect(exported, "curves.py", { digest: true })
     if (preprocessing.digest !== metadata.preprocessingSha256) throw new UserError("预处理模块与导出清单不符。", 409)
-    const info: ModelManifest = {
+    const info = {
       ...metadata,
+      targets: spec.targets,
       weightsSha256: spec.weights,
       runId: spec.run.id,
       checkpoint: "checkpoint",
       model: spec.run.config.model,
-    }
+    } satisfies ModelManifest
     await rename(join(exported, graph.name), join(dir, graph.name))
     await writeFile(join(dir, "manifest.json"), JSON.stringify(info, null, 2), { flag: "wx", mode: 0o600 })
     const files: ModelAsset["files"] = [graph, await inspect(dir, "manifest.json", { digest: true })]
-    if ((await availableBytes(dir)) < graph.bytes * spec.targets.length)
-      throw new UserError("存储空间不足，无法生成推理包。", 507)
+    if ((await availableBytes(dir)) < graph.bytes) throw new UserError("存储空间不足，无法生成推理包。", 507)
     updateModel(this.db, asset.id, "preparing", "正在生成推理包。")
-    for (const target of spec.targets) {
-      signal.throwIfAborted()
-      const file = await writeBundle(dir, exported, info, this.computeDir, target, signal)
-      files.push(await inspect(dir, file, { digest: true }))
-    }
+    signal.throwIfAborted()
+    const file = await writeBundle(dir, exported, info, this.computeDir, signal)
+    files.push(await inspect(dir, file, { digest: true }))
     return { manifest: info, files }
   }
 

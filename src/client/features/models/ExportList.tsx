@@ -4,10 +4,16 @@ import { Box, ChevronDown, ChevronRight, Ellipsis, Package, PencilLine, Square, 
 import { useState } from "react"
 import { evaluableAsset, onnxIssue } from "../../../contracts/compute/onnx"
 import { predictionTarget } from "../../../contracts/http/datasets"
-import { deployment, deploymentTargets, type ModelAsset, type ModelManifest } from "../../../contracts/http/models"
+import {
+  deployment,
+  deploymentTargets,
+  type ModelAsset,
+  type ModelManifest,
+  modelDownloadName,
+} from "../../../contracts/http/models"
 import { weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
-import { dateTime, downloadPrefix, size } from "../../ui/format"
+import { dateTime, size } from "../../ui/format"
 import { useRemoval, useRename } from "../../ui/ResourceActions"
 import { TechnicalValue } from "../../ui/TechnicalValue"
 import { ArtifactPreview } from "../artifacts/ArtifactPreview"
@@ -28,33 +34,33 @@ interface Props {
 function Files({ asset, dark }: { asset: ModelAsset; dark: boolean }) {
   const [preview, setPreview] = useState<ModelAsset["files"][number]>()
   const path = (name: string) => `models/${asset.id}/files/${name}`
-  const prefix = downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })
   return (
     <section className="model-files">
       <h3>
         文件与推理包 <span className="context">· {assetLabel(asset)}</span>
       </h3>
       {[...asset.files].reverse().map((file) => {
-        const target = deploymentTargets.find((key) => deployment[key].file === file.name)
+        const legacy = deploymentTargets.find((key) => deployment[key].legacyFile === file.name)
+        const bundle = file.name.endsWith(".zip")
         return (
           <div key={file.name} className="model-line model-file">
-            {target ? <Package size={16} /> : <Box size={16} />}
-            {target ? (
-              <strong>{deployment[target].label} 推理包</strong>
+            {bundle ? <Package size={16} /> : <Box size={16} />}
+            {bundle ? (
+              <strong>{legacy ? `${deployment[legacy].label} 推理包` : "推理包"}</strong>
             ) : (
               <button type="button" className="link" onClick={() => setPreview(file)} aria-label={`预览 ${file.name}`}>
                 {file.name}
               </button>
             )}
             <span className="context">
-              {target ? file.name : file.name === "model.onnx" ? "ONNX 模型" : "输入输出与版本"}
+              {bundle ? file.name : file.name === "model.onnx" ? "ONNX 模型" : "输入输出与版本"}
             </span>
             <span className="spacer" />
             <span>{size(file.bytes)}</span>
             <DownloadFile
               path={path(file.name)}
-              name={`${prefix}-${file.name}`}
-              label={target ? `下载 ${deployment[target].label} 包` : "下载"}
+              name={modelDownloadName(asset, file.name)}
+              label={legacy ? `下载 ${deployment[legacy].label} 包` : bundle ? "下载推理包" : "下载"}
             />
           </div>
         )
@@ -64,7 +70,7 @@ function Files({ asset, dark }: { asset: ModelAsset; dark: boolean }) {
           path={path(preview.name)}
           name={preview.name}
           title={preview.name}
-          download={`${prefix}-${preview.name}`}
+          download={modelDownloadName(asset, preview.name)}
           bytes={preview.bytes}
           dark={dark}
           onClose={() => setPreview(undefined)}
@@ -230,10 +236,7 @@ function ExportRow({
             </Button>
           )}
           {graph && !expanded && (
-            <DownloadFile
-              path={`${path}/files/${graph.name}`}
-              name={`${downloadPrefix({ name: asset.displayName, createdAt: asset.createdAt })}-${graph.name}`}
-            />
+            <DownloadFile path={`${path}/files/${graph.name}`} name={modelDownloadName(asset, graph.name)} />
           )}
           <Dropdown
             trigger={["click"]}

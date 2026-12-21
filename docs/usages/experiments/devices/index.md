@@ -14,7 +14,7 @@
 | `cuda:0` 等 | 指定工作台的可见编号，同一张卡的任务依次执行。缺少设备、初始化失败或显存不足会报告错误 |
 | `cpu` | 用 ONNX Runtime 在 CPU 上评估已导出的模型，无需分配显卡 |
 
-联邦模拟需要 NVIDIA 显卡。服务器上导出 ONNX 需要通过训练环境检查。在目标电脑上使用[独立推理包](../../models/export/index.md)时，按设备选择 CPU 或 NVIDIA CUDA 包，无需安装工作台或 PyTorch。
+联邦模拟需要 NVIDIA 显卡。服务器上导出 ONNX 需要通过训练环境检查。在目标电脑上使用[独立推理包](../../models/export/index.md)时，按设备安装包内的 CPU 或 NVIDIA CUDA 依赖，无需安装工作台或 PyTorch。
 
 只做数据索引、查看原始信号或分析物理特征时，配置“电芯曲线”环境即可。
 

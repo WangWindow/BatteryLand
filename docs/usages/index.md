@@ -16,7 +16,7 @@
 3. [实验配置与训练](./experiments/index.md) — 编写 YAML、选择设备、[微调已有模型](./experiments/transfer/index.md)。
 4. [联邦学习](./federation/index.md) — 配置客户端，比较聚合模型在不同客户端上的表现。
 5. [实验进度与结果](./runs/index.md) — 查看指标、对比预测、下载产物和排查失败。
-6. [模型库与导出](./models/index.md) — 评估训练权重，导出 CPU 或 NVIDIA CUDA 推理包。
+6. [模型库与导出](./models/index.md) — 评估训练权重，导出 ONNX 推理包，按需选择 CPU 或 NVIDIA CUDA。
 7. [查看和使用组件](./components/index.mdx) — 替换内置模型、上传损失函数、管理源码版本。
 
 ## 维护工作台

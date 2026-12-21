@@ -108,7 +108,7 @@
 }
 ```
 
-可选的 `edge_device_type` 校验目标设备是否受支持。FP32、FP16 各自提供同一模型的 `cpu.zip` 和 `gpu.zip`。动态 INT8 仅提供 CPU 包。导出上传的模型前，先核对并确认信任存档源码，再传入对应的 `trusted_model_sha256`。在 `GET /api/models` 中按导出记录的 `id` 查询状态，`ready` 后按 `files` 列表下载。使用方法见[推理包](../../usages/models/export/index.md)。
+可选的 `edge_device_type` 只校验目标设备是否受支持。每种精度生成一份 `onnx-export.zip`，包含 `manifest.json` 中 `targets` 对应的依赖清单。FP32、FP16 支持 CPU 和 CUDA，动态 INT8 仅支持 CPU。旧记录保留原文件名。导出上传的模型前，先核对并确认信任存档源码，再传入对应的 `trusted_model_sha256`。在 `GET /api/models` 中按导出记录的 `id` 查询状态，`ready` 后按 `files` 列表下载。使用方法见[推理包](../../usages/models/export/index.md)。
 
 ## 删除前检查引用
 
