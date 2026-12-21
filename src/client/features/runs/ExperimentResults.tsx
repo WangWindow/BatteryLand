@@ -326,7 +326,7 @@ function Details({
               dark={dark}
               run={run}
               rows={rows}
-              onSource={onRun}
+              onSource={run.trial?.importedSource ? (id) => onModel(weightKey(id)) : onRun}
               onOpen={review}
               onCompare={(id, ref) => review(id, [ref])}
             />

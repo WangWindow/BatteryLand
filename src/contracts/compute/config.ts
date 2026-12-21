@@ -35,7 +35,7 @@ export type Field =
   | "checkpoint"
   | "evaluation_role"
   | TransferField
-  | Exclude<keyof TrainingConfig, "metrics" | "components" | "extensions" | "platform" | "mc_samples">
+  | Exclude<keyof TrainingConfig, "metrics" | "components" | "extensions" | "platform" | "mc_samples" | "pretrain_path">
 const common: Field[] = ["schema_version", "dataset_version_id", "split_id", "target_task_type", "model", "device"]
 const training: Field[] = [...common, ...numericKeys]
 const transfer: Field[] = [

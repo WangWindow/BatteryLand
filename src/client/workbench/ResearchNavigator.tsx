@@ -366,7 +366,7 @@ export function ModelNavigator({ id, onOpen }: Picker) {
         fullName: groupSearch(group),
         detail: groupDetail(group),
         icon: Box,
-        section: group.run?.config.model ?? (group.assets[0]?.origin === "upload" ? "历史导入" : "其他导出"),
+        section: group.run?.config.model ?? (group.assets[0]?.origin === "upload" ? "导入的 ONNX" : "其他导出"),
         sectionLast: !group.run,
         open: () => onOpen(group.id),
       }))}

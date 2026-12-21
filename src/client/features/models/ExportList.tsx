@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Alert, App, Button, Dropdown } from "antd"
 import { Box, ChevronDown, ChevronRight, Ellipsis, Package, PencilLine, Square, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { evaluableAsset, onnxIssue } from "../../../contracts/compute/onnx"
 import { predictionTarget } from "../../../contracts/http/datasets"
 import {
@@ -10,6 +10,7 @@ import {
   type ModelAsset,
   type ModelManifest,
   modelDownloadName,
+  modelSource,
 } from "../../../contracts/http/models"
 import { weightLabel } from "../../../contracts/http/transfer"
 import { DownloadFile } from "../../ui/DownloadFile"
@@ -37,7 +38,7 @@ function Files({ asset, dark }: { asset: ModelAsset; dark: boolean }) {
   return (
     <section className="model-files">
       <h3>
-        文件与推理包 <span className="context">· {assetLabel(asset)}</span>
+        {asset.origin === "upload" ? "文件" : "文件与推理包"} <span className="context">· {assetLabel(asset)}</span>
       </h3>
       {[...asset.files].reverse().map((file) => {
         const legacy = deploymentTargets.find((key) => deployment[key].legacyFile === file.name)
@@ -120,49 +121,89 @@ function Details({ asset, dark, federated }: { asset: ModelAsset; dark: boolean;
           title={`${assetLabel(asset)} · ${asset.message}`}
         />
       )}
-      {info && (
-        <>
-          {asset.state === "ready" && !evaluableAsset(asset) && (
-            <Alert type="warning" showIcon title={onnxIssue(asset)} />
+      {asset.state === "ready" && !evaluableAsset(asset) && (
+        <Alert type={asset.inspection?.reason ? "info" : "warning"} showIcon title={onnxIssue(asset)} />
+      )}
+      {asset.files.length > 0 && <Files asset={asset} dark={dark} />}
+      {asset.inspection && (
+        <dl className="metadata">
+          {asset.inspection.opset && (
+            <>
+              <dt>Opset</dt>
+              <dd>{asset.inspection.opset}</dd>
+            </>
           )}
-          <Files asset={asset} dark={dark} />
-          <dl className="metadata">
-            {info.epoch && (
-              <>
-                <dt>Checkpoint</dt>
-                <dd>{weightLabel(info.epoch, federated)}</dd>
-              </>
-            )}
-            <dt>任务</dt>
-            <dd>
-              {info.target_task_type.toUpperCase()}（{predictionTarget.unit}） ·{" "}
-              {(info.targets ?? [info.edge_device_type ?? "cpu"]).map((key) => deployment[key].label).join(" / ")} ·
-              ONNX Runtime {info.versions.onnxruntime}
-            </dd>
-            <dt>输入</dt>
-            <dd>
-              <code>
-                {info.input} · float32 [{info.shape.join(", ")}]
-              </code>
-              {asset.origin === "export" && <span className="context"> · 前 {info.shape[1]} 圈单次预测</span>}
-              {info.channels && <span className="context"> · {info.channels.join(" / ")}</span>}
-              {info.jsonInput === false && (
-                <div className="caution">原权重缺少输入标度，推理包仅接受已标准化的 .npy 特征。</div>
-              )}
-            </dd>
-            <dt>输出</dt>
-            <dd>
-              <code>{info.output}</code>
-              {info.maxAbsoluteError !== undefined &&
-                ` · ${info.sampleCount ? `${info.sampleCount} 组` : ""}合成输入最大偏差 ${Number(info.maxAbsoluteError.toPrecision(3))} 圈`}
-            </dd>
-            <Measurements info={info} bytes={asset.files.find((f) => f.name === "model.onnx")?.bytes} />
-            <dt>SHA-256</dt>
-            <dd>
-              <TechnicalValue value={info.modelSha256} />
-            </dd>
-          </dl>
-        </>
+          {(["inputs", "outputs"] as const).map((key) => (
+            <Fragment key={key}>
+              <dt>{key === "inputs" ? "输入" : "输出"}</dt>
+              <dd>
+                {asset.inspection?.[key].map((port) => (
+                  <div key={port.name}>
+                    <code>
+                      {port.name} · {port.type} [{port.shape.map((n) => n ?? "?").join(", ")}]
+                    </code>
+                  </div>
+                ))}
+              </dd>
+            </Fragment>
+          ))}
+          {info?.channels && (
+            <>
+              <dt>通道</dt>
+              <dd>{info.channels.join(" / ")}</dd>
+            </>
+          )}
+          <dt>SHA-256</dt>
+          <dd>
+            <TechnicalValue value={asset.files.find((file) => file.name === "model.onnx")?.digest ?? ""} />
+          </dd>
+        </dl>
+      )}
+      {info && (
+        <dl className="metadata">
+          {info.epoch != null && (
+            <>
+              <dt>Checkpoint</dt>
+              <dd>{weightLabel(info.epoch, federated)}</dd>
+            </>
+          )}
+          <dt>任务</dt>
+          <dd>
+            {info.target_task_type.toUpperCase()}（{predictionTarget.unit}） ·{" "}
+            {(info.targets ?? [info.edge_device_type ?? "cpu"]).map((key) => deployment[key].label).join(" / ")} · ONNX
+            Runtime {info.versions.onnxruntime}
+          </dd>
+          {!asset.inspection && (
+            <>
+              <dt>输入</dt>
+              <dd>
+                <code>
+                  {info.input} · float32 [{info.shape.join(", ")}]
+                </code>
+                {asset.origin === "export" && <span className="context"> · 前 {info.shape[1]} 圈单次预测</span>}
+                {info.channels && <span className="context"> · {info.channels.join(" / ")}</span>}
+                {info.jsonInput === false && (
+                  <div className="caution">原权重缺少输入标度，推理包仅接受已标准化的 .npy 特征。</div>
+                )}
+              </dd>
+              <dt>输出</dt>
+              <dd>
+                <code>{info.output}</code>
+                {info.maxAbsoluteError !== undefined &&
+                  ` · ${info.sampleCount ? `${info.sampleCount} 组` : ""}合成输入最大偏差 ${Number(info.maxAbsoluteError.toPrecision(3))} 圈`}
+              </dd>
+            </>
+          )}
+          <Measurements info={info} bytes={asset.files.find((f) => f.name === "model.onnx")?.bytes} />
+          {!asset.inspection && (
+            <>
+              <dt>SHA-256</dt>
+              <dd>
+                <TechnicalValue value={info.modelSha256} />
+              </dd>
+            </>
+          )}
+        </dl>
       )}
     </div>
   )
@@ -205,7 +246,7 @@ function ExportRow({
   return (
     <div className="export-row">
       <div className="export-summary">
-        {!asset.sourceId && expanded ? (
+        {!modelSource(asset) && expanded ? (
           <strong>{assetLabel(asset)}</strong>
         ) : (
           <button

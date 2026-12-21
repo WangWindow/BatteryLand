@@ -55,12 +55,14 @@ export async function validated(
 /** 配置只记录已有权重的位置。摘要按持久目录里的记录补全，执行前仍会重新核对。 */
 async function bindReference(db: Database, dataDir: string, config: ExperimentConfig): Promise<ExperimentConfig> {
   if (isOnnx(config)) return bindGraph(db, config)
-  const { pretrain_path, ...rest } = config as ExperimentConfig & { pretrain_path?: string }
+  const { pretrain_path, ...rest } = config
   if (!pretrain_path) return rest as ExperimentConfig
   const reference = parseReference(pretrain_path)
-  const weight = reference
-    ? (await trainedModels(db, dataDir, reference.id))[0]?.weights.find((item) => item.name === reference.file)
-    : undefined
+  const model = reference && (await trainedModels(db, dataDir, reference.id))[0]
+  const weight =
+    reference && model && reference.imported === !!model.imported
+      ? model.weights.find((item) => item.name === reference.file)
+      : undefined
   if (!weight) throw new UserError("没有找到配置引用的权重，请从模型库重新选择。", 422)
   return (
     isWeightEvaluation(rest as ExperimentConfig)

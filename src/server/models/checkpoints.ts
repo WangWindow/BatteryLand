@@ -8,6 +8,7 @@ import { UserError } from "../errors"
 import { checkpointEpoch, fileDigest, outcome, scalers } from "../runs/outcome"
 import { runConfig } from "../runs/rows"
 import { runDirectory } from "../storage/artifacts"
+import { importedModels } from "./imported"
 
 interface SourceRow extends Omit<SourceModel, "config" | "weights" | "labels" | "clients"> {
   epoch: number
@@ -38,7 +39,7 @@ export async function trainedModels(
       AND json_extract(r.environment,'$.model')=?2
       AND (?3 IS NULL OR r.id=?3) ORDER BY r.number DESC`)
     .all(legacyFeatureVersion, modelVersion, id ?? null)
-  const found: SourceModel[] = []
+  const found = importedModels(db, id)
   for (const row of rows) {
     const dir = runDirectory(dataDir, row.id)
     const model = join(dir, "checkpoint", "model.safetensors")

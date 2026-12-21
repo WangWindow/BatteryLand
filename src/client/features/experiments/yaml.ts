@@ -147,8 +147,8 @@ export function yamlFor(config: TrainingConfig | WeightEvaluation, part: Pick<Pa
         { type: loss, ...(config.components?.lossParams && { params: config.components.lossParams }) },
       ])
   }
-  if (evaluation) values.push(["mate.pretrain_path", checkpointPath(config.weight_run_id)])
-  else if (transfer) values.push(["mate.pretrain_path", checkpointPath(config.source_run_id)])
+  if (evaluation) values.push(["mate.pretrain_path", config.pretrain_path ?? checkpointPath(config.weight_run_id)])
+  else if (transfer) values.push(["mate.pretrain_path", config.pretrain_path ?? checkpointPath(config.source_run_id)])
   if (transfer) {
     if (config.target_train_sizes || (config.seed_repeats ?? defaultSeedRepeats) !== defaultSeedRepeats)
       values.push([
@@ -203,6 +203,7 @@ export function weightYaml(
       split_id: part.id,
       evaluation_role: role,
       weight_run_id: run.id,
+      pretrain_path: checkpointPath(run.id, !!run.imported),
       checkpoint: weight.name,
       model_sha256: weight.digest,
     },
@@ -259,6 +260,7 @@ export function transferYaml(
       dataset_version_id: target.versionId,
       split_id: target.id,
       source_run_id: source.id,
+      pretrain_path: checkpointPath(source.id, !!source.imported),
       source_cycles: source.config.early_cycles,
       early_cycles: cutoff,
       source_checkpoint: weight.name,

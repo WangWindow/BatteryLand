@@ -212,6 +212,10 @@ export class ComputeEnvironment {
     return this.python([entry, action, ...args])
   }
 
+  importCommand(action: string) {
+    return this.python([join(this.config.computeDir, "model_import.py"), action])
+  }
+
   catalogCommand(...args: string[]) {
     return this.python(["-S", join(this.config.platformDir, "tools", "component_catalog.py"), ...args])
   }

@@ -44,6 +44,7 @@ import submissionSchema from "./migrations/034_experiment_submissions.sql" with 
 import namedPartitionsSchema from "./migrations/035_named_partitions.sql" with { type: "text" }
 import componentModulesSchema from "./migrations/036_component_modules.sql" with { type: "text" }
 import stagedEpochsSchema from "./migrations/037_staged_epochs.sql" with { type: "text" }
+import modelImportsSchema from "./migrations/038_model_imports.sql" with { type: "text" }
 import { separateSubmissions } from "./submissions"
 
 function indexCurrentExperiments(db: Database) {
@@ -133,6 +134,7 @@ const migrations = [
   namedPartitionsSchema,
   componentModulesSchema,
   stagedEpochsSchema,
+  modelImportsSchema,
 ]
 
 /** Existing splits take the dataset name they have now; later renames leave the binding alone. */

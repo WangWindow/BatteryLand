@@ -2,6 +2,7 @@ import type { FromSchema } from "json-schema-to-ts"
 import type { predictionTarget } from "./datasets"
 import type { MetricSpec } from "./experiments"
 import { downloadPrefix } from "./format"
+import type { GraphInspection } from "./modelImports"
 
 /** One inference bundle per graph. Previous releases stored a ZIP per device. */
 export const inferenceBundle = "onnx-export.zip"
@@ -70,12 +71,13 @@ export interface ModelManifest {
   preprocessingSha256?: string
   input: string
   output: string
-  reference: number
+  reference?: number
   maxAbsoluteError?: number
   versions: Record<string, string>
   weightsSha256?: string
-  epoch?: number
+  epoch?: number | null
   runId?: string
+  weightId?: string
   checkpoint?: ExportOptions["checkpoint"]
 }
 
@@ -86,6 +88,8 @@ export function pointsPerCycle(shape: ModelManifest["shape"]) {
 
 export interface ModelAsset {
   id: string
+  inspection?: GraphInspection
+  weightId?: string | null
   metrics?: MetricSpec[]
   name: string
   displayName: string
@@ -102,6 +106,10 @@ export interface ModelAsset {
   finishedAt: number | null
   manifest: ModelManifest | null
   files: { name: ModelFile; digest: string; bytes: number }[]
+}
+
+export function modelSource(asset: ModelAsset) {
+  return asset.weightId ?? asset.sourceId
 }
 
 export function modelDownloadName(asset: ModelAsset, name: string) {

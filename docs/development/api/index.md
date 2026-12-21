@@ -91,14 +91,14 @@
 | `/api/logs/events?experiment=…` | 按实验标识查运行事件。`run` 参数使用数字编号。最多返回最近 5,000 条匹配事件 |
 | `/api/activity`、`/api/activity/status` | 存储、内存、设备、队列与最近的计算状态 |
 | `/api/weights`、`/api/models` | 可用训练权重与 ONNX 模型列表 |
-| `POST /api/runs/:id/export` | 从训练检查点导出 ONNX，返回导出记录和任务状态 |
+| `POST /api/runs/:id/export`、`POST /api/weights/:id/export` | 从实验检查点或导入的权重导出 ONNX，返回导出记录和任务状态 |
 | `/api/models/:id/files/:file` | 可用的 ONNX 文件、清单或导出的推理包 |
 
 `POST /api/runs/:id/cancel` 停止一项任务，`POST /api/runs/:id/series/cancel` 停止同组未完成的任务。已完成的结果保留。只想比较结果时，使用已有报告和 `/api/runs` 的 `compareTo`、`compatibleWith` 查询参数，无需提交任务。
 
 ### 从检查点导出
 
-向 `POST /api/runs/:id/export` 提交已完成训练的检查点，例如以下请求体。
+实验权重使用 `POST /api/runs/:id/export`，导入的权重使用 `POST /api/weights/:id/export`。两个入口使用相同的请求体。
 
 ```json
 {

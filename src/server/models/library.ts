@@ -10,6 +10,7 @@ import {
   type ModelAsset,
   type ModelManifest,
   modelFiles,
+  modelSource,
   type Precision,
   pointsPerCycle,
 } from "../../contracts/http/models"
@@ -26,22 +27,53 @@ import { inspect, runDirectory } from "../storage/artifacts"
 import { availableBytes } from "../storage/paths"
 import { writeBundle } from "./bundle"
 import { assetPath, getModel, previous, queueModel, updateModel } from "./catalog"
+import { importedModels, verifyImport } from "./imported"
+
+async function exportInput(db: Database, dataDir: string, id: string) {
+  const weight = importedModels(db, id)[0]
+  if (weight) {
+    const dir = await verifyImport(db, dataDir, id)
+    return {
+      id,
+      name: weight.name,
+      config: weight.config,
+      features: featureVersion(weight.config),
+      epoch: weight.weights[0]?.epoch ?? null,
+      imported: true,
+      federated: !!weight.imported?.federated,
+      dir,
+    }
+  }
+  const dir = runDirectory(dataDir, id)
+  const run = await runHeader(db, id, dir)
+  const epoch = run.bestEpoch ?? run.epoch
+  if (run.state !== "succeeded" || !epoch || isEvaluation(run.config) || run.environment.engine !== "deeplatform")
+    throw new UserError("请选择已完成训练的 DeepPlatform 权重。", 409)
+  if (run.environment.features !== featureVersion(run.config) || run.environment.model !== modelVersion)
+    throw new UserError("权重或预处理版本与当前导出器不兼容。", 422)
+  return {
+    id,
+    name: run.name,
+    config: run.config,
+    features: run.environment.features,
+    epoch,
+    imported: false,
+    federated: !!run.clients.length,
+    dir,
+  }
+}
 
 /** The deployable graph depends on the checkpoint, label scaling and bound model configuration. */
 async function source(
   db: Database,
   runId: string,
-  dir: string,
+  dataDir: string,
   computeDir: string,
   options: Pick<ExportOptions, "precision" | "edge_device_type">,
 ) {
-  const run = await runHeader(db, runId, dir)
-  const epoch = run.bestEpoch ?? run.epoch
-  if (run.state !== "succeeded" || !epoch || isEvaluation(run.config) || run.environment.engine !== "deeplatform")
-    throw new UserError("请选择已完成训练的 DeepPlatform 权重。", 409)
+  const run = await exportInput(db, dataDir, runId)
+  const { dir, epoch } = run
   const entries = registry(db)
-  if (run.environment.features !== featureVersion(run.config) || run.environment.model !== modelVersion)
-    throw new UserError("权重或预处理版本与当前导出器不兼容。", 422)
   const profiles = exportProfiles(entries)
   const profile = options.precision ? profiles.find((v) => v.precision === options.precision) : profiles[0]
   if (!profile) throw new UserError("当前组件库没有可用的 ONNX 导出配置。", 422)
@@ -69,7 +101,7 @@ async function source(
     scaling,
     config,
     modelVersion,
-    run.environment.features,
+    run.features,
   ])
   return { run, epoch, weights, key, precision, targets }
 }
@@ -94,7 +126,7 @@ function validate(info: ModelManifest, spec: Awaited<ReturnType<typeof source>>,
     info.shape.at(-2) !== info.channels.length ||
     (channels && JSON.stringify(info.channels) !== JSON.stringify(channels)) ||
     !info.preprocessing ||
-    (run.config.platform?.factory.preprocessing && info.preprocessing !== run.environment.features) ||
+    (run.config.platform?.factory.preprocessing && info.preprocessing !== run.features) ||
     typeof info.jsonInput !== "boolean" ||
     !Array.isArray(info.targets) ||
     info.targets.length !== targets.length ||
@@ -172,13 +204,7 @@ export class ModelLibrary {
   }
 
   async export(id: string, options: ExportOptions, preflight: (precision: Precision) => Promise<void>) {
-    const { run, key, epoch, precision } = await source(
-      this.db,
-      id,
-      runDirectory(this.dataDir, id),
-      this.computeDir,
-      options,
-    )
+    const { run, key, epoch, precision } = await source(this.db, id, this.dataDir, this.computeDir, options)
     if (run.config.extensions?.model?.digest !== options.trusted_model_sha256)
       throw new UserError("请先确认信任该模型的归档源码。", 409)
     const found = await this.reusable(key)
@@ -186,19 +212,20 @@ export class ModelLibrary {
     await preflight(precision)
     const concurrent = previous(this.db, key)
     if (concurrent) return getModel(this.db, concurrent)
-    const suffix = ` · ${run.config.model} · ${weightLabel(epoch, !!run.clients.length)} · ${precision.toUpperCase()}`
+    const suffix = ` · ${[run.config.model, epoch === null ? null : weightLabel(epoch, run.federated), precision.toUpperCase()].filter(Boolean).join(" · ")}`
     const title =
       run.name
         .slice(0, Math.max(1, 80 - suffix.length))
         .replace(/\p{Cs}/gu, "")
         .trimEnd() + suffix
-    return queueModel(this.db, crypto.randomUUID(), title, key, id, options.checkpoint, precision)
+    return queueModel(this.db, crypto.randomUUID(), title, key, id, options.checkpoint, precision, run.imported)
   }
 
   private async convert(asset: ModelAsset, dir: string, env: ComputeEnvironment, signal: AbortSignal) {
-    if (!asset.sourceId || !asset.precision) throw new UserError("缺少来源实验或精度。", 409)
-    const base = runDirectory(this.dataDir, asset.sourceId)
-    const spec = await source(this.db, asset.sourceId, base, this.computeDir, { precision: asset.precision })
+    const parent = modelSource(asset)
+    if (!parent || !asset.precision) throw new UserError("缺少来源权重或精度。", 409)
+    const spec = await source(this.db, parent, this.dataDir, this.computeDir, { precision: asset.precision })
+    const base = spec.run.dir
     if (previous(this.db, spec.key) !== asset.id) throw new UserError("来源实验或导出配置已变化，请重新导出。", 409)
     const experiment = join(dir, "experiment")
     const exported = join(experiment, "export")
@@ -230,7 +257,7 @@ export class ModelLibrary {
       ...metadata,
       targets: spec.targets,
       weightsSha256: spec.weights,
-      runId: spec.run.id,
+      ...(spec.run.imported ? { weightId: spec.run.id } : { runId: spec.run.id }),
       checkpoint: "checkpoint",
       model: spec.run.config.model,
     } satisfies ModelManifest

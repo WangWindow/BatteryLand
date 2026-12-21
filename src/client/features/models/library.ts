@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
-import type { ModelAsset } from "../../../contracts/http/models"
+import { type ModelAsset, modelSource } from "../../../contracts/http/models"
 import type { SourceModel } from "../../../contracts/http/transfer"
 import { compareNames, dateTime, inputShape } from "../../ui/format"
 import { modelStates, modelsQuery, weightKey, weightsQuery } from "./queries"
@@ -29,7 +29,8 @@ function groupModels(weights: SourceModel[], assets: ModelAsset[]) {
   }
   // A checkpoint can be unavailable after an upgrade. Keep its exports together and preserve standalone imports.
   for (const asset of assets) {
-    const id = asset.sourceId ? weightKey(asset.sourceId) : asset.id
+    const source = modelSource(asset)
+    const id = source ? weightKey(source) : asset.id
     const group = groups.get(id)
     if (group) group.assets.push(asset)
     else

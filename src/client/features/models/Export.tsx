@@ -15,7 +15,7 @@ export function Export({ run, onOpen }: { run: RunDetail | SourceModel; onOpen: 
   const catalog = useQuery(registryQuery)
   const { message, modal } = App.useApp()
   const submit = useMutation({
-    mutationFn: (options: ExportOptions) => convert(run.id, options),
+    mutationFn: (options: ExportOptions) => convert(run.id, options, "imported" in run && !!run.imported),
     onError: (error) => void message.error(error.message),
     onSuccess: async (asset) => {
       await client.cancelQueries({ queryKey: modelsQuery.queryKey })

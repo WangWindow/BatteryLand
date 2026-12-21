@@ -58,7 +58,11 @@ export function Evaluation({
   // Never silently substitute the test set for a validation group the user selected.
   const role = evaluation.role ?? (selected?.counts.validation && !selected.counts.test ? "validation" : "test")
   const match = useQuery({
-    ...partitionsQuery({ weights: asset ? asset.sourceId : run.id, role, cutoff: cycles }),
+    ...partitionsQuery({
+      weights: asset ? (asset.sourceId ?? undefined) : run.imported ? undefined : run.id,
+      role,
+      cutoff: cycles,
+    }),
     enabled: visible && !!selected,
   })
   const part = match.data?.find((p) => p.id === selected?.id)
@@ -80,6 +84,9 @@ export function Evaluation({
   return (
     <section className="model-section">
       <h2>评估数据</h2>
+      {(asset ? !asset.sourceId : !!run.imported) && (
+        <p className="context">导入模型没有关联训练数据，请核对评估电芯与训练电芯是否独立。</p>
+      )}
       {asset ? (
         <div className="model-line">
           <span>推理设备</span>

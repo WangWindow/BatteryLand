@@ -5,6 +5,7 @@ import { count, dateTime } from "../../ui/format"
 import { useResourceSidebar } from "../../workbench/navigation"
 import type { EvaluationActions } from "./Evaluation"
 import { ExportList } from "./ExportList"
+import { ImportModel } from "./ImportModel"
 import { groupDetail, groupSearch, selectedGroup, useModelLibrary } from "./library"
 import { weightKey } from "./queries"
 import { Weights } from "./Weights"
@@ -52,6 +53,7 @@ export default function Models({ visible, id, onSelect, onTraining, ...actions }
         <span className="spacer" />
         {weights.data && <span className="context">训练权重 {count(weights.data.length)}</span>}
         {models.data && <span className="context">ONNX {count(models.data.length)}</span>}
+        <ImportModel onSelect={onSelect} />
         {!sidebar && (
           <Button
             aria-label="刷新模型"
@@ -87,7 +89,7 @@ export default function Models({ visible, id, onSelect, onTraining, ...actions }
             <div className="model-line">
               <h2>{group.name}</h2>
               <span className="context">
-                {first?.origin === "upload" ? "历史导入" : "来源权重不可用"} · {dateTime(group.createdAt)}
+                {first?.origin === "upload" ? "导入的 ONNX" : "来源权重不可用"} · {dateTime(group.createdAt)}
               </span>
               {first?.sourceId && (
                 <Button type="link" onClick={() => first.sourceId && actions.onRun(first.sourceId)}>
@@ -101,7 +103,7 @@ export default function Models({ visible, id, onSelect, onTraining, ...actions }
               {first?.origin === "export" && <h2>导出记录 · {count(group.assets.length)}</h2>}
               <ExportList
                 assets={group.assets}
-                federated={!!group.run?.clients?.length}
+                federated={!!group.run?.clients?.length || !!group.run?.imported?.federated}
                 dark={actions.dark}
                 selected={id}
                 onSelect={(asset) => onSelect(asset || group.id)}

@@ -122,9 +122,7 @@ export function isControl(trial?: Trial | null): trial is Trial & { method: Cont
 
 /** 直接预测共用目标测试组。从头训练必须与选中微调使用相同的电芯数和随机种子。 */
 export function controlTrial(main: Trial, method: ControlMethod, seed: number): Trial {
-  return method === "direct"
-    ? { series: main.series, sourceNumber: main.sourceNumber, method, trainCount: 0, seed }
-    : { ...main, method, seed: main.seed ?? seed }
+  return method === "direct" ? { ...main, method, trainCount: 0, seed } : { ...main, method, seed: main.seed ?? seed }
 }
 
 export function matchesControl(item: Trial | null, expected: Trial, seed: number) {
@@ -138,7 +136,7 @@ export function matchesControl(item: Trial | null, expected: Trial, seed: number
 
 /** 这里只展开配置明确要求的微调组合。对照由用户在微调结束后单独发起。 */
 export function trials(config: TransferConfig, series: string, source: SourceModel, available: number) {
-  const reference = { series, sourceNumber: source.number }
+  const reference = { series, sourceNumber: source.number, importedSource: !!source.imported }
   const records: Trial[] = []
   const sizes = transferSizes(config, available).toSorted((a, b) => a - b)
   for (const trainCount of sizes) {

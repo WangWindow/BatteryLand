@@ -342,7 +342,7 @@ export class Scheduler {
     // 已有权重复制到本次运行目录，平台的任务从 pretrain/ 读取
     const pretrain = plan.graph
       ? await stageGraph(plan.graph, dir, signal)
-      : reference && (await stagePretrain(this.config.dataDir, reference, dir, signal))
+      : reference && (await stagePretrain(this.db, this.config.dataDir, reference, dir, signal))
     await prepareExperiment(dir, run, plan, dataRoots(this.db, plan.cells), {
       device: cpu ? "cpu" : "cuda:0",
       workers: federation || plan.graph ? 0 : await this.queue.loaderWorkers(),

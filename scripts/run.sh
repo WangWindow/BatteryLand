@@ -47,7 +47,7 @@ batteryland_prepare_source() {
 # Both the source cache and the standalone releases carry the same dependency lock and worker code.
 batteryland_copy_compute() {
   mkdir -p -m700 -- "$1"
-  tar -C src/compute --exclude=__pycache__ --exclude='*.pyc' -cf - .python-version pyproject.toml uv.lock __init__.py __main__.py process.py federation.py inference.py analysis data \
+  tar -C src/compute --exclude=__pycache__ --exclude='*.pyc' -cf - .python-version pyproject.toml uv.lock __init__.py __main__.py process.py federation.py inference.py model_import.py analysis data \
     | tar -C "$1" -xf -
 }
 

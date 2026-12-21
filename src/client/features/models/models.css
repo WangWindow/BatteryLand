@@ -132,3 +132,30 @@
     flex-wrap: wrap;
   }
 }
+
+.model-import {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+.model-import-formats,
+.model-import-file {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 13px;
+}
+.model-import-formats dd {
+  margin: 0;
+}
+.model-import-file {
+  grid-template-columns: 76px minmax(0, 1fr) auto auto;
+}
+.model-import-name {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}

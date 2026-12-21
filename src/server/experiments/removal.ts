@@ -99,3 +99,33 @@ export function modelRemoval(db: Database, id: string) {
     },
   }
 }
+
+export function weightRemoval(db: Database, id: string) {
+  const row = db.query<{ name: string }, [string]>("SELECT name FROM imported_weights WHERE id=?").get(id)
+  if (!row) throw new UserError("没有找到导入的权重。", 404)
+  const blocked = db
+    .query<Reference, [string]>(`
+    ${drafts} WHERE i.weight_id=?1
+    UNION ${experimentRef} JOIN runs r ON r.experiment_id=e.id
+      WHERE json_extract(r.config,'$.weight_run_id')=?1 OR json_extract(r.config,'$.source_run_id')=?1
+    UNION ${models} WHERE weight_id=?1
+    UNION SELECT 'analysis',id,name,created_at FROM study_jobs
+      WHERE finished_at IS NULL AND json_extract(spec,'$.weights.id')=?1
+    ORDER BY 1,4 DESC,2`)
+    .all(id)
+  const preview: Removal = {
+    name: row.name,
+    blocked,
+    key: fingerprint([id, row.name, blocked]),
+    effects: ["删除模型库中的权重、配置和缩放参数。你电脑上的原始文件不受影响。"],
+  }
+  return {
+    preview,
+    remove(key: string) {
+      confirm(preview, key)
+      db.run("DELETE FROM imported_weights WHERE id=?", [id])
+      db.run("INSERT INTO pending_removals VALUES('model',?)", [id])
+      return row.name
+    },
+  }
+}

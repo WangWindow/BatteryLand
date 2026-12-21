@@ -204,7 +204,7 @@ export function Series({ dark, run, rows, onSource, onOpen, onCompare }: Props) 
           {rows.length > main.length && ` · 对照 ${rows.length - main.length} 项`}
         </h2>
         <button className="link" type="button" onClick={() => onSource(config.source_run_id)}>
-          查看源实验
+          {run.trial?.importedSource ? "查看源权重" : "查看源实验"}
         </button>
         <span className="spacer" />
         <Segmented<"table" | "curves">

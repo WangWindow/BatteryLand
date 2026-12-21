@@ -12,18 +12,18 @@ export type ResourceReference = {
 )
 
 /** Keep the human-readable and persisted forms of weight references in sync. */
-export function checkpointPath(run: string) {
-  return `runs/${run}/${checkpointName}`
+export function checkpointPath(run: string, imported = false) {
+  return `${imported ? "weights" : "runs"}/${run}/${checkpointName}`
 }
 
 export function onnxPath(asset: string) {
   return `models/${asset}`
 }
 
-export const referenceHint = checkpointPath("<实验名称>")
+export const referenceHint = `${checkpointPath("<实验名称>")} 或 ${checkpointPath("<权重名称>", true)}`
 export const onnxHint = onnxPath("<ONNX 模型名称>")
 const runId = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
-const checkpoint = new RegExp(`^${checkpointPath(`(${runId})`)}$`)
+const checkpoint = new RegExp(`^(runs|weights)/(${runId})/${checkpointName}$`)
 const graph = new RegExp(`^${onnxPath(`(${runId})`)}$`)
 
 export function parseOnnxReference(value: unknown) {
@@ -32,8 +32,8 @@ export function parseOnnxReference(value: unknown) {
 
 export function parseReference(value: unknown) {
   if (typeof value !== "string") return
-  const id = checkpoint.exec(value)?.[1]
-  if (id) return { path: value, id, file: checkpointName } as const
+  const match = checkpoint.exec(value)
+  if (match?.[2]) return { path: value, id: match[2], imported: match[1] === "weights", file: checkpointName } as const
 }
 
 /** Match the named instance consumed by the task, whether a scope is a mapping or a list. */

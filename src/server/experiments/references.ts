@@ -13,22 +13,22 @@ export function references(db: Database): ResourceReference[] {
     )
     .all()
   const weights = db
-    .query<{ id: string; name: string; baseline: number }, []>(
-      `SELECT r.id,r.name,r.trial IS NULL AND r.clients IS NULL AS baseline
+    .query<{ id: string; name: string; baseline: number; imported: number }, []>(
+      `SELECT r.id,r.name,r.trial IS NULL AND r.clients IS NULL AS baseline,0 AS imported
      FROM runs r JOIN experiment_inputs i ON i.experiment_id=r.experiment_id
      WHERE r.state='succeeded' AND r.epoch>0 AND i.kind<>'evaluate' AND coalesce(json_extract(r.trial,'$.method'),'')<>'direct'
-     ORDER BY r.number`,
+     UNION ALL SELECT id,name,1 AS baseline,1 AS imported FROM imported_weights`,
     )
     .all()
   const results: ResourceReference[] = []
   const graphs = db
     .query<{ id: string; name: string; targets: string | null }, []>(
       `SELECT id,display_name AS name,json_extract(manifest,'$.targets') AS targets FROM model_catalog
-     WHERE origin='export' AND state='ready' AND json_extract(manifest,'$.jsonInput')=1 ORDER BY created_at,id`,
+     WHERE (origin='export' OR inspection IS NOT NULL) AND state='ready' AND json_extract(manifest,'$.jsonInput')=1 ORDER BY created_at,id`,
     )
     .all()
   const used = new Set(splits.map((s) => s.binding))
-  for (const row of weights) used.add(checkpointPath(row.id))
+  for (const row of weights) used.add(checkpointPath(row.id, !!row.imported))
   for (const row of graphs) used.add(onnxPath(row.id))
   function labelFor(key: string, name: string, format = (text: string) => text) {
     let label = format(name)
@@ -40,11 +40,11 @@ export function references(db: Database): ResourceReference[] {
     results.push({ kind: "dataset", key: s.binding, label: labelFor(s.binding, partitionLabel(s)) })
   }
   for (const r of weights) {
-    const key = checkpointPath(r.id)
+    const key = checkpointPath(r.id, !!r.imported)
     results.push({
       kind: "checkpoint",
       key,
-      label: labelFor(key, r.name, checkpointPath),
+      label: labelFor(key, r.name, (name) => checkpointPath(name, !!r.imported)),
       transferSource: !!r.baseline,
     })
   }

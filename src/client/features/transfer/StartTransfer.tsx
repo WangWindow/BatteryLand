@@ -66,7 +66,11 @@ function SelectDomains({
   const create = () => {
     if (!valid || !source || !target || !weight || issue || error) return
     onClose()
-    const name = `${partitionLabel(source)} → ${partitionLabel(target)} · ${methodName[method]}`.slice(0, 80)
+    const name =
+      `${source.imported ? source.name : partitionLabel(source)} → ${partitionLabel(target)} · ${methodName[method]}`.slice(
+        0,
+        80,
+      )
     onStart(target.versionId, target.id, name, transferYaml(source, weight, target, name, method, cutoff))
   }
   return (
@@ -133,12 +137,14 @@ function SelectDomains({
                 onChange={setCheckpoint}
                 options={source.weights.map((w) => ({
                   value: w.name,
-                  label: weightLabel(w.epoch),
+                  label: weightLabel(w.epoch, !!source.imported?.federated),
                 }))}
               />
             </>
           ) : (
-            weight && <span className="context">{weightLabel(weight.epoch)}</span>
+            weight?.epoch != null && (
+              <span className="context">{weightLabel(weight.epoch, !!source.imported?.federated)}</span>
+            )
           )}
           <label htmlFor="transfer-method">微调方式</label>
           <Select

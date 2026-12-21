@@ -9,6 +9,7 @@ import { registry } from "../components/catalog"
 import { fingerprint } from "../data/catalog"
 import { UserError } from "../errors"
 import { trainedModels } from "../models/checkpoints"
+import { verifyImport } from "../models/imported"
 import { modelSection } from "../runs/outcome"
 import { runDirectory } from "../storage/artifacts"
 import type { FeatureCache } from "../storage/features"
@@ -127,7 +128,7 @@ async function network(
   if (!origin?.weights.some((w) => w.name === ref.checkpoint && w.digest === ref.digest))
     throw new UserError("未找到对应权重及版本，请重新选择。", 422)
   if (!supportsEmbedding(origin.config, catalog)) throw new UserError("请选择已启用且支持循环表示的模型权重。", 422)
-  const dir = runDirectory(dataDir, origin.id)
+  const dir = origin.imported ? await verifyImport(db, dataDir, origin.id) : runDirectory(dataDir, origin.id)
   return {
     architecture: origin.config,
     network: `${origin.config.model} · ${origin.name} · ${ref.checkpoint}`,

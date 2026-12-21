@@ -15,6 +15,8 @@ import type { Trial } from "../../contracts/http/transfer"
 import { sourceText } from "../components/catalog"
 import { UserError } from "../errors"
 import type { Plan } from "../experiments/plan"
+import { assetPath } from "../models/catalog"
+import { importMetadata } from "../models/imported"
 import type { ComputeEnvironment, PlatformExport } from "../runtime/environments"
 import { runDirectory } from "../storage/artifacts"
 import { parsePlatformJson, readLog, readResult, readStatus } from "./experiment"
@@ -32,21 +34,29 @@ export function weightReference(config: ExperimentConfig, trial: Trial | null) {
 
 /** 把已有的权重复制到本次运行目录，核对摘要后交给平台任务读取。 */
 export async function stagePretrain(
+  db: Database,
   dataDir: string,
   reference: NonNullable<ReturnType<typeof weightReference>>,
   dir: string,
   signal: AbortSignal,
 ) {
   if (reference.file !== "checkpoint") throw new UserError("此权重来自接入平台之前的运行，不能再用于评估或微调。", 422)
-  // 配置里记着权重的摘要：复制之前核对源运行目录里的文件仍是这一份
-  const checkpoint = join(runDirectory(dataDir, reference.id), "checkpoint")
+  const imported = importMetadata(db, reference.id)
+  const base = imported ? assetPath(dataDir, reference.id) : runDirectory(dataDir, reference.id)
+  const checkpoint = join(base, "checkpoint")
   if ((await fileDigest(join(checkpoint, "model.safetensors"))) !== reference.digest)
     throw new UserError("没有找到与配置摘要一致的平台权重，请从模型库重新选择。", 422)
   await mkdir(join(dir, "pretrain"), { mode: 0o700 })
   for (const name of ["model.safetensors", "label_scaler", "life_class_scaler", "scalers.json"]) {
     signal.throwIfAborted()
     const source = Bun.file(join(checkpoint, name))
-    if (await source.exists()) await Bun.write(join(dir, "pretrain", name), source)
+    const destination = join(dir, "pretrain", name)
+    if (await source.exists()) await Bun.write(destination, source)
+    if (imported) {
+      const file = imported.files.find((item) => item.name === `checkpoint/${name}`)
+      if (!file || (await fileDigest(destination)) !== file.digest)
+        throw new UserError("导入的权重或缩放文件已变化，请重新导入。", 409)
+    }
   }
   return join(dir, "pretrain")
 }
@@ -88,6 +98,30 @@ export async function stageComponents(db: Database, dir: string, extensions?: Ex
   return folder
 }
 
+// 对照实验和导入的微调权重都需要解绑来源，保留最终阶段的组件参数。
+export function standaloneTraining(doc: ReturnType<typeof parseDocument>, staged: boolean) {
+  doc.deleteIn(["mate", "pretrain_path"])
+  doc.setIn(["task"], { type: defaultTask("train") })
+  // 分阶段微调给两个阶段各配一组组件，取 FT 阶段的那组；普通实验的组件不按阶段命名
+  if (staged)
+    for (const [scope, name] of [
+      ["optimizers", "optimizer"],
+      ["schedulers", "scheduler"],
+      ["others", "early_stop"],
+    ] as const) {
+      const [root] = componentPath(doc, scope)
+      const node = doc.getIn([root], true)
+      if (!isSeq(node)) continue
+      const item = node.items.find((entry) => isMap(entry) && entry.get("name") === `${name}_FT`)
+      if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
+      const copy = item.clone()
+      copy.set("name", name)
+      doc.set(root, copy)
+    }
+  // 恢复训练时允许更新全部参数
+  doc.setIn([...componentPath(doc, "optimizers", "optimizer"), "params", "used_parameters"], "ALL")
+}
+
 /** 迁移对照的每个运行是一个平台实验，由方法决定任务；从头训练的对照组不读取源权重。 */
 function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
   const trial = run.trial
@@ -98,26 +132,7 @@ function applyTrial(doc: ReturnType<typeof parseDocument>, run: RunDetail) {
     const staged =
       taskSpec(doc.getIn(["task", "type"]))?.staged ??
       (isTransfer(run.config) && run.config.transfer_strategies.includes("staged"))
-    doc.deleteIn(["mate", "pretrain_path"])
-    doc.setIn(["task"], { type: defaultTask("train") })
-    // 分阶段微调给两个阶段各配一组组件，对照组取 FT 阶段的那组；普通实验的组件不按阶段命名
-    if (staged)
-      for (const [scope, name] of [
-        ["optimizers", "optimizer"],
-        ["schedulers", "scheduler"],
-        ["others", "early_stop"],
-      ] as const) {
-        const [root] = componentPath(doc, scope)
-        const node = doc.getIn([root], true)
-        if (!isSeq(node)) continue
-        const item = node.items.find((entry) => isMap(entry) && entry.get("name") === `${name}_FT`)
-        if (!item || !isMap(item)) throw new UserError("分阶段微调的配置缺少 FT 阶段的组件。", 422)
-        const copy = item.clone()
-        copy.set("name", name)
-        doc.set(root, copy)
-      }
-    // 对照组训练全部参数
-    doc.setIn([...componentPath(doc, "optimizers", "optimizer"), "params", "used_parameters"], "ALL")
+    standaloneTraining(doc, staged)
   } else if (trial?.method === "direct") doc.setIn(["task"], { type: defaultTask("evaluate") })
 }
 

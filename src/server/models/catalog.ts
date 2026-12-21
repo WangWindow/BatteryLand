@@ -4,7 +4,8 @@ import type { CheckpointName, ModelAsset, ModelState, Precision } from "../../co
 import { UserError } from "../errors"
 import { checkedFile } from "../storage/artifacts"
 
-type Row = Omit<ModelAsset, "manifest" | "files" | "metrics"> & {
+type Row = Omit<ModelAsset, "manifest" | "files" | "metrics" | "inspection"> & {
+  inspection: string | null
   manifest: string | null
   files: string | null
   metrics: string | null
@@ -12,11 +13,14 @@ type Row = Omit<ModelAsset, "manifest" | "files" | "metrics"> & {
 
 const select = `SELECT a.id,a.name,a.display_name AS displayName,a.origin,a.source_id AS sourceId,a.run_number AS runNumber,a.source_name AS sourceName,a.split_id AS splitId,
   a.checkpoint,a.precision,a.state,a.message,a.created_at AS createdAt,a.finished_at AS finishedAt,
-  a.manifest,a.files,(SELECT json_extract(config,'$.metrics') FROM runs WHERE id=a.source_id) AS metrics FROM model_catalog a`
+  a.manifest,a.files,a.inspection,a.weight_id AS weightId,
+  coalesce((SELECT json_extract(config,'$.metrics') FROM runs WHERE id=a.source_id),
+    (SELECT json_extract(config,'$.metrics') FROM imported_weights WHERE id=a.weight_id)) AS metrics FROM model_catalog a`
 
 function decode(row: Row): ModelAsset {
   return {
     ...row,
+    inspection: row.inspection ? JSON.parse(row.inspection) : undefined,
     metrics: row.metrics ? JSON.parse(row.metrics) : undefined,
     manifest: row.manifest ? JSON.parse(row.manifest) : null,
     files: row.files ? JSON.parse(row.files) : [],
@@ -49,11 +53,12 @@ export function queueModel(
   run: string,
   checkpoint: CheckpointName,
   precision: Precision,
+  imported = false,
 ) {
   db.run(
-    `INSERT INTO model_assets(id,name,signature,origin,source_id,checkpoint,precision,state,message,created_at)
-    VALUES(?,?,?,?,?,?,?,'queued','等待 CPU 资源。',?)`,
-    [id, name, signature, "export", run, checkpoint, precision, Date.now()],
+    `INSERT INTO model_assets(id,name,signature,origin,source_id,weight_id,checkpoint,precision,state,message,created_at)
+    VALUES(?,?,?,?,?,?,?,?,'queued','等待 CPU 资源。',?)`,
+    [id, name, signature, "export", imported ? null : run, imported ? run : null, checkpoint, precision, Date.now()],
   )
   return getModel(db, id)
 }

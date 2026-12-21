@@ -139,7 +139,7 @@ export function createApp(
   app.route("/api/datasets", datasetRoutes(db, logs))
   app.route("/api/studies", studyRoutes(db, services.scheduler, logs))
   app.route("/api/components", componentRoutes(db, services.reader, logs, config.buildId))
-  app.route("/api", modelRoutes(db, config.dataDir, services.scheduler, logs))
+  app.route("/api", modelRoutes(db, config.dataDir, services.scheduler, logs, services.environments.training))
   const archive: { runId?: string } = {}
   app.route("/api", runRoutes(db, config, services, archive, isWorkbench))
   app.route("/api", experimentRoutes(db, config.dataDir, services.scheduler, logs, archive))

@@ -34,6 +34,7 @@ export const numberFields = {
 export type NumericKey = keyof typeof numberFields
 export const numericKeys = Object.keys(numberFields) as NumericKey[]
 type BaseConfig = {
+  pretrain_path?: string
   extensions?: Extensions
   /** Provider arguments needed to reopen a model with the same input layout. */
   platform?: {

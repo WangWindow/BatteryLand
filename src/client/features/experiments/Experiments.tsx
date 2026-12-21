@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, Button, ConfigProvider, Select, Spin } from "antd"
 import { Archive, Plus } from "lucide-react"
 import { useState } from "react"
+import { checkpointPath } from "../../../contracts/compute/references"
 import { methodName, sourceMismatch, transferRunCount } from "../../../contracts/compute/transfer"
 import { partitionLabel } from "../../../contracts/http/datasets"
 import { baselineName, isOnnx, isWeightEvaluation } from "../../../contracts/http/experiments"
@@ -167,21 +168,26 @@ export default function Experiments({
                   options={inputs.sources.flatMap((s) =>
                     s.weights.map((w) => ({
                       value: `${s.id}/${w.name}`,
-                      label: `${s.name} · ${weightLabel(w.epoch)}`,
+                      label: `${s.name} · ${w.epoch == null ? s.config.model : weightLabel(w.epoch, !!s.imported?.federated)}`,
                       disabled: !!sourceMismatch(transfer, s),
-                      title: sourceMismatch(transfer, s) ?? partitionLabel(s),
+                      title: sourceMismatch(transfer, s) ?? (s.imported ? "导入权重" : partitionLabel(s)),
                       source: s.id,
+                      imported: !!s.imported,
                       checkpoint: w.name,
                     })),
                   )}
                   onChange={(_, opt) => {
                     if (opt && !Array.isArray(opt))
-                      draft.edit({ source_run_id: opt.source, source_checkpoint: opt.checkpoint })
+                      draft.edit({
+                        source_run_id: opt.source,
+                        source_checkpoint: opt.checkpoint,
+                        pretrain_path: checkpointPath(opt.source, opt.imported),
+                      })
                   }}
                 />
                 {source && (
                   <span className="context">
-                    {partitionLabel(source)} · {source.config.model}
+                    {source.imported ? "导入权重" : partitionLabel(source)} · {source.config.model}
                   </span>
                 )}
                 <span className="context">

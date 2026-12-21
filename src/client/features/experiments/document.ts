@@ -155,7 +155,7 @@ export function changeConfig(yaml: string, patch: Partial<ExperimentConfig>, reg
     if (doc.has("schema_version")) return Object.entries(patch)
     const changes: Change[] = []
     if ("source_run_id" in patch && patch.source_run_id && patch.source_checkpoint)
-      changes.push(["mate.pretrain_path", `runs/${patch.source_run_id}/${patch.source_checkpoint}`])
+      changes.push(["mate.pretrain_path", patch.pretrain_path ?? checkpointPath(patch.source_run_id)])
     if (patch.early_cycles) {
       const window = patch.early_cycles
       const factory = componentPath(doc, "datafactory")

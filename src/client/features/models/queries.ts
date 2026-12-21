@@ -31,8 +31,11 @@ export const modelsQuery = queryOptions({
   staleTime: 2000,
 })
 
-export function convert(id: string, options: ExportOptions) {
-  return request<ModelAsset>(`runs/${id}/export`, { method: "POST", body: JSON.stringify(options) })
+export function convert(id: string, options: ExportOptions, imported = false) {
+  return request<ModelAsset>(`${imported ? "weights" : "runs"}/${id}/export`, {
+    method: "POST",
+    body: JSON.stringify(options),
+  })
 }
 export function cancel(id: string) {
   return request<ModelAsset>(`models/${id}/cancel`, { method: "POST" })

@@ -1,6 +1,7 @@
 import type { FromSchema } from "json-schema-to-ts"
 import { experimentYamlSchema, type NetworkConfig } from "./experiments"
 import type { Participant } from "./federation"
+import type { WeightImport } from "./modelImports"
 import type { CheckpointName } from "./models"
 
 export const strategies = ["head", "full", "staged"] as const
@@ -39,6 +40,7 @@ export type SourceNetwork = Omit<NetworkConfig, "split_id" | "dataset_version_id
 export interface Trial {
   series: string
   sourceNumber: number
+  importedSource?: boolean
   method: TransferMethod
   trainCount: number
   seed?: number
@@ -47,15 +49,16 @@ export interface WeightRef {
   name: CheckpointName
   digest: string
   bytes: number
-  epoch: number
+  epoch: number | null
 }
 /** 平台保存的 checkpoint：有验证组时是验证最佳轮次，否则是末轮。 */
 export function weightLabel(epoch: number | null, federated = false) {
-  return `${federated ? "Round" : "Epoch"} ${epoch ?? "—"}`
+  return epoch === null ? "导入权重" : `${federated ? "Round" : "Epoch"} ${epoch}`
 }
 
 export interface SourceModel {
   id: string
+  imported?: WeightImport
   createdAt: number
   splitName: string
   clients?: Participant[]

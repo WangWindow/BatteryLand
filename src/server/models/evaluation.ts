@@ -34,7 +34,7 @@ export function bindGraph(db: Database, config: InferenceConfig): InferenceConfi
 export async function resolveGraph(db: Database, dataDir: string, config: InferenceConfig) {
   const asset = getModel(db, config.model_asset_id)
   const issue = onnxIssue(asset, config)
-  if (issue || !asset.sourceId) throw new UserError(issue ?? "ONNX 来源实验已不可用。", 422)
+  if (issue) throw new UserError(issue, 422)
   const root = assetPath(dataDir, asset.id)
   const files = []
   for (const [name, digest] of [
